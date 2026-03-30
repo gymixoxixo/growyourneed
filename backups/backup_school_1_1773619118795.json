@@ -1,0 +1,87 @@
+{
+  "users": [
+    {
+      "id": "53d2943f-a67f-433b-bdb6-fa14df0e3a15",
+      "email": "admin@school.edu",
+      "password": "$2a$10$sXqsnjQvZ7jXbuXSzJ4xku5J5m6efy.nIoeG/G1FOOwyXHzQZv8ea",
+      "role": "admin",
+      "name": "School Admin",
+      "phone": null,
+      "school_id": "school_1",
+      "created_at": "2026-03-13 20:20:10",
+      "updated_at": "2026-03-13 20:34:01"
+    }
+  ],
+  "students": [],
+  "documents": [
+    {
+      "id": "src_14a59919-de20-4695-971c-ebfa349d8b3b",
+      "title": "School Policies",
+      "content": "Our school follows a zero-tolerance bullying policy. All students must wear uniforms. Academic excellence is our top priority. Parent-teacher meetings are held quarterly. The school operates from 8 AM to 3 PM. Lunch break is from 12 PM to 12:45 PM.",
+      "type": "training_text",
+      "status": "active",
+      "school_id": "school_1",
+      "created_at": "2026-03-15 03:39:28",
+      "updated_at": "2026-03-15 03:39:28",
+      "file_url": null,
+      "uploaded_by": null,
+      "chunk_count": 1,
+      "embedded": 1
+    }
+  ],
+  "invoices": [],
+  "courses": [],
+  "grades": [],
+  "attendance": [],
+  "assignments": [],
+  "classes": [],
+  "inquiries": [],
+  "applications": [],
+  "payroll": [],
+  "leave_requests": [],
+  "inventory": [],
+  "transportation": [],
+  "facilities": [],
+  "buildings": [],
+  "announcements": [],
+  "kpis": [],
+  "milestones": [],
+  "settings": [],
+  "messages": [],
+  "certificates": [],
+  "audit_logs": [],
+  "recruitment": [],
+  "objectives": [],
+  "badges": [],
+  "budget": [],
+  "schedule": [],
+  "enrollments": [],
+  "invitations": [
+    {
+      "id": "e951a987-5314-4d77-80a4-a36a18e9e61e",
+      "email": "teacher@school.edu",
+      "role": "teacher",
+      "status": "pending",
+      "sent_at": "2026-03-14 00:25:03",
+      "expires_at": "2026-03-21T00:25:03.390Z",
+      "school_id": "school_1",
+      "created_at": "2026-03-14 00:25:03",
+      "updated_at": "2026-03-14 00:25:03"
+    }
+  ],
+  "custom_reports": [
+    {
+      "id": "c35cf50d-5cda-4707-b6fa-7bc5e1ab9149",
+      "name": "Q1 Budget Report",
+      "type": "Budget Analysis",
+      "author": "admin@school.edu",
+      "school_id": "school_1",
+      "created_at": "2026-03-14 00:25:03",
+      "updated_at": "2026-03-14 00:25:03"
+    }
+  ],
+  "skills": [],
+  "wellness_records": [],
+  "study_plans": [],
+  "collaboration_rooms": []
+}

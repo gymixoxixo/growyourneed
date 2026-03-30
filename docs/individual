@@ -1,0 +1,53 @@
+Individual Account Platform
+
+Summary
+`individual` is the self-service role for normal people who register from the public website.
+`provider` is the platform-owner role that manages both schools and individual customers.
+`admin` is the school-admin role only, and school admins create only `teacher`, `parent`, and `student` accounts.
+
+Identity model
+Public register and OAuth create:
+- one `users` row with `role = 'individual'`
+- one `individual_accounts` row
+- one `individual_profiles` row
+
+Individuals are not stored as schools, do not receive a school tenant, and do not use school-owned billing records.
+
+Provider model
+The provider console is the `/pv/*` surface.
+Provider users are first-class `role = 'provider'` users, not school admins with a flag.
+Providers can create schools and their first school-admin account, and they can also manage individual customers.
+
+School model
+Schools stay in `schools`.
+School admins belong to schools through `school_id`.
+School admins can create and manage only:
+- `teacher`
+- `parent`
+- `student`
+
+Data ownership
+School-owned data scopes by `school_id`.
+Individual-owned data scopes by `individual_account_id`.
+Shared individual-facing modules now use account ownership for:
+- documents
+- conversations and chat messages
+- training sources and training jobs
+- support tickets
+- notifications
+- billing mirrors
+
+Frontend
+Individual users land on `/i/home/overview`.
+Provider users land on `/pv/overview/dashboard`.
+School admins stay on the school-admin dashboard.
+
+Billing
+Individual billing is account-based.
+Stripe Checkout and Billing Portal work through the individual account, and billing mirrors store `individual_account_id`.
+Legacy local databases are migrated so old school-only billing tables can store nullable `school_id` plus proper `individual_account_id` ownership.
+
+Quality gates
+`npm test` passes.
+`npm run lint` passes.
+`npm run build` passes.

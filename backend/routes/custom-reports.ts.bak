@@ -1,0 +1,75 @@
+import { Response, Router } from "express";
+import { v4 as uuidv4 } from "uuid";
+import db from "../db";
+import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { validate } from "../middleware/validate";
+import { catchAsync } from "../utils/error-handler";
+import { customReportSchema } from "../validations";
+
+const COLS = "id, name, type, author, school_id, created_at";
+
+const router = Router();
+router.use(protect);
+
+// List custom reports
+router.get(
+  "/",
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const data = db
+      .prepare(
+        `SELECT ${COLS} FROM custom_reports WHERE school_id = ? ORDER BY created_at DESC`,
+      )
+      .all(req.user.school_id);
+    res.json({ status: "success", data });
+  }),
+);
+
+// Create custom report
+router.post(
+  "/",
+  restrictTo("admin"),
+  validate(customReportSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const { name, type } = req.body;
+    const id = uuidv4();
+    const author = req.user.name || req.user.email;
+    db.prepare(
+      "INSERT INTO custom_reports (id, name, type, author, school_id) VALUES (?, ?, ?, ?, ?)",
+    ).run(id, name, type || "Expense Analysis", author, req.user.school_id);
+    res.status(201).json({ status: "success", data: { id } });
+  }),
+);
+
+// Update custom report
+router.put(
+  "/:id",
+  restrictTo("admin"),
+  validate(customReportSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const { name, type } = req.body;
+    db.prepare(
+      "UPDATE custom_reports SET name = ?, type = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
+    ).run(name, type || "Expense Analysis", req.params.id, req.user.school_id);
+    const data = db
+      .prepare(
+        `SELECT ${COLS} FROM custom_reports WHERE id = ? AND school_id = ?`,
+      )
+      .get(req.params.id, req.user.school_id);
+    res.json({ status: "success", data });
+  }),
+);
+
+// Delete custom report
+router.delete(
+  "/:id",
+  restrictTo("admin"),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    db.prepare("DELETE FROM custom_reports WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      req.user.school_id,
+    );
+    res.json({ status: "success", data: null });
+  }),
+);
+
+export default router;

@@ -1,0 +1,627 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  Calendar as CalIcon,
+  Clock,
+  Edit2,
+  Loader2,
+  MapPin,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
+import { motion } from "motion/react";
+import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
+import toast from "react-hot-toast";
+import { useTranslation } from "react-i18next";
+import * as z from "zod";
+import ConfirmModal from "../../../components/ConfirmModal";
+import ErrorState from "../../../components/ErrorState";
+import {
+  useCreateEvent,
+  useDeleteEvent,
+  useEvents,
+  useUpdateEvent,
+  type SchoolEvent,
+} from "../../../hooks/admin-school/useEvents";
+
+const eventFormSchema = z.object({
+  title: z.string().min(1, "Title is required"),
+  description: z.string().optional(),
+  event_type: z.string().default("academic"),
+  start_date: z.string().min(1, "Start date is required"),
+  start_time: z.string().optional(),
+  end_date: z.string().optional(),
+  end_time: z.string().optional(),
+  location: z.string().optional(),
+  target_audience: z.string().default("all"),
+  is_holiday: z.boolean().default(false),
+  color: z.string().default("#4F46E5"),
+});
+
+type EventFormData = z.infer<typeof eventFormSchema>;
+
+const EVENT_TYPES = [
+  "academic",
+  "sports",
+  "cultural",
+  "holiday",
+  "meeting",
+  "exam",
+  "other",
+];
+const COLORS = [
+  "#4F46E5",
+  "#10B981",
+  "#F59E0B",
+  "#EF4444",
+  "#8B5CF6",
+  "#EC4899",
+  "#06B6D4",
+  "#6366F1",
+];
+
+export default function CalendarPage() {
+  const { t } = useTranslation();
+  const { data: events, isLoading, isError } = useEvents();
+  const createEvent = useCreateEvent();
+  const updateEvent = useUpdateEvent();
+  const deleteEvent = useDeleteEvent();
+  const [showModal, setShowModal] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<SchoolEvent | null>(null);
+  const [search, setSearch] = useState("");
+  const [filterType, setFilterType] = useState("all");
+  const [viewMonth, setViewMonth] = useState(new Date().getMonth());
+  const [viewYear, setViewYear] = useState(new Date().getFullYear());
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+
+  const filtered = (events ?? []).filter((e) => {
+    const matchSearch =
+      !search || e.title.toLowerCase().includes(search.toLowerCase());
+    const matchType = filterType === "all" || e.event_type === filterType;
+    return matchSearch && matchType;
+  });
+
+  // Group events by date for calendar view
+  const eventsByDate: Record<string, SchoolEvent[]> = {};
+  filtered.forEach((e) => {
+    const dateKey = e.start_date;
+    if (!eventsByDate[dateKey]) eventsByDate[dateKey] = [];
+    eventsByDate[dateKey].push(e);
+  });
+
+  // Generate calendar grid
+  const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const weeks: (number | null)[][] = [];
+  let currentWeek: (number | null)[] = Array(firstDay).fill(null);
+  for (let d = 1; d <= daysInMonth; d++) {
+    currentWeek.push(d);
+    if (currentWeek.length === 7) {
+      weeks.push(currentWeek);
+      currentWeek = [];
+    }
+  }
+  if (currentWeek.length > 0) {
+    while (currentWeek.length < 7) currentWeek.push(null);
+    weeks.push(currentWeek);
+  }
+
+  const monthNames = [
+    t("common.january"),
+    t("common.february"),
+    t("common.march"),
+    t("common.april"),
+    t("common.may"),
+    t("common.june"),
+    t("common.july"),
+    t("common.august"),
+    t("common.september"),
+    t("common.october"),
+    t("common.november"),
+    t("common.december"),
+  ];
+
+  const {
+    register,
+    handleSubmit: rhfHandleSubmit,
+    reset,
+    formState: { errors },
+  } = useForm<EventFormData>({
+    resolver: zodResolver(eventFormSchema),
+    defaultValues: {
+      title: "",
+      description: "",
+      event_type: "academic",
+      start_date: "",
+      start_time: "",
+      end_date: "",
+      end_time: "",
+      location: "",
+      target_audience: "all",
+      is_holiday: false,
+      color: "#4F46E5",
+    },
+  });
+
+  useEffect(() => {
+    if (showModal) {
+      reset(
+        editingEvent
+          ? {
+              title: editingEvent.title,
+              description: editingEvent.description || "",
+              event_type: editingEvent.event_type || "academic",
+              start_date: editingEvent.start_date,
+              start_time: editingEvent.start_time || "",
+              end_date: editingEvent.end_date || "",
+              end_time: editingEvent.end_time || "",
+              location: editingEvent.location || "",
+              target_audience: editingEvent.target_audience || "all",
+              is_holiday: !!editingEvent.is_holiday,
+              color: editingEvent.color || "#4F46E5",
+            }
+          : {
+              title: "",
+              description: "",
+              event_type: "academic",
+              start_date: "",
+              start_time: "",
+              end_date: "",
+              end_time: "",
+              location: "",
+              target_audience: "all",
+              is_holiday: false,
+              color: "#4F46E5",
+            },
+      );
+    }
+  }, [showModal, editingEvent, reset]);
+
+  const onSubmit = async (formData: EventFormData) => {
+    const payload = {
+      ...formData,
+      description: formData.description || undefined,
+      start_time: formData.start_time || undefined,
+      end_date: formData.end_date || formData.start_date,
+      end_time: formData.end_time || undefined,
+      location: formData.location || undefined,
+    };
+    try {
+      if (editingEvent) {
+        await updateEvent.mutateAsync({ id: editingEvent.id, ...payload });
+        toast.success(t("school_life.event_updated"));
+      } else {
+        await createEvent.mutateAsync(payload);
+        toast.success(t("school_life.event_created"));
+      }
+      setShowModal(false);
+      setEditingEvent(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : t("school_life.event_save_error"),
+      );
+    }
+  };
+
+  const handleDelete = (id: string) => setDeleteTarget(id);
+  const confirmEventDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteEvent.mutateAsync(deleteTarget);
+      toast.success(t("school_life.event_deleted"));
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t("school_life.event_delete_error"),
+      );
+    } finally {
+      setDeleteTarget(null);
+    }
+  };
+
+  if (isLoading)
+    return (
+      <div className="flex-1 flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
+      </div>
+    );
+  if (isError) return <ErrorState />;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="flex-1 flex flex-col min-h-0 p-6"
+    >
+      <div className="flex items-center justify-between mb-6 shrink-0">
+        <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
+          <CalIcon className="w-5 h-5 text-indigo-500" />{" "}
+          {t("school_life.school_calendar")}
+        </h2>
+        <button
+          onClick={() => {
+            setEditingEvent(null);
+            setShowModal(true);
+          }}
+          className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-indigo-700 flex items-center gap-2 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" /> {t("school_life.new_event")}
+        </button>
+      </div>
+
+      <div className="flex gap-3 mb-6 shrink-0">
+        <div className="relative flex-1">
+          <Search className="absolute inset-s-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+          <input
+            type="text"
+            placeholder={t("school_life.search_events")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full ps-10 pe-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+        <select
+          value={filterType}
+          onChange={(e) => setFilterType(e.target.value)}
+          className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm cursor-pointer"
+        >
+          <option value="all">{t("school_life.all_types")}</option>
+          {EVENT_TYPES.map((et) => (
+            <option key={et} value={et} className="capitalize">
+              {t(`school_life.event_type_${et}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Calendar header */}
+      <div className="flex items-center justify-between mb-4 shrink-0">
+        <button
+          onClick={() => {
+            if (viewMonth === 0) {
+              setViewMonth(11);
+              setViewYear((y) => y - 1);
+            } else setViewMonth((m) => m - 1);
+          }}
+          className="p-2 hover:bg-gray-100 rounded-lg cursor-pointer text-sm font-medium"
+        >
+          &lt; {t("common.prev")}
+        </button>
+        <h3 className="text-lg font-bold text-gray-900">
+          {monthNames[viewMonth]} {viewYear}
+        </h3>
+        <button
+          onClick={() => {
+            if (viewMonth === 11) {
+              setViewMonth(0);
+              setViewYear((y) => y + 1);
+            } else setViewMonth((m) => m + 1);
+          }}
+          className="p-2 hover:bg-gray-100 rounded-lg cursor-pointer text-sm font-medium"
+        >
+          {t("common.next")} &gt;
+        </button>
+      </div>
+
+      {/* Calendar grid */}
+      <div className="flex-1 min-h-0 overflow-auto">
+        <div className="grid grid-cols-7 border border-gray-200 rounded-2xl overflow-hidden shadow-[0_8px_30px_rgb(0,0,0,0.04)]">
+          {[
+            t("common.sun"),
+            t("common.mon"),
+            t("common.tue"),
+            t("common.wed"),
+            t("common.thu"),
+            t("common.fri"),
+            t("common.sat"),
+          ].map((d) => (
+            <div
+              key={d}
+              className="bg-gray-50 py-2 text-center text-xs font-semibold text-gray-500 border-b"
+            >
+              {d}
+            </div>
+          ))}
+          {weeks.flat().map((day, i) => {
+            const dateStr = day
+              ? `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+              : "";
+            const dayEvents = dateStr ? eventsByDate[dateStr] || [] : [];
+            const isToday =
+              day && new Date().toISOString().split("T")[0] === dateStr;
+            return (
+              <div
+                key={i}
+                className={`min-h-20 border-b border-e border-gray-100 p-1.5 ${!day ? "bg-gray-50/50" : ""} ${isToday ? "bg-indigo-50/50" : ""}`}
+              >
+                {day && (
+                  <>
+                    <span
+                      className={`inline-block w-6 h-6 text-center rounded-full text-xs leading-6 font-medium ${isToday ? "bg-indigo-600 text-white" : "text-gray-700"}`}
+                    >
+                      {day}
+                    </span>
+                    <div className="space-y-0.5 mt-0.5">
+                      {dayEvents.slice(0, 3).map((ev) => (
+                        <div key={ev.id} className="group relative">
+                          <div
+                            className="px-1.5 py-0.5 rounded text-[10px] font-medium truncate cursor-pointer flex items-center gap-0.5"
+                            style={{
+                              backgroundColor: ev.color + "20",
+                              color: ev.color,
+                            }}
+                            onClick={() => {
+                              setEditingEvent(ev);
+                              setShowModal(true);
+                            }}
+                          >
+                            {ev.title}
+                          </div>
+                          <div className="hidden group-hover:flex absolute top-0 inset-e-0 gap-0.5 bg-white rounded shadow-sm border border-gray-100 p-0.5 z-10">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingEvent(ev);
+                                setShowModal(true);
+                              }}
+                              className="p-0.5 hover:bg-gray-100 rounded cursor-pointer"
+                              title={t("common.edit")}
+                            >
+                              <Edit2 className="w-2.5 h-2.5 text-gray-500" />
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDelete(ev.id);
+                              }}
+                              className="p-0.5 hover:bg-red-50 rounded cursor-pointer"
+                              title={t("common.delete")}
+                            >
+                              <Trash2 className="w-2.5 h-2.5 text-red-500" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                      {dayEvents.length > 3 && (
+                        <div className="text-[10px] text-gray-400 ps-1">
+                          +{dayEvents.length - 3} {t("common.more")}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {showModal && (
+        <div className="fixed inset-0 bg-black/30 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={rhfHandleSubmit(onSubmit)}
+            className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-auto"
+          >
+            <div className="flex items-center justify-between p-5 border-b">
+              <h3 className="font-bold text-lg">
+                {editingEvent
+                  ? t("school_life.edit_event")
+                  : t("school_life.new_event")}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowModal(false);
+                  setEditingEvent(null);
+                }}
+                className="p-1 hover:bg-gray-100 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">
+                  {t("school_life.event_title")} *
+                </label>
+                <input
+                  {...register("title")}
+                  className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.title ? "border-red-500" : "border-gray-200"}`}
+                />
+                {errors.title && (
+                  <p className="text-xs text-red-500 mt-1">
+                    {errors.title.message}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">
+                  {t("common.description")}
+                </label>
+                <textarea
+                  {...register("description")}
+                  rows={2}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                    {t("school_life.event_type_label")}
+                  </label>
+                  <select
+                    {...register("event_type")}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer"
+                  >
+                    {EVENT_TYPES.map((et) => (
+                      <option key={et} value={et}>
+                        {t(`school_life.event_type_${et}`)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                    {t("school_life.audience")}
+                  </label>
+                  <select
+                    {...register("target_audience")}
+                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer"
+                  >
+                    <option value="all">{t("common.all")}</option>
+                    <option value="students">
+                      {t("school_life.audience_students")}
+                    </option>
+                    <option value="teachers">
+                      {t("school_life.audience_teachers")}
+                    </option>
+                    <option value="parents">
+                      {t("school_life.audience_parents")}
+                    </option>
+                    <option value="staff">
+                      {t("school_life.audience_staff")}
+                    </option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                    {t("school_life.start_date")} *
+                  </label>
+                  <input
+                    {...register("start_date")}
+                    type="date"
+                    className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.start_date ? "border-red-500" : "border-gray-200"}`}
+                  />
+                  {errors.start_date && (
+                    <p className="text-xs text-red-500 mt-1">
+                      {errors.start_date.message}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
+                    <Clock className="w-3 h-3" /> {t("school_life.start_time")}
+                  </label>
+                  <input
+                    {...register("start_time")}
+                    type="time"
+                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                    {t("school_life.end_date")}
+                  </label>
+                  <input
+                    {...register("end_date")}
+                    type="date"
+                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                    {t("school_life.end_time")}
+                  </label>
+                  <input
+                    {...register("end_time")}
+                    type="time"
+                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
+                  <MapPin className="w-3 h-3" /> {t("school_life.location")}
+                </label>
+                <input
+                  {...register("location")}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
+                />
+              </div>
+              <div className="flex items-center gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                    {t("school_life.color")}
+                  </label>
+                  <div className="flex gap-1.5">
+                    {COLORS.map((c) => (
+                      <label key={c}>
+                        <input
+                          type="radio"
+                          {...register("color")}
+                          value={c}
+                          className="sr-only peer"
+                        />
+                        <div
+                          className="w-6 h-6 rounded-full cursor-pointer border-2 border-transparent peer-checked:border-gray-900 peer-checked:scale-110 transition-transform"
+                          style={{ backgroundColor: c }}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    {...register("is_holiday")}
+                    className="rounded"
+                  />
+                  <span className="text-xs font-medium text-gray-600">
+                    {t("school_life.holiday")}
+                  </span>
+                </label>
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 p-5 border-t">
+              {editingEvent && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleDelete(editingEvent.id);
+                    setShowModal(false);
+                    setEditingEvent(null);
+                  }}
+                  className="px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 rounded-xl cursor-pointer me-auto"
+                >
+                  {t("common.delete")}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowModal(false);
+                  setEditingEvent(null);
+                }}
+                className="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-xl cursor-pointer"
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="submit"
+                disabled={createEvent.isPending || updateEvent.isPending}
+                className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl cursor-pointer disabled:opacity-50"
+              >
+                {editingEvent ? t("common.update") : t("common.create")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <ConfirmModal
+        isOpen={!!deleteTarget}
+        title={t("school_life.delete_event_title")}
+        message={t("school_life.delete_event_message")}
+        onConfirm={confirmEventDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </motion.div>
+  );
+}

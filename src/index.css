@@ -1,0 +1,256 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap');
+
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  --font-heading: 'Outfit', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --color-canvas: #f4f7fb;
+  --color-surface: #ffffff;
+  --color-panel: #eef4fb;
+  --color-glass: rgba(255, 255, 255, 0.68);
+  --color-brand: #2563eb;
+  --color-ai: #0891b2;
+  --color-success: #059669;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+  --color-ink: #0f172a;
+  --color-muted: #64748b;
+  --color-line: rgba(148, 163, 184, 0.22);
+  --color-focus: rgba(37, 99, 235, 0.2);
+  --shadow-glass: 0 12px 40px rgba(15, 23, 42, 0.08);
+  --shadow-lift: 0 18px 48px rgba(15, 23, 42, 0.12);
+  --radius-card: 1.5rem;
+  --radius-pill: 999px;
+  --blur-glass: 20px;
+  --motion-fast: 160ms;
+  --motion-base: 240ms;
+  --motion-slow: 320ms;
+}
+
+@layer base {
+  :root {
+    --app-primary: #4F46E5;
+    --app-primary-glow: rgba(79, 70, 229, 0.4);
+    --app-page-bg: #F8FAFC;
+    --app-header-bg: rgba(255, 255, 255, 0.55);
+    --app-sidebar-bg: rgba(255, 255, 255, 0.5);
+    --app-sidebar-accent: rgba(22, 45, 74, 0.85);
+    --app-text: #0F172A;
+    --app-text-muted: #64748B;
+    --app-border: rgba(226, 232, 240, 0.8);
+    --app-glass-border: rgba(255, 255, 255, 0.6);
+    --app-glass-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.05);
+    --token-canvas: var(--color-canvas);
+    --token-surface: var(--color-surface);
+    --token-panel: var(--color-panel);
+    --token-glass: var(--color-glass);
+    --token-brand: var(--color-brand);
+    --token-ai: var(--color-ai);
+    --token-success: var(--color-success);
+    --token-warning: var(--color-warning);
+    --token-danger: var(--color-danger);
+    --token-ink: var(--color-ink);
+    --token-muted: var(--color-muted);
+    --token-line: var(--color-line);
+    --token-focus: var(--color-focus);
+    --token-shadow-glass: var(--shadow-glass);
+    --token-shadow-lift: var(--shadow-lift);
+    --token-radius-card: var(--radius-card);
+    --token-radius-pill: var(--radius-pill);
+  }
+
+  body {
+    @apply font-sans antialiased selection:bg-indigo-500/30 selection:text-indigo-900;
+    color: var(--app-text);
+    margin: 0;
+    overflow-x: hidden;
+    background: var(--token-canvas);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-heading tracking-tight;
+  }
+}
+
+@layer utilities {
+  /* Ultra-Premium Glassmorphism Panels */
+  .glass-panel {
+    background: var(--app-sidebar-bg);
+    backdrop-filter: blur(var(--blur-glass));
+    -webkit-backdrop-filter: blur(var(--blur-glass));
+    border-top: 1px solid var(--app-glass-border);
+    border-left: 1px solid var(--app-glass-border);
+    border-right: 1px solid rgba(226, 232, 240, 0.4);
+    border-bottom: 1px solid rgba(226, 232, 240, 0.4);
+    box-shadow: var(--token-shadow-glass);
+  }
+
+  .glass-header {
+    background: var(--app-header-bg);
+    backdrop-filter: blur(var(--blur-glass));
+    -webkit-backdrop-filter: blur(var(--blur-glass));
+    border: 1px solid var(--app-glass-border);
+    box-shadow: 0 4px 30px rgba(0, 0, 0, 0.03);
+  }
+
+  /* Tactile Magnetic Buttons */
+  .btn-magnetic {
+    @apply transition-all active:scale-95 ease-out cursor-pointer;
+    transition-duration: var(--motion-fast);
+  }
+
+  /* Deep Glowing Elements */
+  .glow-primary {
+    box-shadow: 0 0 20px var(--app-primary-glow);
+  }
+
+  .surface-panel {
+    background: var(--token-surface);
+    border: 1px solid var(--token-line);
+    box-shadow: var(--token-shadow-glass);
+  }
+
+  .rounded-card {
+    border-radius: var(--token-radius-card);
+  }
+
+  .rounded-pill {
+    border-radius: var(--token-radius-pill);
+  }
+
+  .shadow-glass {
+    box-shadow: var(--token-shadow-glass);
+  }
+
+  .shadow-lift {
+    box-shadow: var(--token-shadow-lift);
+  }
+
+  .motion-page {
+    transition:
+      opacity var(--motion-base) ease,
+      transform var(--motion-base) ease;
+  }
+
+  .motion-panel {
+    transition:
+      opacity var(--motion-slow) ease,
+      transform var(--motion-slow) ease,
+      box-shadow var(--motion-base) ease,
+      border-color var(--motion-fast) ease;
+  }
+
+  .motion-drawer {
+    transition:
+      transform 420ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity var(--motion-slow) ease;
+  }
+
+  /* Smooth Gradients */
+  .bg-mesh-light {
+    background:
+      radial-gradient(circle at 12% 18%, rgba(37, 99, 235, 0.08), transparent 30%),
+      radial-gradient(circle at 84% 16%, rgba(8, 145, 178, 0.07), transparent 32%),
+      radial-gradient(circle at 48% 78%, rgba(14, 116, 144, 0.05), transparent 38%),
+      var(--token-canvas);
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    overflow: hidden;
+  }
+
+  .bg-mesh-light::before {
+    content: "";
+    position: absolute;
+    inset: -20%;
+    z-index: -1;
+    background: 
+      radial-gradient(circle at 15% 30%, rgba(99, 102, 241, 0.12), transparent 30%),
+      radial-gradient(circle at 85% 20%, rgba(168, 85, 247, 0.1), transparent 35%),
+      radial-gradient(circle at 50% 80%, rgba(236, 72, 153, 0.08), transparent 40%),
+      radial-gradient(circle at 20% 90%, rgba(56, 189, 248, 0.1), transparent 30%);
+    animation: pulse-mesh 25s ease-in-out infinite alternate;
+  }
+
+  /* Dot Grid Pattern */
+  .bg-dot-pattern {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image: radial-gradient(rgba(148, 163, 184, 0.25) 1px, transparent 1px);
+    background-size: 24px 24px;
+    mask-image: linear-gradient(to bottom, black 40%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, black 40%, transparent 100%);
+  }
+}
+
+/* Custom Scrollbar - Sleek and modern */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.4);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.6);
+}
+
+/* Animations */
+@keyframes pulse-mesh {
+  0% { transform: scale(1) translate(0, 0); opacity: 0.8; }
+  33% { transform: scale(1.05) translate(2%, 3%); opacity: 1; }
+  66% { transform: scale(0.98) translate(-1%, -2%); opacity: 0.9; }
+  100% { transform: scale(1) translate(0, 0); opacity: 0.8; }
+}
+
+@keyframes float-gentle {
+  0% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+  100% { transform: translateY(0px); }
+}
+
+.animate-float {
+  animation: float-gentle 4s ease-in-out infinite;
+}
+
+@keyframes neon-breathe {
+  0% { box-shadow: 0 0 10px rgba(168, 85, 247, 0.4), 0 0 20px rgba(168, 85, 247, 0.2); transform: scale(1); }
+  50% { box-shadow: 0 0 15px rgba(168, 85, 247, 0.6), 0 0 30px rgba(168, 85, 247, 0.4); transform: scale(1.03); }
+  100% { box-shadow: 0 0 10px rgba(168, 85, 247, 0.4), 0 0 20px rgba(168, 85, 247, 0.2); transform: scale(1); }
+}
+
+.animate-neon {
+  animation: neon-breathe 2.5s ease-in-out infinite;
+}
+
+/* Slide in animation for drawers */
+@keyframes slide-in-spring {
+  0% { transform: translateX(100%); opacity: 0; }
+  60% { transform: translateX(-5%); opacity: 1; }
+  80% { transform: translateX(2%); opacity: 1; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+
+.animate-slide-spring {
+  animation: slide-in-spring 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

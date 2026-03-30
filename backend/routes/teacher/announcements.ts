@@ -1,0 +1,251 @@
+import { NextFunction, Response, Router } from "express";
+import { v4 as uuidv4 } from "uuid";
+import db from "../../db";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { AppError, catchAsync } from "../../utils/error-handler";
+import { announcementSchema } from "../../validations";
+
+interface AnnouncementRow {
+  id: string;
+  title: string;
+  content: string;
+  target_audience: string | null;
+  priority: string | null;
+  status: string;
+  expires_at: string | null;
+  author_id: string | null;
+  author_name: string | null;
+  school_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+const COLS = `a.id, a.title, a.content, a.target_audience, a.priority,
+  a.status, a.expires_at, a.author_id,
+  u.name AS author_name,
+  a.school_id, a.created_at, a.updated_at`;
+
+const router = Router();
+router.use(protect);
+
+// GET /api/teacher/announcements — all school announcements
+router.get(
+  "/",
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const status =
+      typeof req.query.status === "string" ? req.query.status : undefined;
+    const priority =
+      typeof req.query.priority === "string" ? req.query.priority : undefined;
+
+    let query = `SELECT ${COLS}
+      FROM announcements a
+      LEFT JOIN users u ON a.author_id = u.id
+      WHERE a.school_id = ?`;
+    const params: string[] = [req.user.school_id];
+
+    if (status) {
+      query += " AND a.status = ?";
+      params.push(status);
+    }
+    if (priority) {
+      query += " AND a.priority = ?";
+      params.push(priority);
+    }
+    query += " ORDER BY a.created_at DESC";
+
+    const data = db.prepare(query).all(...params) as AnnouncementRow[];
+    res.json({ status: "success", results: data.length, data });
+  }),
+);
+
+// GET /api/teacher/announcements/:id — single announcement
+router.get(
+  "/:id",
+  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const data = db
+      .prepare(
+        `SELECT ${COLS}
+         FROM announcements a
+         LEFT JOIN users u ON a.author_id = u.id
+         WHERE a.id = ? AND a.school_id = ?`,
+      )
+      .get(req.params.id, req.user.school_id) as AnnouncementRow | undefined;
+    if (!data) return next(new AppError("Announcement not found", 404));
+    res.json({ status: "success", data });
+  }),
+);
+
+// POST /api/teacher/announcements — create a draft announcement
+router.post(
+  "/",
+  restrictTo("teacher", "admin"),
+  validate(announcementSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const { title, content, target_audience, priority, expires_at } =
+      req.body as {
+        title: string;
+        content: string;
+        target_audience?: string;
+        priority?: string;
+        expires_at?: string;
+      };
+
+    const id = uuidv4();
+    db.prepare(
+      `INSERT INTO announcements
+         (id, title, content, target_audience, priority, status, expires_at, author_id, school_id)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+    ).run(
+      id,
+      title,
+      content,
+      target_audience ?? null,
+      priority ?? null,
+      "draft",
+      expires_at ?? null,
+      req.user.id,
+      req.user.school_id,
+    );
+
+    const announcement = db
+      .prepare(
+        `SELECT ${COLS} FROM announcements a
+         LEFT JOIN users u ON a.author_id = u.id
+         WHERE a.id = ? AND a.school_id = ?`,
+      )
+      .get(id, req.user.school_id) as AnnouncementRow;
+    res.status(201).json({ status: "success", data: announcement });
+  }),
+);
+
+// PUT /api/teacher/announcements/:id — update an announcement
+router.put(
+  "/:id",
+  restrictTo("teacher", "admin"),
+  validate(announcementSchema),
+  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const existing = db
+      .prepare(
+        "SELECT id FROM announcements WHERE id = ? AND school_id = ? AND author_id = ?",
+      )
+      .get(req.params.id, req.user.school_id, req.user.id) as
+      | { id: string }
+      | undefined;
+    if (!existing) return next(new AppError("Announcement not found", 404));
+
+    const { title, content, target_audience, priority, expires_at } =
+      req.body as {
+        title: string;
+        content: string;
+        target_audience?: string;
+        priority?: string;
+        expires_at?: string;
+      };
+    db.prepare(
+      `UPDATE announcements
+       SET title=?, content=?, target_audience=?, priority=?, expires_at=?,
+           updated_at=CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ?`,
+    ).run(
+      title,
+      content,
+      target_audience ?? null,
+      priority ?? null,
+      expires_at ?? null,
+      req.params.id,
+      req.user.school_id,
+    );
+
+    const updated = db
+      .prepare(
+        `SELECT ${COLS} FROM announcements a
+         LEFT JOIN users u ON a.author_id = u.id
+         WHERE a.id = ? AND a.school_id = ?`,
+      )
+      .get(req.params.id, req.user.school_id) as AnnouncementRow;
+    res.json({ status: "success", data: updated });
+  }),
+);
+
+// PUT /api/teacher/announcements/:id/publish — publish (set status = 'published')
+router.put(
+  "/:id/publish",
+  restrictTo("teacher", "admin"),
+  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const existing = db
+      .prepare(
+        "SELECT id FROM announcements WHERE id = ? AND school_id = ? AND author_id = ?",
+      )
+      .get(req.params.id, req.user.school_id, req.user.id) as
+      | { id: string }
+      | undefined;
+    if (!existing) return next(new AppError("Announcement not found", 404));
+
+    db.prepare(
+      "UPDATE announcements SET status='published', updated_at=CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
+    ).run(req.params.id, req.user.school_id);
+
+    const updated = db
+      .prepare(
+        `SELECT ${COLS} FROM announcements a
+         LEFT JOIN users u ON a.author_id = u.id
+         WHERE a.id = ? AND a.school_id = ?`,
+      )
+      .get(req.params.id, req.user.school_id) as AnnouncementRow;
+    res.json({ status: "success", data: updated });
+  }),
+);
+
+// PUT /api/teacher/announcements/:id/archive — archive
+router.put(
+  "/:id/archive",
+  restrictTo("teacher", "admin"),
+  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const existing = db
+      .prepare(
+        "SELECT id FROM announcements WHERE id = ? AND school_id = ? AND author_id = ?",
+      )
+      .get(req.params.id, req.user.school_id, req.user.id) as
+      | { id: string }
+      | undefined;
+    if (!existing) return next(new AppError("Announcement not found", 404));
+
+    db.prepare(
+      "UPDATE announcements SET status='archived', updated_at=CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
+    ).run(req.params.id, req.user.school_id);
+
+    const updated = db
+      .prepare(
+        `SELECT ${COLS} FROM announcements a
+         LEFT JOIN users u ON a.author_id = u.id
+         WHERE a.id = ? AND a.school_id = ?`,
+      )
+      .get(req.params.id, req.user.school_id) as AnnouncementRow;
+    res.json({ status: "success", data: updated });
+  }),
+);
+
+// DELETE /api/teacher/announcements/:id — delete own announcement
+router.delete(
+  "/:id",
+  restrictTo("teacher", "admin"),
+  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const existing = db
+      .prepare(
+        "SELECT id FROM announcements WHERE id = ? AND school_id = ? AND author_id = ?",
+      )
+      .get(req.params.id, req.user.school_id, req.user.id) as
+      | { id: string }
+      | undefined;
+    if (!existing) return next(new AppError("Announcement not found", 404));
+
+    db.prepare("DELETE FROM announcements WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      req.user.school_id,
+    );
+    res.status(204).send();
+  }),
+);
+
+export default router;

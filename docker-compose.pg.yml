@@ -1,0 +1,63 @@
+# docker-compose.pg.yml — PostgreSQL stack
+#
+# Use this instead of docker-compose.yml when running with PostgreSQL.
+#
+# Usage:
+#   docker compose -f docker-compose.pg.yml up -d
+#
+# First-time setup:
+#   1. Copy .env.example to .env
+#   2. Set DB_CLIENT=pg, PG_USER, PG_PASSWORD, PG_DATABASE
+#   3. docker compose -f docker-compose.pg.yml up -d
+#   4. docker compose -f docker-compose.pg.yml exec app pnpm run db:migrate
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_USER:-eduflow}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-changeme}
+      POSTGRES_DB: ${PG_DATABASE:-eduflow}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${PG_USER:-eduflow} -d ${PG_DATABASE:-eduflow}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  app:
+    build: .
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DB_CLIENT: pg
+      PG_HOST: postgres
+      PG_PORT: "5432"
+    volumes:
+      - uploads_data:/app/uploads
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:5000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  pg_data:
+  uploads_data:

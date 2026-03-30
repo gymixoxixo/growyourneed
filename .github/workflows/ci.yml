@@ -1,0 +1,94 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [20, 22]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm run lint
+
+      - name: Run tests
+        run: pnpm test
+        env:
+          NODE_ENV: test
+          JWT_SECRET: ci-test-secret-not-for-production
+
+      - name: Build
+        run: pnpm run build
+
+  deploy:
+    name: Deploy to Production
+    needs: test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: production
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm run build
+
+      # Uncomment and configure for your deployment target:
+      #
+      # --- Docker (push to registry) ---
+      # - name: Build Docker image
+      #   run: docker build -t ${{ secrets.REGISTRY }}/eduflow:${{ github.sha }} .
+      # - name: Push Docker image
+      #   run: |
+      #     echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login ${{ secrets.REGISTRY }} -u ${{ secrets.REGISTRY_USER }} --password-stdin
+      #     docker push ${{ secrets.REGISTRY }}/eduflow:${{ github.sha }}
+      #
+      # --- SSH deploy ---
+      # - name: Deploy via SSH
+      #   uses: appleboy/ssh-action@v1
+      #   with:
+      #     host: ${{ secrets.DEPLOY_HOST }}
+      #     username: ${{ secrets.DEPLOY_USER }}
+      #     key: ${{ secrets.DEPLOY_KEY }}
+      #     script: |
+      #       cd /opt/eduflow
+      #       git pull origin main
+      #       pnpm install --frozen-lockfile
+      #       pnpm run build
+      #       pm2 restart eduflow
+
+      - name: Deployment placeholder
+        run: echo "Configure deployment target in .github/workflows/ci.yml"
