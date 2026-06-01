@@ -164,16 +164,25 @@ export interface UpdateAssignmentPayload extends Partial<CreateAssignmentPayload
 export interface Grade extends BaseEntity {
   student_id: string;
   course_id: string;
+  grade_category_id?: string | null;
   grade: string;
   score?: number | null;
+  weight?: number | null;
   semester: string | null;
   comments: string | null;
+  publish_status?: "draft" | "published" | "finalized";
+  published_at?: string | null;
+  finalized_at?: string | null;
 }
 
 export interface CreateGradePayload {
   student_id: string;
   course_id: string;
+  grade_category_id?: string;
   grade: string;
+  score?: number;
+  weight?: number;
+  publish_status?: "draft" | "published";
   semester?: string;
   comments?: string;
 }

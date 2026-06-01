@@ -162,6 +162,9 @@ export const gradeSchema = z.object({
     course_id: z.string().uuid("Invalid course ID"),
     grade: z.string().min(1, "Grade is required"),
     score: z.number().min(0).max(100).optional(),
+    grade_category_id: z.string().uuid("Invalid grade category ID").optional(),
+    weight: z.number().positive("Grade weight must be greater than zero").optional(),
+    publish_status: z.enum(["draft", "published"]).optional(),
     semester: z.string().optional(),
     comments: z.string().optional(),
   }),
@@ -619,11 +622,20 @@ export const gradingBulkSchema = z.object({
   body: z.object({
     course_id: z.string().uuid("Invalid course ID"),
     semester: z.string().optional(),
+    grade_category_id: z.string().uuid("Invalid grade category ID").optional(),
+    weight: z.number().positive("Grade weight must be greater than zero").optional(),
+    publish_status: z.enum(["draft", "published"]).optional(),
     grades: z
       .array(
         z.object({
           student_id: z.string().uuid("Invalid student ID"),
           grade: z.string().min(1, "Grade is required"),
+          score: z.number().min(0).max(100).optional(),
+          grade_category_id: z.string().uuid("Invalid grade category ID").optional(),
+          weight: z
+            .number()
+            .positive("Grade weight must be greater than zero")
+            .optional(),
           comments: z.string().optional(),
         }),
       )

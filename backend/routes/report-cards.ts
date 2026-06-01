@@ -6,6 +6,12 @@ import { v4 as uuidv4 } from "uuid";
 import { qAll, qGet, qRun } from "../db-query";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import {
+  VISIBLE_GRADE_SQL,
+  buildWeightedGradeSummaries,
+  requireGradeSchoolId,
+  type GradeSummaryInputRow,
+} from "../services/gradebook";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { reportCardGenerateSchema, reportCardSchema } from "../validations";
 
@@ -190,6 +196,54 @@ interface GradeRow {
   score: number | null;
 }
 
+interface GeneratedGradeSummary {
+  gpa: number | null;
+  total_marks: number | null;
+  percentage: number | null;
+}
+
+async function getGeneratedGradeSummary(
+  studentId: string,
+  term: string,
+  schoolId: string,
+): Promise<GeneratedGradeSummary> {
+  const rows = await qAll<GradeSummaryInputRow>(
+    `SELECT g.student_id, s.name AS student_name, g.course_id,
+            c.name AS course_name, g.score, g.grade_category_id,
+            gc.name AS category_name, gc.weight AS category_weight,
+            g.weight AS grade_weight
+       FROM grades g
+       LEFT JOIN students s
+         ON g.student_id = s.id
+        AND g.school_id = s.school_id
+       LEFT JOIN courses c
+         ON g.course_id = c.id
+        AND g.school_id = c.school_id
+       LEFT JOIN grade_categories gc
+         ON g.grade_category_id = gc.id
+        AND g.school_id = gc.school_id
+      WHERE g.student_id = ?
+        AND g.school_id = ?
+        AND ${VISIBLE_GRADE_SQL}
+        AND (g.semester = ? OR g.semester IS NULL)`,
+    [studentId, schoolId, term],
+  );
+  const summary = buildWeightedGradeSummaries(rows)[0];
+  const scores = rows
+    .map((row) => row.score)
+    .filter((score): score is number => score !== null && score !== undefined);
+
+  return {
+    gpa: summary?.gpa ?? null,
+    total_marks:
+      scores.length > 0
+        ? Math.round(scores.reduce((total, score) => total + score, 0) * 100) /
+          100
+        : null,
+    percentage: summary?.percentage ?? null,
+  };
+}
+
 async function getSetting(
   schoolId: string,
   key: string,
@@ -204,15 +258,16 @@ async function getSetting(
 router.get(
   "/:id/pdf",
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const schoolId = requireGradeSchoolId(req.user);
     const card = await qGet<ReportCardRow>(
       `SELECT ${COLS} FROM report_cards WHERE id = ? AND school_id = ?`,
-      [req.params.id, req.user.school_id],
+      [req.params.id, schoolId],
     );
     if (!card) return next(new AppError("Report card not found", 404));
 
     const student = await qGet<StudentRow>(
       "SELECT id, name, email, grade, date_of_birth FROM students WHERE id = ? AND school_id = ?",
-      [card.student_id, req.user.school_id],
+      [card.student_id, schoolId],
     );
     if (!student) return next(new AppError("Student not found", 404));
 
@@ -220,18 +275,20 @@ router.get(
     const grades = await qAll<GradeRow>(
       `SELECT c.name as course_name, g.grade, g.score
          FROM grades g
-         LEFT JOIN courses c ON g.course_id = c.id
+         LEFT JOIN courses c ON g.course_id = c.id AND g.school_id = c.school_id
          WHERE g.student_id = ? AND g.school_id = ?
+           AND ${VISIBLE_GRADE_SQL}
+           AND (g.semester = ? OR g.semester IS NULL)
          ORDER BY c.name`,
-      [card.student_id, req.user.school_id],
+      [card.student_id, schoolId, card.term],
     );
 
     // School branding from settings
     const schoolName =
-      (await getSetting(req.user.school_id, "general_school_name")) || "School";
-    const logoUrl = await getSetting(req.user.school_id, "appearance_logo_url");
+      (await getSetting(schoolId, "general_school_name")) || "School";
+    const logoUrl = await getSetting(schoolId, "appearance_logo_url");
     const primaryColor =
-      (await getSetting(req.user.school_id, "appearance_primary_color")) ||
+      (await getSetting(schoolId, "appearance_primary_color")) ||
       "#4F46E5";
 
     // ── Build PDF via Puppeteer ──
@@ -375,26 +432,40 @@ router.post(
   restrictTo("admin", "teacher"),
   validate(reportCardGenerateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireGradeSchoolId(req.user);
     const { term, academic_year, student_ids } = req.body;
     const allStudentIds: string[] =
       student_ids ||
       (
         await qAll<{ id: string }>(
           "SELECT id FROM students WHERE school_id = ? AND status = 'active'",
-          [req.user.school_id],
+          [schoolId],
         )
       ).map((s) => s.id);
     const generated: string[] = [];
     for (const sid of allStudentIds) {
       const existing = await qGet(
         "SELECT id FROM report_cards WHERE student_id = ? AND term = ? AND academic_year = ? AND school_id = ?",
-        [sid, term, academic_year, req.user.school_id],
+        [sid, term, academic_year, schoolId],
       );
       if (!existing) {
         const id = uuidv4();
+        const summary = await getGeneratedGradeSummary(sid, term, schoolId);
         await qRun(
-          "INSERT INTO report_cards (id, student_id, term, academic_year, school_id) VALUES (?,?,?,?,?)",
-          [id, sid, term, academic_year, req.user.school_id],
+          `INSERT INTO report_cards (
+             id, student_id, term, academic_year, gpa, total_marks,
+             percentage, school_id
+           ) VALUES (?,?,?,?,?,?,?,?)`,
+          [
+            id,
+            sid,
+            term,
+            academic_year,
+            summary.gpa,
+            summary.total_marks,
+            summary.percentage,
+            schoolId,
+          ],
         );
         generated.push(id);
       }

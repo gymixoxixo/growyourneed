@@ -305,15 +305,35 @@ db.exec(`
     id TEXT PRIMARY KEY,
     student_id TEXT NOT NULL,
     course_id TEXT NOT NULL,
+    grade_category_id TEXT,
     grade TEXT NOT NULL,
     score REAL,
+    weight REAL DEFAULT 1,
     semester TEXT,
     comments TEXT,
+    publish_status TEXT CHECK(publish_status IN ('draft','published','finalized')),
+    published_at DATETIME,
+    finalized_at DATETIME,
     school_id TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (student_id) REFERENCES students(id),
-    FOREIGN KEY (course_id) REFERENCES courses(id)
+    FOREIGN KEY (course_id) REFERENCES courses(id),
+    FOREIGN KEY (grade_category_id) REFERENCES grade_categories(id)
+  );
+
+  CREATE TABLE IF NOT EXISTS grade_categories (
+    id TEXT PRIMARY KEY,
+    school_id TEXT NOT NULL,
+    course_id TEXT,
+    name TEXT NOT NULL,
+    weight REAL NOT NULL DEFAULT 100,
+    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','inactive')),
+    is_default INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (course_id) REFERENCES courses(id),
+    UNIQUE (school_id, course_id, name)
   );
 
   CREATE TABLE IF NOT EXISTS attendance (
@@ -930,6 +950,17 @@ addColumn("uploaded_files", "individual_account_id", "TEXT");
 addColumn("audit_logs", "individual_account_id", "TEXT");
 addColumn("invoices", "deleted_at", "DATETIME");
 addColumn("payroll", "deleted_at", "DATETIME");
+addColumn("grades", "grade_category_id", "TEXT");
+addColumn("grades", "weight", "REAL DEFAULT 1");
+addColumn("grades", "publish_status", "TEXT");
+addColumn("grades", "published_at", "DATETIME");
+addColumn("grades", "finalized_at", "DATETIME");
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_grades_publish_status ON grades(school_id, publish_status);
+  CREATE INDEX IF NOT EXISTS idx_grades_category ON grades(grade_category_id, school_id);
+  CREATE INDEX IF NOT EXISTS idx_grade_categories_school ON grade_categories(school_id);
+  CREATE INDEX IF NOT EXISTS idx_grade_categories_course ON grade_categories(course_id, school_id);
+`);
 addColumn("transportation", "driver_phone", "TEXT");
 addColumn("transportation", "stops", "TEXT");
 addColumn("transportation", "current_latitude", "REAL");

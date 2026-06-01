@@ -6,10 +6,16 @@ export interface StudentGrade {
   student_id: string;
   course_id: string;
   course_name: string | null;
+  grade_category_id?: string | null;
+  category_name?: string | null;
   grade: string;
   score: number | null;
+  weight?: number | null;
   semester: string | null;
   comments: string | null;
+  publish_status?: "published" | "finalized";
+  published_at?: string | null;
+  finalized_at?: string | null;
   school_id: string;
   created_at: string;
   updated_at: string;
