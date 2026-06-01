@@ -1,6 +1,13 @@
 import { Response, Router } from "express";
 import db from "../../db";
 import { AuthRequest, protect } from "../../middleware/auth";
+import {
+  AttendanceQueryFilters,
+  buildAttendanceQueryFilter,
+  calculateAttendanceSummary,
+  requireAttendanceSchoolId,
+  toLegacyAttendanceSummary,
+} from "../../services/attendance-access";
 import { listGuardianChildIds } from "../../services/guardian-access";
 import { catchAsync } from "../../utils/error-handler";
 
@@ -22,10 +29,22 @@ const COLS = `at.id, at.student_id, s.name AS student_name,
 const router = Router();
 router.use(protect);
 
+function getAttendanceFilters(req: AuthRequest): AttendanceQueryFilters {
+  return {
+    date: typeof req.query.date === "string" ? req.query.date : undefined,
+    date_from:
+      typeof req.query.date_from === "string" ? req.query.date_from : undefined,
+    date_to:
+      typeof req.query.date_to === "string" ? req.query.date_to : undefined,
+    status: typeof req.query.status === "string" ? req.query.status : undefined,
+  };
+}
+
 // GET /api/parent/attendance — attendance for all children
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireAttendanceSchoolId(req.user);
     const ids = listGuardianChildIds(req.user, "attendance");
 
     if (ids.length === 0) {
@@ -38,27 +57,28 @@ router.get(
     }
 
     const placeholders = ids.map(() => "?").join(", ");
+    const filters = buildAttendanceQueryFilter(getAttendanceFilters(req), "at");
 
     const attendance = db
       .prepare(
         `SELECT ${COLS}
          FROM attendance at
-         LEFT JOIN students s ON at.student_id = s.id
-         WHERE at.student_id IN (${placeholders}) AND at.school_id = ?
+         LEFT JOIN students s
+           ON at.student_id = s.id
+          AND at.school_id = s.school_id
+         WHERE at.student_id IN (${placeholders}) AND at.school_id = ?${filters.sql}
          ORDER BY at.date DESC`,
       )
-      .all(...ids, req.user.school_id) as AttendanceRow[];
+      .all(...ids, schoolId, ...filters.params) as AttendanceRow[];
 
-    const total = attendance.length;
-    const present = attendance.filter((a) => a.status === "present").length;
-    const absent = attendance.filter((a) => a.status === "absent").length;
-    const late = attendance.filter((a) => a.status === "late").length;
-    const rate = total > 0 ? Math.round((present / total) * 100) : 100;
+    const summary = toLegacyAttendanceSummary(
+      calculateAttendanceSummary(attendance),
+    );
 
     res.json({
       status: "success",
       data: attendance,
-      summary: { total, present, absent, late, rate },
+      summary,
     });
   }),
 );

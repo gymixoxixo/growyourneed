@@ -1,6 +1,13 @@
 import { Response, Router } from "express";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import {
+  AttendanceQueryFilters,
+  buildAttendanceQueryFilter,
+  buildStudentSelfAttendanceFilter,
+  calculateAttendanceSummary,
+  toLegacyAttendanceSummary,
+} from "../../services/attendance-access";
 import { catchAsync } from "../../utils/error-handler";
 
 interface AttendanceRow {
@@ -18,40 +25,42 @@ const COLS = `at.id, at.student_id,
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("student"));
+
+function getAttendanceFilters(req: AuthRequest): AttendanceQueryFilters {
+  return {
+    date: typeof req.query.date === "string" ? req.query.date : undefined,
+    date_from:
+      typeof req.query.date_from === "string" ? req.query.date_from : undefined,
+    date_to:
+      typeof req.query.date_to === "string" ? req.query.date_to : undefined,
+    status: typeof req.query.status === "string" ? req.query.status : undefined,
+  };
+}
 
 // GET /api/student/attendance — own attendance records
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const student = db
-      .prepare("SELECT id FROM students WHERE email = ? AND school_id = ?")
-      .get(req.user.email, req.user.school_id) as { id: string } | undefined;
-
-    if (!student) {
-      res.json({ status: "success", data: [] });
-      return;
-    }
-
+    const access = buildStudentSelfAttendanceFilter(req.user, "at");
+    const filters = buildAttendanceQueryFilter(getAttendanceFilters(req), "at");
     const attendance = db
       .prepare(
         `SELECT ${COLS}
          FROM attendance at
-         WHERE at.student_id = ? AND at.school_id = ?
+         WHERE ${access.sql}${filters.sql}
          ORDER BY at.date DESC`,
       )
-      .all(student.id, req.user.school_id) as AttendanceRow[];
+      .all(...access.params, ...filters.params) as AttendanceRow[];
 
-    // Compute summary
-    const total = attendance.length;
-    const present = attendance.filter((a) => a.status === "present").length;
-    const absent = attendance.filter((a) => a.status === "absent").length;
-    const late = attendance.filter((a) => a.status === "late").length;
-    const rate = total > 0 ? Math.round((present / total) * 100) : 100;
+    const summary = toLegacyAttendanceSummary(
+      calculateAttendanceSummary(attendance),
+    );
 
     res.json({
       status: "success",
       data: attendance,
-      summary: { total, present, absent, late, rate },
+      summary,
     });
   }),
 );

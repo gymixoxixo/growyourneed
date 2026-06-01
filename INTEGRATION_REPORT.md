@@ -4,9 +4,10 @@ Generated: 2026-06-01
 
 ## Status
 
-Controlled integration package 1 has been implemented:
+Controlled integration packages 1 and 2 have been implemented:
 
 - Parent and guardian authorization.
+- Attendance authorization and reporting.
 
 ## What Changed
 
@@ -14,15 +15,27 @@ The parent portal now supports explicit guardian-to-student relationships with p
 
 The implementation adds a first-class `guardian_student_relationships` table, SQLite bootstrap support, a Knex migration, a shared guardian access helper, route-level authorization updates, and focused API tests.
 
+Attendance access is now role-scoped:
+
+- School admins retain school-wide attendance access.
+- Teachers can read, create, update, delete, and report attendance only for students actively enrolled in their courses.
+- Students can read only their own attendance through the student route.
+- Parents can read only authorized child attendance through the guardian access model.
+
+Attendance reports now calculate date-range summaries, status counts, and per-student summaries from existing `attendance` rows without adding sheet/session tables.
+
 ## Approved Integrations
 
 - Parent and guardian authorization: approved by user command `proceed next`.
+- Attendance authorization and reporting: approved by user command `proceed next`.
 
 ## Application Files Changed
 
 - `backend/db.ts`
 - `backend/migrations/011_guardian_relationships.ts`
+- `backend/services/attendance-access.ts`
 - `backend/services/guardian-access.ts`
+- `backend/routes/attendance.ts`
 - `backend/routes/parent/absences.ts`
 - `backend/routes/parent/achievements.ts`
 - `backend/routes/parent/assignments.ts`
@@ -36,6 +49,9 @@ The implementation adds a first-class `guardian_student_relationships` table, SQ
 - `backend/routes/parent/health.ts`
 - `backend/routes/parent/schedule.ts`
 - `backend/routes/parent/transport.ts`
+- `backend/routes/student/attendance.ts`
+- `backend/routes/teacher/attendance.ts`
+- `tests/attendance-authorization-reporting.test.ts`
 - `tests/parent-guardian-access.test.ts`
 
 ## Migrations Created
@@ -56,16 +72,17 @@ External files remain isolated under `external_research/`.
 
 Suggested approval packages from `INTEGRATION_PLAN.md`:
 
-1. Attendance authorization and reporting.
-2. Grade publishing and weighting.
-3. Timetable conflict and resource management.
-4. Exam session, attendees, and result publishing.
+1. Grade publishing and weighting.
+2. Timetable conflict and resource management.
+3. Exam session, attendees, and result publishing.
 
 ## Verification
 
 Passed:
 
 - `pnpm test tests/parent-guardian-access.test.ts`
+- `pnpm test tests/attendance-authorization-reporting.test.ts`
+- `pnpm test tests/attendance.test.ts`
 - `pnpm run lint`
 - `pnpm test tests/parent-dashboard-api.test.ts`
 - `pnpm exec knex migrate:up 011_guardian_relationships.ts --knexfile backend/knexfile.ts` against an app-bootstrapped temp SQLite database
