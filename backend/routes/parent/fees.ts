@@ -1,6 +1,7 @@
 import { Response, Router } from "express";
 import db from "../../db";
 import { AuthRequest, protect } from "../../middleware/auth";
+import { listGuardianChildIds } from "../../services/guardian-access";
 import { catchAsync } from "../../utils/error-handler";
 
 interface InvoiceRow {
@@ -42,10 +43,6 @@ interface PaymentRow {
   is_autopay: number;
   school_id: string;
   created_at: string;
-}
-
-interface ParentChildIdRow {
-  id: string;
 }
 
 const PAYMENT_TOTAL_SQL = `COALESCE((
@@ -135,19 +132,11 @@ const PAYMENT_COLS = `p.id, p.invoice_id, i.invoice_number, p.student_id,
 const router = Router();
 router.use(protect);
 
-function getParentChildIds(email: string, schoolId: string): string[] {
-  return (
-    db
-      .prepare("SELECT id FROM students WHERE parent_email = ? AND school_id = ?")
-      .all(email, schoolId) as ParentChildIdRow[]
-  ).map((child) => child.id);
-}
-
 // GET /api/parent/fees - invoices for all children of this parent.
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const ids = getParentChildIds(req.user.email, req.user.school_id);
+    const ids = listGuardianChildIds(req.user, "fees");
 
     if (ids.length === 0) {
       res.json({ status: "success", data: [] });
@@ -174,7 +163,7 @@ router.get(
 router.get(
   "/payments",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const ids = getParentChildIds(req.user.email, req.user.school_id);
+    const ids = listGuardianChildIds(req.user, "fees");
 
     if (ids.length === 0) {
       res.json({ status: "success", data: [] });

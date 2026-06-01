@@ -4,33 +4,43 @@ Generated: 2026-06-01
 
 ## Status
 
-No controlled integrations have been approved or performed.
+Controlled integration package 1 has been implemented:
 
-This report exists to close the Phase 9 audit boundary without modifying application code.
+- Parent and guardian authorization.
 
 ## What Changed
 
-Documentation and research artifacts were created or updated:
+The parent portal now supports explicit guardian-to-student relationships with per-feature permissions while preserving legacy `students.parent_email` fallback when no explicit relationship exists for that guardian/student pair.
 
-- `ROADMAP.md`
-- `OPEN_SOURCE_RESEARCH.md`
-- `INTEGRATION_PLAN.md`
-- `ROLE_COMPLETION_AUDIT.md`
-- `external_research/`
-
-Application code was not modified.
+The implementation adds a first-class `guardian_student_relationships` table, SQLite bootstrap support, a Knex migration, a shared guardian access helper, route-level authorization updates, and focused API tests.
 
 ## Approved Integrations
 
-None.
+- Parent and guardian authorization: approved by user command `proceed next`.
 
 ## Application Files Changed
 
-None.
+- `backend/db.ts`
+- `backend/migrations/011_guardian_relationships.ts`
+- `backend/services/guardian-access.ts`
+- `backend/routes/parent/absences.ts`
+- `backend/routes/parent/achievements.ts`
+- `backend/routes/parent/assignments.ts`
+- `backend/routes/parent/attendance.ts`
+- `backend/routes/parent/behavior.ts`
+- `backend/routes/parent/children.ts`
+- `backend/routes/parent/exams.ts`
+- `backend/routes/parent/fees.ts`
+- `backend/routes/parent/forms.ts`
+- `backend/routes/parent/grades.ts`
+- `backend/routes/parent/health.ts`
+- `backend/routes/parent/schedule.ts`
+- `backend/routes/parent/transport.ts`
+- `tests/parent-guardian-access.test.ts`
 
 ## Migrations Created
 
-None.
+- `backend/migrations/011_guardian_relationships.ts`
 
 ## Files Overwritten
 
@@ -46,18 +56,21 @@ External files remain isolated under `external_research/`.
 
 Suggested approval packages from `INTEGRATION_PLAN.md`:
 
-1. Parent and guardian authorization.
-2. Attendance authorization and reporting.
-3. Grade publishing and weighting.
-4. Timetable conflict and resource management.
-5. Exam session, attendees, and result publishing.
+1. Attendance authorization and reporting.
+2. Grade publishing and weighting.
+3. Timetable conflict and resource management.
+4. Exam session, attendees, and result publishing.
 
 ## Verification
 
-Current verification should confirm:
+Passed:
 
-- `git diff --name-only` does not list application source files.
-- `external_research/` contains only downloaded reference files.
-- `INTEGRATION_PLAN.md` lists every extracted file with purpose, compatibility, dependencies, risks, and database-change notes.
+- `pnpm test tests/parent-guardian-access.test.ts`
+- `pnpm run lint`
+- `pnpm test tests/parent-dashboard-api.test.ts`
+- `pnpm exec knex migrate:up 011_guardian_relationships.ts --knexfile backend/knexfile.ts` against an app-bootstrapped temp SQLite database
 
-Full application tests were not required because no application code was changed in this phase.
+Notes:
+
+- `pnpm run db:migrate` on a completely empty temp SQLite database still fails before this new migration at existing migration `002_extended_schema.ts` because it alters `training_jobs` before that table exists.
+- The new migration was therefore verified directly against a temp database initialized by the app's current schema bootstrap.

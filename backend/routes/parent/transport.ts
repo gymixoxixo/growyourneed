@@ -1,6 +1,7 @@
 import { Response, Router } from "express";
 import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { listGuardianChildren } from "../../services/guardian-access";
 import { listTransportAssignmentsForStudents } from "../../services/school-transport";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
@@ -50,6 +51,11 @@ interface StudentTransportRow {
   status: string | null;
 }
 
+interface TransportChildRow {
+  id: string;
+  name: string;
+}
+
 // GET /api/parent/transport - transport assignments for this parent's children.
 router.get(
   "/",
@@ -58,15 +64,11 @@ router.get(
       throw new AppError("School-scoped access required", 403);
     }
 
-    // Get all children linked to this parent
-    const children = db
-      .prepare(
-        `SELECT id, name FROM students WHERE parent_email = ? AND school_id = ?`,
-      )
-      .all(req.user.email, req.user.school_id) as {
-      id: string;
-      name: string;
-    }[];
+    const children = listGuardianChildren<TransportChildRow>(
+      req.user,
+      "s.id, s.name",
+      "transport",
+    );
 
     if (children.length === 0) {
       return res.json({ status: "success", data: [] });

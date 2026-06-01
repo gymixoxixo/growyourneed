@@ -4,6 +4,7 @@ import { z } from "zod";
 import db from "../../db";
 import { AuthRequest, protect } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
+import { parentCanAccessStudent } from "../../services/guardian-access";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 const router = Router();
@@ -39,13 +40,14 @@ interface PermissionResponseRow {
   created_at: string;
 }
 
-const respondSchema = z.object({
+const respondBodySchema = z.object({
   form_id: z.string().min(1),
   student_id: z.string().min(1),
   response: z.enum(["approved", "declined"]),
   signature_name: z.string().min(2).max(100),
   notes: z.string().max(500).optional(),
 });
+const respondSchema = z.object({ body: respondBodySchema });
 
 // GET /api/parent/forms — all active forms with my response status
 router.get(
@@ -93,7 +95,7 @@ router.post(
   validate(respondSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const { form_id, student_id, response, signature_name, notes } =
-      req.body as z.infer<typeof respondSchema>;
+      req.body as z.infer<typeof respondBodySchema>;
 
     const form = db
       .prepare(
@@ -102,6 +104,10 @@ router.post(
       .get(form_id, req.user.school_id);
     if (!form)
       return next(new AppError("Form not found or already closed", 404));
+
+    if (!parentCanAccessStudent(req.user, student_id, "forms")) {
+      return next(new AppError("Student not found or not your child", 403));
+    }
 
     // Prevent duplicate response for same form + student
     const existing = db

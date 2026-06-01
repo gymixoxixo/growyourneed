@@ -81,6 +81,44 @@ db.exec(`
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
+  CREATE TABLE IF NOT EXISTS guardian_student_relationships (
+    id TEXT PRIMARY KEY,
+    school_id TEXT NOT NULL,
+    student_id TEXT NOT NULL,
+    guardian_user_id TEXT,
+    guardian_email TEXT NOT NULL,
+    guardian_name TEXT,
+    relationship TEXT DEFAULT 'guardian',
+    custody_type TEXT DEFAULT 'unspecified' CHECK(custody_type IN ('unspecified','joint','sole','restricted','emergency')),
+    can_view_profile INTEGER DEFAULT 1,
+    can_view_attendance INTEGER DEFAULT 1,
+    can_view_grades INTEGER DEFAULT 1,
+    can_view_schedule INTEGER DEFAULT 1,
+    can_message INTEGER DEFAULT 1,
+    can_view_assignments INTEGER DEFAULT 1,
+    can_view_exams INTEGER DEFAULT 1,
+    can_view_billing INTEGER DEFAULT 1,
+    can_sign_forms INTEGER DEFAULT 1,
+    can_view_medical INTEGER DEFAULT 1,
+    can_view_transport INTEGER DEFAULT 1,
+    can_submit_absences INTEGER DEFAULT 1,
+    can_view_behavior INTEGER DEFAULT 1,
+    can_view_achievements INTEGER DEFAULT 1,
+    can_pickup INTEGER DEFAULT 0,
+    pickup_authorized INTEGER DEFAULT 0,
+    emergency_contact INTEGER DEFAULT 0,
+    is_primary INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'active' CHECK(status IN ('active','inactive','revoked')),
+    starts_at DATETIME,
+    ends_at DATETIME,
+    notes TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id) REFERENCES students(id),
+    FOREIGN KEY (guardian_user_id) REFERENCES users(id),
+    UNIQUE (school_id, student_id, guardian_email)
+  );
+
   CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -757,6 +795,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_backups_school ON backups(school_id);
   CREATE INDEX IF NOT EXISTS idx_users_school ON users(school_id);
   CREATE INDEX IF NOT EXISTS idx_students_school ON students(school_id);
+  CREATE INDEX IF NOT EXISTS idx_guardian_relationships_school ON guardian_student_relationships(school_id);
+  CREATE INDEX IF NOT EXISTS idx_guardian_relationships_student ON guardian_student_relationships(student_id, school_id);
+  CREATE INDEX IF NOT EXISTS idx_guardian_relationships_user ON guardian_student_relationships(guardian_user_id, school_id);
+  CREATE INDEX IF NOT EXISTS idx_guardian_relationships_email ON guardian_student_relationships(guardian_email, school_id);
   CREATE INDEX IF NOT EXISTS idx_courses_school ON courses(school_id);
   CREATE INDEX IF NOT EXISTS idx_classes_school ON classes(school_id);
   CREATE INDEX IF NOT EXISTS idx_attendance_school ON attendance(school_id);
@@ -896,6 +938,79 @@ addColumn("transportation", "location_accuracy_meters", "REAL");
 addColumn("transportation", "location_source", "TEXT");
 addColumn("transportation", "location_updated_at", "DATETIME");
 addColumn("medical_records", "last_clinic_visit", "TEXT");
+
+try {
+  db.prepare(
+    `INSERT OR IGNORE INTO guardian_student_relationships (
+       id,
+       school_id,
+       student_id,
+       guardian_user_id,
+       guardian_email,
+       guardian_name,
+       relationship,
+       custody_type,
+       can_view_profile,
+       can_view_attendance,
+       can_view_grades,
+       can_view_schedule,
+       can_message,
+       can_view_assignments,
+       can_view_exams,
+       can_view_billing,
+       can_sign_forms,
+       can_view_medical,
+       can_view_transport,
+       can_submit_absences,
+       can_view_behavior,
+       can_view_achievements,
+       can_pickup,
+       pickup_authorized,
+       emergency_contact,
+       is_primary,
+       status
+     )
+     SELECT
+       'legacy-' || s.id || '-' || u.id,
+       s.school_id,
+       s.id,
+       u.id,
+       lower(trim(s.parent_email)),
+       COALESCE(s.parent_name, u.name),
+       'parent',
+       'unspecified',
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       1,
+       0,
+       0,
+       0,
+       1,
+       'active'
+     FROM students s
+     INNER JOIN users u
+       ON lower(u.email) = lower(trim(s.parent_email))
+      AND u.school_id = s.school_id
+      AND u.role = 'parent'
+     WHERE s.parent_email IS NOT NULL
+       AND trim(s.parent_email) != ''`,
+  ).run();
+} catch (error) {
+  logger.warn("Guardian relationship legacy backfill skipped:", {
+    error: (error as Error).message,
+  });
+}
 
 // ── Parent portal feature tables ────────────────────
 db.exec(`

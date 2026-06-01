@@ -1,6 +1,7 @@
 import { Response, Router } from "express";
 import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { listGuardianChildIds } from "../../services/guardian-access";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 export interface ParentHealthRow {
@@ -34,6 +35,14 @@ router.get(
       throw new AppError("School-scoped access required", 403);
     }
 
+    const ids = listGuardianChildIds(req.user, "health");
+
+    if (ids.length === 0) {
+      res.json({ status: "success", data: [] });
+      return;
+    }
+
+    const placeholders = ids.map(() => "?").join(", ");
     const rows = db
       .prepare(
         `SELECT m.id, m.student_id, s.name AS student_name, m.allergies,
@@ -45,11 +54,11 @@ router.get(
          INNER JOIN students s
            ON s.id = m.student_id
           AND s.school_id = m.school_id
-         WHERE s.parent_email = ?
+         WHERE m.student_id IN (${placeholders})
            AND m.school_id = ?
          ORDER BY s.name ASC, m.updated_at DESC`,
       )
-      .all(req.user.email, req.user.school_id) as ParentHealthRow[];
+      .all(...ids, req.user.school_id) as ParentHealthRow[];
 
     res.json({ status: "success", data: rows });
   }),

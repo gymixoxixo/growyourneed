@@ -1,6 +1,6 @@
 import { Response, Router } from "express";
-import db from "../../db";
 import { AuthRequest, protect } from "../../middleware/auth";
+import { listGuardianChildren } from "../../services/guardian-access";
 import { catchAsync } from "../../utils/error-handler";
 
 export interface ChildRow {
@@ -66,18 +66,11 @@ const COLS =
 const router = Router();
 router.use(protect);
 
-// GET /api/parent/children - all students where parent_email matches logged-in user's email
+// GET /api/parent/children - all students this parent or guardian can view.
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const children = db
-      .prepare(
-        `SELECT ${COLS}
-         FROM students s
-         WHERE s.parent_email = ? AND s.school_id = ?
-         ORDER BY s.name ASC`,
-      )
-      .all(req.user.email, req.user.school_id) as ChildRow[];
+    const children = listGuardianChildren<ChildRow>(req.user, COLS, "profile");
 
     res.json({ status: "success", data: children });
   }),

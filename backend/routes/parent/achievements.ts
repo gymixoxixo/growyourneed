@@ -1,6 +1,7 @@
 import { Response, Router } from "express";
 import db from "../../db";
 import { AuthRequest, protect } from "../../middleware/auth";
+import { listGuardianChildIds } from "../../services/guardian-access";
 import { catchAsync } from "../../utils/error-handler";
 
 export interface ParentCertificateRow {
@@ -34,6 +35,14 @@ router.use(protect);
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const ids = listGuardianChildIds(req.user, "achievements");
+
+    if (ids.length === 0) {
+      res.json({ status: "success", data: { certificates: [], badges: [] } });
+      return;
+    }
+
+    const placeholders = ids.map(() => "?").join(", ");
     const certificates = db
       .prepare(
         `SELECT c.id, c.student_id, s.name AS student_name, c.title, c.type,
@@ -42,11 +51,11 @@ router.get(
          INNER JOIN students s
            ON s.id = c.student_id
           AND s.school_id = c.school_id
-         WHERE s.parent_email = ?
+         WHERE c.student_id IN (${placeholders})
            AND c.school_id = ?
          ORDER BY c.issue_date DESC, c.created_at DESC`,
       )
-      .all(req.user.email, req.user.school_id) as ParentCertificateRow[];
+      .all(...ids, req.user.school_id) as ParentCertificateRow[];
 
     const badges = db
       .prepare(
@@ -59,11 +68,11 @@ router.get(
          INNER JOIN students s
            ON s.id = ba.student_id
           AND s.school_id = ba.school_id
-         WHERE s.parent_email = ?
+         WHERE ba.student_id IN (${placeholders})
            AND ba.school_id = ?
          ORDER BY ba.created_at DESC`,
       )
-      .all(req.user.email, req.user.school_id) as ParentBadgeAwardRow[];
+      .all(...ids, req.user.school_id) as ParentBadgeAwardRow[];
 
     res.json({ status: "success", data: { certificates, badges } });
   }),

@@ -4,6 +4,7 @@ import { z } from "zod";
 import db from "../../db";
 import { AuthRequest, protect } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
+import { parentCanAccessStudent } from "../../services/guardian-access";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 const router = Router();
@@ -24,7 +25,7 @@ interface AbsenceReportRow {
   updated_at: string;
 }
 
-const createAbsenceSchema = z.object({
+const createAbsenceBodySchema = z.object({
   student_id: z.string().min(1),
   absence_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   reason: z.enum([
@@ -37,6 +38,7 @@ const createAbsenceSchema = z.object({
   ]),
   notes: z.string().optional(),
 });
+const createAbsenceSchema = z.object({ body: createAbsenceBodySchema });
 
 // GET /api/parent/absences
 router.get(
@@ -61,17 +63,12 @@ router.post(
   validate(createAbsenceSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const { student_id, absence_date, reason, notes } = req.body as z.infer<
-      typeof createAbsenceSchema
+      typeof createAbsenceBodySchema
     >;
 
-    // Verify the student belongs to this parent
-    const child = db
-      .prepare(
-        `SELECT id FROM students WHERE id = ? AND parent_email = ? AND school_id = ?`,
-      )
-      .get(student_id, req.user.email, req.user.school_id);
-    if (!child)
+    if (!parentCanAccessStudent(req.user, student_id, "absences")) {
       return next(new AppError("Student not found or not your child", 403));
+    }
 
     // Prevent duplicate for same date
     const existing = db

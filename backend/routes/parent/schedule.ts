@@ -1,6 +1,7 @@
 import { Response, Router } from "express";
 import db from "../../db";
 import { AuthRequest, protect } from "../../middleware/auth";
+import { listGuardianChildIds } from "../../services/guardian-access";
 import { catchAsync } from "../../utils/error-handler";
 
 export interface ParentScheduleRow {
@@ -27,6 +28,14 @@ router.use(protect);
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const ids = listGuardianChildIds(req.user, "schedule");
+
+    if (ids.length === 0) {
+      res.json({ status: "success", data: [] });
+      return;
+    }
+
+    const placeholders = ids.map(() => "?").join(", ");
     const rows = db
       .prepare(
         `SELECT tt.id, e.student_id, s.name AS student_name,
@@ -47,11 +56,11 @@ router.get(
          LEFT JOIN users u
            ON u.id = tt.teacher_id
           AND u.school_id = tt.school_id
-         WHERE s.parent_email = ?
+         WHERE e.student_id IN (${placeholders})
            AND tt.school_id = ?
          ORDER BY s.name ASC, tt.day_of_week ASC, tt.period ASC`,
       )
-      .all(req.user.email, req.user.school_id) as ParentScheduleRow[];
+      .all(...ids, req.user.school_id) as ParentScheduleRow[];
 
     res.json({ status: "success", data: rows });
   }),

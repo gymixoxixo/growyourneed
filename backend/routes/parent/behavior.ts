@@ -1,6 +1,7 @@
 import { Response, Router } from "express";
 import db from "../../db";
 import { AuthRequest, protect } from "../../middleware/auth";
+import { listGuardianChildIds } from "../../services/guardian-access";
 import { catchAsync } from "../../utils/error-handler";
 
 interface ParentBehaviorRow {
@@ -56,18 +57,13 @@ function isRecentRecord(date: string) {
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const children = db
-      .prepare(
-        "SELECT id FROM students WHERE parent_email = ? AND school_id = ?",
-      )
-      .all(req.user.email, req.user.school_id) as { id: string }[];
+    const ids = listGuardianChildIds(req.user, "behavior");
 
-    if (children.length === 0) {
+    if (ids.length === 0) {
       res.json({ status: "success", data: [], summary: EMPTY_SUMMARY });
       return;
     }
 
-    const ids = children.map((child) => child.id);
     const placeholders = ids.map(() => "?").join(", ");
 
     const records = db
