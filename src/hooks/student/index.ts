@@ -4,6 +4,8 @@ export * from "./useStudentAttendance";
 export * from "./useStudentCourses";
 export * from "./useStudentExams";
 export * from "./useStudentGrades";
+export * from "./useStudentHealth";
 export * from "./useStudentMessages";
 export * from "./useStudentProfile";
 export * from "./useStudentSchedule";
+export * from "./useStudentTransport";

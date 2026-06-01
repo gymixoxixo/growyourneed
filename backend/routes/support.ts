@@ -2,9 +2,18 @@ import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../db";
 import { AuthRequest, protect } from "../middleware/auth";
+import { validate } from "../middleware/validate";
 import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { getOwnershipScope, isIndividualRole } from "../utils/ownership";
+import {
+  supportTicketCreateSchema,
+  supportTicketUpdateSchema,
+} from "../validations";
+import {
+  individualSupportCategories,
+  supportTicketStatuses,
+} from "../../shared/individual";
 
 interface SupportTicketRow {
   id: string;
@@ -29,6 +38,66 @@ interface TicketWithUser extends SupportTicketRow {
 const COLS =
   "id, user_id, subject, category, priority, message, status, school_id, individual_account_id, created_at, updated_at";
 
+const allSupportCategories = new Set<string>([
+  ...individualSupportCategories,
+  "grades",
+  "attendance",
+  "technical",
+  "assignments",
+  "fees",
+  "other",
+  "Technical Issue",
+  "Feature Request",
+  "Grade/Data Error",
+  "Access Problem",
+  "Training Request",
+  "Other",
+]);
+
+const normalizeSupportPriority = (priority?: string) => {
+  const normalized = priority?.trim().toLowerCase();
+  if (!normalized) return "normal";
+  if (normalized === "medium") return "normal";
+  if (normalized === "low") return "low";
+  if (normalized === "normal") return "normal";
+  if (normalized === "high") return "high";
+  if (normalized === "urgent") return "urgent";
+  return "normal";
+};
+
+const toStoredSupportPriority = (priority: string) => {
+  switch (priority) {
+    case "low":
+      return "Low";
+    case "high":
+      return "High";
+    case "urgent":
+      return "Urgent";
+    default:
+      return "Medium";
+  }
+};
+
+const fromStoredSupportPriority = (priority: string) =>
+  normalizeSupportPriority(priority);
+
+const validateSupportCategory = (
+  role: string,
+  category?: string,
+): string => {
+  const resolved = category?.trim() || "general";
+
+  if (isIndividualRole(role) && !individualSupportCategories.includes(resolved as never)) {
+    throw new AppError("Invalid category for individual support ticket", 400);
+  }
+
+  if (!allSupportCategories.has(resolved)) {
+    throw new AppError("Invalid support ticket category", 400);
+  }
+
+  return resolved;
+};
+
 const router = Router();
 router.use(protect);
 
@@ -41,6 +110,11 @@ const getSupportScope = (req: AuthRequest) => {
     isSchoolAdmin: req.user.role === "admin" && !isIndividual,
   };
 };
+
+const serializeSupportTicket = <T extends SupportTicketRow>(ticket: T) => ({
+  ...ticket,
+  priority: fromStoredSupportPriority(ticket.priority),
+});
 
 // GET /api/support/tickets — list own tickets (or all tickets for admin)
 router.get(
@@ -73,7 +147,7 @@ router.get(
 
     const data = db
       .prepare(
-        `SELECT t.${COLS.split(", ")
+        `SELECT ${COLS.split(", ")
           .map((c) => `t.${c}`)
           .join(
             ", ",
@@ -88,7 +162,7 @@ router.get(
 
     res.json({
       status: "success",
-      data,
+      data: data.map(serializeSupportTicket),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
   }),
@@ -111,13 +185,14 @@ router.get(
       | SupportTicketRow
       | undefined;
     if (!ticket) throw new AppError("Ticket not found", 404);
-    res.json({ status: "success", data: ticket });
+    res.json({ status: "success", data: serializeSupportTicket(ticket) });
   }),
 );
 
 // POST /api/support/tickets — create a ticket
 router.post(
   "/tickets",
+  validate(supportTicketCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const { ownership } = getSupportScope(req);
     const { subject, category, priority, message, description } = req.body as {
@@ -134,27 +209,8 @@ router.post(
     if (!subject?.trim()) throw new AppError("Subject is required", 400);
     if (!body?.trim()) throw new AppError("Message is required", 400);
 
-    const validCategories = [
-      "general",
-      "grades",
-      "attendance",
-      "technical",
-      "assignments",
-      "fees",
-      "other",
-      "Technical Issue",
-      "Feature Request",
-      "Grade/Data Error",
-      "Access Problem",
-      "Training Request",
-      "Other",
-    ];
-    const cat = category || "general";
-
-    const validPriorities = ["Low", "Medium", "High", "Urgent"];
-    const prio = validPriorities.includes(priority || "")
-      ? priority!
-      : "Medium";
+    const cat = validateSupportCategory(req.user.role, category);
+    const prio = normalizeSupportPriority(priority);
 
     const id = uuidv4();
     db.prepare(
@@ -175,9 +231,9 @@ router.post(
       req.user.id,
       subject.trim(),
       cat,
-      prio,
+      toStoredSupportPriority(prio),
       body.trim(),
-      ownership.scopeId,
+      ownership.schoolId,
       ownership.individualAccountId,
     );
 
@@ -185,13 +241,14 @@ router.post(
       .prepare(`SELECT ${COLS} FROM support_tickets WHERE id = ?`)
       .get(id) as SupportTicketRow;
 
-    res.status(201).json({ status: "success", data: ticket });
+    res.status(201).json({ status: "success", data: serializeSupportTicket(ticket) });
   }),
 );
 
 // PATCH /api/support/tickets/:id — update status (admin) or own ticket details
 router.patch(
   "/tickets/:id",
+  validate(supportTicketUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const { ownership, scopeColumn, isSchoolAdmin } = getSupportScope(req);
 
@@ -209,9 +266,8 @@ router.patch(
     if (!existing) throw new AppError("Ticket not found", 404);
 
     const { status: newStatus } = req.body as { status?: string };
-    const validStatuses = ["open", "in-progress", "resolved", "closed"];
 
-    if (newStatus && !validStatuses.includes(newStatus)) {
+    if (newStatus && !supportTicketStatuses.includes(newStatus as never)) {
       throw new AppError("Invalid status value", 400);
     }
 
@@ -225,7 +281,7 @@ router.patch(
       .prepare(`SELECT ${COLS} FROM support_tickets WHERE id = ?`)
       .get(req.params.id) as SupportTicketRow;
 
-    res.json({ status: "success", data: updated });
+    res.json({ status: "success", data: serializeSupportTicket(updated) });
   }),
 );
 

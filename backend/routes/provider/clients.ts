@@ -1,18 +1,23 @@
 import { Router, type Request, type Response } from "express";
 import { protect, restrictToProvider } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import {
   getProviderClientSummary,
   listProviderClients,
 } from "../../services/provider-console";
+import {
+  providerListClientsQuerySchema,
+  providerStatsQuerySchema,
+} from "../../validations/provider";
 
 const router = Router();
 
 router.use(protect as never);
 router.use(restrictToProvider as never);
 
-router.get("/", (req: Request, res: Response) => {
+router.get("/", validate(providerListClientsQuerySchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: listProviderClients({
       q: typeof req.query.q === "string" ? req.query.q : undefined,
       audience:
@@ -22,9 +27,9 @@ router.get("/", (req: Request, res: Response) => {
   });
 });
 
-router.get("/summary", (_req: Request, res: Response) => {
+router.get("/summary", validate(providerStatsQuerySchema), (_req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: getProviderClientSummary(),
   });
 });

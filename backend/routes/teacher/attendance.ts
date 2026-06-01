@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
+import { emitAttendanceUpdate } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import { attendanceSchema } from "../../validations";
 
@@ -166,6 +167,13 @@ router.post(
          WHERE a.id = ? AND a.school_id = ?`,
       )
       .get(id, req.user.school_id) as AttendanceRow;
+    emitAttendanceUpdate(req.user.school_id, {
+      id,
+      student_id,
+      date,
+      status,
+      action: "created",
+    });
     res.status(201).json({ status: "success", data: record });
   }),
 );
@@ -178,10 +186,7 @@ router.post(
     const { entries } = req.body as { entries: BulkAttendanceEntry[] };
 
     if (!Array.isArray(entries) || entries.length === 0) {
-      res
-        .status(400)
-        .json({ status: "error", message: "entries array is required" });
-      return;
+      throw new AppError("entries array is required", 400);
     }
 
     const insert = db.prepare(
@@ -205,6 +210,17 @@ router.post(
     });
 
     const ids = insertMany(entries);
+    entries.forEach((entry, index) => {
+      const id = ids[index];
+      if (!id) return;
+      emitAttendanceUpdate(req.user.school_id, {
+        id,
+        student_id: entry.student_id,
+        date: entry.date,
+        status: entry.status,
+        action: "created",
+      });
+    });
     res
       .status(201)
       .json({ status: "success", created: ids.length, data: { ids } });
@@ -241,6 +257,13 @@ router.put(
          WHERE a.id = ? AND a.school_id = ?`,
       )
       .get(req.params.id, req.user.school_id) as AttendanceRow;
+    emitAttendanceUpdate(req.user.school_id, {
+      id: updated.id,
+      student_id: updated.student_id,
+      date: updated.date,
+      status: updated.status,
+      action: "updated",
+    });
     res.json({ status: "success", data: updated });
   }),
 );
@@ -251,8 +274,10 @@ router.delete(
   restrictTo("teacher", "admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const existing = db
-      .prepare("SELECT id FROM attendance WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id) as { id: string } | undefined;
+      .prepare("SELECT id, student_id, date, status FROM attendance WHERE id = ? AND school_id = ?")
+      .get(req.params.id, req.user.school_id) as
+      | Pick<AttendanceRow, "id" | "student_id" | "date" | "status">
+      | undefined;
     if (!existing)
       return next(new AppError("Attendance record not found", 404));
 
@@ -260,6 +285,13 @@ router.delete(
       req.params.id,
       req.user.school_id,
     );
+    emitAttendanceUpdate(req.user.school_id, {
+      id: existing.id,
+      student_id: existing.student_id,
+      date: existing.date,
+      status: existing.status,
+      action: "deleted",
+    });
     res.status(204).send();
   }),
 );

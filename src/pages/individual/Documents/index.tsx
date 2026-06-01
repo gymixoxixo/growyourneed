@@ -7,7 +7,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Document } from "../../../types";
+import type { ApiError, Document } from "../../../types";
 import {
   useCreateIndividualDocument,
   useDeleteIndividualDocument,
@@ -25,6 +25,11 @@ import {
 } from "../ui";
 
 type DocumentsTab = "library" | "uploads";
+
+const getErrorMessage = (error: unknown, fallback: string) => {
+  const apiError = error as ApiError | undefined;
+  return apiError?.response?.data?.message || apiError?.message || fallback;
+};
 
 const getTab = (): DocumentsTab => {
   const slug = window.location.pathname.split("/").filter(Boolean)[2];
@@ -53,6 +58,10 @@ export default function IndividualDocumentsPage() {
     type: "note",
     content: "",
   });
+  const [quickNoteFeedback, setQuickNoteFeedback] = useState<string | null>(null);
+  const [quickNoteError, setQuickNoteError] = useState<string | null>(null);
+  const [uploadFeedback, setUploadFeedback] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const filteredDocuments = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -106,15 +115,46 @@ export default function IndividualDocumentsPage() {
               className="space-y-4"
               onSubmit={async (event) => {
                 event.preventDefault();
-                await createDocument.mutateAsync(quickNote);
-                setQuickNote({ title: "", type: "note", content: "" });
+                setQuickNoteFeedback(null);
+                setQuickNoteError(null);
+
+                try {
+                  await createDocument.mutateAsync(quickNote);
+                  setQuickNote({ title: "", type: "note", content: "" });
+                  setQuickNoteFeedback(
+                    "Note saved. It will appear in your library right away.",
+                  );
+                } catch (error) {
+                  setQuickNoteError(
+                    getErrorMessage(error, "We couldn't save your note. Try again."),
+                  );
+                }
               }}
             >
+              {quickNoteError ? (
+                <p
+                  role="alert"
+                  data-testid="individual-quick-note-feedback"
+                  className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700"
+                >
+                  {quickNoteError}
+                </p>
+              ) : null}
+              {quickNoteFeedback ? (
+                <p
+                  role="status"
+                  data-testid="individual-quick-note-feedback"
+                  className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700"
+                >
+                  {quickNoteFeedback}
+                </p>
+              ) : null}
               <label className="block">
                 <span className="mb-2 block text-xs font-black uppercase tracking-[0.16em] text-slate-500">
                   Title
                 </span>
                 <input
+                  data-testid="individual-quick-note-title"
                   required
                   value={quickNote.title}
                   onChange={(event) =>
@@ -150,6 +190,7 @@ export default function IndividualDocumentsPage() {
                   Content
                 </span>
                 <textarea
+                  data-testid="individual-quick-note-content"
                   required
                   value={quickNote.content}
                   onChange={(event) =>
@@ -165,6 +206,7 @@ export default function IndividualDocumentsPage() {
 
               <div className="flex justify-end">
                 <button
+                  data-testid="individual-quick-note-submit"
                   type="submit"
                   disabled={createDocument.isPending}
                   className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-black text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-50"
@@ -187,20 +229,37 @@ export default function IndividualDocumentsPage() {
             />
 
             <input
+              data-testid="individual-upload-input"
               ref={fileInputRef}
               type="file"
               className="hidden"
               accept=".pdf,.doc,.docx,.txt,.csv,.md"
-              onChange={(event) => {
+              onChange={async (event) => {
                 const file = event.target.files?.[0];
                 if (!file) return;
+
+                setUploadFeedback(null);
+                setUploadError(null);
 
                 const formData = new FormData();
                 formData.append("file", file);
                 formData.append("title", file.name.replace(/\.[^.]+$/, ""));
                 formData.append("type", "knowledge");
-                void ingestFile.mutateAsync(formData);
-                event.target.value = "";
+                try {
+                  const result = await ingestFile.mutateAsync(formData);
+                  setUploadFeedback(
+                    `Uploaded "${result.title}" to your knowledge base.`,
+                  );
+                } catch (error) {
+                  setUploadError(
+                    getErrorMessage(
+                      error,
+                      "We couldn't upload that file. Try another file or retry.",
+                    ),
+                  );
+                } finally {
+                  event.target.value = "";
+                }
               }}
             />
 
@@ -218,7 +277,26 @@ export default function IndividualDocumentsPage() {
               <p className="mt-2 text-sm text-slate-600">
                 Your file will be extracted, chunked, and indexed for AI answers.
               </p>
+              {uploadError ? (
+                <p
+                  role="alert"
+                  data-testid="individual-upload-feedback"
+                  className="mt-4 rounded-2xl border border-rose-200 bg-white px-4 py-3 text-sm font-medium text-rose-700"
+                >
+                  {uploadError}
+                </p>
+              ) : null}
+              {uploadFeedback ? (
+                <p
+                  role="status"
+                  data-testid="individual-upload-feedback"
+                  className="mt-4 rounded-2xl border border-emerald-200 bg-white px-4 py-3 text-sm font-medium text-emerald-700"
+                >
+                  {uploadFeedback}
+                </p>
+              ) : null}
               <button
+                data-testid="individual-upload-trigger"
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={ingestFile.isPending}
@@ -233,7 +311,7 @@ export default function IndividualDocumentsPage() {
               <h3 className="text-sm font-black uppercase tracking-[0.16em] text-slate-500">
                 Recent knowledge files
               </h3>
-              <div className="mt-3 space-y-3">
+              <div data-testid="individual-knowledge-list" className="mt-3 space-y-3">
                 {knowledgeDocs.slice(0, 5).map((document: Document) => (
                   <div
                     key={document.id}
@@ -301,7 +379,10 @@ export default function IndividualDocumentsPage() {
             description="Create a quick note or upload a file from the Uploads tab to start building your workspace library."
           />
         ) : (
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px,1fr]">
+          <div
+            data-testid="individual-library-list"
+            className="grid grid-cols-1 gap-5 lg:grid-cols-[320px,1fr]"
+          >
             <div className="space-y-3">
               {filteredDocuments.map((document) => (
                 <button

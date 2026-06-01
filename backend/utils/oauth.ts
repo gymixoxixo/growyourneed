@@ -1,3 +1,5 @@
+import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import passport from "passport";
 import { Strategy as GoogleStrategy, Profile } from "passport-google-oauth20";
 import config from "../config";
@@ -31,21 +33,34 @@ passport.deserializeUser((id: string, done) => {
  * Find an existing user by email or create a new personal individual workspace.
  * Used by both Google and Microsoft OAuth callbacks.
  */
-export function findOrCreateOAuthUser(
+export async function findOrCreateOAuthUser(
   email: string,
   displayName: string,
-): OAuthUserRow {
+): Promise<OAuthUserRow> {
   const existing = db
     .prepare(
       "SELECT id, email, name, role, school_id, individual_account_id FROM users WHERE email = ?",
     )
     .get(email) as OAuthUserRow | undefined;
-  if (existing) return existing;
+  if (existing) {
+    if (existing.role === "individual" && existing.school_id !== null) {
+      db.prepare("UPDATE users SET school_id = NULL WHERE id = ?").run(
+        existing.id,
+      );
+      return { ...existing, school_id: null };
+    }
+    return existing;
+  }
 
-  return provisionIndividualWorkspace({
+  const passwordHash = await bcrypt.hash(
+    crypto.randomBytes(32).toString("hex"),
+    12,
+  );
+
+  return await provisionIndividualWorkspace({
     email,
     name: displayName || email,
-    password: "oauth_no_password",
+    password: passwordHash,
     emailVerified: true,
     source: "oauth",
   });
@@ -71,11 +86,11 @@ if (config.googleClientId && config.googleClientSecret) {
           if (!email) {
             return done(new Error("No email address returned from Google"));
           }
-          const user = findOrCreateOAuthUser(
-            email,
-            profile.displayName || email,
-          );
-          done(null, user);
+          findOrCreateOAuthUser(email, profile.displayName || email)
+            .then((user) => done(null, user))
+            .catch((err) =>
+              done(err instanceof Error ? err : new Error(String(err))),
+            );
         } catch (err) {
           done(err instanceof Error ? err : new Error(String(err)));
         }

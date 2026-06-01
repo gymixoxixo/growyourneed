@@ -1,9 +1,13 @@
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
+import jwt from "jsonwebtoken";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import config from "../backend/config";
 import db from "../backend/db";
 import authRouter from "../backend/routes/auth";
+import securityRouter from "../backend/routes/security";
+import { getDemoLoginCredentials } from "./demo-auth-fixture";
 import { buildApp, cleanTable, cleanupSchoolWorkspace } from "./helpers";
 
 const SCHOOL = "test-auth-school";
@@ -12,10 +16,15 @@ let resetToken: string;
 
 const TEST_EMAIL = `auth-test-${Date.now()}@school.example`;
 const TEST_PASSWORD = "SecurePass123!";
+const DEFAULT_ADMIN_DEMO = getDemoLoginCredentials("admin");
+const DEFAULT_PROVIDER_DEMO = getDemoLoginCredentials("provider");
 
 describe("Auth API", () => {
   beforeAll(() => {
-    app = buildApp({ path: "/api/auth", router: authRouter });
+    app = buildApp(
+      { path: "/api/auth", router: authRouter },
+      { path: "/api/settings/security", router: securityRouter },
+    );
 
     // Seed a real user with a hashed password for login tests
     const hash = bcrypt.hashSync(TEST_PASSWORD, 10);
@@ -26,6 +35,12 @@ describe("Auth API", () => {
   });
 
   afterAll(() => {
+    db.prepare(
+      "DELETE FROM oauth_handoffs WHERE user_id = 'auth-test-user-id'",
+    ).run();
+    db.prepare(
+      "DELETE FROM session_registry WHERE user_id = 'auth-test-user-id'",
+    ).run();
     db.prepare(`DELETE FROM users WHERE email = ?`).run(TEST_EMAIL);
     cleanTable("users", SCHOOL);
   });
@@ -44,6 +59,30 @@ describe("Auth API", () => {
       expect(res.body.user.role).toBe("admin");
       // password must never appear in response
       expect(res.body.user.password).toBeUndefined();
+    });
+
+    it("keeps the seeded school admin demo bound to school_1", async () => {
+      const res = await request(app)
+        .post("/api/auth/login")
+        .send(DEFAULT_ADMIN_DEMO);
+
+      expect(res.status).toBe(200);
+      expect(res.body.user.email).toBe(DEFAULT_ADMIN_DEMO.email);
+      expect(res.body.user.role).toBe("admin");
+      expect(res.body.user.school_id).toBe("school_1");
+      expect(res.body.user.is_super_admin).toBe(0);
+    });
+
+    it("keeps the provider demo separate from school tenants", async () => {
+      const res = await request(app)
+        .post("/api/auth/login")
+        .send(DEFAULT_PROVIDER_DEMO);
+
+      expect(res.status).toBe(200);
+      expect(res.body.user.email).toBe(DEFAULT_PROVIDER_DEMO.email);
+      expect(res.body.user.role).toBe("provider");
+      expect(res.body.user.school_id).toBeNull();
+      expect(res.body.user.is_super_admin).toBe(1);
     });
 
     it("returns 401 on wrong password", async () => {
@@ -284,6 +323,115 @@ describe("Auth API", () => {
         .send({ token: "some-token" }); // missing newPassword
 
       expect(res.status).toBe(400);
+    });
+  });
+
+  describe("POST /api/auth/logout", () => {
+    it("revokes the current refresh token and remains idempotent", async () => {
+      const loginRes = await request(app)
+        .post("/api/auth/login")
+        .send(DEFAULT_ADMIN_DEMO);
+
+      expect(loginRes.status).toBe(200);
+
+      const logoutRes = await request(app)
+        .post("/api/auth/logout")
+        .set("Authorization", `Bearer ${loginRes.body.token}`)
+        .send({ refreshToken: loginRes.body.refreshToken });
+
+      expect(logoutRes.status).toBe(200);
+      expect(logoutRes.body.status).toBe("success");
+
+      const refreshRes = await request(app)
+        .post("/api/auth/refresh-token")
+        .send({ refreshToken: loginRes.body.refreshToken });
+
+      expect(refreshRes.status).toBe(401);
+
+      const secondLogoutRes = await request(app)
+        .post("/api/auth/logout")
+        .send({ refreshToken: loginRes.body.refreshToken });
+
+      expect(secondLogoutRes.status).toBe(200);
+      expect(secondLogoutRes.body.status).toBe("success");
+    });
+  });
+
+  describe("POST /api/auth/oauth/complete", () => {
+    it("exchanges a one-time handoff code exactly once", async () => {
+      const code = crypto.randomBytes(16).toString("hex");
+      const expiresAt = new Date(Date.now() + 60_000).toISOString();
+
+      db.prepare(
+        `INSERT INTO oauth_handoffs (code, user_id, expires_at)
+         VALUES (?, 'auth-test-user-id', ?)`,
+      ).run(code, expiresAt);
+
+      const completeRes = await request(app)
+        .post("/api/auth/oauth/complete")
+        .send({ code });
+
+      expect(completeRes.status).toBe(200);
+      expect(completeRes.body.status).toBe("success");
+      expect(typeof completeRes.body.token).toBe("string");
+      expect(typeof completeRes.body.refreshToken).toBe("string");
+      expect(completeRes.body.user.email).toBe(TEST_EMAIL);
+
+      const reusedCodeRes = await request(app)
+        .post("/api/auth/oauth/complete")
+        .send({ code });
+
+      expect(reusedCodeRes.status).toBe(400);
+    });
+  });
+
+  describe("DELETE /api/settings/security/sessions/:id", () => {
+    it("prevents refresh after an admin revokes a school session", async () => {
+      const email = `session-admin-${Date.now()}@school.example`;
+      const password = "SessionAdmin123!";
+      const userId = crypto.randomUUID();
+      const passwordHash = bcrypt.hashSync(password, 10);
+
+      db.prepare(
+        `INSERT INTO users (id, email, password, name, role, school_id)
+         VALUES (?, ?, ?, 'Session Admin', 'admin', ?)`,
+      ).run(userId, email, passwordHash, SCHOOL);
+
+      try {
+        const currentSessionRes = await request(app)
+          .post("/api/auth/login")
+          .send({ email, password });
+        const targetSessionRes = await request(app)
+          .post("/api/auth/login")
+          .send({ email, password });
+
+        expect(currentSessionRes.status).toBe(200);
+        expect(targetSessionRes.status).toBe(200);
+
+        const decoded = jwt.verify(
+          targetSessionRes.body.token,
+          config.jwtSecret,
+        ) as { sid?: string };
+
+        expect(typeof decoded.sid).toBe("string");
+
+        const revokeRes = await request(app)
+          .delete(`/api/settings/security/sessions/${decoded.sid}`)
+          .set("Authorization", `Bearer ${currentSessionRes.body.token}`);
+
+        expect(revokeRes.status).toBe(200);
+        expect(revokeRes.body.status).toBe("success");
+
+        const refreshRes = await request(app)
+          .post("/api/auth/refresh-token")
+          .send({ refreshToken: targetSessionRes.body.refreshToken });
+
+        expect(refreshRes.status).toBe(401);
+      } finally {
+        db.prepare("DELETE FROM session_registry WHERE user_id = ?").run(userId);
+        db.prepare("DELETE FROM oauth_handoffs WHERE user_id = ?").run(userId);
+        db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+      }
     });
   });
 });

@@ -1,7 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
+import {
+  HEALTH_LIVE_REFETCH_INTERVAL_MS,
+  useHealthLiveUpdates,
+} from "../health-live";
 
-interface MedicalRecord {
+const MEDICAL_RECORDS_QUERY_KEY = ["medical-records"] as const;
+const PARENT_HEALTH_QUERY_KEY = ["parent-health"] as const;
+const STUDENT_HEALTH_QUERY_KEY = ["student-health"] as const;
+const TEACHER_HEALTH_QUERY_KEY = ["teacher-health"] as const;
+const HEALTH_RELATED_QUERY_KEYS = [
+  MEDICAL_RECORDS_QUERY_KEY,
+  PARENT_HEALTH_QUERY_KEY,
+  STUDENT_HEALTH_QUERY_KEY,
+  TEACHER_HEALTH_QUERY_KEY,
+] as const;
+
+export interface MedicalRecordBase {
   id: string;
   student_id: string;
   school_id: string;
@@ -14,11 +29,15 @@ interface MedicalRecord {
   insurance_provider: string | null;
   insurance_number: string | null;
   notes: string | null;
+  last_clinic_visit: string | null;
   created_at: string;
   updated_at: string;
-  student_name?: string;
-  student_number?: string;
-  grade?: string;
+}
+
+export interface MedicalRecord extends MedicalRecordBase {
+  student_name: string | null;
+  student_number: string;
+  grade: string | null;
 }
 
 interface MedicalRecordPayload {
@@ -30,6 +49,7 @@ interface MedicalRecordPayload {
   emergency_contact?: string;
   insurance_provider?: string;
   insurance_number?: string;
+  last_clinic_visit?: string;
   notes?: string;
 }
 
@@ -38,8 +58,10 @@ interface CreateMedicalRecordPayload extends MedicalRecordPayload {
 }
 
 export function useMedicalRecords() {
+  useHealthLiveUpdates(HEALTH_RELATED_QUERY_KEYS);
+
   return useQuery({
-    queryKey: ["medical-records"],
+    queryKey: MEDICAL_RECORDS_QUERY_KEY,
     queryFn: async () => {
       const { data } = await apiClient.get<{
         status: string;
@@ -47,20 +69,26 @@ export function useMedicalRecords() {
       }>("/admin/medical");
       return data.data ?? [];
     },
+    refetchInterval: HEALTH_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
 export function useStudentMedicalRecord(studentId: string) {
+  useHealthLiveUpdates(HEALTH_RELATED_QUERY_KEYS);
+
   return useQuery({
-    queryKey: ["medical-records", studentId],
+    queryKey: [...MEDICAL_RECORDS_QUERY_KEY, studentId],
     queryFn: async () => {
       const { data } = await apiClient.get<{
         status: string;
-        data: MedicalRecord | null;
+        data: MedicalRecordBase | null;
       }>(`/admin/medical/student/${studentId}`);
       return data.data ?? null;
     },
     enabled: !!studentId,
+    refetchInterval: HEALTH_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -74,7 +102,13 @@ export function useCreateMedicalRecord() {
       }>("/admin/medical", payload);
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["medical-records"] }),
+    onSuccess: (record) => {
+      qc.invalidateQueries({ queryKey: MEDICAL_RECORDS_QUERY_KEY });
+      qc.invalidateQueries({ queryKey: [...MEDICAL_RECORDS_QUERY_KEY, record.student_id] });
+      qc.invalidateQueries({ queryKey: PARENT_HEALTH_QUERY_KEY });
+      qc.invalidateQueries({ queryKey: STUDENT_HEALTH_QUERY_KEY });
+      qc.invalidateQueries({ queryKey: TEACHER_HEALTH_QUERY_KEY });
+    },
   });
 }
 
@@ -85,8 +119,33 @@ export function useUpdateMedicalRecord() {
       id,
       ...payload
     }: MedicalRecordPayload & { id: string }) => {
-      await apiClient.put(`/admin/medical/${id}`, payload);
+      const { data } = await apiClient.put<{
+        status: string;
+        data: MedicalRecord;
+      }>(`/admin/medical/${id}`, payload);
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["medical-records"] }),
+    onSuccess: (record) => {
+      qc.invalidateQueries({ queryKey: MEDICAL_RECORDS_QUERY_KEY });
+      qc.invalidateQueries({ queryKey: [...MEDICAL_RECORDS_QUERY_KEY, record.student_id] });
+      qc.invalidateQueries({ queryKey: PARENT_HEALTH_QUERY_KEY });
+      qc.invalidateQueries({ queryKey: STUDENT_HEALTH_QUERY_KEY });
+      qc.invalidateQueries({ queryKey: TEACHER_HEALTH_QUERY_KEY });
+    },
+  });
+}
+
+export function useDeleteMedicalRecord() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await apiClient.delete(`/admin/medical/${id}`);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: MEDICAL_RECORDS_QUERY_KEY });
+      qc.invalidateQueries({ queryKey: PARENT_HEALTH_QUERY_KEY });
+      qc.invalidateQueries({ queryKey: STUDENT_HEALTH_QUERY_KEY });
+      qc.invalidateQueries({ queryKey: TEACHER_HEALTH_QUERY_KEY });
+    },
   });
 }

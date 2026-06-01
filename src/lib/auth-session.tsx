@@ -109,6 +109,28 @@ export function clearAuthSession() {
   emitAuthSessionChange();
 }
 
+export async function logoutAuthSession() {
+  const token = readAuthToken();
+  const refreshToken = readRefreshToken();
+
+  try {
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(
+        refreshToken ? { refreshToken } : {},
+      ),
+    });
+  } catch {
+    // Local logout should never be blocked by a failed network request.
+  } finally {
+    clearAuthSession();
+  }
+}
+
 const buildSnapshot = (): AuthSessionSnapshot => {
   const token = readAuthToken();
   const refreshToken = readRefreshToken();

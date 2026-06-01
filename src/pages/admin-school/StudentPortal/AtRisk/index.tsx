@@ -13,6 +13,7 @@ import { motion } from "motion/react";
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useAtRiskFlags,
   useAtRiskStats,
@@ -140,71 +141,22 @@ export default function AtRisk() {
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="flex-1 p-4 md:p-6"
+      className="flex-1 flex flex-col gap-4 p-4 md:p-6"
     >
-      {/* Stats */}
-      {stats && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          {[
-            {
-              label: t("at_risk.total", "Total Flags"),
-              value: stats.total,
-              icon: Flag,
-              gradient: "from-indigo-500 to-indigo-700",
-              shadow: "shadow-indigo-500/20",
-            },
-            {
-              label: t("at_risk.open", "Open"),
-              value: stats.open,
-              icon: ShieldAlert,
-              gradient: "from-red-500 to-red-700",
-              shadow: "shadow-red-500/20",
-            },
-            {
-              label: t("at_risk.dismissed", "Dismissed"),
-              value: stats.dismissed,
-              icon: ShieldOff,
-              gradient: "from-amber-500 to-amber-700",
-              shadow: "shadow-amber-500/20",
-            },
-            {
-              label: t("at_risk.resolved", "Resolved"),
-              value: stats.resolved,
-              icon: ShieldCheck,
-              gradient: "from-emerald-500 to-emerald-700",
-              shadow: "shadow-emerald-500/20",
-            },
-          ].map(({ label, value, icon: Icon, gradient, shadow }) => (
-            <div
-              key={label}
-              className={`relative overflow-hidden bg-linear-to-br ${gradient} rounded-2xl p-5 text-white shadow-lg ${shadow}`}
-            >
-              <div className="absolute -top-4 -inset-e-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-              <Icon className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-              <p className="text-sm text-white/80">{label}</p>
-              <p className="text-2xl font-bold mt-1">{value}</p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2">
-          <AlertTriangle className="w-5 h-5 text-indigo-600" />
-          <h2 className="font-semibold text-gray-800">
-            {t("at_risk.title", "At-Risk Students")}
-          </h2>
-        </div>
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-5 h-5 text-indigo-600" />
+            <h2 className="font-semibold text-gray-800">
+              {t("at_risk.title", "At-Risk Students")}
+            </h2>
+          </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="text-sm border border-gray-200 rounded-xl px-3 py-1.5 bg-white focus:outline-none"
+            className="rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-sm focus:outline-none"
           >
-            <option value="">
-              {t("at_risk.all_statuses", "All Statuses")}
-            </option>
+            <option value="">{t("at_risk.all_statuses", "All Statuses")}</option>
             <option value="open">{t("at_risk.status_open", "Open")}</option>
             <option value="dismissed">
               {t("at_risk.status_dismissed", "Dismissed")}
@@ -215,12 +167,58 @@ export default function AtRisk() {
           </select>
           <button
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 cursor-pointer"
+            className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             {t("at_risk.new_flag", "New Flag")}
           </button>
         </div>
+        {stats ? (
+          <SummaryChipStrip
+            items={[
+              {
+                key: "total",
+                label: t("at_risk.total", "Total Flags"),
+                value: stats.total,
+                icon: Flag,
+                surfaceClassName: "border-indigo-100/80",
+                iconContainerClassName:
+                  "from-indigo-100 via-white to-indigo-50 shadow-[0_10px_24px_-18px_rgba(79,70,229,0.55)]",
+                iconClassName: "text-indigo-600",
+              },
+              {
+                key: "open",
+                label: t("at_risk.open", "Open"),
+                value: stats.open,
+                icon: ShieldAlert,
+                surfaceClassName: "border-red-100/80",
+                iconContainerClassName:
+                  "from-red-100 via-white to-red-50 shadow-[0_10px_24px_-18px_rgba(239,68,68,0.5)]",
+                iconClassName: "text-red-600",
+              },
+              {
+                key: "dismissed",
+                label: t("at_risk.dismissed", "Dismissed"),
+                value: stats.dismissed,
+                icon: ShieldOff,
+                surfaceClassName: "border-amber-100/80",
+                iconContainerClassName:
+                  "from-amber-100 via-white to-amber-50 shadow-[0_10px_24px_-18px_rgba(245,158,11,0.55)]",
+                iconClassName: "text-amber-600",
+              },
+              {
+                key: "resolved",
+                label: t("at_risk.resolved", "Resolved"),
+                value: stats.resolved,
+                icon: ShieldCheck,
+                surfaceClassName: "border-emerald-100/80",
+                iconContainerClassName:
+                  "from-emerald-100 via-white to-emerald-50 shadow-[0_10px_24px_-18px_rgba(16,185,129,0.55)]",
+                iconClassName: "text-emerald-600",
+              },
+            ]}
+          />
+        ) : null}
       </div>
 
       {/* Table */}

@@ -7,6 +7,9 @@ import { catchAsync } from "../utils/error-handler";
 const router = Router();
 router.use(protect);
 
+const USER_PREFERENCE_COLUMNS =
+  "id, user_id, category, preferences, school_id, created_at, updated_at";
+
 interface UserPrefRow {
   id: string;
   user_id: string;
@@ -51,7 +54,7 @@ router.get(
 
     const row = db
       .prepare(
-        "SELECT * FROM user_preferences WHERE user_id = ? AND category = ? AND school_id = ?",
+        `SELECT ${USER_PREFERENCE_COLUMNS} FROM user_preferences WHERE user_id = ? AND category = ? AND school_id = ?`,
       )
       .get(req.user.id, category, req.user.school_id) as
       | UserPrefRow

@@ -18,10 +18,20 @@ import {
   useChangeIndividualPassword,
   useIndividualAccountStats,
   useIndividualProfile,
+  useIndividualSecuritySessions,
+  useRevokeIndividualSecuritySession,
   useUpdateIndividualProfile,
   useUploadIndividualAvatar,
 } from "../../../hooks/individual";
-import { EmptyState, MetricCard, SectionCard, SectionHeader } from "../ui";
+import {
+  EmptyState,
+  MetricCard,
+  SectionCard,
+  SectionHeader,
+  StatusPill,
+  formatDateTime,
+  formatRelativeTime,
+} from "../ui";
 
 type AccountTab = "profile" | "security";
 
@@ -55,9 +65,14 @@ export default function IndividualAccountPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { data, isLoading, isError } = useIndividualProfile();
   const { data: stats } = useIndividualAccountStats();
+  const { data: securitySessions = [] } = useIndividualSecuritySessions();
+  const revokeSession = useRevokeIndividualSecuritySession();
   const updateProfile = useUpdateIndividualProfile();
   const uploadAvatar = useUploadIndividualAvatar();
   const changePassword = useChangeIndividualPassword();
+  const activeSessionCount = securitySessions.filter(
+    (session) => session.status === "active",
+  ).length;
 
   const profileForm = useForm<ProfileFormValues>({
     resolver: zodResolver(profileSchema),
@@ -111,9 +126,9 @@ export default function IndividualAccountPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
           <MetricCard
             icon={Shield}
-            label="Sessions"
-            value={stats?.sessions ?? 0}
-            hint="Recorded sign-in activity"
+            label="Active Sessions"
+            value={activeSessionCount}
+            hint="Devices currently signed in"
             tone="indigo"
           />
           <MetricCard
@@ -205,6 +220,81 @@ export default function IndividualAccountPage() {
 
         <SectionCard>
           <SectionHeader
+            title="Active Sessions"
+            subtitle="Review active devices and revoke any session that no longer belongs in this workspace."
+          />
+
+          {securitySessions.length === 0 ? (
+            <EmptyState
+              title="No active sessions found"
+              description="Sessions will appear here after you sign in."
+            />
+          ) : (
+            <div className="space-y-3">
+              {securitySessions.map((session) => (
+                <div
+                  key={session.id}
+                  className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4"
+                >
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusPill
+                          label={session.is_current_session ? "current" : session.status}
+                          tone={
+                            session.is_current_session || session.status === "active"
+                              ? "emerald"
+                              : session.status === "expired"
+                                ? "amber"
+                                : "slate"
+                          }
+                        />
+                        <span className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+                          {formatRelativeTime(session.last_seen_at || session.created_at)}
+                        </span>
+                      </div>
+                      <p className="mt-3 text-sm font-bold text-slate-900">
+                        {session.user_agent || "Unknown device"}
+                      </p>
+                      <div className="mt-2 space-y-1 text-sm text-slate-600">
+                        <p>IP: {session.ip_address || "Unknown"}</p>
+                        <p>Created: {formatDateTime(session.created_at)}</p>
+                        <p>
+                          Last active:{" "}
+                          {formatDateTime(session.last_seen_at || session.created_at)}
+                        </p>
+                      </div>
+                    </div>
+
+                    {session.is_current_session ? (
+                      <span className="text-xs font-black uppercase tracking-[0.16em] text-emerald-600">
+                        This device
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => revokeSession.mutate(session.id)}
+                        disabled={
+                          revokeSession.isPending &&
+                          revokeSession.variables === session.id
+                        }
+                        className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-sm font-bold text-rose-600 transition hover:bg-rose-100 disabled:opacity-50"
+                      >
+                        {revokeSession.isPending &&
+                        revokeSession.variables === session.id
+                          ? "Revoking..."
+                          : "Revoke"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </SectionCard>
+
+        <SectionCard>
+          <SectionHeader
             title="Security Guidance"
             subtitle="A few reminders for keeping your self-service account safe."
           />
@@ -236,9 +326,9 @@ export default function IndividualAccountPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           icon={Shield}
-          label="Sessions"
-          value={stats?.sessions ?? 0}
-          hint="Recorded sign-in activity"
+          label="Active Sessions"
+          value={activeSessionCount}
+          hint="Devices currently signed in"
           tone="indigo"
         />
         <MetricCard

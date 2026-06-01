@@ -1,310 +1,624 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Webhook } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Webhook, Zap } from "lucide-react";
+import { useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
-import { providerGet, providerPatch } from "../api";
+import { z } from "zod";
+import {
+  getProviderErrorMessage,
+  getProviderSettingsOverview,
+  providerGet,
+  providerPatch,
+  providerPost,
+  providerSettingsOverviewQueryKey,
+} from "../api";
+import { useProviderSubroute } from "../routing";
 import {
   EmptyState,
+  PageErrorState,
   PageLoader,
   SectionCard,
   StatusBadge,
+  formatDateTime,
   formatNumber,
 } from "../ui";
+import type {
+  ProviderIntegrationHealthResult,
+  ProviderReadinessReport,
+  ProviderSettingsOverview,
+  ProviderSettingsProfileRequest,
+  ProviderSettingsThemeRequest,
+} from "../../../types/provider";
 
-interface SettingsOverview {
-  profile: {
-    display_name: string;
-    company_name: string;
-    support_email: string;
-    login_email: string;
-  };
-  theme: {
-    primary: string;
-    pageBg: string;
-    accent: string;
-  };
-  integrations: Array<{
-    key: string;
-    label: string;
-    configured: boolean;
-    masked_value: string;
-  }>;
-  webhook_observability: {
-    total_webhooks: number;
-    active_webhooks: number;
-    total_deliveries: number;
-    successful_deliveries: number;
-    failed_deliveries: number;
-    recent_deliveries: Array<{
-      id: string;
-      event: string;
-      status: string;
-      webhook_name?: string | null;
-      created_at: string;
-    }>;
+const settingsViews = ["profile", "theme", "integrations"] as const;
+
+const profileSchema = z.object({
+  display_name: z
+    .string()
+    .trim()
+    .max(120)
+    .refine((value) => value.length === 0 || value.length >= 2, {
+      message: "Display name must be at least 2 characters",
+    }),
+  company_name: z
+    .string()
+    .trim()
+    .max(120)
+    .refine((value) => value.length === 0 || value.length >= 2, {
+      message: "Company name must be at least 2 characters",
+    }),
+  support_email: z
+    .string()
+    .trim()
+    .max(320)
+    .refine(
+      (value) =>
+        value.length === 0 ||
+        z.string().email().safeParse(value).success,
+      {
+        message: "Enter a valid support email",
+      },
+    ),
+});
+
+const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, {
+  message: "Choose a valid color",
+});
+
+const themeSchema = z.object({
+  primary: colorSchema,
+  pageBg: colorSchema,
+  accent: colorSchema,
+});
+
+type ProfileFormValues = z.infer<typeof profileSchema>;
+type ThemeFormValues = z.infer<typeof themeSchema>;
+
+function toOptionalValue(value: string): string | undefined {
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function toProfilePayload(
+  values: ProfileFormValues,
+): ProviderSettingsProfileRequest {
+  return {
+    display_name: toOptionalValue(values.display_name),
+    company_name: toOptionalValue(values.company_name),
+    support_email: toOptionalValue(values.support_email),
   };
 }
 
 export default function ProviderSettings() {
+  const { t } = useTranslation();
+  const activeView = useProviderSubroute(settingsViews, "profile");
   const queryClient = useQueryClient();
-  const { data, isLoading } = useQuery({
-    queryKey: ["provider", "settings"],
-    queryFn: () => providerGet<SettingsOverview>("/provider/settings/overview"),
+  const settingsQuery = useQuery({
+    queryKey: providerSettingsOverviewQueryKey,
+    queryFn: getProviderSettingsOverview,
+  });
+  const integrationsHealthQuery = useQuery({
+    queryKey: ["provider", "settings", "integrations", "health"],
+    queryFn: () =>
+      providerGet<ProviderIntegrationHealthResult[]>(
+        "/provider/settings/integrations/health",
+      ),
+    enabled: activeView === "integrations",
   });
 
-  const [profile, setProfile] = useState({
-    display_name: "",
-    company_name: "",
-    support_email: "",
+  const profileForm = useForm<ProfileFormValues>({
+    resolver: zodResolver(profileSchema),
+    defaultValues: {
+      display_name: "",
+      company_name: "",
+      support_email: "",
+    },
   });
-  const [theme, setTheme] = useState({
-    primary: "#72d5db",
-    pageBg: "#091117",
-    accent: "#d6b780",
+
+  const themeForm = useForm<ThemeFormValues>({
+    resolver: zodResolver(themeSchema),
+    defaultValues: {
+      primary: "#2f9fb4",
+      pageBg: "#eef4fa",
+      accent: "#c7a96f",
+    },
   });
 
   useEffect(() => {
-    if (data) {
-      setProfile({
-        display_name: data.profile.display_name,
-        company_name: data.profile.company_name,
-        support_email: data.profile.support_email,
-      });
-      setTheme({
-        primary: data.theme.primary,
-        pageBg: data.theme.pageBg,
-        accent: data.theme.accent,
-      });
+    if (!settingsQuery.data) {
+      return;
     }
-  }, [data]);
+
+    profileForm.reset({
+      display_name: settingsQuery.data.profile.display_name ?? "",
+      company_name: settingsQuery.data.profile.company_name ?? "",
+      support_email: settingsQuery.data.profile.support_email ?? "",
+    });
+    themeForm.reset({
+      primary: settingsQuery.data.theme.primary ?? "#2f9fb4",
+      pageBg: settingsQuery.data.theme.pageBg ?? "#eef4fa",
+      accent: settingsQuery.data.theme.accent ?? "#c7a96f",
+    });
+  }, [profileForm, settingsQuery.data, themeForm]);
 
   const saveProfile = useMutation({
-    mutationFn: () => providerPatch("/provider/settings/profile", profile),
+    mutationFn: (values: ProfileFormValues) =>
+      providerPatch<ProviderSettingsOverview["profile"], ProviderSettingsProfileRequest>(
+        "/provider/settings/profile",
+        toProfilePayload(values),
+      ),
     onSuccess: async () => {
-      toast.success("Profile saved");
-      await queryClient.invalidateQueries({ queryKey: ["provider", "settings"] });
+      toast.success(t("provider.settings.profileSaved"));
+      await queryClient.invalidateQueries({
+        queryKey: providerSettingsOverviewQueryKey,
+      });
     },
-    onError: () => toast.error("Unable to save profile"),
+    onError: (error) =>
+      toast.error(
+        getProviderErrorMessage(error, t("provider.settings.profileSaveError")),
+      ),
   });
 
   const saveTheme = useMutation({
-    mutationFn: () => providerPatch("/provider/settings/theme", theme),
+    mutationFn: (values: ThemeFormValues) =>
+      providerPatch<ProviderSettingsOverview["theme"], ProviderSettingsThemeRequest>(
+        "/provider/settings/theme",
+        values,
+      ),
     onSuccess: async () => {
-      toast.success("Theme updated");
-      await queryClient.invalidateQueries({ queryKey: ["provider", "settings"] });
-      await queryClient.invalidateQueries({ queryKey: ["provider", "settings", "theme"] });
+      toast.success(t("provider.settings.themeSaved"));
+      await queryClient.invalidateQueries({
+        queryKey: providerSettingsOverviewQueryKey,
+      });
     },
-    onError: () => toast.error("Unable to update theme"),
+    onError: (error) =>
+      toast.error(
+        getProviderErrorMessage(error, t("provider.settings.themeSaveError")),
+      ),
   });
 
-  if (isLoading || !data) {
+  const testIntegration = useMutation({
+    mutationFn: (key: string) =>
+      providerPost<ProviderIntegrationHealthResult, Record<string, never>>(
+        `/provider/settings/integrations/${key}/test`,
+        {},
+      ),
+    onSuccess: async (result) => {
+      toast.success(
+        t("provider.settings.integrationTested", { label: result.label }),
+      );
+      await queryClient.invalidateQueries({
+        queryKey: ["provider", "settings", "integrations", "health"],
+      });
+    },
+    onError: (error) =>
+      toast.error(
+        getProviderErrorMessage(
+          error,
+          t("provider.settings.integrationTestError"),
+        ),
+      ),
+  });
+
+  const readinessTone = useMemo(() => {
+    if (!settingsQuery.data?.readiness) return "unknown";
+    return settingsQuery.data.readiness.status === "ready"
+      ? "healthy"
+      : "degraded";
+  }, [settingsQuery.data?.readiness]);
+
+  if (settingsQuery.isLoading) {
     return <PageLoader />;
   }
 
+  if (settingsQuery.isError || !settingsQuery.data) {
+    return (
+      <PageErrorState
+        title={t("provider.common.unavailableTitle")}
+        description={t("provider.common.unavailableDescription")}
+        onRetry={() => void settingsQuery.refetch()}
+      />
+    );
+  }
+
+  const data = settingsQuery.data;
+
   return (
-    <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4 md:px-5 md:py-5">
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr,1fr]">
-        <SectionCard
-          title="Provider Profile"
-          subtitle="Non-secret operating metadata for the provider control plane."
-        >
-          <div className="grid grid-cols-1 gap-3">
-            <input
-              value={profile.display_name}
-              onChange={(event) =>
-                setProfile((current) => ({
-                  ...current,
-                  display_name: event.target.value,
-                }))
-              }
-              placeholder="Display name"
-              className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
-            />
-            <input
-              value={profile.company_name}
-              onChange={(event) =>
-                setProfile((current) => ({
-                  ...current,
-                  company_name: event.target.value,
-                }))
-              }
-              placeholder="Company name"
-              className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
-            />
-            <input
-              value={profile.support_email}
-              onChange={(event) =>
-                setProfile((current) => ({
-                  ...current,
-                  support_email: event.target.value,
-                }))
-              }
-              placeholder="Support email"
-              className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
-            />
-          </div>
-          <div className="mt-4 flex items-center justify-between gap-3">
-            <div className="text-sm text-[var(--app-text-muted)]">
-              Login identity: {data.profile.login_email}
-            </div>
-            <button
-              type="button"
-              onClick={() => saveProfile.mutate()}
-              className="rounded-2xl bg-[var(--app-primary)] px-5 py-3 text-sm font-medium text-slate-950 transition hover:brightness-110"
-            >
-              Save profile
-            </button>
-          </div>
-        </SectionCard>
+    <div
+      className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4 md:px-5 md:py-5"
+      data-provider-view={`settings-${activeView}`}
+    >
+      <SectionCard
+        title={
+          activeView === "profile"
+            ? t("provider.settings.titleProfile")
+            : activeView === "theme"
+              ? t("provider.settings.titleTheme")
+              : t("provider.settings.titleIntegrations")
+        }
+        subtitle={
+          activeView === "profile"
+            ? t("provider.settings.subtitleProfile")
+            : activeView === "theme"
+              ? t("provider.settings.subtitleTheme")
+              : t("provider.settings.subtitleIntegrations")
+        }
+        action={<StatusBadge status={readinessTone} />}
+      >
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+          <Metric value={data.integration_posture.configured} label={t("provider.settings.configured")} />
+          <Metric value={data.integration_posture.healthy} label={t("provider.settings.healthy")} />
+          <Metric value={data.integration_posture.degraded} label={t("provider.settings.degraded")} />
+          <Metric value={data.integration_posture.missing} label={t("provider.settings.missing")} />
+        </div>
+      </SectionCard>
 
+      {activeView === "profile" ? (
         <SectionCard
-          title="Flagship Theme"
-          subtitle="Provider-only visual preset for the operating plane."
+          title={t("provider.settings.profileCardTitle")}
+          subtitle={t("provider.settings.profileCardSubtitle")}
         >
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <label className="rounded-2xl border border-white/6 bg-black/10 p-4">
-              <div className="text-xs text-[var(--app-text-muted)]">Primary</div>
-              <input
-                type="color"
-                value={theme.primary}
-                onChange={(event) =>
-                  setTheme((current) => ({
-                    ...current,
-                    primary: event.target.value,
-                  }))
-                }
-                className="mt-3 h-10 w-full rounded-xl border border-white/10 bg-transparent"
-              />
-            </label>
-            <label className="rounded-2xl border border-white/6 bg-black/10 p-4">
-              <div className="text-xs text-[var(--app-text-muted)]">Canvas</div>
-              <input
-                type="color"
-                value={theme.pageBg}
-                onChange={(event) =>
-                  setTheme((current) => ({
-                    ...current,
-                    pageBg: event.target.value,
-                  }))
-                }
-                className="mt-3 h-10 w-full rounded-xl border border-white/10 bg-transparent"
-              />
-            </label>
-            <label className="rounded-2xl border border-white/6 bg-black/10 p-4">
-              <div className="text-xs text-[var(--app-text-muted)]">Accent</div>
-              <input
-                type="color"
-                value={theme.accent}
-                onChange={(event) =>
-                  setTheme((current) => ({
-                    ...current,
-                    accent: event.target.value,
-                  }))
-                }
-                className="mt-3 h-10 w-full rounded-xl border border-white/10 bg-transparent"
-              />
-            </label>
-          </div>
-          <button
-            type="button"
-            onClick={() => saveTheme.mutate()}
-            className="mt-4 rounded-2xl border border-white/10 bg-white/6 px-5 py-3 text-sm text-[var(--app-text)] transition hover:bg-white/10"
+          <form
+            className="space-y-4"
+            onSubmit={profileForm.handleSubmit((values) => {
+              saveProfile.mutate(values);
+            })}
           >
-            Apply theme
-          </button>
-        </SectionCard>
-      </div>
+            <div className="grid grid-cols-1 gap-3">
+              <div>
+                <input
+                  {...profileForm.register("display_name")}
+                  placeholder={t("provider.settings.displayName")}
+                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                />
+                {profileForm.formState.errors.display_name?.message ? (
+                  <p className="mt-2 text-xs text-rose-500">
+                    {profileForm.formState.errors.display_name.message}
+                  </p>
+                ) : null}
+              </div>
+              <div>
+                <input
+                  {...profileForm.register("company_name")}
+                  placeholder={t("provider.settings.companyName")}
+                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                />
+                {profileForm.formState.errors.company_name?.message ? (
+                  <p className="mt-2 text-xs text-rose-500">
+                    {profileForm.formState.errors.company_name.message}
+                  </p>
+                ) : null}
+              </div>
+              <div>
+                <input
+                  {...profileForm.register("support_email")}
+                  placeholder={t("provider.settings.supportEmail")}
+                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                />
+                {profileForm.formState.errors.support_email?.message ? (
+                  <p className="mt-2 text-xs text-rose-500">
+                    {profileForm.formState.errors.support_email.message}
+                  </p>
+                ) : null}
+              </div>
+            </div>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr,1fr]">
-        <SectionCard
-          title="Integrations"
-          subtitle="Env-backed readiness with masked, non-secret visibility."
-        >
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {data.integrations.map((integration) => (
-              <div
-                key={integration.key}
-                className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="text-sm text-[var(--app-text-muted)]">
+                {t("provider.settings.loginIdentity")}: {data.profile.login_email}
+              </div>
+              <button
+                type="submit"
+                disabled={saveProfile.isPending}
+                className="rounded-2xl bg-[var(--app-primary)] px-5 py-3 text-sm font-medium text-slate-950 transition hover:brightness-110 disabled:opacity-60"
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="text-sm font-medium text-[var(--app-text)]">
-                    {integration.label}
-                  </div>
-                  <StatusBadge
-                    status={integration.configured ? "configured" : "missing"}
-                  />
-                </div>
-                <div className="mt-2 text-sm text-[var(--app-text-muted)]">
-                  {integration.masked_value}
-                </div>
-              </div>
-            ))}
-          </div>
+                {t("provider.settings.saveProfile")}
+              </button>
+            </div>
+          </form>
         </SectionCard>
+      ) : null}
 
+      {activeView === "theme" ? (
         <SectionCard
-          title="Webhook Observability"
-          subtitle="Platform-wide delivery posture and recent events."
+          title={t("provider.settings.themeCardTitle")}
+          subtitle={t("provider.settings.themeCardSubtitle")}
         >
-          {data.webhook_observability.total_webhooks === 0 ? (
-            <EmptyState
-              icon={Webhook}
-              title="No webhooks configured"
-              description="When schools enable outbound webhooks, delivery visibility will appear here."
-            />
-          ) : (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
-                <div className="rounded-2xl border border-white/6 bg-black/10 p-4">
-                  <div className="text-[var(--app-text-muted)]">Hooks</div>
-                  <div className="mt-2 text-lg font-semibold text-[var(--app-text)]">
-                    {formatNumber(data.webhook_observability.total_webhooks)}
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-white/6 bg-black/10 p-4">
-                  <div className="text-[var(--app-text-muted)]">Active</div>
-                  <div className="mt-2 text-lg font-semibold text-[var(--app-text)]">
-                    {formatNumber(data.webhook_observability.active_webhooks)}
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-white/6 bg-black/10 p-4">
-                  <div className="text-[var(--app-text-muted)]">Delivered</div>
-                  <div className="mt-2 text-lg font-semibold text-[var(--app-text)]">
-                    {formatNumber(data.webhook_observability.successful_deliveries)}
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-white/6 bg-black/10 p-4">
-                  <div className="text-[var(--app-text-muted)]">Failed</div>
-                  <div className="mt-2 text-lg font-semibold text-[var(--app-text)]">
-                    {formatNumber(data.webhook_observability.failed_deliveries)}
-                  </div>
-                </div>
-              </div>
+          <form
+            className="space-y-4"
+            onSubmit={themeForm.handleSubmit((values) => {
+              saveTheme.mutate(values);
+            })}
+          >
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              <ColorInput
+                label={t("provider.settings.primary")}
+                value={themeForm.watch("primary")}
+                error={themeForm.formState.errors.primary?.message}
+                onChange={(value) => themeForm.setValue("primary", value, { shouldValidate: true })}
+              />
+              <ColorInput
+                label={t("provider.settings.canvas")}
+                value={themeForm.watch("pageBg")}
+                error={themeForm.formState.errors.pageBg?.message}
+                onChange={(value) => themeForm.setValue("pageBg", value, { shouldValidate: true })}
+              />
+              <ColorInput
+                label={t("provider.settings.accent")}
+                value={themeForm.watch("accent")}
+                error={themeForm.formState.errors.accent?.message}
+                onChange={(value) => themeForm.setValue("accent", value, { shouldValidate: true })}
+              />
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={saveTheme.isPending}
+                className="rounded-2xl border border-white/10 bg-white/6 px-5 py-3 text-sm text-[var(--app-text)] transition hover:bg-white/10 disabled:opacity-60"
+              >
+                {t("provider.settings.applyTheme")}
+              </button>
+            </div>
+          </form>
+        </SectionCard>
+      ) : null}
 
+      {activeView === "integrations" ? (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr,1fr]">
+          <SectionCard
+            title={t("provider.settings.integrationHealthTitle")}
+            subtitle={t("provider.settings.integrationHealthSubtitle")}
+          >
+            {integrationsHealthQuery.isLoading ? (
+              <PageLoader />
+            ) : integrationsHealthQuery.isError ? (
+              <PageErrorState
+                title={t("provider.common.unavailableTitle")}
+                description={t("provider.common.unavailableDescription")}
+                onRetry={() => void integrationsHealthQuery.refetch()}
+              />
+            ) : (
               <div className="space-y-3">
-                {data.webhook_observability.recent_deliveries.map((delivery) => (
+                {(integrationsHealthQuery.data ?? []).map((integration) => (
                   <div
-                    key={delivery.id}
+                    key={integration.key}
                     className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
                   >
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-start justify-between gap-3">
                       <div>
                         <div className="text-sm font-medium text-[var(--app-text)]">
-                          {delivery.webhook_name || "Webhook"} · {delivery.event}
+                          {integration.label}
                         </div>
-                        <div className="mt-1 text-xs text-[var(--app-text-muted)]">
-                          {new Date(delivery.created_at).toLocaleString()}
+                        <div className="mt-1 text-sm text-[var(--app-text-muted)]">
+                          {integration.summary}
+                        </div>
+                        <div className="mt-2 text-xs text-[var(--app-text-muted)]">
+                          {integration.masked_value}
+                        </div>
+                        <div className="mt-2 text-xs text-[var(--app-text-muted)]">
+                          {t("provider.settings.lastChecked")}{" "}
+                          {formatDateTime(integration.tested_at)}
                         </div>
                       </div>
-                      <StatusBadge status={delivery.status} />
+                      <div className="flex flex-col items-end gap-2">
+                        <StatusBadge status={integration.state} />
+                        <button
+                          type="button"
+                          onClick={() => testIntegration.mutate(integration.key)}
+                          disabled={testIntegration.isPending}
+                          className="rounded-2xl border border-white/10 bg-white/6 px-3 py-2 text-xs text-[var(--app-text)] transition hover:bg-white/10 disabled:opacity-60"
+                        >
+                          {t("provider.settings.runTest")}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
-          )}
-        </SectionCard>
+            )}
+          </SectionCard>
+
+          <SectionCard
+            title={t("provider.settings.readinessTitle")}
+            subtitle={t("provider.settings.readinessSubtitle")}
+          >
+            <ReadinessPanel readiness={data.readiness} />
+
+            {data.webhook_observability.total_webhooks === 0 ? (
+              <div className="mt-5">
+                <EmptyState
+                  icon={Webhook}
+                  title={t("provider.settings.noWebhooksTitle")}
+                  description={t("provider.settings.noWebhooksDescription")}
+                />
+              </div>
+            ) : (
+              <div className="mt-5 space-y-4">
+                <div className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
+                  <MetricBlock
+                    label={t("provider.settings.hooks")}
+                    value={data.webhook_observability.total_webhooks}
+                  />
+                  <MetricBlock
+                    label={t("provider.settings.active")}
+                    value={data.webhook_observability.active_webhooks}
+                  />
+                  <MetricBlock
+                    label={t("provider.settings.successRate")}
+                    value={`${formatNumber(data.webhook_observability.success_rate)}%`}
+                  />
+                  <MetricBlock
+                    label={t("provider.settings.failed")}
+                    value={data.webhook_observability.failed_deliveries}
+                  />
+                </div>
+
+                <div className="space-y-3">
+                  {data.webhook_observability.recent_deliveries.map((delivery) => (
+                    <div
+                      key={delivery.id}
+                      className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <div className="text-sm font-medium text-[var(--app-text)]">
+                            {delivery.webhook_name || t("provider.settings.webhookFallback")}{" "}
+                            - {delivery.event}
+                          </div>
+                          <div className="mt-1 text-xs text-[var(--app-text-muted)]">
+                            {formatDateTime(delivery.created_at)}
+                          </div>
+                        </div>
+                        <StatusBadge status={delivery.status} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </SectionCard>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-[1.5rem] border border-white/6 bg-black/10 p-4">
+      <div className="text-xs tracking-[0.18em] text-[var(--app-text-muted)] uppercase">
+        {label}
       </div>
+      <div className="mt-2 text-2xl font-semibold text-[var(--app-text)]">
+        {formatNumber(value)}
+      </div>
+    </div>
+  );
+}
+
+function MetricBlock({
+  label,
+  value,
+}: {
+  label: string;
+  value: number | string;
+}) {
+  return (
+    <div className="rounded-2xl border border-white/6 bg-black/10 p-4">
+      <div className="text-[var(--app-text-muted)]">{label}</div>
+      <div className="mt-2 text-lg font-semibold text-[var(--app-text)]">
+        {typeof value === "number" ? formatNumber(value) : value}
+      </div>
+    </div>
+  );
+}
+
+function ColorInput({
+  label,
+  value,
+  error,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  error?: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="rounded-2xl border border-white/6 bg-black/10 p-4">
+      <div className="text-xs text-[var(--app-text-muted)]">{label}</div>
+      <input
+        type="color"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="mt-3 h-10 w-full rounded-xl border border-white/10 bg-transparent"
+      />
+      {error ? <p className="mt-2 text-xs text-rose-500">{error}</p> : null}
+    </label>
+  );
+}
+
+function ReadinessPanel({ readiness }: { readiness: ProviderReadinessReport }) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3 rounded-[1.5rem] border border-white/6 bg-black/10 p-4">
+        <div>
+          <div className="text-sm font-medium text-[var(--app-text)]">
+            {t("provider.settings.readinessCardTitle")}
+          </div>
+          <div className="mt-1 text-sm text-[var(--app-text-muted)]">
+            {t("provider.settings.readinessCardDescription", {
+              generatedAt: formatDateTime(readiness.generated_at),
+              environment: readiness.environment,
+            })}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Zap className="h-4 w-4 text-[var(--app-primary)]" />
+          <StatusBadge status={readiness.status} />
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {readiness.services.map((service) => (
+          <div
+            key={service.key}
+            className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-sm font-medium text-[var(--app-text)]">
+                  {service.label}
+                </div>
+                <div className="mt-1 text-sm text-[var(--app-text-muted)]">
+                  {service.summary}
+                </div>
+              </div>
+              <StatusBadge status={service.state} />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {readiness.blockers.length > 0 ? (
+        <SectionCard
+          title={t("provider.settings.blockersTitle")}
+          subtitle={t("provider.settings.blockersSubtitle")}
+        >
+          <div className="space-y-3">
+            {readiness.blockers.map((blocker) => (
+              <div
+                key={blocker}
+                className="rounded-[1.5rem] border border-rose-300/15 bg-rose-500/10 p-4 text-sm text-rose-100"
+              >
+                {blocker}
+              </div>
+            ))}
+          </div>
+        </SectionCard>
+      ) : null}
+
+      {readiness.warnings.length > 0 ? (
+        <SectionCard
+          title={t("provider.settings.warningsTitle")}
+          subtitle={t("provider.settings.warningsSubtitle")}
+        >
+          <div className="space-y-3">
+            {readiness.warnings.map((warning) => (
+              <div
+                key={warning}
+                className="rounded-[1.5rem] border border-amber-300/15 bg-amber-500/10 p-4 text-sm text-amber-100"
+              >
+                {warning}
+              </div>
+            ))}
+          </div>
+        </SectionCard>
+      ) : null}
     </div>
   );
 }

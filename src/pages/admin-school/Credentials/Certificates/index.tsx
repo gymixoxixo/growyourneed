@@ -14,6 +14,7 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useCertificates,
   useCertificateTemplates,
@@ -54,6 +55,44 @@ export default function Certificates() {
       templateCount: templates?.length ?? 0,
     };
   }, [certificates, templates]);
+  const summaryItems = [
+    {
+      key: "issued",
+      label: "Total Issued",
+      value: stats.total,
+      icon: FileBadge,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "active",
+      label: "Active",
+      value: stats.active,
+      icon: Award,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "revoked",
+      label: "Revoked",
+      value: stats.revoked,
+      icon: Archive,
+      iconClassName: "text-rose-600",
+      iconContainerClassName: "bg-rose-50",
+      surfaceClassName: "ring-rose-100",
+    },
+    {
+      key: "templates",
+      label: "Templates",
+      value: stats.templateCount,
+      icon: Award,
+      iconClassName: "text-violet-600",
+      iconContainerClassName: "bg-violet-50",
+      surfaceClassName: "ring-violet-100",
+    },
+  ] as const;
 
   const filtered = useMemo(() => {
     if (!certificates) return [];
@@ -77,45 +116,7 @@ export default function Certificates() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-indigo-500 to-indigo-700 p-5 text-white shadow-lg shadow-indigo-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs uppercase tracking-wider text-white/70">
-              Total Issued
-            </p>
-            <p className="text-2xl font-semibold mt-1">{stats.total}</p>
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-500 to-emerald-700 p-5 text-white shadow-lg shadow-emerald-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs uppercase tracking-wider text-white/70">
-              Active
-            </p>
-            <p className="text-2xl font-semibold mt-1">{stats.active}</p>
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-rose-500 to-rose-700 p-5 text-white shadow-lg shadow-rose-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs uppercase tracking-wider text-white/70">
-              Revoked
-            </p>
-            <p className="text-2xl font-semibold mt-1">{stats.revoked}</p>
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-violet-500 to-purple-700 p-5 text-white shadow-lg shadow-violet-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs uppercase tracking-wider text-white/70">
-              Templates
-            </p>
-            <p className="text-2xl font-semibold mt-1">{stats.templateCount}</p>
-          </div>
-        </div>
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Inline Pill Tabs */}
       <div className="flex items-center gap-2 flex-wrap">

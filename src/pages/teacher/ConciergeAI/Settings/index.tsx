@@ -82,7 +82,7 @@ export default function AISettings() {
           {/* Live provider status */}
           <div className="flex items-center justify-between p-3 rounded-xl bg-gray-50 border border-gray-100">
             <div className="flex items-center gap-2.5">
-              {providerInfo?.providerStatus === "available" ? (
+              {providerInfo?.ready ? (
                 <Wifi className="w-4 h-4 text-emerald-500 shrink-0" />
               ) : (
                 <WifiOff className="w-4 h-4 text-red-400 shrink-0" />
@@ -94,11 +94,11 @@ export default function AISettings() {
                     : "Loading provider…"}
                 </p>
                 <p className="text-[10px] text-gray-400 mt-0.5">
-                  Streaming responses always enabled
+                  {providerInfo?.statusMessage || "Checking provider status..."}
                 </p>
               </div>
             </div>
-            {providerInfo?.providerStatus === "available" && (
+            {providerInfo?.ready && (
               <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
             )}
           </div>

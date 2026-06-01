@@ -15,6 +15,7 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import ErrorState from "../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../components/SummaryChipStrip";
 import {
   useCheckInVisitor,
   useCheckOutVisitor,
@@ -122,69 +123,59 @@ export default function VisitorsPage() {
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      className="flex-1 flex flex-col min-h-0 p-6 gap-2 md:gap-3"
+      className="flex-1 flex flex-col min-h-0 gap-4 p-6"
     >
-      {stats && (
-        <div className="grid grid-cols-4 md:grid-cols-8 lg:grid-cols-12 gap-2 md:gap-3 shrink-0">
-          <div className="col-span-4 bg-white border border-gray-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-xl lg:rounded-2xl p-3 lg:p-4 relative overflow-hidden group">
-            <div className="absolute -top-6 -end-6 w-20 h-20 bg-blue-50 rounded-full blur-3xl opacity-60" />
-            <div className="flex items-center justify-between relative">
-              <div>
-                <p className="text-[8px] lg:text-[9px] uppercase tracking-[0.15em] text-gray-400 font-medium">
-                  {t("school_life.todays_visitors")}
-                </p>
-                <p className="text-xl lg:text-2xl font-light tracking-tighter text-gray-900 mt-0.5">
-                  {stats.total_today}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center group-hover:scale-110 transition-transform">
-                <Users className="w-5 h-5 text-blue-600" />
-              </div>
-            </div>
-          </div>
-          <div className="col-span-3 bg-white border border-gray-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-xl lg:rounded-2xl p-3 lg:p-4 relative overflow-hidden group">
-            <div className="absolute -top-6 -end-6 w-20 h-20 bg-emerald-50 rounded-full blur-3xl opacity-60" />
-            <div className="flex items-center justify-between relative">
-              <div>
-                <p className="text-[8px] lg:text-[9px] uppercase tracking-[0.15em] text-gray-400 font-medium">
-                  {t("school_life.currently_in")}
-                </p>
-                <p className="text-xl lg:text-2xl font-light tracking-tighter text-emerald-600 mt-0.5">
-                  {stats.currently_in}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center group-hover:scale-110 transition-transform">
-                <UserCheck className="w-5 h-5 text-emerald-600" />
-              </div>
-            </div>
-          </div>
-          <div className="col-span-5 bg-linear-to-br from-[#4F46E5] to-[#7C3AED] shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-xl lg:rounded-2xl p-3 lg:p-4 relative overflow-hidden">
-            <div className="absolute -top-6 -end-6 w-20 h-20 bg-white/10 rounded-full blur-3xl" />
-            <div className="relative">
-              <p className="text-[8px] lg:text-[9px] uppercase tracking-[0.15em] text-white/70 font-medium">
-                {t("school_life.checked_out")}
-              </p>
-              <p className="text-lg lg:text-xl font-light tracking-tighter text-white">
-                {stats.checked_out}
-              </p>
-            </div>
-          </div>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex items-center gap-3">
+          <h2 className="text-xl font-bold text-gray-900">
+            {t("school_life.visitor_log")}
+          </h2>
+          <button
+            onClick={() => {
+              reset();
+              setShowCheckIn(true);
+            }}
+            className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> {t("school_life.check_in_visitor")}
+          </button>
         </div>
-      )}
-
-      <div className="flex items-center justify-between mb-6 shrink-0">
-        <h2 className="text-xl font-bold text-gray-900">
-          {t("school_life.visitor_log")}
-        </h2>
-        <button
-          onClick={() => {
-            reset();
-            setShowCheckIn(true);
-          }}
-          className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-indigo-700 flex items-center gap-2 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" /> {t("school_life.check_in_visitor")}
-        </button>
+        {stats ? (
+          <SummaryChipStrip
+            items={[
+              {
+                key: "today",
+                label: t("school_life.todays_visitors"),
+                value: stats.total_today,
+                icon: Users,
+                surfaceClassName: "border-blue-100/80",
+                iconContainerClassName:
+                  "from-blue-100 via-white to-blue-50 shadow-[0_10px_24px_-18px_rgba(59,130,246,0.5)]",
+                iconClassName: "text-blue-600",
+              },
+              {
+                key: "in",
+                label: t("school_life.currently_in"),
+                value: stats.currently_in,
+                icon: UserCheck,
+                surfaceClassName: "border-emerald-100/80",
+                iconContainerClassName:
+                  "from-emerald-100 via-white to-emerald-50 shadow-[0_10px_24px_-18px_rgba(16,185,129,0.55)]",
+                iconClassName: "text-emerald-600",
+              },
+              {
+                key: "out",
+                label: t("school_life.checked_out"),
+                value: stats.checked_out,
+                icon: LogOut,
+                surfaceClassName: "border-violet-100/80",
+                iconContainerClassName:
+                  "from-violet-100 via-white to-violet-50 shadow-[0_10px_24px_-18px_rgba(124,58,237,0.45)]",
+                iconClassName: "text-violet-600",
+              },
+            ]}
+          />
+        ) : null}
       </div>
 
       <div className="flex gap-3 mb-6 shrink-0">

@@ -11,32 +11,53 @@ export default function OAuthCallback() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const token = params.get("token");
-    const refreshToken = params.get("refreshToken");
-    const userStr = params.get("user");
+    const code = params.get("code");
     const error = params.get("error");
 
-    if (error || !token) {
+    if (error || !code) {
       navigate(`/login?error=${error ?? "oauth_failed"}`, { replace: true });
       return;
     }
 
-    let user: StoredAuthUser | null = null;
-    if (userStr) {
+    const completeOAuth = async () => {
       try {
-        user = JSON.parse(userStr) as StoredAuthUser;
+        const response = await fetch("/api/auth/oauth/complete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+
+        const payload = (await response.json()) as {
+          token?: string;
+          refreshToken?: string;
+          user?: StoredAuthUser;
+          message?: string;
+        };
+
+        if (!response.ok || !payload.token) {
+          navigate(
+            `/login?error=${encodeURIComponent(payload.message || "oauth_failed")}`,
+            {
+              replace: true,
+            },
+          );
+          return;
+        }
+
+        persistAuthSession({
+          token: payload.token,
+          refreshToken: payload.refreshToken,
+          user: payload.user ?? null,
+        });
+
+        window.history.replaceState({}, document.title, "/auth/callback");
+        window.location.replace(getDefaultRouteForUser(payload.user));
       } catch {
-        user = null;
+        navigate("/login?error=oauth_failed", { replace: true });
       }
-    }
+    };
 
-    persistAuthSession({
-      token,
-      refreshToken,
-      user,
-    });
-
-    window.location.href = getDefaultRouteForUser(user);
+    void completeOAuth();
   }, [navigate]);
 
   return (

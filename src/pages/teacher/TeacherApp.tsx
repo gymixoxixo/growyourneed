@@ -7,29 +7,26 @@ import {
   BookOpen,
   BookUser,
   Brain,
+  Bus,
   Calendar,
   CalendarDays,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   ClipboardList,
   FileCheck,
   GraduationCap,
   Grid,
   Grid2X2,
   Headphones,
-  Heart,
+  HeartPulse,
   LogOut,
   Megaphone,
   MessageCircleQuestion,
   MessageSquare,
-  PersonStanding,
   PieChart,
   Plus,
   Settings,
-  ShoppingBag,
-  Trophy,
   User,
   UserCheck,
   Video,
@@ -44,7 +41,24 @@ import {
   useNavigate,
 } from "react-router-dom";
 import NotificationDrawer from "../../components/NotificationDrawer";
+import {
+  ActionToolbar,
+  FooterAppWindowFrame,
+  matchesFooterAppPath,
+  SubnavTabs,
+  useFooterAppManager,
+} from "../../components/workspace-shell";
+import FooterAppsPanel from "../../footer-apps/FooterAppsPanel";
+import {
+  FooterAppRouteFallback,
+  createFooterAppPlatform,
+  resolveActiveFooterAppConfig,
+  resolveActiveFooterAppTab,
+} from "../../footer-apps/platform";
+import { useUpdateAnyFooterAppPreference } from "../../hooks/footer-apps/useFooterApps";
 import apiClient from "../../lib/api-client";
+import { logoutAuthSession } from "../../lib/auth-session";
+import type { FooterAppId } from "../../types/footer-apps";
 import { applyAppearanceVars } from "../admin-school/SettingsPage/Appearance";
 import Announce from "./Announce";
 import TeacherAssignments from "./Assignments";
@@ -53,6 +67,7 @@ import Behavior from "./Behavior";
 import TeacherConcierge from "./ConciergeAI";
 import TeacherExams from "./Exams";
 import Gradebook from "./Gradebook";
+import TeacherHealth from "./Health";
 import Lessons from "./Lessons";
 import Meetings from "./Meetings";
 import TeacherMessages from "./Messages";
@@ -64,11 +79,14 @@ import TeacherReports from "./Reports";
 import Seating from "./Seating";
 import Support from "./Support";
 import Today from "./Today";
+import TeacherTransport from "./Transport";
 
 const teacherPageToPathMap: Record<string, string> = {
   Today: "today",
   "My Classes": "my-classes",
   Attendance: "attendance",
+  Health: "health",
+  Transport: "transport",
   Lessons: "lessons",
   Assignments: "assignments",
   Gradebook: "gradebook",
@@ -103,6 +121,8 @@ export const teacherHeaderButtonsConfig: Record<
     { icon: Calendar, label: "History", key: "history" },
     { icon: BarChart2, label: "Reports", key: "reports" },
   ],
+  Health: [{ icon: HeartPulse, label: "Student Health", key: "student-health" }],
+  Transport: [{ icon: Bus, label: "Routes", key: "routes" }],
   Lessons: [
     { icon: Calendar, label: "Calendar", key: "calendar" },
     { icon: BookMarked, label: "Create Plan", key: "create-plan" },
@@ -208,6 +228,8 @@ const sidebarItems = [
   { icon: CalendarDays, label: "Today", color: "text-sky-400" },
   { icon: BookOpen, label: "My Classes", color: "text-indigo-400" },
   { icon: UserCheck, label: "Attendance", color: "text-green-400" },
+  { icon: HeartPulse, label: "Health", color: "text-rose-400" },
+  { icon: Bus, label: "Transport", color: "text-amber-400" },
   { icon: BookMarked, label: "Lessons", color: "text-purple-400" },
   { icon: ClipboardList, label: "Assignments", color: "text-orange-400" },
   { icon: BarChart2, label: "Gradebook", color: "text-yellow-400" },
@@ -232,7 +254,7 @@ export default function TeacherApp() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
-  const [showBottomIcons, setShowBottomIcons] = useState(false);
+  const updateFooterAppPreference = useUpdateAnyFooterAppPreference("teacher");
   const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -291,6 +313,18 @@ export default function TeacherApp() {
     return teacherHeaderButtonsConfig[activePage]?.[0]?.label || "";
   }, [location.pathname, activePage]);
 
+  const { appConfigs, footerApps } = useMemo(
+    () => createFooterAppPlatform("teacher"),
+    [],
+  );
+
+  const footerDock = useFooterAppManager({
+    items: footerApps,
+    pathname: location.pathname,
+    navigate,
+    defaultBasePath: "/t/today/command-center",
+  });
+
   const handlePageChange = (label: string) => {
     const path = teacherPageToPathMap[label];
     const firstKey = teacherHeaderButtonsConfig[label]?.[0]?.key || "";
@@ -300,6 +334,170 @@ export default function TeacherApp() {
   const handleSubPageChange = (key: string) => {
     navigate(`/t/${teacherPageToPathMap[activePage]}/${key}`);
   };
+
+  const activeFooterAppConfig = useMemo(
+    () =>
+      resolveActiveFooterAppConfig(
+        location.pathname,
+        footerDock.activeItemId,
+        appConfigs,
+      ),
+    [appConfigs, footerDock.activeItemId, location.pathname],
+  );
+
+  const activeFooterAppId = activeFooterAppConfig?.id ?? null;
+
+  const activeFooterAppTab = useMemo(
+    () =>
+      resolveActiveFooterAppTab(location.pathname, activeFooterAppId, appConfigs),
+    [activeFooterAppId, appConfigs, location.pathname],
+  );
+
+  const handleFooterAppTabChange = (appId: FooterAppId, tabId: string) => {
+    const app = appConfigs[appId];
+    const tab = app.tabs.find((item) => item.id === tabId) ?? app.tabs[0];
+    if (!tab) {
+      return;
+    }
+
+    navigate(tab.route);
+    updateFooterAppPreference.mutate({
+      appId,
+      payload: {
+        last_tab_id: tab.id,
+      },
+    });
+  };
+
+  const headerSubnavItems = activeFooterAppConfig
+    ? activeFooterAppConfig.tabs.map((tab) => ({
+        key: tab.id,
+        label: tab.label,
+        icon: tab.icon,
+      }))
+    : (teacherHeaderButtonsConfig[activePage] || []).map((btn) => ({
+        key: btn.key,
+        label: btn.label,
+        icon: btn.icon,
+      }));
+
+  const headerLeft = activeFooterAppConfig && activeFooterAppId ? (
+    <div className="flex min-w-0 items-center gap-3">
+      <button
+        type="button"
+        onClick={() =>
+          navigate(
+            activeFooterAppTab?.route ||
+              activeFooterAppConfig.tabs[0]?.route ||
+              "/t/today/command-center",
+          )
+        }
+        className="btn-magnetic flex shrink-0 items-center gap-2 rounded-xl bg-slate-900 px-3 py-2 text-xs font-black uppercase tracking-[0.16em] text-white shadow-sm md:rounded-2xl md:px-4 md:text-sm"
+      >
+        <activeFooterAppConfig.icon className="h-7 w-7 shrink-0" />
+        <span>{activeFooterAppConfig.title}</span>
+      </button>
+      <SubnavTabs
+        items={headerSubnavItems}
+        activeKey={
+          activeFooterAppTab?.id || activeFooterAppConfig.tabs[0]?.id || ""
+        }
+        onSelect={(key) => handleFooterAppTabChange(activeFooterAppId, key)}
+      />
+    </div>
+  ) : (
+    <SubnavTabs
+      items={headerSubnavItems}
+      activeKey={
+        teacherHeaderButtonsConfig[activePage]?.find(
+          (item) => item.label === activeSubPage,
+        )?.key ||
+        teacherHeaderButtonsConfig[activePage]?.[0]?.key ||
+        ""
+      }
+      onSelect={handleSubPageChange}
+    />
+  );
+
+  const routeContent = (
+    <Routes>
+      <Route path="/t/today/*" element={<Today />} />
+      <Route path="/t/my-classes/*" element={<MyClasses />} />
+      <Route path="/t/attendance/*" element={<TeacherAttendance />} />
+      <Route path="/t/health/*" element={<TeacherHealth />} />
+      <Route path="/t/transport/*" element={<TeacherTransport />} />
+      <Route path="/t/lessons/*" element={<Lessons />} />
+      <Route path="/t/assignments/*" element={<TeacherAssignments />} />
+      <Route path="/t/gradebook/*" element={<Gradebook />} />
+      <Route path="/t/exams/*" element={<TeacherExams />} />
+      <Route path="/t/messages/*" element={<TeacherMessages />} />
+      <Route path="/t/announce/*" element={<Announce />} />
+      <Route path="/t/behavior/*" element={<Behavior />} />
+      <Route path="/t/meetings/*" element={<Meetings />} />
+      <Route path="/t/reports/*" element={<TeacherReports />} />
+      <Route path="/t/concierge/*" element={<TeacherConcierge />} />
+      <Route path="/t/profile/*" element={<TeacherProfile />} />
+      <Route path="/t/support/*" element={<Support />} />
+      <Route path="/t/portfolios/*" element={<Portfolios />} />
+      <Route path="/t/polls/*" element={<Polls />} />
+      <Route path="/t/seating/*" element={<Seating />} />
+      <Route
+        path="/t/apps/:appId"
+        element={
+          <FooterAppRouteFallback
+            appConfigs={appConfigs}
+            defaultRoute="/t/today/command-center"
+          />
+        }
+      />
+      <Route
+        path="/t/apps/:appId/:tabId"
+        element={<div className="flex h-full w-full" />}
+      />
+      <Route
+        path="*"
+        element={<Navigate to="/t/today/command-center" replace />}
+      />
+    </Routes>
+  );
+
+  const activeWindowItem =
+    footerDock.activeItem &&
+    (footerDock.activeItem.render ||
+      (footerDock.activeItem.route &&
+        matchesFooterAppPath(location.pathname, footerDock.activeItem)))
+      ? footerDock.activeItem
+      : footerApps.find((item) => matchesFooterAppPath(location.pathname, item)) ||
+        null;
+
+  const shellContent = activeWindowItem ? (
+    <FooterAppWindowFrame
+      item={activeWindowItem}
+      isMaximized={footerDock.maximized}
+      onMinimize={footerDock.minimizeActiveApp}
+      onToggleMaximize={footerDock.toggleMaximized}
+      onClose={() => footerDock.closeApp(activeWindowItem.id)}
+      onSettings={() => {
+        if (activeFooterAppConfig) {
+          navigate(activeFooterAppConfig.settingsRoute);
+        }
+      }}
+    >
+      {activeFooterAppId ? (
+        <FooterAppsPanel
+          appConfigs={appConfigs}
+          appId={activeFooterAppId}
+          activeTabId={activeFooterAppTab?.id || activeFooterAppConfig?.tabs[0]?.id}
+        />
+      ) : activeWindowItem.render ? (
+        activeWindowItem.render()
+      ) : (
+        routeContent
+      )}
+    </FooterAppWindowFrame>
+  ) : (
+    routeContent
+  );
 
   return (
     <div
@@ -313,38 +511,7 @@ export default function TeacherApp() {
           style={{ color: "var(--app-header-text, #1e73eb)" }}
         >
           {/* Sub-nav tabs */}
-          <nav
-            className="flex rounded-xl md:rounded-2xl text-white/70 overflow-x-auto no-scrollbar shadow-sm w-fit shrink-0"
-            role="tablist"
-            style={{
-              backgroundColor: "var(--app-subnav-bg, #1e3a5f)",
-              color: "var(--app-subnav-text, #FFFFFF)",
-            }}
-          >
-            {teacherHeaderButtonsConfig[activePage]?.map((btn, idx) => {
-              const isActive =
-                activeSubPage === btn.label || (!activeSubPage && idx === 0);
-              return (
-                <button
-                  key={idx}
-                  onClick={() => handleSubPageChange(btn.key)}
-                  role="tab"
-                  aria-selected={isActive}
-                  className={`btn-magnetic flex items-center gap-0.5 sm:gap-1 md:gap-1.5 px-1.5 sm:px-2 md:px-2.5 xl:px-3 py-1 sm:py-1.5 md:py-2 whitespace-nowrap text-white font-medium cursor-pointer ${
-                    isActive ? "bg-white/20 shadow-inner rounded-md" : "hover:bg-white/10"
-                  }`}
-                >
-                  <btn.icon
-                    className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span className="text-[10px] sm:text-xs md:text-sm">
-                    {btn.label}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
+          {headerLeft}
 
           {/* Right: Bell + Profile */}
           <div className="flex items-center gap-2 sm:gap-3 xl:gap-4 shrink-0">
@@ -417,9 +584,7 @@ export default function TeacherApp() {
                     role="menuitem"
                     onClick={() => {
                       setProfileOpen(false);
-                      localStorage.removeItem("auth_token");
-                      localStorage.removeItem("user");
-                      navigate("/login");
+                      void logoutAuthSession().finally(() => navigate("/login"));
                     }}
                     className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
                   >
@@ -441,108 +606,29 @@ export default function TeacherApp() {
             id="teacher-main"
             className="flex-1 flex flex-col relative min-w-0 min-h-0"
           >
-            <Routes>
-              <Route path="/t/today/*" element={<Today />} />
-              <Route path="/t/my-classes/*" element={<MyClasses />} />
-              <Route path="/t/attendance/*" element={<TeacherAttendance />} />
-              <Route path="/t/lessons/*" element={<Lessons />} />
-              <Route path="/t/assignments/*" element={<TeacherAssignments />} />
-              <Route path="/t/gradebook/*" element={<Gradebook />} />
-              <Route path="/t/exams/*" element={<TeacherExams />} />
-              <Route path="/t/messages/*" element={<TeacherMessages />} />
-              <Route path="/t/announce/*" element={<Announce />} />
-              <Route path="/t/behavior/*" element={<Behavior />} />
-              <Route path="/t/meetings/*" element={<Meetings />} />
-              <Route path="/t/reports/*" element={<TeacherReports />} />
-              <Route path="/t/concierge/*" element={<TeacherConcierge />} />
-              <Route path="/t/profile/*" element={<TeacherProfile />} />
-              <Route path="/t/support/*" element={<Support />} />
-              <Route path="/t/portfolios/*" element={<Portfolios />} />
-              <Route path="/t/polls/*" element={<Polls />} />
-              <Route path="/t/seating/*" element={<Seating />} />
-              <Route
-                path="*"
-                element={<Navigate to="/t/today/command-center" replace />}
-              />
-            </Routes>
+            {shellContent}
           </main>
 
           {/* Bottom bar */}
-          <div className="ps-1 md:ps-2 pe-2 md:pe-3 pb-1 md:pb-1.5 pt-2 md:pt-4 shrink-0 z-20">
-            <div
-              className="rounded-xl md:rounded-2xl shadow-sm px-1.5 py-1 md:px-2 md:py-1 xl:px-3 xl:py-1.5 flex flex-row items-center justify-between gap-2 md:gap-3 w-full"
-              style={{
-                backgroundColor: "var(--app-footer-bg, #FFFFFF)",
-                color: "var(--app-footer-text, #6B7280)",
-              }}
-            >
-              <div className="flex items-center gap-1.5 md:gap-3 xl:gap-6 overflow-x-auto no-scrollbar max-w-[60%] md:max-w-none">
-                {/* Quick actions toggle */}
-                <button
-                  onClick={() => setShowBottomIcons(!showBottomIcons)}
-                  aria-label={
-                    showBottomIcons
-                      ? "Hide quick actions"
-                      : "Show quick actions"
-                  }
-                  aria-expanded={showBottomIcons}
-                  className="btn-magnetic w-7 h-7 md:w-8 md:h-8 xl:w-9 xl:h-9 rounded-md md:rounded-lg flex items-center justify-center text-white shadow-md glow-primary shrink-0 cursor-pointer"
-                  style={{ backgroundColor: "var(--app-primary, #4F46E5)" }}
-                >
-                  {showBottomIcons ? (
-                    <ChevronUp
-                      className="w-3.5 h-3.5 md:w-4 md:h-4 xl:w-5 xl:h-5"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Plus
-                      className="w-3.5 h-3.5 md:w-4 md:h-4 xl:w-5 xl:h-5"
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-
-                {/* Expandable quick-action icons */}
-                <div
-                  className={`flex items-center overflow-hidden transition-all duration-500 ease-in-out ${showBottomIcons ? "max-w-4xl opacity-100" : "max-w-0 opacity-0"}`}
-                >
-                  <div className="flex gap-1.5 md:gap-3 xl:gap-5 min-w-max px-0.5 md:px-1">
-                    {[
-                      { icon: Grid, label: "Media" },
-                      { icon: Headphones, label: "Studio" },
-                      { icon: Trophy, label: "Gamification" },
-                      { icon: ShoppingBag, label: "Market" },
-                      { icon: PersonStanding, label: "Leisure" },
-                      { icon: Heart, label: "Lifestyle" },
-                    ].map((item, i) => (
-                      <button
-                        key={i}
-                        disabled
-                        aria-label={`${item.label} (coming soon)`}
-                        className="flex flex-col items-center gap-0.5 shrink-0 opacity-40 cursor-not-allowed"
-                      >
-                        <div className="w-6 h-6 md:w-7 md:h-7 xl:w-8 xl:h-8 rounded-full flex items-center justify-center text-gray-400">
-                          <item.icon
-                            className="w-3 h-3 md:w-3.5 md:h-3.5 xl:w-4 xl:h-4"
-                            aria-hidden="true"
-                          />
-                        </div>
-                        <span className="text-[9px] md:text-[10px] xl:text-[11px] font-medium text-gray-400">
-                          {item.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <button
-                className="btn-magnetic text-white px-2.5 py-1 md:px-4 md:py-1.5 xl:px-6 xl:py-2 rounded-md md:rounded-lg xl:rounded-xl font-semibold text-[10px] md:text-xs xl:text-sm shadow-md glow-primary whitespace-nowrap shrink-0 uppercase tracking-widest cursor-pointer"
-                style={{ backgroundColor: "var(--app-primary, #4F46E5)" }}
-              >
-                {activePage}
-              </button>
-            </div>
-          </div>
+          <ActionToolbar
+            expanded={footerDock.expanded}
+            onToggle={footerDock.toggleExpanded}
+            actions={footerApps}
+            minimizedActions={footerDock.minimizedItems}
+            activeActionId={footerDock.activeItemId}
+            onActionSelect={footerDock.openApp}
+            onActionClose={footerDock.closeApp}
+            primaryLabel={activeFooterAppConfig?.title || activePage}
+            onPrimaryAction={() =>
+              activeFooterAppId
+                ? navigate(
+                    activeFooterAppTab?.route ||
+                      activeFooterAppConfig?.tabs[0]?.route ||
+                      "/t/today/command-center",
+                  )
+                : handlePageChange(activePage)
+            }
+          />
         </div>
 
         {/* ── Right Sidebar ── */}
@@ -603,7 +689,8 @@ export default function TeacherApp() {
                 className="flex flex-col flex-1 w-full px-1 sm:px-1.5 md:px-2 xl:px-3 min-h-0"
               >
                 {sidebarItems.map((item, i, arr) => {
-                  const isActive = activePage === item.label;
+                  const isActive =
+                    !activeFooterAppConfig && activePage === item.label;
                   const isConcierge = item.label === "Concierge AI";
                   return (
                     <div

@@ -52,6 +52,13 @@ See `docs/INDIVIDUAL_DASHBOARD.md` for the full route and UX map of the `individ
 
 Public auth endpoints also include `POST /auth/register`, which creates one personal individual account and one `individual` user. Request body: `{ "name": string, "email": string, "password": string }`. Response: `201 { status: "success", data: { user_id, school_id: null, individual_account_id, role: "individual" } }`.
 
+Canonical auth boundary:
+
+- `provider` users sign in as platform owners and do not belong to a school tenant
+- `admin` means school-admin only
+- public signup creates only `individual` accounts
+- school-admin user management is limited to school-managed roles
+
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | POST | `/auth/login` | No | Login with email + password → returns JWT + user object |
@@ -71,8 +78,21 @@ POST /api/auth/login
 {
   "status": "success",
   "token": "eyJhbGciOi...",
-  "data": { "id": "...", "name": "Admin", "email": "admin@school.edu", "role": "admin", "school_id": "school_1" }
+  "refreshToken": "opaque-refresh-token",
+  "user": {
+    "id": "...",
+    "name": "School Admin",
+    "email": "admin@school.edu",
+    "role": "admin",
+    "school_id": "school_1"
+  }
 }
+```
+
+**Provider demo login:**
+```json
+POST /api/auth/login
+{ "email": "super@eduflow.dev", "password": "SuperAdmin@2024!" }
 ```
 
 ---
@@ -169,6 +189,8 @@ Webhook processing guarantees:
 | POST | `/users` | Yes | Create user (admin only, school-managed roles only) |
 | PUT | `/users/:id` | Yes | Update user |
 | DELETE | `/users/:id` | Yes | Delete user |
+
+`/users` is the school-admin user-management surface. `POST /users` and `PUT /users/:id` accept only `teacher`, `parent`, and `student` roles. Provider-created school-admin accounts are provisioned through `/provider/schools`, while direct individual customers come from `POST /auth/register` or `/provider/individuals`.
 
 ---
 

@@ -1,6 +1,28 @@
 import { v4 as uuidv4 } from "uuid";
 import db from "../db";
 import type { BillingPlan } from "../types/billing";
+import { getErrorMessage, getErrorStack } from "../utils/error-details";
+import logger from "../utils/logger";
+
+// In-process locks used to serialize provisioning operations.
+const _provisionLocks: Record<string, Promise<void>> = {};
+
+async function withLock<T>(key: string, fn: () => Promise<T> | T): Promise<T> {
+  const ticket = _provisionLocks[key] || Promise.resolve();
+  let release: () => void;
+  const next = new Promise<void>((res) => {
+    release = res;
+  });
+  _provisionLocks[key] = ticket.then(() => next);
+  try {
+    await ticket;
+    const result = await Promise.resolve(fn());
+    return result;
+  } finally {
+    release();
+    if (_provisionLocks[key] === next) delete _provisionLocks[key];
+  }
+}
 
 export interface IndividualAccountUser {
   id: string;
@@ -16,11 +38,7 @@ interface ProvisionIndividualAccountInput {
   name: string;
   password: string;
   emailVerified?: boolean;
-  source:
-    | "register"
-    | "oauth"
-    | "provider_invite"
-    | "provider_temp_password";
+  source: "register" | "oauth" | "provider_invite" | "provider_temp_password";
   plan?: BillingPlan;
   status?: "trial" | "active" | "suspended" | "cancelled";
   billingEmail?: string;
@@ -61,9 +79,9 @@ const ensureUniqueAccountSlug = (baseLabel: string) => {
   return slug;
 };
 
-export function provisionIndividualWorkspace(
+export async function provisionIndividualWorkspace(
   input: ProvisionIndividualAccountInput,
-): IndividualAccountUser {
+): Promise<IndividualAccountUser> {
   const transaction = db.transaction(
     (
       email: string,
@@ -153,7 +171,7 @@ export function provisionIndividualWorkspace(
         "INDIVIDUAL_ACCOUNT",
         accountId,
         `Created personal account via ${source}`,
-        accountId,
+        null,
         accountId,
       );
 
@@ -175,7 +193,7 @@ export function provisionIndividualWorkspace(
         "USER",
         userId,
         `Created individual account for ${email}`,
-        accountId,
+        null,
         accountId,
       );
 
@@ -194,7 +212,7 @@ export function provisionIndividualWorkspace(
         userId,
         "Welcome to your account",
         "Your personal dashboard is ready. You can upload files, use AI, manage billing, and contact support from one place.",
-        accountId,
+        null,
         accountId,
       );
 
@@ -234,7 +252,7 @@ export function provisionIndividualWorkspace(
     },
   );
 
-  return transaction(
+  const args = [
     input.email.trim().toLowerCase(),
     input.name.trim(),
     input.password,
@@ -246,7 +264,73 @@ export function provisionIndividualWorkspace(
     input.timezone?.trim() || "UTC",
     input.country?.trim() || "US",
     input.initialNote?.trim() || null,
-  );
+  ];
+
+  // Retry on transient SQLITE_BUSY / database locked errors to reduce test flakiness
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      logger.info("provisionIndividualWorkspace: attempt", {
+        attempt,
+        email: args[0],
+        source: args[4],
+      });
+
+      const result = await withLock("provision_individual", () =>
+        Promise.resolve(
+          transaction(...(args as Parameters<typeof transaction>)),
+        ),
+      );
+
+      logger.info("provisionIndividualWorkspace: success", {
+        userId: result.id,
+        individual_account_id: result.individual_account_id,
+        email: args[0],
+        source: args[4],
+      });
+
+      return result;
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err);
+      const isBusy =
+        msg.includes("database is locked") || msg.includes("SQLITE_BUSY");
+      logger.warn("provisionIndividualWorkspace: error", {
+        attempt,
+        email: args[0],
+        source: args[4],
+        message: msg,
+        stack: getErrorStack(err),
+        retrying: isBusy && attempt < maxAttempts,
+      });
+
+      if (!isBusy || attempt === maxAttempts) {
+        logger.error("provisionIndividualWorkspace: failing permanently", {
+          attempt,
+          email: args[0],
+          source: args[4],
+          message: msg,
+          stack: getErrorStack(err),
+        });
+        throw err;
+      }
+
+      // small exponential backoff with jitter to avoid thundering retries
+      const baseBackoff = 50;
+      const backoffMs = baseBackoff * Math.pow(2, attempt - 1);
+      const jitter = Math.floor(Math.random() * 25);
+      const waitMs = backoffMs + jitter;
+      logger.info("provisionIndividualWorkspace: backing off before retry", {
+        attempt,
+        waitMs,
+        email: args[0],
+        source: args[4],
+      });
+      await new Promise((res) => setTimeout(res, waitMs));
+      // retry
+    }
+  }
+  // Should never reach here
+  throw new Error("Failed to provision individual workspace after retries");
 }
 
 export const provisionIndividualAccount = provisionIndividualWorkspace;

@@ -18,6 +18,7 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ErrorState from "../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../components/SummaryChipStrip";
 import {
   useAlumni,
   useAlumniStats,
@@ -128,6 +129,45 @@ export default function Directory() {
     );
   if (isError) return <ErrorState />;
 
+  const summaryItems = [
+    {
+      key: "alumni",
+      label: "Total Alumni",
+      value: stats?.total_alumni ?? alumni?.length ?? 0,
+      icon: GraduationCap,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "active",
+      label: "Active",
+      value: stats?.active_alumni ?? 0,
+      icon: Users,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "donations",
+      label: "Total Donations",
+      value: `$${(stats?.total_donations ?? 0).toLocaleString()}`,
+      icon: DollarSign,
+      iconClassName: "text-violet-600",
+      iconContainerClassName: "bg-violet-50",
+      surfaceClassName: "ring-violet-100",
+    },
+    {
+      key: "years",
+      label: "By Year",
+      value: stats?.by_year?.length ?? 0,
+      icon: CalendarDays,
+      iconClassName: "text-sky-600",
+      iconContainerClassName: "bg-sky-50",
+      surfaceClassName: "ring-sky-100",
+    },
+  ] as const;
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
@@ -135,66 +175,33 @@ export default function Directory() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          {
-            label: "Total Alumni",
-            value: stats?.total_alumni ?? alumni?.length ?? 0,
-            icon: GraduationCap,
-            gradient: "from-indigo-500 to-indigo-700",
-            shadow: "shadow-indigo-500/20",
-          },
-          {
-            label: "Active",
-            value: stats?.active_alumni ?? 0,
-            icon: Users,
-            gradient: "from-emerald-500 to-emerald-700",
-            shadow: "shadow-emerald-500/20",
-          },
-          {
-            label: "Total Donations",
-            value: `$${(stats?.total_donations ?? 0).toLocaleString()}`,
-            icon: DollarSign,
-            gradient: "from-purple-500 to-purple-700",
-            shadow: "shadow-purple-500/20",
-          },
-          {
-            label: "By Year",
-            value: stats?.by_year?.length ?? 0,
-            icon: CalendarDays,
-            gradient: "from-blue-500 to-blue-700",
-            shadow: "shadow-blue-500/20",
-          },
-        ].map(({ label, value, icon: Icon, gradient, shadow }) => (
-          <div
-            key={label}
-            className={`relative overflow-hidden bg-linear-to-br ${gradient} rounded-2xl p-5 text-white shadow-lg ${shadow}`}
-          >
-            <div className="absolute -top-4 -inset-e-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-            <Icon className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-            <p className="text-sm text-white/80">{label}</p>
-            <p className="text-2xl font-bold mt-1">{value}</p>
-          </div>
-        ))}
-      </div>
+      <SummaryChipStrip
+        items={summaryItems.map((item) => ({ ...item }))}
+        leading={
+          <>
+            <div>
+              <h2 className="text-xl font-bold text-gray-900">
+                Alumni Directory
+              </h2>
+              <p className="mt-0.5 text-sm text-gray-500">
+                Search alumni records, engagement, and donation activity.
+              </p>
+            </div>
+            <button
+              onClick={() => {
+                setEditId(null);
+                setForm(emptyForm);
+                setShowCreate(true);
+              }}
+              className="cursor-pointer shrink-0 flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-700"
+            >
+              <Plus className="h-4 w-4" /> Add Alumni
+            </button>
+          </>
+        }
+      />
 
       <div className="bg-white rounded-2xl md:rounded-4xl p-4 md:p-6 xl:p-8 shadow-sm flex flex-col min-h-0 overflow-hidden flex-1">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 shrink-0">
-          <h2 className="text-xl font-bold text-gray-900">Alumni Directory</h2>
-          <button
-            onClick={() => {
-              setEditId(null);
-              setForm(emptyForm);
-              setShowCreate(true);
-            }}
-            className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-indigo-700 flex items-center gap-2 cursor-pointer shrink-0"
-          >
-            <Plus className="w-4 h-4" /> Add Alumni
-          </button>
-        </div>
-
         <div className="relative mb-4 shrink-0">
           <Search className="absolute inset-s-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input

@@ -38,15 +38,106 @@ import {
 import NotificationDrawer from "../../components/NotificationDrawer";
 import {
   ActionToolbar,
+  FooterAppWindowFrame,
   RightSidebarRail,
   SubnavTabs,
+  matchesFooterAppPath,
+  useFooterAppManager,
   WorkspaceShell,
 } from "../../components/workspace-shell";
+import FooterAppsPanel from "../../footer-apps/FooterAppsPanel";
+import {
+  FooterAppRouteFallback,
+  createFooterAppPlatform,
+  resolveActiveFooterAppConfig,
+  resolveActiveFooterAppTab,
+} from "../../footer-apps/platform";
+import { useUpdateAnyFooterAppPreference } from "../../hooks/footer-apps/useFooterApps";
 import apiClient from "../../lib/api-client";
-import { clearAuthSession, useAuthSession } from "../../lib/auth-session";
+import { logoutAuthSession, useAuthSession } from "../../lib/auth-session";
+import type { FooterAppId } from "../../types/footer-apps";
 import type { SearchResultItem } from "../../types";
-import { providerGet } from "./api";
+import {
+  getProviderSettingsOverview,
+  providerSettingsOverviewQueryKey,
+} from "./api";
 import { PageLoader, PROVIDER_THEME_PRESET } from "./ui";
+
+const PROVIDER_ADMIN_CHROME = {
+  headerBg: "rgba(255, 255, 255, 0.55)",
+  sidebarBg: "rgba(255, 255, 255, 0.5)",
+  sidebarAccent: "rgba(22, 45, 74, 0.85)",
+  glassBorder: "rgba(255, 255, 255, 0.6)",
+  glassShadow: "0 8px 32px 0 rgba(31, 38, 135, 0.05)",
+  subnavBg: "#1e3a5f",
+  subnavText: "#ffffff",
+  footerBg: "#ffffff",
+  footerText: "#6b7280",
+} as const;
+
+const sanitizeProviderThemeColor = (
+  value: string | undefined,
+  fallback: string,
+) => {
+  const trimmed = value?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : fallback;
+};
+
+const toProviderThemeGlow = (hex: string) => {
+  const normalized = hex.trim();
+  const compactHex = normalized.startsWith("#") ? normalized.slice(1) : normalized;
+  const expanded =
+    compactHex.length === 3
+      ? compactHex
+          .split("")
+          .map((segment) => `${segment}${segment}`)
+          .join("")
+      : compactHex;
+
+  if (!/^[0-9a-fA-F]{6}$/.test(expanded)) {
+    return PROVIDER_THEME_PRESET.primaryGlow;
+  }
+
+  const red = Number.parseInt(expanded.slice(0, 2), 16);
+  const green = Number.parseInt(expanded.slice(2, 4), 16);
+  const blue = Number.parseInt(expanded.slice(4, 6), 16);
+
+  return `rgba(${red}, ${green}, ${blue}, 0.22)`;
+};
+
+const resolveProviderTheme = (
+  theme: Partial<typeof PROVIDER_THEME_PRESET> | undefined,
+) => {
+  const primary = sanitizeProviderThemeColor(
+    theme?.primary,
+    PROVIDER_THEME_PRESET.primary,
+  );
+  const pageBg = sanitizeProviderThemeColor(
+    theme?.pageBg,
+    PROVIDER_THEME_PRESET.pageBg,
+  );
+  const accent = sanitizeProviderThemeColor(
+    theme?.accent,
+    PROVIDER_THEME_PRESET.accent,
+  );
+  const chrome = sanitizeProviderThemeColor(
+    theme?.chrome,
+    PROVIDER_THEME_PRESET.chrome,
+  );
+
+  return {
+    ...PROVIDER_THEME_PRESET,
+    primary,
+    primaryGlow: sanitizeProviderThemeColor(
+      theme?.primaryGlow,
+      toProviderThemeGlow(primary),
+    ),
+    pageBg,
+    accent,
+    chrome,
+    ...PROVIDER_ADMIN_CHROME,
+  };
+};
 
 const ProviderOverview = lazy(() => import("./Overview"));
 const ProviderSchools = lazy(() => import("./Schools"));
@@ -122,7 +213,7 @@ const headerButtonsConfig: Record<
   ],
   Marketplace: [
     { icon: Globe2, label: "Modules", key: "modules" },
-    { icon: Sparkles, label: "Featured", key: "featured" },
+    { icon: Sparkles, label: "Showcase", key: "featured" },
   ],
   Settings: [
     { icon: Settings, label: "Profile", key: "profile" },
@@ -138,11 +229,8 @@ export default function ProviderApp() {
   const { user } = useAuthSession();
 
   const { data: settings } = useQuery({
-    queryKey: ["provider", "settings", "theme"],
-    queryFn: () =>
-      providerGet<{ theme?: Partial<typeof PROVIDER_THEME_PRESET> }>(
-        "/provider/settings/overview",
-      ),
+    queryKey: providerSettingsOverviewQueryKey,
+    queryFn: getProviderSettingsOverview,
     staleTime: 1000 * 60 * 10,
   });
 
@@ -151,10 +239,7 @@ export default function ProviderApp() {
   }, [i18n.language]);
 
   const theme = useMemo(
-    () => ({
-      ...PROVIDER_THEME_PRESET,
-      ...(settings?.theme ?? {}),
-    }),
+    () => resolveProviderTheme(settings?.theme),
     [settings?.theme],
   );
 
@@ -198,13 +283,13 @@ export default function ProviderApp() {
   }, [theme]);
 
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
-  const [showQuickActions, setShowQuickActions] = useState(false);
   const [isNotificationDrawerOpen, setIsNotificationDrawerOpen] =
     useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
+  const updateFooterAppPreference = useUpdateAnyFooterAppPreference("provider");
 
   const profileDropdownRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -280,13 +365,30 @@ export default function ProviderApp() {
     }, 250);
   };
 
-  const userName = user.name || user.email || "Provider Operator";
+  const userName = user.name || user.email || t("provider.app.operatorFallback");
   const userInitials = userName
     .split(" ")
     .map((word) => word[0])
     .join("")
     .toUpperCase()
     .slice(0, 2);
+
+  const pageLabels = useMemo(
+    () => ({
+      Overview: t("provider.app.pageLabels.Overview"),
+      Schools: t("provider.app.pageLabels.Schools"),
+      Clients: t("provider.app.pageLabels.Clients"),
+      Billing: t("provider.app.pageLabels.Billing"),
+      Growth: t("provider.app.pageLabels.Growth"),
+      Analytics: t("provider.app.pageLabels.Analytics"),
+      Broadcasts: t("provider.app.pageLabels.Broadcasts"),
+      Support: t("provider.app.pageLabels.Support"),
+      Compliance: t("provider.app.pageLabels.Compliance"),
+      Marketplace: t("provider.app.pageLabels.Marketplace"),
+      Settings: t("provider.app.pageLabels.Settings"),
+    }),
+    [t],
+  );
 
   const handlePageChange = (pageLabel: string) => {
     const pagePath = pageToPathMap[pageLabel];
@@ -298,78 +400,132 @@ export default function ProviderApp() {
     navigate(`/pv/${pageToPathMap[activePage]}/${key}`);
   };
 
+  const { appConfigs, footerApps } = useMemo(
+    () => createFooterAppPlatform("provider"),
+    [],
+  );
+
   const rightRailItems = [
-    { icon: Sparkles, label: "Overview", color: "text-cyan-200" },
-    { icon: Building2, label: "Schools", color: "text-amber-200" },
-    { icon: Users, label: "Clients", color: "text-sky-200" },
-    { icon: CreditCard, label: "Billing", color: "text-emerald-200" },
-    { icon: TrendingUp, label: "Growth", color: "text-teal-200" },
-    { icon: BarChart2, label: "Analytics", color: "text-indigo-200" },
+    { icon: Sparkles, label: "Overview", color: "text-cyan-600" },
+    { icon: Building2, label: "Schools", color: "text-amber-500" },
+    { icon: Users, label: "Clients", color: "text-sky-600" },
+    { icon: CreditCard, label: "Billing", color: "text-emerald-600" },
+    { icon: TrendingUp, label: "Growth", color: "text-teal-600" },
+    { icon: BarChart2, label: "Analytics", color: "text-indigo-600" },
     {
       icon: Megaphone,
       label: "Broadcasts",
-      color: "text-rose-200",
+      color: "text-rose-500",
       accent: true,
     },
-    { icon: LifeBuoy, label: "Support", color: "text-orange-200" },
-    { icon: ShieldCheck, label: "Compliance", color: "text-lime-200" },
-    { icon: Globe2, label: "Marketplace", color: "text-slate-200" },
-    { icon: Settings, label: "Settings", color: "text-zinc-200" },
+    { icon: LifeBuoy, label: "Support", color: "text-orange-500" },
+    { icon: ShieldCheck, label: "Compliance", color: "text-lime-600" },
+    { icon: Globe2, label: "Marketplace", color: "text-slate-500" },
+    { icon: Settings, label: "Settings", color: "text-zinc-500" },
   ].map((item) => ({
     ...item,
-    active: activePage === item.label,
+    active: !location.pathname.startsWith("/pv/apps/") && activePage === item.label,
     onClick: () => handlePageChange(item.label),
   }));
 
-  const quickActions = [
-    {
-      icon: Building2,
-      label: "Schools",
-      onClick: () => navigate("/pv/schools/all"),
-    },
-    {
-      icon: UserRound,
-      label: "Individuals",
-      onClick: () => navigate("/pv/clients/individuals"),
-    },
-    {
-      icon: Megaphone,
-      label: "Broadcasts",
-      onClick: () => navigate("/pv/broadcasts/composer"),
-    },
-    {
-      icon: LifeBuoy,
-      label: "Support",
-      onClick: () => navigate("/pv/support/tickets"),
-    },
-    {
-      icon: CreditCard,
-      label: "Billing",
-      onClick: () => navigate("/pv/billing/revenue"),
-    },
-    {
-      icon: Settings,
-      label: "Settings",
-      onClick: () => navigate("/pv/settings/profile"),
-    },
-  ];
+  const footerDock = useFooterAppManager({
+    items: footerApps,
+    pathname: location.pathname,
+    navigate,
+    defaultBasePath: "/pv/overview/dashboard",
+  });
+
+  const activeFooterAppConfig = useMemo(
+    () =>
+      resolveActiveFooterAppConfig(
+        location.pathname,
+        footerDock.activeItemId,
+        appConfigs,
+      ),
+    [appConfigs, footerDock.activeItemId, location.pathname],
+  );
+
+  const activeFooterAppId = activeFooterAppConfig?.id ?? null;
+
+  const activeFooterAppTab = useMemo(
+    () =>
+      resolveActiveFooterAppTab(location.pathname, activeFooterAppId, appConfigs),
+    [activeFooterAppId, appConfigs, location.pathname],
+  );
+
+  const handleFooterAppTabChange = (appId: FooterAppId, tabId: string) => {
+    const app = appConfigs[appId];
+    const tab = app.tabs.find((item) => item.id === tabId) ?? app.tabs[0];
+    if (!tab) {
+      return;
+    }
+
+    navigate(tab.route);
+    updateFooterAppPreference.mutate({
+      appId,
+      payload: {
+        last_tab_id: tab.id,
+      },
+    });
+  };
+
+  const headerSubnavItems = activeFooterAppConfig
+    ? activeFooterAppConfig.tabs.map((tab) => ({
+        key: tab.id,
+        label: tab.label,
+        icon: tab.icon,
+      }))
+    : (headerButtonsConfig[activePage] || []).map((item) => ({
+        ...item,
+        label: t(`provider.app.subnav.${activePage}.${item.key}`, {
+          defaultValue: item.label,
+        }),
+      }));
+
+  const headerLeft = activeFooterAppConfig && activeFooterAppId ? (
+    <div className="flex min-w-0 items-center gap-3">
+      <button
+        type="button"
+        onClick={() =>
+          navigate(
+            activeFooterAppTab?.route ||
+              activeFooterAppConfig.tabs[0]?.route ||
+              "/pv/overview/dashboard",
+          )
+        }
+        className="btn-magnetic flex shrink-0 items-center gap-2 rounded-xl border border-slate-200/80 bg-linear-to-b from-white via-slate-50 to-slate-100 px-3 py-2 text-xs font-black tracking-[0.16em] text-slate-900 uppercase shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_24px_rgba(15,23,42,0.08)] md:rounded-2xl md:px-4 md:text-sm"
+      >
+        <activeFooterAppConfig.icon className="h-7 w-7 shrink-0" />
+        <span>{activeFooterAppConfig.title}</span>
+      </button>
+      <SubnavTabs
+        items={headerSubnavItems}
+        activeKey={
+          activeFooterAppTab?.id || activeFooterAppConfig.tabs[0]?.id || ""
+        }
+        onSelect={(key) => handleFooterAppTabChange(activeFooterAppId, key)}
+      />
+    </div>
+  ) : (
+    <div className="flex items-center gap-3">
+      <SubnavTabs
+        items={headerSubnavItems}
+        activeKey={activeSubPage}
+        onSelect={handleSubPageChange}
+      />
+      <div className="hidden rounded-full border border-slate-200/80 bg-linear-to-b from-white to-slate-100 px-3 py-1 text-[10px] font-semibold tracking-[0.22em] text-[var(--app-text-muted)] uppercase shadow-[inset_0_1px_0_rgba(255,255,255,0.92),0_6px_18px_rgba(15,23,42,0.06)] lg:inline-flex">
+        {t("provider.app.operatingPlane")}
+      </div>
+    </div>
+  );
 
   const header = (
     <header className="relative z-20 shrink-0 px-2 pt-2 pb-2 md:px-1 md:pt-1 md:pb-4">
       <div
-        className="glass-header flex flex-row items-center justify-between gap-3 rounded-[2rem] border border-white/6 p-2 md:p-3"
+        className="glass-header flex flex-row items-center justify-between gap-3 rounded-[2rem] border border-white/90 p-2 md:p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.98),0_18px_44px_rgba(15,23,42,0.08)]"
         style={{ color: "var(--app-text)" }}
       >
-        <div className="flex items-center gap-3">
-          <SubnavTabs
-            items={headerButtonsConfig[activePage] || []}
-            activeKey={activeSubPage}
-            onSelect={handleSubPageChange}
-          />
-          <div className="hidden rounded-full border border-white/10 bg-white/6 px-3 py-1 text-[10px] font-semibold tracking-[0.22em] text-[var(--app-text-muted)] uppercase lg:inline-flex">
-            Operating Plane
-          </div>
-        </div>
+        {headerLeft}
 
         <div className="flex shrink-0 items-center gap-2 sm:gap-3 xl:gap-4">
           <div className="relative" ref={searchRef}>
@@ -377,25 +533,25 @@ export default function ProviderApp() {
             <input
               type="text"
               placeholder={t("common.search")}
-              aria-label="Search"
+              aria-label={t("provider.common.search")}
               value={searchQuery}
               onChange={(event) => handleSearchChange(event.target.value)}
-              className="w-24 rounded-full border border-white/10 bg-black/20 py-1 pe-2 ps-6 text-[10px] text-[var(--app-text)] shadow-sm transition-all placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/30 sm:w-32 sm:py-1.5 sm:pe-3 sm:ps-8 sm:text-xs lg:w-40 xl:w-56 xl:py-2 xl:ps-10 xl:text-sm"
+              className="w-24 rounded-full border border-slate-200/80 bg-linear-to-b from-white to-slate-100 py-1 pe-2 ps-6 text-[10px] text-[var(--app-text)] shadow-[inset_0_1px_0_rgba(255,255,255,0.98),0_10px_22px_rgba(15,23,42,0.06)] transition-all placeholder:text-slate-500 focus:ring-2 focus:ring-cyan-400/25 focus:outline-none sm:w-32 sm:py-1.5 sm:pe-3 sm:ps-8 sm:text-xs lg:w-40 xl:w-56 xl:py-2 xl:ps-10 xl:text-sm"
             />
             {searchOpen ? (
-              <div className="absolute inset-s-0 top-full z-50 mt-2 w-72 rounded-2xl border border-white/8 bg-[#0d1620] py-2 shadow-[0_18px_64px_rgba(0,0,0,0.4)]">
+              <div className="absolute inset-s-0 top-full z-50 mt-2 w-72 rounded-2xl border border-slate-200/80 bg-white/98 py-2 shadow-[0_20px_60px_rgba(15,23,42,0.14)] backdrop-blur-xl">
                 {searchResults.length > 0 ? (
                   searchResults.map((result) => (
                     <button
                       key={`${result.type}-${result.id}`}
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-white/6"
+                      className="flex w-full items-center gap-3 px-4 py-2.5 text-start transition-colors hover:bg-slate-50"
                       onClick={() => {
                         setSearchOpen(false);
                         setSearchQuery("");
                         if (result.path) navigate(result.path);
                       }}
                     >
-                      <span className="rounded-full bg-cyan-400/10 px-2 py-1 text-[10px] font-semibold tracking-[0.18em] text-cyan-100 uppercase">
+                      <span className="rounded-full bg-cyan-500/10 px-2 py-1 text-[10px] font-semibold tracking-[0.18em] text-cyan-700 uppercase">
                         {result.type}
                       </span>
                       <div className="min-w-0">
@@ -421,11 +577,11 @@ export default function ProviderApp() {
 
           <button
             onClick={() => setIsNotificationDrawerOpen(true)}
-            aria-label="Open notifications"
-            className="relative text-slate-300 transition hover:text-white"
+            aria-label={t("provider.app.openNotifications")}
+            className="relative rounded-full border border-slate-200/80 bg-linear-to-b from-white to-slate-100 p-2 text-slate-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_8px_20px_rgba(15,23,42,0.06)] transition hover:text-slate-900"
           >
             <Bell className="h-4 w-4 xl:h-5 xl:w-5" />
-            <span className="absolute -top-0.5 -inset-e-0.5 h-1.5 w-1.5 rounded-full border-2 border-[#0d1620] bg-amber-300 xl:h-2 xl:w-2" />
+            <span className="absolute -top-0.5 -inset-e-0.5 h-1.5 w-1.5 rounded-full border-2 border-white bg-amber-400 xl:h-2 xl:w-2" />
           </button>
 
           <div className="relative" ref={profileDropdownRef}>
@@ -433,10 +589,10 @@ export default function ProviderApp() {
               onClick={() => setProfileDropdownOpen((previous) => !previous)}
               aria-haspopup="true"
               aria-expanded={profileDropdownOpen}
-              className="flex items-center gap-2"
+              className="flex items-center gap-2 rounded-full border border-slate-200/80 bg-linear-to-b from-white to-slate-100 px-2 py-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_10px_24px_rgba(15,23,42,0.06)]"
             >
               <div
-                className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold text-slate-950 shadow-sm xl:h-9 xl:w-9"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold text-white shadow-sm xl:h-9 xl:w-9"
                 style={{ backgroundColor: "var(--app-primary)" }}
               >
                 {userInitials}
@@ -446,14 +602,14 @@ export default function ProviderApp() {
                   {userName}
                 </div>
                 <div className="text-[11px] tracking-[0.18em] text-[var(--app-text-muted)] uppercase">
-                  Provider
+                  {t("provider.app.roleLabel")}
                 </div>
               </div>
             </button>
 
             {profileDropdownOpen ? (
-              <div className="absolute inset-e-0 top-full z-100 mt-2 w-64 rounded-2xl border border-white/8 bg-[#0d1620] py-2 shadow-[0_18px_64px_rgba(0,0,0,0.4)]">
-                <div className="border-b border-white/6 px-4 py-3">
+              <div className="absolute inset-e-0 top-full z-100 mt-2 w-64 rounded-2xl border border-slate-200/80 bg-white/98 py-2 shadow-[0_20px_60px_rgba(15,23,42,0.14)] backdrop-blur-xl">
+                <div className="border-b border-slate-200/80 px-4 py-3">
                   <p className="truncate text-sm font-semibold text-[var(--app-text)]">
                     {userName}
                   </p>
@@ -466,21 +622,20 @@ export default function ProviderApp() {
                     setProfileDropdownOpen(false);
                     navigate("/pv/settings/profile");
                   }}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-[var(--app-text)] transition-colors hover:bg-white/6"
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-[var(--app-text)] transition-colors hover:bg-slate-50"
                 >
                   <Settings className="h-4 w-4 text-slate-400" />
-                  Provider Settings
+                  {t("provider.app.providerSettings")}
                 </button>
                 <button
                   onClick={() => {
                     setProfileDropdownOpen(false);
-                    clearAuthSession();
-                    navigate("/login");
+                    void logoutAuthSession().finally(() => navigate("/login"));
                   }}
-                  className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-rose-200 transition-colors hover:bg-rose-500/10"
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-rose-600 transition-colors hover:bg-rose-50"
                 >
                   <LogOut className="h-4 w-4" />
-                  Sign out
+                  {t("provider.app.signOut")}
                 </button>
               </div>
             ) : null}
@@ -492,11 +647,27 @@ export default function ProviderApp() {
 
   const footer = (
     <ActionToolbar
-      expanded={showQuickActions}
-      onToggle={() => setShowQuickActions((current) => !current)}
-      actions={quickActions}
-      primaryLabel={activePage}
-      onPrimaryAction={() => handlePageChange(activePage)}
+      expanded={footerDock.expanded}
+      onToggle={footerDock.toggleExpanded}
+      actions={footerApps}
+      minimizedActions={footerDock.minimizedItems}
+      activeActionId={footerDock.activeItemId}
+      onActionSelect={footerDock.openApp}
+      onActionClose={footerDock.closeApp}
+      primaryLabel={
+        activeFooterAppConfig?.title ||
+        pageLabels[activePage as keyof typeof pageLabels] ||
+        activePage
+      }
+      onPrimaryAction={() =>
+        activeFooterAppId
+          ? navigate(
+              activeFooterAppTab?.route ||
+                activeFooterAppConfig?.tabs[0]?.route ||
+                "/pv/overview/dashboard",
+            )
+          : handlePageChange(activePage)
+      }
     />
   );
 
@@ -504,37 +675,100 @@ export default function ProviderApp() {
     <RightSidebarRail
       isOpen={desktopSidebarOpen}
       language={i18n.language}
-      items={rightRailItems}
+      items={rightRailItems.map((item) => ({
+        ...item,
+        label: pageLabels[item.label as keyof typeof pageLabels] || item.label,
+      }))}
       onToggle={() => setDesktopSidebarOpen((current) => !current)}
     />
   );
 
+  const routeContent = (
+    <Suspense fallback={<PageLoader />}>
+      <Routes>
+        <Route path="/" element={<Navigate to="/pv/overview/dashboard" replace />} />
+        <Route path="/pv/overview/*" element={<ProviderOverview />} />
+        <Route path="/pv/schools/*" element={<ProviderSchools />} />
+        <Route path="/pv/clients/*" element={<ProviderClients />} />
+        <Route path="/pv/billing/*" element={<ProviderBilling />} />
+        <Route path="/pv/growth/*" element={<ProviderGrowth />} />
+        <Route path="/pv/analytics/*" element={<ProviderAnalytics />} />
+        <Route path="/pv/broadcasts/*" element={<ProviderBroadcasts />} />
+        <Route path="/pv/support/*" element={<ProviderSupport />} />
+        <Route path="/pv/compliance/*" element={<ProviderCompliance />} />
+        <Route path="/pv/marketplace/*" element={<ProviderMarketplace />} />
+        <Route path="/pv/settings/*" element={<ProviderSettings />} />
+        <Route
+          path="/pv/apps/:appId"
+          element={
+            <FooterAppRouteFallback
+              appConfigs={appConfigs}
+              defaultRoute="/pv/overview/dashboard"
+            />
+          }
+        />
+        <Route
+          path="/pv/apps/:appId/:tabId"
+          element={<div className="flex h-full w-full" />}
+        />
+        <Route
+          path="*"
+          element={
+            <div className="p-8 text-center text-[var(--app-text-muted)]">
+              {t("provider.app.notFound")}
+            </div>
+          }
+        />
+      </Routes>
+    </Suspense>
+  );
+
+  const activeWindowItem =
+    footerDock.activeItem &&
+    (footerDock.activeItem.render ||
+      (footerDock.activeItem.route &&
+        matchesFooterAppPath(location.pathname, footerDock.activeItem)))
+      ? footerDock.activeItem
+      : footerApps.find((item) => matchesFooterAppPath(location.pathname, item)) ||
+        null;
+
+  const shellContent = activeWindowItem ? (
+    <FooterAppWindowFrame
+      item={activeWindowItem}
+      isMaximized={footerDock.maximized}
+      onMinimize={footerDock.minimizeActiveApp}
+      onToggleMaximize={footerDock.toggleMaximized}
+      onClose={() => footerDock.closeApp(activeWindowItem.id)}
+      onSettings={() => {
+        if (activeFooterAppConfig) {
+          navigate(activeFooterAppConfig.settingsRoute);
+        }
+      }}
+    >
+      {activeFooterAppId ? (
+        <FooterAppsPanel
+          appConfigs={appConfigs}
+          appId={activeFooterAppId}
+          activeTabId={activeFooterAppTab?.id || activeFooterAppConfig?.tabs[0]?.id}
+        />
+      ) : activeWindowItem.render ? (
+        activeWindowItem.render()
+      ) : (
+        routeContent
+      )}
+    </FooterAppWindowFrame>
+  ) : (
+    routeContent
+  );
+
   return (
-    <WorkspaceShell header={header} footer={footer} rail={rail}>
-      <Suspense fallback={<PageLoader />}>
-        <Routes>
-          <Route path="/" element={<Navigate to="/pv/overview/dashboard" replace />} />
-          <Route path="/pv/overview/*" element={<ProviderOverview />} />
-          <Route path="/pv/schools/*" element={<ProviderSchools />} />
-          <Route path="/pv/clients/*" element={<ProviderClients />} />
-          <Route path="/pv/billing/*" element={<ProviderBilling />} />
-          <Route path="/pv/growth/*" element={<ProviderGrowth />} />
-          <Route path="/pv/analytics/*" element={<ProviderAnalytics />} />
-          <Route path="/pv/broadcasts/*" element={<ProviderBroadcasts />} />
-          <Route path="/pv/support/*" element={<ProviderSupport />} />
-          <Route path="/pv/compliance/*" element={<ProviderCompliance />} />
-          <Route path="/pv/marketplace/*" element={<ProviderMarketplace />} />
-          <Route path="/pv/settings/*" element={<ProviderSettings />} />
-          <Route
-            path="*"
-            element={
-              <div className="p-8 text-center text-[var(--app-text-muted)]">
-                Page Not Found
-              </div>
-            }
-          />
-        </Routes>
-      </Suspense>
+    <WorkspaceShell
+      className="provider-shell"
+      header={header}
+      footer={footer}
+      rail={rail}
+    >
+      {shellContent}
 
       <NotificationDrawer
         isOpen={isNotificationDrawerOpen}

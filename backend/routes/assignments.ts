@@ -3,8 +3,14 @@ import { v4 as uuidv4 } from "uuid";
 import { qAll, qGet, qRun } from "../db-query";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { assignmentSchema } from "../validations";
+
+interface AssignmentIdentityRow {
+  id: string;
+  course_id: string | null;
+}
 
 const COLS =
   "id, course_id, title, description, due_date, max_score, status, school_id, created_at, updated_at";
@@ -65,6 +71,12 @@ router.post(
       `SELECT ${COLS} FROM assignments WHERE id = ? AND school_id = ?`,
       [id, req.user.school_id],
     );
+    emitToSchool(req.user.school_id, "assignment:created", {
+      id,
+      course_id,
+      status: status || "active",
+      action: "created",
+    });
     res.status(201).json({ status: "success", data: assignment });
   }),
 );
@@ -89,6 +101,12 @@ router.put(
       `SELECT ${COLS} FROM assignments WHERE id = ? AND school_id = ?`,
       [req.params.id, req.user.school_id],
     );
+    emitToSchool(req.user.school_id, "assignment:updated", {
+      id: req.params.id,
+      course_id,
+      status: status || "active",
+      action: "updated",
+    });
     res.json({ status: "success", data });
   }),
 );
@@ -97,8 +115,8 @@ router.delete(
   "/:id",
   restrictTo("admin", "teacher"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = await qGet(
-      "SELECT id FROM assignments WHERE id = ? AND school_id = ?",
+    const existing = await qGet<AssignmentIdentityRow>(
+      "SELECT id, course_id FROM assignments WHERE id = ? AND school_id = ?",
       [req.params.id, req.user.school_id],
     );
     if (!existing) return next(new AppError("Assignment not found", 404));
@@ -106,6 +124,11 @@ router.delete(
       "DELETE FROM assignments WHERE id = ? AND school_id = ?",
       [req.params.id, req.user.school_id],
     );
+    emitToSchool(req.user.school_id, "assignment:deleted", {
+      id: existing.id,
+      course_id: existing.course_id,
+      action: "deleted",
+    });
     res.json({ status: "success", message: "Assignment deleted" });
   }),
 );

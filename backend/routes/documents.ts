@@ -66,7 +66,7 @@ router.post(
       type || null,
       file_url || null,
       req.user.id,
-      scope.scopeId,
+      scope.schoolId,
       scope.individualAccountId,
     );
     const ownership = buildOwnershipWhere(req.user);
@@ -97,7 +97,7 @@ router.put(
       content || null,
       type || null,
       file_url || null,
-      scope.scopeId,
+      scope.schoolId,
       scope.individualAccountId,
       req.params.id,
       ...ownership.params,

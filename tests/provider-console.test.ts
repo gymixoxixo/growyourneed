@@ -14,10 +14,13 @@ import providerMarketplaceRouter from "../backend/routes/provider/marketplace";
 import providerSchoolsRouter from "../backend/routes/provider/schools";
 import providerSettingsRouter from "../backend/routes/provider/settings";
 import providerSupportRouter from "../backend/routes/provider/support";
+import healthRouter from "../backend/routes/health";
 import { buildApp, cleanupSchoolWorkspace, createTestUser } from "./helpers";
 
 let app: ReturnType<typeof buildApp>;
 const createdWorkspaceIds = new Set<string>();
+const operationalFixtureSchoolIds = new Set<string>();
+const providerSecurityFixtureUserIds = new Set<string>();
 
 const authHeader = (token: string) => ({
   Authorization: `Bearer ${token}`,
@@ -36,6 +39,25 @@ const trackWorkspace = (workspaceId: string) => {
   return workspaceId;
 };
 
+const cleanupOperationalFixtures = (schoolId: string) => {
+  db.prepare("DELETE FROM student_transport_assignments WHERE school_id = ?").run(
+    schoolId,
+  );
+  db.prepare("DELETE FROM transportation WHERE school_id = ?").run(schoolId);
+  db.prepare("DELETE FROM medical_records WHERE school_id = ?").run(schoolId);
+  db.prepare("DELETE FROM students WHERE school_id = ?").run(schoolId);
+};
+
+const cleanupProviderSecurityFixtures = (userId: string) => {
+  db.prepare("DELETE FROM session_registry WHERE user_id = ?").run(userId);
+  db.prepare(
+    `DELETE FROM audit_logs
+     WHERE user_id = ?
+       AND action IN ('LOGIN', 'LOGIN_FAILED')
+       AND school_id = 'platform'`,
+  ).run(userId);
+};
+
 describe("Provider console", () => {
   beforeAll(() => {
     app = buildApp(
@@ -51,10 +73,19 @@ describe("Provider console", () => {
       { path: "/api/provider/marketplace", router: providerMarketplaceRouter },
       { path: "/api/provider/settings", router: providerSettingsRouter },
       { path: "/api/provider", router: providerRouter },
+      { path: "/api/health", router: healthRouter },
     );
   });
 
   afterEach(() => {
+    for (const userId of providerSecurityFixtureUserIds) {
+      cleanupProviderSecurityFixtures(userId);
+    }
+    providerSecurityFixtureUserIds.clear();
+    for (const schoolId of operationalFixtureSchoolIds) {
+      cleanupOperationalFixtures(schoolId);
+    }
+    operationalFixtureSchoolIds.clear();
     for (const workspaceId of createdWorkspaceIds) {
       cleanupSchoolWorkspace(workspaceId);
     }
@@ -81,7 +112,7 @@ describe("Provider console", () => {
       });
 
     expect(createRes.status).toBe(201);
-    expect(createRes.body.status).toBe("ok");
+    expect(createRes.body.status).toBe("success");
 
     const school = createRes.body.data as {
       id: string;
@@ -96,11 +127,257 @@ describe("Provider console", () => {
     expect(school.status).toBe("trial");
     expect(school.temporary_admin_password).toEqual(expect.any(String));
 
+    operationalFixtureSchoolIds.add(school.id);
+    const studentId = uuidv4();
+    const routeId = uuidv4();
+    const offlineRouteId = uuidv4();
+    const assignmentId = uuidv4();
+    const clinicDate = new Date().toISOString().slice(0, 10);
+
+    db.prepare(
+      `INSERT INTO students (
+         id, name, email, grade, status, parent_name, parent_email, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      studentId,
+      "Provider Visible Student",
+      `provider-visible-${uuidv4()}@example.com`,
+      "Grade 7",
+      "active",
+      "Provider Visible Parent",
+      `parent-visible-${uuidv4()}@example.com`,
+      school.id,
+    );
+    db.prepare(
+      `INSERT INTO medical_records (
+         id, student_id, allergies, medications, conditions, immunizations_json,
+         emergency_contact, blood_type, last_clinic_visit, notes, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      uuidv4(),
+      studentId,
+      "Dust",
+      null,
+      null,
+      "[]",
+      "555-0100",
+      "O+",
+      clinicDate,
+      "Provider aggregate fixture",
+      school.id,
+    );
+    db.prepare(
+      `INSERT INTO transportation (
+         id, route_name, driver_name, driver_phone, vehicle_number, capacity,
+         stops, current_latitude, current_longitude, location_accuracy_meters,
+         location_source, location_updated_at, status, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      routeId,
+      "Provider Route",
+      "Provider Driver",
+      "555-0199",
+      "BUS-PV",
+      30,
+      "[]",
+      34.0209,
+      -6.8416,
+      8,
+      "provider-gps",
+      new Date().toISOString(),
+      "active",
+      school.id,
+    );
+    db.prepare(
+      `INSERT INTO transportation (
+         id, route_name, driver_name, driver_phone, vehicle_number, capacity,
+         stops, current_latitude, current_longitude, location_accuracy_meters,
+         location_source, location_updated_at, status, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      offlineRouteId,
+      "Provider Standby Route",
+      "Standby Driver",
+      "555-0188",
+      "BUS-PV-2",
+      24,
+      "[]",
+      null,
+      null,
+      null,
+      null,
+      null,
+      "active",
+      school.id,
+    );
+    db.prepare(
+      `INSERT INTO student_transport_assignments (
+         id, student_id, transport_id, pickup_stop, dropoff_stop,
+         pickup_time, dropoff_time, status, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      assignmentId,
+      studentId,
+      routeId,
+      "North Gate",
+      "Campus",
+      "07:10",
+      "15:40",
+      "active",
+      school.id,
+    );
+
     const detailRes = await request(app)
       .get(`/api/provider/schools/${school.id}`)
       .set(authHeader(provider.token));
     expect(detailRes.status).toBe(200);
     expect(detailRes.body.data.id).toBe(school.id);
+    expect(detailRes.body.data.usage).toEqual(
+      expect.objectContaining({
+        medical_record_count: 1,
+        recent_clinic_visit_count: 1,
+        transport_route_count: 2,
+        transport_assignment_count: 1,
+        live_transport_route_count: 1,
+      }),
+    );
+    expect(detailRes.body.data.operations.recent_clinic_visits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          student_id: studentId,
+          student_name: "Provider Visible Student",
+          allergies: "Dust",
+          last_clinic_visit: clinicDate,
+        }),
+      ]),
+    );
+    expect(detailRes.body.data.operations.transport_routes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: routeId,
+          route_name: "Provider Route",
+          current_latitude: 34.0209,
+          current_longitude: -6.8416,
+          assigned_student_count: 1,
+          active_assignment_count: 1,
+        }),
+        expect.objectContaining({
+          id: offlineRouteId,
+          route_name: "Provider Standby Route",
+          current_latitude: null,
+          current_longitude: null,
+          assigned_student_count: 0,
+          active_assignment_count: 0,
+        }),
+      ]),
+    );
+    expect(detailRes.body.data.operations.live_transport_routes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: routeId,
+          route_name: "Provider Route",
+          current_latitude: 34.0209,
+          current_longitude: -6.8416,
+          assigned_student_count: 1,
+          active_assignment_count: 1,
+        }),
+      ]),
+    );
+
+    const commandCenterBeforeLocationRes = await request(app)
+      .get("/api/provider/command-center")
+      .set(authHeader(provider.token));
+    expect(commandCenterBeforeLocationRes.status).toBe(200);
+    expect(commandCenterBeforeLocationRes.body.data.operations).toEqual(
+      expect.objectContaining({
+        medical_records: expect.any(Number),
+        clinic_visit_records: expect.any(Number),
+        recent_clinic_visits: expect.any(Number),
+        active_transport_routes: expect.any(Number),
+        live_transport_routes: expect.any(Number),
+        transport_live_coverage_rate: expect.any(Number),
+      }),
+    );
+    expect(
+      commandCenterBeforeLocationRes.body.data.operations.medical_records,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      commandCenterBeforeLocationRes.body.data.operations.clinic_visit_records,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      commandCenterBeforeLocationRes.body.data.operations.active_transport_routes,
+    ).toBeGreaterThanOrEqual(2);
+    expect(
+      commandCenterBeforeLocationRes.body.data.operations.live_transport_routes,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      commandCenterBeforeLocationRes.body.data.action_items.some(
+        (item: { key: string }) => item.key === "transport_gps_gap",
+      ),
+    ).toBe(true);
+
+    const locationUpdateRes = await request(app)
+      .put(
+        `/api/provider/schools/${school.id}/transport/${offlineRouteId}/location`,
+      )
+      .set(authHeader(provider.token))
+      .send({
+        current_latitude: 33.57311,
+        current_longitude: -7.58984,
+        location_accuracy_meters: 5.5,
+        location_source: "provider-telematics",
+        location_updated_at: new Date().toISOString(),
+      });
+    expect(locationUpdateRes.status).toBe(200);
+    expect(locationUpdateRes.body.data).toEqual(
+      expect.objectContaining({
+        id: offlineRouteId,
+        route_name: "Provider Standby Route",
+        current_latitude: 33.57311,
+        current_longitude: -7.58984,
+        location_accuracy_meters: 5.5,
+        location_source: "provider-telematics",
+        assigned_student_count: 0,
+      }),
+    );
+
+    const detailAfterLocationRes = await request(app)
+      .get(`/api/provider/schools/${school.id}`)
+      .set(authHeader(provider.token));
+    expect(detailAfterLocationRes.status).toBe(200);
+    expect(detailAfterLocationRes.body.data.usage.live_transport_route_count).toBe(
+      2,
+    );
+    expect(
+      detailAfterLocationRes.body.data.operations.live_transport_routes,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: offlineRouteId,
+          current_latitude: 33.57311,
+          current_longitude: -7.58984,
+          location_source: "provider-telematics",
+        }),
+      ]),
+    );
+
+    const invalidLocationRes = await request(app)
+      .put(`/api/provider/schools/${school.id}/transport/${routeId}/location`)
+      .set(authHeader(provider.token))
+      .send({
+        current_latitude: 120,
+        current_longitude: -7.58984,
+      });
+    expect(invalidLocationRes.status).toBe(400);
+
+    const missingRouteLocationRes = await request(app)
+      .put(`/api/provider/schools/${school.id}/transport/${uuidv4()}/location`)
+      .set(authHeader(provider.token))
+      .send({
+        current_latitude: 33.57311,
+        current_longitude: -7.58984,
+      });
+    expect(missingRouteLocationRes.status).toBe(404);
 
     const usageRes = await request(app)
       .get(`/api/provider/schools/${school.id}/usage`)
@@ -108,6 +385,15 @@ describe("Provider console", () => {
     expect(usageRes.status).toBe(200);
     expect(usageRes.body.data.max_students).toBe(500);
     expect(usageRes.body.data.max_teachers).toBe(50);
+    expect(usageRes.body.data).toEqual(
+      expect.objectContaining({
+        medical_record_count: 1,
+        recent_clinic_visit_count: 1,
+        transport_route_count: 2,
+        transport_assignment_count: 1,
+        live_transport_route_count: 2,
+      }),
+    );
 
     const planRes = await request(app)
       .post(`/api/provider/schools/${school.id}/plan`)
@@ -183,7 +469,7 @@ describe("Provider console", () => {
       });
 
     expect(inviteRes.status).toBe(201);
-    expect(inviteRes.body.status).toBe("ok");
+    expect(inviteRes.body.status).toBe("success");
 
     const invitedAccount = inviteRes.body.data as {
       id: string;
@@ -227,6 +513,40 @@ describe("Provider console", () => {
     expect(tempPasswordAccount.onboarding_mode).toBe("temp_password");
     expect(tempPasswordAccount.activation_sent).toBe(false);
     expect(tempPasswordAccount.temporary_password).toEqual(expect.any(String));
+
+    const directUserRow = db
+      .prepare(
+        `SELECT school_id, individual_account_id
+         FROM users
+         WHERE id = ?`,
+      )
+      .get(tempPasswordAccount.user_id) as
+      | { school_id: string | null; individual_account_id: string | null }
+      | undefined;
+    expect(directUserRow).toEqual({
+      school_id: null,
+      individual_account_id: tempPasswordAccount.id,
+    });
+
+    const directAuditRows = db
+      .prepare(
+        `SELECT school_id, individual_account_id
+         FROM audit_logs
+         WHERE individual_account_id = ?
+           AND action IN ('CREATE_ACCOUNT', 'REGISTER', 'CREATE_INDIVIDUAL')`,
+      )
+      .all(tempPasswordAccount.id) as Array<{
+      school_id: string | null;
+      individual_account_id: string | null;
+    }>;
+    expect(directAuditRows.length).toBeGreaterThanOrEqual(3);
+    expect(
+      directAuditRows.every(
+        (row) =>
+          row.school_id === null &&
+          row.individual_account_id === tempPasswordAccount.id,
+      ),
+    ).toBe(true);
 
     const directoryRes = await request(app)
       .get("/api/provider/clients")
@@ -373,7 +693,10 @@ describe("Provider console", () => {
       ),
     ).toBe(true);
     expect(
-      notifications.some((row) => row.individual_account_id === individual.id),
+      notifications.some(
+        (row) =>
+          row.school_id === null && row.individual_account_id === individual.id,
+      ),
     ).toBe(true);
 
     const historyRes = await request(app)
@@ -478,6 +801,10 @@ describe("Provider console", () => {
     expect(summaryRes.body.data.individualTickets).toBe(
       baselineSummaryRes.body.data.individualTickets + 1,
     );
+    expect(typeof summaryRes.body.data.slaBreached).toBe("number");
+    expect(typeof summaryRes.body.data.dueWithin24Hours).toBe("number");
+    expect(typeof summaryRes.body.data.averageFirstResponseHours).toBe("number");
+    expect(typeof summaryRes.body.data.averageResolutionHours).toBe("number");
 
     const listRes = await request(app)
       .get("/api/provider/support/tickets")
@@ -511,8 +838,106 @@ describe("Provider console", () => {
     expect(updateRes.body.data.resolved_at).toEqual(expect.any(String));
   });
 
+  it("rejects invalid provider payloads and query params with validation errors", async () => {
+    const provider = createProviderUser("validation");
+
+    const invalidSchoolRes = await request(app)
+      .post("/api/provider/schools")
+      .set(authHeader(provider.token))
+      .send({
+        name: "X",
+        admin_email: "not-an-email",
+      });
+    expect(invalidSchoolRes.status).toBe(400);
+
+    const invalidActivityQueryRes = await request(app)
+      .get("/api/provider/activity")
+      .set(authHeader(provider.token))
+      .query({ page: 0, limit: 999 });
+    expect(invalidActivityQueryRes.status).toBe(400);
+
+    const invalidIndividualRes = await request(app)
+      .post("/api/provider/individuals")
+      .set(authHeader(provider.token))
+      .send({
+        name: "A",
+        email: "invalid",
+      });
+    expect(invalidIndividualRes.status).toBe(400);
+
+    const invalidSettingsRes = await request(app)
+      .patch("/api/provider/settings/profile")
+      .set(authHeader(provider.token))
+      .send({
+        support_email: "not-an-email",
+      });
+    expect(invalidSettingsRes.status).toBe(400);
+
+    const invalidIntegrationKeyRes = await request(app)
+      .post("/api/provider/settings/integrations/not-real/test")
+      .set(authHeader(provider.token));
+    expect(invalidIntegrationKeyRes.status).toBe(400);
+  });
+
   it("returns provider settings, marketplace, billing, analytics, growth, compliance, and overview data", async () => {
     const provider = createProviderUser("intelligence");
+    providerSecurityFixtureUserIds.add(provider.id);
+    db.prepare(
+      `INSERT INTO session_registry (
+         id,
+         user_id,
+         refresh_token_hash,
+         ip_address,
+         user_agent,
+         created_at,
+         last_seen_at,
+         expires_at
+       ) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, datetime('now', '+1 hour'))`,
+    ).run(
+      uuidv4(),
+      provider.id,
+      `provider-session-${uuidv4()}`,
+      "127.0.0.1",
+      "provider-console-test",
+    );
+    db.prepare(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id,
+         created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, 'platform', CURRENT_TIMESTAMP)`,
+    ).run(
+      uuidv4(),
+      provider.id,
+      "LOGIN",
+      "USER",
+      provider.id,
+      "Provider test login.",
+    );
+    db.prepare(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id,
+         created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, 'platform', CURRENT_TIMESTAMP)`,
+    ).run(
+      uuidv4(),
+      provider.id,
+      "LOGIN_FAILED",
+      "USER",
+      provider.id,
+      "Provider test failed login.",
+    );
 
     const settingsRes = await request(app)
       .get("/api/provider/settings/overview")
@@ -520,6 +945,13 @@ describe("Provider console", () => {
     expect(settingsRes.status).toBe(200);
     expect(settingsRes.body.data.profile.login_email).toBe(provider.email);
     expect(settingsRes.body.data.theme.primary).toEqual(expect.any(String));
+    expect(Array.isArray(settingsRes.body.data.integrations)).toBe(true);
+    expect(typeof settingsRes.body.data.integration_posture.configured).toBe(
+      "number",
+    );
+    expect(
+      ["ready", "degraded"].includes(settingsRes.body.data.readiness.status),
+    ).toBe(true);
 
     const saveProfileRes = await request(app)
       .patch("/api/provider/settings/profile")
@@ -551,6 +983,31 @@ describe("Provider console", () => {
       "Flagship Console Ops",
     );
     expect(refreshedSettingsRes.body.data.theme.primary).toBe("#123456");
+    expect(typeof refreshedSettingsRes.body.data.webhook_observability.success_rate).toBe(
+      "number",
+    );
+
+    const integrationHealthRes = await request(app)
+      .get("/api/provider/settings/integrations/health")
+      .set(authHeader(provider.token));
+    expect(integrationHealthRes.status).toBe(200);
+    expect(Array.isArray(integrationHealthRes.body.data)).toBe(true);
+    expect(
+      integrationHealthRes.body.data.some(
+        (result: { key: string; tested_at: string; details: object }) =>
+          result.key === "database" &&
+          typeof result.tested_at === "string" &&
+          typeof result.details === "object",
+      ),
+    ).toBe(true);
+
+    const databaseIntegrationTestRes = await request(app)
+      .post("/api/provider/settings/integrations/database/test")
+      .set(authHeader(provider.token));
+    expect(databaseIntegrationTestRes.status).toBe(200);
+    expect(databaseIntegrationTestRes.body.data.key).toBe("database");
+    expect(databaseIntegrationTestRes.body.data.state).toBe("healthy");
+    expect(databaseIntegrationTestRes.body.data.summary).toEqual(expect.any(String));
 
     const marketplaceRes = await request(app)
       .get("/api/provider/marketplace/overview")
@@ -577,11 +1034,60 @@ describe("Provider console", () => {
     expect(statsRes.status).toBe(200);
     expect(typeof statsRes.body.data.totalSchools).toBe("number");
 
+    const commandCenterRes = await request(app)
+      .get("/api/provider/command-center")
+      .set(authHeader(provider.token));
+    expect(commandCenterRes.status).toBe(200);
+    expect(commandCenterRes.body.status).toBe("success");
+    expect(commandCenterRes.body.data.portfolio.total_schools).toBe(
+      statsRes.body.data.totalSchools,
+    );
+    expect(typeof commandCenterRes.body.data.revenue.lifetime).toBe("number");
+    expect(typeof commandCenterRes.body.data.support.sla_breached).toBe("number");
+    expect(typeof commandCenterRes.body.data.readiness.blockers).toBe("number");
+    expect(typeof commandCenterRes.body.data.presence.total_countries).toBe(
+      "number",
+    );
+    expect(Array.isArray(commandCenterRes.body.data.presence.countries)).toBe(
+      true,
+    );
+    expect(typeof commandCenterRes.body.data.operations.medical_records).toBe(
+      "number",
+    );
+    expect(
+      typeof commandCenterRes.body.data.operations.transport_live_coverage_rate,
+    ).toBe("number");
+    expect(typeof commandCenterRes.body.data.security.active_sessions).toBe(
+      "number",
+    );
+    expect(commandCenterRes.body.data.security.active_sessions).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(commandCenterRes.body.data.security.logins_24h).toBeGreaterThanOrEqual(
+      1,
+    );
+    expect(
+      commandCenterRes.body.data.security.failed_logins_24h,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      commandCenterRes.body.data.action_items.some(
+        (item: { key: string }) => item.key === "security_failed_logins",
+      ),
+    ).toBe(true);
+    expect(Array.isArray(commandCenterRes.body.data.adoption.top_modules)).toBe(
+      true,
+    );
+    expect(Array.isArray(commandCenterRes.body.data.action_items)).toBe(true);
+
     const activityRes = await request(app)
       .get("/api/provider/activity")
       .set(authHeader(provider.token));
     expect(activityRes.status).toBe(200);
-    expect(Array.isArray(activityRes.body.data)).toBe(true);
+    expect(Array.isArray(activityRes.body.data.items)).toBe(true);
+    expect(activityRes.body.data.page).toBe(1);
+    expect(activityRes.body.data.limit).toBeGreaterThan(0);
+    expect(typeof activityRes.body.data.total).toBe("number");
+    expect(typeof activityRes.body.data.total_pages).toBe("number");
 
     const alertsRes = await request(app)
       .get("/api/provider/alerts")
@@ -594,6 +1100,11 @@ describe("Provider console", () => {
       .set(authHeader(provider.token));
     expect(clientsSummaryRes.status).toBe(200);
     expect(typeof clientsSummaryRes.body.data.total).toBe("number");
+    expect(typeof clientsSummaryRes.body.data.staff).toBe("number");
+    expect(Array.isArray(clientsSummaryRes.body.data.identityBreakdown)).toBe(true);
+    expect(typeof clientsSummaryRes.body.data.activationBreakdown.active).toBe(
+      "number",
+    );
 
     const billingSummaryRes = await request(app)
       .get("/api/provider/billing/summary")
@@ -638,5 +1149,12 @@ describe("Provider console", () => {
       .set(authHeader(provider.token));
     expect(complianceReportsRes.status).toBe(200);
     expect(Array.isArray(complianceReportsRes.body.data)).toBe(true);
+
+    const readinessRes = await request(app).get("/api/health/ready");
+    expect([200, 503]).toContain(readinessRes.status);
+    expect(["ready", "degraded"]).toContain(readinessRes.body.status);
+    expect(Array.isArray(readinessRes.body.data.services)).toBe(true);
+    expect(Array.isArray(readinessRes.body.data.blockers)).toBe(true);
+    expect(Array.isArray(readinessRes.body.data.warnings)).toBe(true);
   });
 });

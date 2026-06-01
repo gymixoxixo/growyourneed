@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useCreateSkill,
   useDeleteSkill,
@@ -109,6 +110,49 @@ export default function SkillsTracking() {
     return student ? student.name : studentId.slice(0, 8);
   };
 
+  const summaryItems = [
+    {
+      key: "total",
+      label: t("skills.total", "Total Skills"),
+      value: stats.total,
+      icon: Lightbulb,
+      surfaceClassName: "border-indigo-100/80",
+      iconContainerClassName:
+        "from-indigo-100 via-white to-indigo-50 shadow-[0_10px_24px_-18px_rgba(79,70,229,0.55)]",
+      iconClassName: "text-indigo-600",
+    },
+    {
+      key: "verified",
+      label: t("skills.verified_count", "Verified"),
+      value: stats.verified,
+      icon: ShieldCheck,
+      surfaceClassName: "border-emerald-100/80",
+      iconContainerClassName:
+        "from-emerald-100 via-white to-emerald-50 shadow-[0_10px_24px_-18px_rgba(16,185,129,0.55)]",
+      iconClassName: "text-emerald-600",
+    },
+    {
+      key: "pending",
+      label: t("skills.pending", "Pending"),
+      value: stats.total - stats.verified,
+      icon: Star,
+      surfaceClassName: "border-amber-100/80",
+      iconContainerClassName:
+        "from-amber-100 via-white to-amber-50 shadow-[0_10px_24px_-18px_rgba(245,158,11,0.55)]",
+      iconClassName: "text-amber-600",
+    },
+    {
+      key: "avgProgress",
+      label: t("skills.avg_progress", "Avg Progress"),
+      value: `${stats.avgProgress}%`,
+      icon: TrendingUp,
+      surfaceClassName: "border-purple-100/80",
+      iconContainerClassName:
+        "from-purple-100 via-white to-purple-50 shadow-[0_10px_24px_-18px_rgba(147,51,234,0.5)]",
+      iconClassName: "text-purple-600",
+    },
+  ];
+
   if (isError) return <ErrorState />;
 
   return (
@@ -118,59 +162,9 @@ export default function SkillsTracking() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
-        {[
-          {
-            label: t("skills.total", "Total Skills"),
-            value: stats.total,
-            icon: Lightbulb,
-            from: "from-indigo-500",
-            to: "to-indigo-700",
-            shadow: "shadow-indigo-500/20",
-          },
-          {
-            label: t("skills.verified_count", "Verified"),
-            value: stats.verified,
-            icon: ShieldCheck,
-            from: "from-emerald-500",
-            to: "to-emerald-700",
-            shadow: "shadow-emerald-500/20",
-          },
-          {
-            label: t("skills.pending", "Pending"),
-            value: stats.total - stats.verified,
-            icon: Star,
-            from: "from-amber-500",
-            to: "to-amber-700",
-            shadow: "shadow-amber-500/20",
-          },
-          {
-            label: t("skills.avg_progress", "Avg Progress"),
-            value: `${stats.avgProgress}%`,
-            icon: TrendingUp,
-            from: "from-purple-500",
-            to: "to-purple-700",
-            shadow: "shadow-purple-500/20",
-          },
-        ].map((card) => (
-          <div
-            key={card.label}
-            className={`bg-linear-to-br ${card.from} ${card.to} rounded-2xl p-5 text-white shadow-lg ${card.shadow} relative overflow-hidden`}
-          >
-            <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-            <p className="text-xs font-medium text-white/70 mb-1">
-              {card.label}
-            </p>
-            <p className="text-2xl font-bold relative">{card.value}</p>
-            <card.icon className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-          </div>
-        ))}
-      </div>
-
-      {/* Pill Tabs */}
-      <div className="flex items-center gap-2 shrink-0 overflow-x-auto">
-        {[
+      <SummaryChipStrip
+        items={summaryItems}
+        leading={[
           {
             key: "all" as const,
             icon: Lightbulb,
@@ -195,17 +189,17 @@ export default function SkillsTracking() {
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap transition-all ${
               activeTab === tab.key
                 ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
-                : "bg-white text-gray-600 hover:bg-gray-100 border border-gray-200"
+                : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"
             }`}
           >
-            <tab.icon className="w-4 h-4" />
+            <tab.icon className="h-4 w-4" />
             {tab.label}
           </button>
         ))}
-      </div>
+      />
 
       {/* Content Card */}
       <div className="bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden flex-1">

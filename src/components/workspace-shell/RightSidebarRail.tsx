@@ -10,6 +10,8 @@ export interface RightRailItem {
   color: string;
   active: boolean;
   accent?: boolean;
+  ariaLabel?: string;
+  title?: string;
   onClick: () => void;
 }
 
@@ -59,17 +61,16 @@ export function RightSidebarRail({
         >
           <nav
             aria-label="Main navigation"
-            className="flex min-h-0 w-full flex-col overflow-y-auto px-1 sm:px-1.5 md:px-2 xl:px-3"
+            className="flex min-h-0 w-full flex-col gap-1 overflow-y-auto px-1 py-2 sm:px-1.5 md:px-2 md:py-2.5 xl:px-3"
           >
             {items.map((item, index) => (
-              <div
-                key={item.label}
-                className="flex min-h-0 flex-1 flex-col items-center"
-              >
+              <div key={item.label} className="flex shrink-0 flex-col items-center">
                 <button
                   onClick={item.onClick}
+                  aria-label={item.ariaLabel ?? item.label}
                   aria-current={item.active ? "page" : undefined}
-                  className={`btn-magnetic flex w-full flex-1 flex-col items-center justify-center gap-0 rounded-md px-0.5 py-1 md:gap-0.5 md:rounded-lg xl:rounded-xl ${
+                  title={item.title ?? item.ariaLabel ?? item.label}
+                  className={`btn-magnetic flex w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 transition md:gap-1.5 md:px-1.5 md:py-2.5 xl:px-2 ${
                     item.active && !item.accent
                       ? "glow-primary text-white"
                       : item.active && item.accent
@@ -89,12 +90,12 @@ export function RightSidebarRail({
                       item.active ? "text-white" : item.color
                     }`}
                   />
-                  <span className="px-0.5 text-center text-[8px] font-extrabold leading-tight tracking-wide uppercase sm:text-[9px] md:text-[10px] xl:text-[11px]">
+                  <span className="px-0.5 text-center text-[9px] font-semibold leading-[1.08] sm:text-[10px] md:text-[10px] xl:text-[11px]">
                     {item.label}
                   </span>
                 </button>
                 {index < items.length - 1 ? (
-                  <div className="my-1 h-px w-full bg-linear-to-r from-transparent via-slate-200/80 to-transparent" />
+                  <div className="mt-1 h-px w-full bg-linear-to-r from-transparent via-slate-200/80 to-transparent" />
                 ) : null}
               </div>
             ))}

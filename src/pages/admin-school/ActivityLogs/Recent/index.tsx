@@ -2,6 +2,7 @@ import { Activity, Clock, Loader2, Zap } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo } from "react";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import { useRecentLogs } from "../../../../hooks/admin-school/useActivityLogs";
 import type { AuditLog } from "../../../../types";
 
@@ -15,6 +16,26 @@ export default function Recent() {
       types: new Set(all.map((l: AuditLog) => l.action)).size,
     };
   }, [logs]);
+  const summaryItems = [
+    {
+      key: "events",
+      label: "Recent Events",
+      value: recentStats.total,
+      icon: Zap,
+      iconClassName: "text-amber-600",
+      iconContainerClassName: "bg-amber-50",
+      surfaceClassName: "ring-amber-100",
+    },
+    {
+      key: "types",
+      label: "Event Types",
+      value: recentStats.types,
+      icon: Clock,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+  ] as const;
 
   if (isError) return <ErrorState />;
 
@@ -25,33 +46,7 @@ export default function Recent() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-amber-500 to-orange-600 p-5 text-white shadow-lg shadow-amber-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Recent Events
-              </p>
-              <p className="text-2xl font-semibold mt-1">{recentStats.total}</p>
-            </div>
-            <Zap className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-indigo-500 to-violet-700 p-5 text-white shadow-lg shadow-indigo-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Event Types
-              </p>
-              <p className="text-2xl font-semibold mt-1">{recentStats.types}</p>
-            </div>
-            <Clock className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Content Card */}
       <div className="flex-1 bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden">

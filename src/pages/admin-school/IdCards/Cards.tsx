@@ -19,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ErrorState from "../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../components/SummaryChipStrip";
 import {
   useBatchGenerateIdCards,
   useCreateIdCard,
@@ -124,6 +125,20 @@ export default function Cards() {
     setEditing(c);
     setShowModal(true);
   };
+  const handleBatchGenerate = async () => {
+    try {
+      const generated = await batchGen.mutateAsync({});
+      toast.success(
+        t("id_cards.batch_generated", "{{count}} card(s) generated", {
+          count: generated.length,
+        }),
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : t("id_cards.save_error"),
+      );
+    }
+  };
 
   const onSubmit = async (values: CardFormValues) => {
     try {
@@ -170,6 +185,35 @@ export default function Cards() {
   if (isError) return <ErrorState />;
 
   const activeCount = (cards ?? []).filter((c) => c.status === "active").length;
+  const summaryItems = [
+    {
+      key: "total",
+      label: t("id_cards.total_cards"),
+      value: cards?.length ?? 0,
+      icon: CreditCard,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "active",
+      label: t("common.active"),
+      value: activeCount,
+      icon: Zap,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "expired-or-lost",
+      label: t("id_cards.expired_lost"),
+      value: (cards?.length ?? 0) - activeCount,
+      icon: Shield,
+      iconClassName: "text-amber-600",
+      iconContainerClassName: "bg-amber-50",
+      surfaceClassName: "ring-amber-100",
+    },
+  ] as const;
 
   return (
     <motion.div
@@ -178,45 +222,7 @@ export default function Cards() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-4 shrink-0">
-        {[
-          {
-            label: t("id_cards.total_cards"),
-            value: cards?.length ?? 0,
-            icon: CreditCard,
-            from: "from-indigo-500",
-            to: "to-indigo-700",
-            shadow: "shadow-indigo-500/20",
-          },
-          {
-            label: t("common.active"),
-            value: activeCount,
-            icon: Zap,
-            from: "from-emerald-500",
-            to: "to-emerald-700",
-            shadow: "shadow-emerald-500/20",
-          },
-          {
-            label: t("id_cards.expired_lost"),
-            value: (cards?.length ?? 0) - activeCount,
-            icon: Shield,
-            from: "from-amber-500",
-            to: "to-amber-700",
-            shadow: "shadow-amber-500/20",
-          },
-        ].map((s, i) => (
-          <div
-            key={i}
-            className={`bg-linear-to-br ${s.from} ${s.to} rounded-2xl p-5 text-white shadow-lg ${s.shadow} relative overflow-hidden`}
-          >
-            <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-            <p className="text-sm font-medium text-white/80">{s.label}</p>
-            <p className="text-2xl font-bold mt-1">{s.value}</p>
-            <s.icon className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-          </div>
-        ))}
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Content Card */}
       <div className="bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden flex-1">
@@ -227,7 +233,7 @@ export default function Cards() {
           </h2>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => batchGen.mutate([])}
+              onClick={handleBatchGenerate}
               disabled={batchGen.isPending}
               className="px-4 py-2 border border-indigo-200 text-indigo-700 bg-indigo-50 rounded-xl text-sm font-medium hover:bg-indigo-100 flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >

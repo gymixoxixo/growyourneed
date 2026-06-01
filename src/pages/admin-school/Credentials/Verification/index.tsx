@@ -2,6 +2,7 @@ import { CheckCircle, FileCheck, Loader2, Search, Shield } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import { useCertificates } from "../../../../hooks/admin-school/useCertificates";
 import {
   useVerifiedCertificates,
@@ -32,6 +33,35 @@ export default function Verification() {
       0;
     return { totalCerts, verified, pending };
   }, [certificates, verifiedCerts]);
+  const summaryItems = [
+    {
+      key: "total",
+      label: "Total Certificates",
+      value: verifyStats.totalCerts,
+      icon: Shield,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "verified",
+      label: "Verified",
+      value: verifyStats.verified,
+      icon: FileCheck,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "pending",
+      label: "Pending",
+      value: verifyStats.pending,
+      icon: CheckCircle,
+      iconClassName: "text-violet-600",
+      iconContainerClassName: "bg-violet-50",
+      surfaceClassName: "ring-violet-100",
+    },
+  ] as const;
 
   const handleVerify = () => {
     if (certId.trim()) setSearchId(certId.trim());
@@ -44,51 +74,7 @@ export default function Verification() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-indigo-500 to-indigo-700 p-5 text-white shadow-lg shadow-indigo-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Total Certificates
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                {verifyStats.totalCerts}
-              </p>
-            </div>
-            <Shield className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-500 to-emerald-700 p-5 text-white shadow-lg shadow-emerald-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Verified
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                {verifyStats.verified}
-              </p>
-            </div>
-            <FileCheck className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-violet-500 to-purple-700 p-5 text-white shadow-lg shadow-violet-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Pending
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                {verifyStats.pending}
-              </p>
-            </div>
-            <CheckCircle className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Inline Pill Tabs */}
       <div className="flex items-center gap-2 flex-wrap">

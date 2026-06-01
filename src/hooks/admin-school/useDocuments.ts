@@ -23,6 +23,7 @@ export function useIngestDocument() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['concierge-documents'] });
+      queryClient.invalidateQueries({ queryKey: ['documents'] });
       toast.success('Document ingested successfully');
     },
     onError: (error: ApiError) => {
@@ -42,6 +43,7 @@ export function useIngestFile() {
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['concierge-documents'] });
+      queryClient.invalidateQueries({ queryKey: ['documents'] });
       queryClient.invalidateQueries({ queryKey: ['knowledge-stats'] });
       toast.success(`Ingested "${data.title}" — ${data.wordCount} words, ${data.chunkCount} chunks`);
     },

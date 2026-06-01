@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
 import apiClient from "../../lib/api-client";
 import type { ApiError } from "../../types";
+import type { SessionRegistryEntry } from "../../types/platform";
 
 export interface GeneralSettings {
   school_name: string;
@@ -12,14 +13,10 @@ export interface GeneralSettings {
 }
 
 export interface SecuritySettings {
-  two_factor_enabled: boolean;
-  password_expiry_days: number;
   session_timeout_minutes: number;
   min_password_length: number;
   require_uppercase: boolean;
   require_numbers: boolean;
-  max_login_attempts: number;
-  lockout_duration_minutes: number;
 }
 
 export interface LocalizationSettings {
@@ -304,14 +301,23 @@ export function useActiveSessions() {
     queryKey: ["security", "sessions"],
     queryFn: async () => {
       const { data } = await apiClient.get("/settings/security/sessions");
-      return data.data as Array<{
-        user_id: string;
-        email: string;
-        name: string;
-        ip_address: string;
-        last_login: string;
-      }>;
+      return data.data as SessionRegistryEntry[];
     },
+  });
+}
+
+export function useRevokeActiveSession() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (sessionId: string) => {
+      await apiClient.delete(`/settings/security/sessions/${sessionId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["security", "sessions"] });
+      toast.success("Session revoked");
+    },
+    onError: () => toast.error("Failed to revoke session"),
   });
 }
 

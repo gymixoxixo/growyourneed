@@ -7,9 +7,6 @@ import {
   Calendar,
   CalendarDays,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
   ClipboardList,
   CreditCard,
   FileCheck,
@@ -21,7 +18,6 @@ import {
   Megaphone,
   MessageSquare,
   PersonStanding,
-  Plus,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -40,7 +36,15 @@ import {
   useNavigate,
 } from "react-router-dom";
 import NotificationDrawer from "../../components/NotificationDrawer";
+import {
+  ActionToolbar,
+  FooterAppWindowFrame,
+  matchesFooterAppPath,
+  RightSidebarRail,
+  useFooterAppManager,
+} from "../../components/workspace-shell";
 import apiClient from "../../lib/api-client";
+import { logoutAuthSession } from "../../lib/auth-session";
 import { applyAppearanceVars } from "../admin-school/SettingsPage/Appearance";
 import ParentAnnouncements from "./Announcements";
 import ParentAssignments from "./Assignments";
@@ -60,6 +64,7 @@ import ParentSafeArrival from "./SafeArrival";
 import ParentSupport from "./Support";
 import ParentTransport from "./Transport";
 import ParentVolunteers from "./Volunteers";
+import ParentFooterAppsPanel from "./FooterAppsPanel";
 
 const parentPageToPathMap: Record<string, string> = {
   Dashboard: "dashboard",
@@ -145,25 +150,115 @@ export const parentHeaderButtonsConfig: Record<
   "AI Assistant": [{ icon: Bot, label: "Chat", key: "chat" }],
 };
 
-const sidebarItems = [
-  { icon: CalendarDays, label: "Dashboard", color: "text-emerald-400" },
-  { icon: Users, label: "My Children", color: "text-indigo-400" },
-  { icon: BarChart2, label: "Grades", color: "text-yellow-400" },
-  { icon: UserCheck, label: "Attendance", color: "text-green-400" },
-  { icon: ClipboardList, label: "Assignments", color: "text-orange-400" },
-  { icon: FileCheck, label: "Exams", color: "text-red-400" },
-  { icon: MessageSquare, label: "Messages", color: "text-blue-400" },
-  { icon: CreditCard, label: "Fees", color: "text-purple-400" },
-  { icon: Megaphone, label: "Announcements", color: "text-pink-400" },
-  { icon: User, label: "Profile", color: "text-gray-400" },
-  { icon: Headphones, label: "Support", color: "text-lime-400" },
-  { icon: ShieldCheck, label: "Safe Arrival", color: "text-rose-400" },
-  { icon: Calendar, label: "Conferences", color: "text-cyan-400" },
-  { icon: FileText, label: "Forms", color: "text-violet-400" },
-  { icon: Heart, label: "Volunteers", color: "text-pink-400" },
-  { icon: Bus, label: "Transport", color: "text-amber-400" },
-  { icon: BarChart2, label: "Compare", color: "text-teal-400" },
-  { icon: Bot, label: "AI Assistant", color: "text-indigo-400" },
+const parentSidebarItems = [
+  {
+    icon: CalendarDays,
+    pageLabel: "Dashboard",
+    railLabel: "Home",
+    color: "text-emerald-500",
+  },
+  {
+    icon: Users,
+    pageLabel: "My Children",
+    railLabel: "Children",
+    color: "text-indigo-500",
+  },
+  {
+    icon: BarChart2,
+    pageLabel: "Grades",
+    railLabel: "Grades",
+    color: "text-amber-500",
+  },
+  {
+    icon: UserCheck,
+    pageLabel: "Attendance",
+    railLabel: "Attendance",
+    color: "text-green-500",
+  },
+  {
+    icon: ClipboardList,
+    pageLabel: "Assignments",
+    railLabel: "Tasks",
+    color: "text-orange-500",
+  },
+  {
+    icon: FileCheck,
+    pageLabel: "Exams",
+    railLabel: "Exams",
+    color: "text-rose-500",
+  },
+  {
+    icon: MessageSquare,
+    pageLabel: "Messages",
+    railLabel: "Messages",
+    color: "text-sky-500",
+  },
+  {
+    icon: CreditCard,
+    pageLabel: "Fees",
+    railLabel: "Fees",
+    color: "text-violet-500",
+  },
+  {
+    icon: Megaphone,
+    pageLabel: "Announcements",
+    railLabel: "News",
+    color: "text-pink-500",
+  },
+  {
+    icon: User,
+    pageLabel: "Profile",
+    railLabel: "Profile",
+    color: "text-slate-500",
+  },
+  {
+    icon: Headphones,
+    pageLabel: "Support",
+    railLabel: "Support",
+    color: "text-lime-500",
+  },
+  {
+    icon: ShieldCheck,
+    pageLabel: "Safe Arrival",
+    railLabel: "Arrival",
+    color: "text-rose-500",
+  },
+  {
+    icon: Calendar,
+    pageLabel: "Conferences",
+    railLabel: "Meetings",
+    color: "text-cyan-500",
+  },
+  {
+    icon: FileText,
+    pageLabel: "Forms",
+    railLabel: "Forms",
+    color: "text-fuchsia-500",
+  },
+  {
+    icon: Heart,
+    pageLabel: "Volunteers",
+    railLabel: "Volunteer",
+    color: "text-pink-500",
+  },
+  {
+    icon: Bus,
+    pageLabel: "Transport",
+    railLabel: "Transport",
+    color: "text-amber-500",
+  },
+  {
+    icon: BarChart2,
+    pageLabel: "Compare",
+    railLabel: "Compare",
+    color: "text-teal-500",
+  },
+  {
+    icon: Bot,
+    pageLabel: "AI Assistant",
+    railLabel: "Assistant",
+    color: "text-indigo-500",
+  },
 ];
 
 export default function ParentApp() {
@@ -173,7 +268,6 @@ export default function ParentApp() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
-  const [showBottomIcons, setShowBottomIcons] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -241,6 +335,113 @@ export default function ParentApp() {
   const handleSubPageChange = (key: string) => {
     navigate(`/p/${parentPageToPathMap[activePage]}/${key}`);
   };
+
+  const footerApps = useMemo(
+    () => [
+      {
+        id: "media",
+        icon: Grid,
+        label: "Media",
+        render: () => <ParentFooterAppsPanel appId="media" />,
+      },
+      {
+        id: "studio",
+        icon: Headphones,
+        label: "Studio",
+        render: () => <ParentFooterAppsPanel appId="studio" />,
+      },
+      {
+        id: "gamification",
+        icon: Trophy,
+        label: "Gamification",
+        render: () => <ParentFooterAppsPanel appId="gamification" />,
+      },
+      {
+        id: "market",
+        icon: ShoppingBag,
+        label: "Market",
+        render: () => <ParentFooterAppsPanel appId="market" />,
+      },
+      {
+        id: "leisure",
+        icon: PersonStanding,
+        label: "Leisure",
+        render: () => <ParentFooterAppsPanel appId="leisure" />,
+      },
+      {
+        id: "lifestyle",
+        icon: Heart,
+        label: "Lifestyle",
+        render: () => <ParentFooterAppsPanel appId="lifestyle" />,
+      },
+    ],
+    [],
+  );
+
+  const footerDock = useFooterAppManager({
+    items: footerApps,
+    pathname: location.pathname,
+    navigate,
+    defaultBasePath: "/p/dashboard/overview",
+  });
+  const rightRailItems = parentSidebarItems.map((item) => ({
+    label: item.railLabel,
+    icon: item.icon,
+    color: item.color,
+    active: activePage === item.pageLabel,
+    ariaLabel: item.pageLabel,
+    title: item.pageLabel,
+    onClick: () => handlePageChange(item.pageLabel),
+  }));
+
+  const routeContent = (
+    <Routes>
+      <Route path="/p/dashboard/*" element={<ParentDashboard />} />
+      <Route path="/p/my-children/*" element={<ParentChildren />} />
+      <Route path="/p/grades/*" element={<ParentGradesPage />} />
+      <Route path="/p/attendance/*" element={<ParentAttendance />} />
+      <Route path="/p/assignments/*" element={<ParentAssignments />} />
+      <Route path="/p/exams/*" element={<ParentExams />} />
+      <Route path="/p/messages/*" element={<ParentMessages />} />
+      <Route path="/p/fees/*" element={<ParentFees />} />
+      <Route path="/p/announcements/*" element={<ParentAnnouncements />} />
+      <Route path="/p/profile/*" element={<ParentProfile />} />
+      <Route path="/p/support/*" element={<ParentSupport />} />
+      <Route path="/p/safe-arrival/*" element={<ParentSafeArrival />} />
+      <Route path="/p/conferences/*" element={<ParentConferences />} />
+      <Route path="/p/forms/*" element={<ParentForms />} />
+      <Route path="/p/volunteers/*" element={<ParentVolunteers />} />
+      <Route path="/p/transport/*" element={<ParentTransport />} />
+      <Route path="/p/compare/*" element={<ParentCompare />} />
+      <Route path="/p/ai-assistant/*" element={<ParentConciergeAI />} />
+      <Route
+        path="*"
+        element={<Navigate to="/p/dashboard/overview" replace />}
+      />
+    </Routes>
+  );
+
+  const activeWindowItem =
+    footerDock.activeItem &&
+    (footerDock.activeItem.render ||
+      (footerDock.activeItem.route &&
+        matchesFooterAppPath(location.pathname, footerDock.activeItem)))
+      ? footerDock.activeItem
+      : null;
+
+  const shellContent = activeWindowItem ? (
+    <FooterAppWindowFrame
+      item={activeWindowItem}
+      isMaximized={footerDock.maximized}
+      onMinimize={footerDock.minimizeActiveApp}
+      onToggleMaximize={footerDock.toggleMaximized}
+      onClose={() => footerDock.closeApp(activeWindowItem.id)}
+    >
+      {activeWindowItem.render ? activeWindowItem.render() : routeContent}
+    </FooterAppWindowFrame>
+  ) : (
+    routeContent
+  );
 
   return (
     <div
@@ -358,9 +559,7 @@ export default function ParentApp() {
                     role="menuitem"
                     onClick={() => {
                       setProfileOpen(false);
-                      localStorage.removeItem("auth_token");
-                      localStorage.removeItem("user");
-                      navigate("/login");
+                      void logoutAuthSession().finally(() => navigate("/login"));
                     }}
                     className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
                   >
@@ -382,227 +581,30 @@ export default function ParentApp() {
             id="parent-main"
             className="flex-1 flex flex-col relative min-w-0 min-h-0"
           >
-            <Routes>
-              <Route path="/p/dashboard/*" element={<ParentDashboard />} />
-              <Route path="/p/my-children/*" element={<ParentChildren />} />
-              <Route path="/p/grades/*" element={<ParentGradesPage />} />
-              <Route path="/p/attendance/*" element={<ParentAttendance />} />
-              <Route path="/p/assignments/*" element={<ParentAssignments />} />
-              <Route path="/p/exams/*" element={<ParentExams />} />
-              <Route path="/p/messages/*" element={<ParentMessages />} />
-              <Route path="/p/fees/*" element={<ParentFees />} />
-              <Route
-                path="/p/announcements/*"
-                element={<ParentAnnouncements />}
-              />
-              <Route path="/p/profile/*" element={<ParentProfile />} />
-              <Route path="/p/support/*" element={<ParentSupport />} />
-              <Route path="/p/safe-arrival/*" element={<ParentSafeArrival />} />
-              <Route path="/p/conferences/*" element={<ParentConferences />} />
-              <Route path="/p/forms/*" element={<ParentForms />} />
-              <Route path="/p/volunteers/*" element={<ParentVolunteers />} />
-              <Route path="/p/transport/*" element={<ParentTransport />} />
-              <Route path="/p/compare/*" element={<ParentCompare />} />
-              <Route path="/p/ai-assistant/*" element={<ParentConciergeAI />} />
-              <Route
-                path="*"
-                element={<Navigate to="/p/dashboard/overview" replace />}
-              />
-            </Routes>
+            {shellContent}
           </main>
 
           {/* Bottom bar */}
-          <div className="ps-1 md:ps-2 pe-2 md:pe-3 pb-1 md:pb-1.5 pt-2 md:pt-4 shrink-0 z-20">
-            <div
-              className="rounded-xl md:rounded-2xl shadow-sm px-1.5 py-1 md:px-2 md:py-1 xl:px-3 xl:py-1.5 flex flex-row items-center justify-between gap-2 md:gap-3 w-full"
-              style={{
-                backgroundColor: "var(--app-footer-bg, #FFFFFF)",
-                color: "var(--app-footer-text, #6B7280)",
-              }}
-            >
-              <div className="flex items-center gap-1.5 md:gap-3 xl:gap-6 overflow-x-auto no-scrollbar max-w-[60%] md:max-w-none">
-                {/* Quick actions toggle */}
-                <button
-                  onClick={() => setShowBottomIcons(!showBottomIcons)}
-                  aria-label={
-                    showBottomIcons
-                      ? "Hide quick actions"
-                      : "Show quick actions"
-                  }
-                  aria-expanded={showBottomIcons}
-                  className="btn-magnetic w-7 h-7 md:w-8 md:h-8 xl:w-9 xl:h-9 rounded-md md:rounded-lg flex items-center justify-center text-white shadow-md glow-primary shrink-0 cursor-pointer"
-                  style={{ backgroundColor: "var(--app-primary, #10B981)" }}
-                >
-                  {showBottomIcons ? (
-                    <ChevronUp
-                      className="w-3.5 h-3.5 md:w-4 md:h-4 xl:w-5 xl:h-5"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Plus
-                      className="w-3.5 h-3.5 md:w-4 md:h-4 xl:w-5 xl:h-5"
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-
-                {/* Expandable quick-action icons */}
-                <div
-                  className={`flex items-center overflow-hidden transition-all duration-500 ease-in-out ${showBottomIcons ? "max-w-4xl opacity-100" : "max-w-0 opacity-0"}`}
-                >
-                  <div className="flex gap-1.5 md:gap-3 xl:gap-5 min-w-max px-0.5 md:px-1">
-                    {[
-                      { icon: Grid, label: "Media" },
-                      { icon: Headphones, label: "Studio" },
-                      { icon: Trophy, label: "Gamification" },
-                      { icon: ShoppingBag, label: "Market" },
-                      { icon: PersonStanding, label: "Leisure" },
-                      { icon: Heart, label: "Lifestyle" },
-                    ].map((item, i) => (
-                      <button
-                        key={i}
-                        disabled
-                        aria-label={`${item.label} (coming soon)`}
-                        className="flex flex-col items-center gap-0.5 shrink-0 opacity-40 cursor-not-allowed"
-                      >
-                        <div className="w-6 h-6 md:w-7 md:h-7 xl:w-8 xl:h-8 rounded-full flex items-center justify-center text-gray-400">
-                          <item.icon
-                            className="w-3 h-3 md:w-3.5 md:h-3.5 xl:w-4 xl:h-4"
-                            aria-hidden="true"
-                          />
-                        </div>
-                        <span className="text-[9px] md:text-[10px] xl:text-[11px] font-medium text-gray-400">
-                          {item.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <button
-                className="btn-magnetic text-white px-2.5 py-1 md:px-4 md:py-1.5 xl:px-6 xl:py-2 rounded-md md:rounded-lg xl:rounded-xl font-semibold text-[10px] md:text-xs xl:text-sm shadow-md glow-primary whitespace-nowrap shrink-0 uppercase tracking-widest cursor-pointer"
-                style={{ backgroundColor: "var(--app-primary, #10B981)" }}
-              >
-                {activePage}
-              </button>
-            </div>
-          </div>
+          <ActionToolbar
+            expanded={footerDock.expanded}
+            onToggle={footerDock.toggleExpanded}
+            actions={footerApps}
+            minimizedActions={footerDock.minimizedItems}
+            activeActionId={footerDock.activeItemId}
+            onActionSelect={footerDock.openApp}
+            onActionClose={footerDock.closeApp}
+            primaryLabel={activePage}
+            onPrimaryAction={() => handlePageChange(activePage)}
+          />
         </div>
 
         {/* ── Right Sidebar ── */}
-        <div className="relative flex shrink-0 z-50">
-          {/* Toggle button */}
-          <button
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            aria-label={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
-            aria-expanded={sidebarOpen}
-            className="flex absolute top-1/2 -translate-y-1/2 -inset-s-2.5 sm:-inset-s-3 xl:-inset-s-4 w-5 h-5 sm:w-6 sm:h-6 xl:w-8 xl:h-8 bg-white rounded-full shadow-md items-center justify-center text-gray-500 hover:text-gray-800 transition-all duration-300 ease-in-out z-60 cursor-pointer"
-          >
-            {sidebarOpen ? (
-              i18n.language === "ar" ? (
-                <ChevronLeft
-                  className="w-4 h-4 xl:w-5 xl:h-5"
-                  aria-hidden="true"
-                />
-              ) : (
-                <ChevronRight
-                  className="w-4 h-4 xl:w-5 xl:h-5"
-                  aria-hidden="true"
-                />
-              )
-            ) : i18n.language === "ar" ? (
-              <ChevronRight
-                className="w-4 h-4 xl:w-5 xl:h-5"
-                aria-hidden="true"
-              />
-            ) : (
-              <ChevronLeft
-                className="w-4 h-4 xl:w-5 xl:h-5"
-                aria-hidden="true"
-              />
-            )}
-          </button>
-
-          {/* Collapsible panel */}
-          <div
-            className={`flex transition-all duration-300 ease-in-out overflow-hidden ${sidebarOpen ? "" : "w-0"}`}
-          >
-            {/* Accent strip */}
-            <div className="flex flex-col pt-13 md:pt-18 xl:pt-24">
-              <div
-                className="rounded-s-xl md:rounded-s-2xl w-3 md:w-4 xl:w-5 flex-1 shadow-sm -me-px"
-                style={{
-                  backgroundColor: "var(--app-sidebar-accent, #064e3b)",
-                }}
-              />
-            </div>
-
-            {/* Glass sidebar */}
-            <div
-              className="flex flex-col items-center py-1 md:py-1.5 lg:py-2 glass-panel w-14 sm:w-16 md:w-18 lg:w-20 xl:w-24 rounded-ss-2xl md:rounded-ss-3xl xl:rounded-ss-[2.5rem] overflow-hidden flex-1 z-20"
-              style={{ color: "var(--app-sidebar-text, #6B7280)" }}
-            >
-              <nav
-                aria-label="Parent navigation"
-                className="flex flex-col flex-1 w-full px-1 sm:px-1.5 md:px-2 xl:px-3 min-h-0"
-              >
-                {sidebarItems.map((item, i, arr) => {
-                  const isActive = activePage === item.label;
-                  return (
-                    <div
-                      key={i}
-                      className="flex flex-col items-center flex-1 min-h-0"
-                    >
-                      <button
-                        onClick={() => handlePageChange(item.label)}
-                        aria-current={isActive ? "page" : undefined}
-                        className={`btn-magnetic flex flex-col items-center justify-center gap-0 md:gap-0.5 flex-1 w-full px-0.5 md:px-0 rounded-md md:rounded-lg xl:rounded-xl cursor-pointer py-0.5 ${
-                          isActive ? "text-white glow-primary" : "hover:bg-slate-100/40"
-                        }`}
-                        style={
-                          isActive
-                            ? { backgroundColor: "var(--app-primary, #10B981)" }
-                            : undefined
-                        }
-                      >
-                        <div className={`${isActive ? "text-white" : item.color} drop-shadow-sm`}>
-                          <item.icon
-                            className="w-4 h-4 md:w-5 md:h-5 xl:w-6 xl:h-6"
-                            aria-hidden="true"
-                          />
-                        </div>
-                        <span className="text-[7px] sm:text-[8px] md:text-[9px] xl:text-[10px] font-extrabold text-center leading-tight px-0.5 uppercase tracking-wide">
-                          {item.label}
-                        </span>
-                      </button>
-                      {i < arr.length - 1 && (
-                        <svg
-                          width="100%"
-                          height="4"
-                          viewBox="0 0 100 6"
-                          preserveAspectRatio="none"
-                          className="w-full shrink-0"
-                          aria-hidden="true"
-                        >
-                          <line
-                            x1="10"
-                            y1="3"
-                            x2="90"
-                            y2="3"
-                            stroke="#A7F3D0"
-                            strokeWidth="0.8"
-                            strokeOpacity="0.5"
-                            strokeLinecap="round"
-                          />
-                        </svg>
-                      )}
-                    </div>
-                  );
-                })}
-              </nav>
-            </div>
-          </div>
-        </div>
+        <RightSidebarRail
+          isOpen={sidebarOpen}
+          language={i18n.language}
+          items={rightRailItems}
+          onToggle={() => setSidebarOpen((current) => !current)}
+        />
       </div>
 
       <NotificationDrawer

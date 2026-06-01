@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import config from "../config";
 import db from "../db";
+import { findActiveSessionById, touchAuthSession } from "../services/sessions";
 import { AppError, catchAsync } from "../utils/error-handler";
 
 export interface AuthUser {
@@ -23,10 +24,12 @@ export interface AuthUser {
 
 export interface AuthRequest extends Request {
   user: AuthUser;
+  sessionId?: string;
 }
 
 interface JwtPayload {
   id: string;
+  sid?: string;
   iat: number;
   exp: number;
 }
@@ -63,6 +66,15 @@ export const protect = catchAsync(
     try {
       const decoded = jwt.verify(token, config.jwtSecret) as JwtPayload;
 
+      if (decoded.sid) {
+        const session = findActiveSessionById(decoded.sid);
+        if (!session) {
+          return next(new AppError("Session has expired or was revoked.", 401));
+        }
+        touchAuthSession(decoded.sid);
+        (req as AuthRequest).sessionId = decoded.sid;
+      }
+
       const user = db
         .prepare(
           "SELECT id, email, role, school_id, individual_account_id, name, COALESCE(is_super_admin, 0) AS is_super_admin FROM users WHERE id = ?",
@@ -77,7 +89,27 @@ export const protect = catchAsync(
         );
       }
 
-      (req as AuthRequest).user = user as AuthUser;
+      const normalizedUser =
+        user.role === "individual"
+          ? {
+              ...user,
+              school_id: null,
+            }
+          : user;
+
+      if (
+        normalizedUser.role === "individual" &&
+        !normalizedUser.individual_account_id
+      ) {
+        return next(
+          new AppError(
+            "Authenticated individual user is missing an account id.",
+            401,
+          ),
+        );
+      }
+
+      (req as AuthRequest).user = normalizedUser as AuthUser;
       next();
     } catch (err) {
       return next(new AppError("Invalid token. Please log in again.", 401));

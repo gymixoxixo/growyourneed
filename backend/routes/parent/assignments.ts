@@ -9,16 +9,29 @@ interface AssignmentRow {
   description: string | null;
   course_id: string;
   course_name: string | null;
+  student_id: string;
+  student_name: string | null;
   due_date: string | null;
   status: string;
   max_score: number | null;
+  submission_id: string | null;
+  submission_status: "submitted" | "graded" | "returned" | "late" | null;
+  submitted_at: string | null;
+  submission_score: number | null;
+  submission_feedback: string | null;
+  submission_file_url: string | null;
+  submission_text_content: string | null;
   school_id: string;
   created_at: string;
   updated_at: string;
 }
 
 const COLS = `a.id, a.title, a.description, a.course_id, c.name AS course_name,
-  a.due_date, a.status, a.max_score,
+  e.student_id, s.name AS student_name, a.due_date, a.status, a.max_score,
+  sub.id AS submission_id, sub.status AS submission_status,
+  sub.submitted_at, sub.score AS submission_score,
+  sub.feedback AS submission_feedback, sub.file_url AS submission_file_url,
+  sub.text_content AS submission_text_content,
   a.school_id, a.created_at, a.updated_at`;
 
 const router = Router();
@@ -46,9 +59,20 @@ router.get(
       .prepare(
         `SELECT DISTINCT ${COLS}
          FROM assignments a
-         LEFT JOIN courses c ON a.course_id = c.id
-         INNER JOIN enrollments e ON e.course_id = a.course_id AND e.status = 'active'
+         LEFT JOIN courses c ON a.course_id = c.id AND c.school_id = a.school_id
+         INNER JOIN enrollments e ON e.course_id = a.course_id AND e.school_id = a.school_id AND e.status = 'active'
+         LEFT JOIN students s ON s.id = e.student_id AND s.school_id = a.school_id
+         LEFT JOIN submissions sub ON sub.id = (
+           SELECT sub2.id
+           FROM submissions sub2
+           WHERE sub2.assignment_id = a.id
+             AND sub2.student_id = e.student_id
+             AND sub2.school_id = a.school_id
+           ORDER BY sub2.submitted_at DESC, sub2.id DESC
+           LIMIT 1
+         )
          WHERE a.school_id = ?
+           AND a.status != 'draft'
            AND e.student_id IN (${placeholders})
          ORDER BY a.due_date ASC`,
       )

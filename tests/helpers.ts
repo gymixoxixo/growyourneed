@@ -9,6 +9,31 @@ import config from "../backend/config";
 import db from "../backend/db";
 import { errorHandler } from "../backend/utils/error-handler";
 
+const dualOwnedWorkspaceTables = [
+  "billing_payment_methods",
+  "billing_invoices",
+  "billing_subscriptions",
+  "billing_customers",
+  "billing_webhook_events",
+  "chat_messages",
+  "conversations",
+  "training_jobs",
+  "training_sources",
+  "documents",
+  "support_tickets",
+  "notifications",
+  "audit_logs",
+  "account_billing_events",
+  "document_chunks",
+  "chat_feedback",
+  "knowledge_entities",
+  "entity_relations",
+  "document_summaries",
+  "search_analytics",
+  "session_registry",
+  "uploaded_files",
+];
+
 /** Seed a test user into the DB and return a valid JWT + user id */
 export function createTestUser(
   overrides: {
@@ -22,15 +47,19 @@ export function createTestUser(
   } = {},
 ) {
   const id = uuidv4();
+  const role = overrides.role || "admin";
   const school_id =
-    overrides.school_id === undefined ? "test-school-1" : overrides.school_id;
+    overrides.school_id === undefined
+      ? role === "individual"
+        ? null
+        : "test-school-1"
+      : overrides.school_id;
   const individual_account_id =
     overrides.individual_account_id === undefined
       ? null
       : overrides.individual_account_id;
   const email = overrides.email || `test-${id.slice(0, 8)}@school.edu`;
   const name = overrides.name || "Test User";
-  const role = overrides.role || "admin";
   const is_super_admin = overrides.is_super_admin ?? 0;
   const is_active = overrides.is_active ?? 1;
 
@@ -95,45 +124,94 @@ export function cleanTable(table: string, schoolId: string) {
   db.prepare(`DELETE FROM ${table} WHERE school_id = ?`).run(schoolId);
 }
 
-export function cleanupSchoolWorkspace(schoolId: string) {
-  const dualOwnedTables = [
-    "billing_payment_methods",
-    "billing_invoices",
-    "billing_subscriptions",
-    "billing_customers",
-    "billing_webhook_events",
-    "chat_messages",
-    "conversations",
-    "training_jobs",
-    "training_sources",
-    "documents",
-    "support_tickets",
-    "notifications",
-    "audit_logs",
-    "account_billing_events",
-    "document_chunks",
-    "chat_feedback",
-    "knowledge_entities",
-    "entity_relations",
-    "document_summaries",
-    "search_analytics",
-  ];
+export function cleanupIndividualWorkspace(accountId: string) {
+  db.prepare(
+    `DELETE FROM oauth_handoffs
+     WHERE user_id IN (
+       SELECT id FROM users WHERE individual_account_id = ?
+     )`,
+  ).run(accountId);
 
-  for (const table of dualOwnedTables) {
+  db.prepare(
+    "DELETE FROM finance_invoice_payments WHERE individual_account_id = ?",
+  ).run(accountId);
+  db.prepare(
+    "DELETE FROM finance_invoice_deliveries WHERE individual_account_id = ?",
+  ).run(accountId);
+  db.prepare(
+    "DELETE FROM finance_client_import_runs WHERE individual_account_id = ?",
+  ).run(accountId);
+  db.prepare(
+    "DELETE FROM finance_invoice_line_items WHERE invoice_id IN (SELECT id FROM finance_invoices WHERE individual_account_id = ?)",
+  ).run(accountId);
+  db.prepare("DELETE FROM finance_invoices WHERE individual_account_id = ?").run(
+    accountId,
+  );
+  db.prepare("DELETE FROM finance_clients WHERE individual_account_id = ?").run(
+    accountId,
+  );
+  db.prepare(
+    "DELETE FROM finance_templates WHERE individual_account_id = ?",
+  ).run(accountId);
+  db.prepare(
+    "DELETE FROM individual_footer_saved_items WHERE individual_account_id = ?",
+  ).run(accountId);
+  db.prepare(
+    "DELETE FROM individual_footer_app_preferences WHERE individual_account_id = ?",
+  ).run(accountId);
+
+  for (const table of dualOwnedWorkspaceTables) {
     db.prepare(
-      `DELETE FROM ${table} WHERE school_id = ? OR individual_account_id = ?`,
-    ).run(schoolId, schoolId);
+      `DELETE FROM ${table} WHERE individual_account_id = ?`,
+    ).run(accountId);
   }
 
-  db.prepare("DELETE FROM school_billing_events WHERE school_id = ?").run(schoolId);
   db.prepare(
     "DELETE FROM individual_profiles WHERE individual_account_id = ?",
+  ).run(accountId);
+  db.prepare("DELETE FROM individual_accounts WHERE id = ?").run(accountId);
+  db.prepare("DELETE FROM users WHERE individual_account_id = ?").run(accountId);
+}
+
+export function cleanupUser(userId: string) {
+  db.prepare("DELETE FROM role_footer_saved_items WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM role_footer_app_preferences WHERE user_id = ?").run(
+    userId,
+  );
+  db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+}
+
+export function cleanupSchoolWorkspace(schoolId: string) {
+  const individualAccount = db
+    .prepare("SELECT id FROM individual_accounts WHERE id = ?")
+    .get(schoolId) as { id: string } | undefined;
+  if (individualAccount) {
+    cleanupIndividualWorkspace(schoolId);
+    return;
+  }
+
+  db.prepare(
+    `DELETE FROM oauth_handoffs
+     WHERE user_id IN (
+       SELECT id FROM users WHERE school_id = ?
+     )`,
   ).run(schoolId);
-  db.prepare("DELETE FROM individual_accounts WHERE id = ?").run(schoolId);
-  db.prepare("DELETE FROM users WHERE school_id = ? OR individual_account_id = ?").run(
-    schoolId,
+
+  db.prepare("DELETE FROM role_footer_saved_items WHERE school_id = ?").run(
     schoolId,
   );
+  db.prepare("DELETE FROM role_footer_app_preferences WHERE school_id = ?").run(
+    schoolId,
+  );
+
+  for (const table of dualOwnedWorkspaceTables) {
+    db.prepare(`DELETE FROM ${table} WHERE school_id = ?`).run(schoolId);
+  }
+
+  db.prepare("DELETE FROM school_billing_events WHERE school_id = ?").run(
+    schoolId,
+  );
+  db.prepare("DELETE FROM users WHERE school_id = ?").run(schoolId);
   db.prepare("DELETE FROM schools WHERE id = ?").run(schoolId);
 }
 

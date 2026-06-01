@@ -1,32 +1,60 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { io, Socket } from "socket.io-client";
 import apiClient from "../../lib/api-client";
 
 let socket: Socket | null = null;
+
+function readSocketToken(instance: Socket | null): string | null {
+  if (!instance) return null;
+  const auth = instance.auth;
+  if (!auth || typeof auth !== "object" || Array.isArray(auth)) {
+    return null;
+  }
+  const token = Reflect.get(auth, "token");
+  return typeof token === "string" ? token : null;
+}
+
+function ensureSocket(token: string): Socket {
+  const currentToken = readSocketToken(socket);
+  if (socket && currentToken === token) {
+    return socket;
+  }
+
+  if (socket) {
+    socket.disconnect();
+  }
+
+  socket = io(window.location.origin, {
+    auth: { token },
+    path: "/socket.io",
+    transports: ["websocket", "polling"],
+  });
+
+  return socket;
+}
 
 export function getSocket(): Socket | null {
   return socket;
 }
 
 export function useSocket() {
-  const [connected, setConnected] = useState(false);
-  const socketRef = useRef<Socket | null>(null);
+  const [connected, setConnected] = useState(Boolean(socket?.connected));
 
   useEffect(() => {
     const token = localStorage.getItem("auth_token");
-    if (!token) return;
-
-    if (!socketRef.current) {
-      socketRef.current = io(window.location.origin, {
-        auth: { token },
-        path: "/socket.io",
-        transports: ["websocket", "polling"],
-      });
-      socket = socketRef.current;
+    if (!token) {
+      if (socket) {
+        socket.disconnect();
+        socket = null;
+      }
+      setConnected(false);
+      return;
     }
 
-    const s = socketRef.current;
+    const s = ensureSocket(token);
+    setConnected(s.connected);
+
     s.on("connect", () => setConnected(true));
     s.on("disconnect", () => setConnected(false));
 
@@ -36,7 +64,7 @@ export function useSocket() {
     };
   }, []);
 
-  return { socket: socketRef.current, connected };
+  return { socket, connected };
 }
 
 export interface Notification {

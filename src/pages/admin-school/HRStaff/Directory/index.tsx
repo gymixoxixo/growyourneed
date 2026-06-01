@@ -12,6 +12,7 @@ import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import { useStaffDirectory } from "../../../../hooks/admin-school/useStaff";
 import type { User } from "../../../../types";
 
@@ -27,6 +28,44 @@ export default function Directory() {
     const staffCount = all.filter((s: User) => s.role === "staff").length;
     return { total: all.length, admins, teachers, staff: staffCount };
   }, [staff]);
+  const summaryItems = [
+    {
+      key: "staff",
+      label: "Total Staff",
+      value: stats.total,
+      icon: Users,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "admins",
+      label: "Admins",
+      value: stats.admins,
+      icon: Shield,
+      iconClassName: "text-violet-600",
+      iconContainerClassName: "bg-violet-50",
+      surfaceClassName: "ring-violet-100",
+    },
+    {
+      key: "teachers",
+      label: "Teachers",
+      value: stats.teachers,
+      icon: UserCheck,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "other",
+      label: "Staff",
+      value: stats.staff,
+      icon: Briefcase,
+      iconClassName: "text-sky-600",
+      iconContainerClassName: "bg-sky-50",
+      surfaceClassName: "ring-sky-100",
+    },
+  ] as const;
 
   if (isError) return <ErrorState />;
 
@@ -37,64 +76,23 @@ export default function Directory() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 shrink-0">
-        {[
-          {
-            label: "Total Staff",
-            value: stats.total,
-            icon: Users,
-            from: "from-indigo-500",
-            to: "to-indigo-700",
-            shadow: "shadow-indigo-500/20",
-          },
-          {
-            label: "Admins",
-            value: stats.admins,
-            icon: Shield,
-            from: "from-purple-500",
-            to: "to-purple-700",
-            shadow: "shadow-purple-500/20",
-          },
-          {
-            label: "Teachers",
-            value: stats.teachers,
-            icon: UserCheck,
-            from: "from-emerald-500",
-            to: "to-emerald-700",
-            shadow: "shadow-emerald-500/20",
-          },
-          {
-            label: "Staff",
-            value: stats.staff,
-            icon: Briefcase,
-            from: "from-blue-500",
-            to: "to-blue-700",
-            shadow: "shadow-blue-500/20",
-          },
-        ].map((s, i) => (
-          <div
-            key={i}
-            className={`bg-linear-to-br ${s.from} ${s.to} rounded-2xl p-5 text-white shadow-lg ${s.shadow} relative overflow-hidden`}
-          >
-            <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-            <p className="text-sm font-medium text-white/80">{s.label}</p>
-            <p className="text-2xl font-bold mt-1">{s.value}</p>
-            <s.icon className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
+      <SummaryChipStrip
+        items={summaryItems.map((item) => ({ ...item }))}
+        leading={
+          <div>
+            <h1 className="flex items-center gap-2 text-xl md:text-2xl font-black text-gray-900">
+              <Building className="h-5 w-5 text-indigo-500" />
+              {t("hr.staff_directory")}
+            </h1>
+            <p className="mt-0.5 text-xs text-gray-500 md:text-sm">
+              {t("hr.browse_manage")}
+            </p>
           </div>
-        ))}
-      </div>
+        }
+      />
 
       {/* Content Card */}
       <div className="bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden flex-1">
-        <h1 className="text-xl md:text-2xl font-black text-gray-900 mb-2 shrink-0 flex items-center gap-2">
-          <Building className="w-5 h-5 text-indigo-500" />{" "}
-          {t("hr.staff_directory")}
-        </h1>
-        <p className="text-gray-500 mb-3 text-xs md:text-sm shrink-0">
-          {t("hr.browse_manage")}
-        </p>
-
         <div className="relative mb-6 shrink-0">
           <Search className="absolute inset-s-4 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" />
           <input

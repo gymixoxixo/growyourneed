@@ -17,6 +17,7 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ErrorState from "../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../components/SummaryChipStrip";
 import {
   useAssets,
   useAssetStats,
@@ -168,6 +169,45 @@ export default function AssetList() {
     );
   if (isError) return <ErrorState />;
 
+  const summaryItems = [
+    {
+      key: "assets",
+      label: "Total Assets",
+      value: stats?.total_assets ?? assets?.length ?? 0,
+      icon: Package,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "assigned",
+      label: "Assigned",
+      value: stats?.assigned_assets ?? 0,
+      icon: UserCheck,
+      iconClassName: "text-sky-600",
+      iconContainerClassName: "bg-sky-50",
+      surfaceClassName: "ring-sky-100",
+    },
+    {
+      key: "value",
+      label: "Total Value",
+      value: `$${(stats?.total_value ?? 0).toLocaleString()}`,
+      icon: Tag,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "categories",
+      label: "Categories",
+      value: stats?.by_category?.length ?? 0,
+      icon: Wrench,
+      iconClassName: "text-violet-600",
+      iconContainerClassName: "bg-violet-50",
+      surfaceClassName: "ring-violet-100",
+    },
+  ] as const;
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
@@ -175,67 +215,19 @@ export default function AssetList() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 shrink-0">
-        {[
-          {
-            label: "Total Assets",
-            value: stats?.total_assets ?? assets?.length ?? 0,
-            icon: Package,
-            from: "from-indigo-500",
-            to: "to-indigo-700",
-            shadow: "shadow-indigo-500/20",
-          },
-          {
-            label: "Assigned",
-            value: stats?.assigned_assets ?? 0,
-            icon: UserCheck,
-            from: "from-blue-500",
-            to: "to-blue-700",
-            shadow: "shadow-blue-500/20",
-          },
-          {
-            label: "Total Value",
-            value: `$${(stats?.total_value ?? 0).toLocaleString()}`,
-            icon: Tag,
-            from: "from-emerald-500",
-            to: "to-emerald-700",
-            shadow: "shadow-emerald-500/20",
-          },
-          {
-            label: "Categories",
-            value: stats?.by_category?.length ?? 0,
-            icon: Wrench,
-            from: "from-purple-500",
-            to: "to-purple-700",
-            shadow: "shadow-purple-500/20",
-          },
-        ].map((s, i) => (
-          <div
-            key={i}
-            className={`bg-linear-to-br ${s.from} ${s.to} rounded-2xl p-5 text-white shadow-lg ${s.shadow} relative overflow-hidden`}
-          >
-            <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-            <p className="text-sm font-medium text-white/80">{s.label}</p>
-            <p className="text-2xl font-bold mt-1">{s.value}</p>
-            <s.icon className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-          </div>
-        ))}
-      </div>
-
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2 shrink-0">
-        {TABS.map((tab) => (
+      <SummaryChipStrip
+        items={summaryItems.map((item) => ({ ...item }))}
+        leading={TABS.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${activeTab === tab.key ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25" : "bg-white text-gray-600 hover:bg-gray-100 border border-gray-200"}`}
+            className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all ${activeTab === tab.key ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25" : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"}`}
           >
-            <tab.icon className="w-4 h-4" />
+            <tab.icon className="h-4 w-4" />
             {tab.label}
           </button>
         ))}
-      </div>
+      />
 
       {/* Content Card */}
       <div className="bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden flex-1">

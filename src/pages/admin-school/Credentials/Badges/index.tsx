@@ -15,6 +15,7 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useAwardBadge,
   useBadgeLeaderboard,
@@ -52,6 +53,35 @@ export default function Badges() {
       active: all.filter((b: Badge) => b.name).length,
     };
   }, [badges]);
+  const summaryItems = [
+    {
+      key: "total",
+      label: "Total Badges",
+      value: stats.total,
+      icon: Award,
+      iconClassName: "text-amber-600",
+      iconContainerClassName: "bg-amber-50",
+      surfaceClassName: "ring-amber-100",
+    },
+    {
+      key: "active",
+      label: "Active",
+      value: stats.active,
+      icon: TrendingUp,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "mode",
+      label: "Gamification",
+      value: "Enabled",
+      icon: Star,
+      iconClassName: "text-orange-600",
+      iconContainerClassName: "bg-orange-50",
+      surfaceClassName: "ring-orange-100",
+    },
+  ] as const;
 
   const openEdit = (b: Badge) => {
     setEditTarget(b);
@@ -258,42 +288,7 @@ export default function Badges() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-amber-500 to-yellow-600 p-5 text-white shadow-lg shadow-amber-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Total Badges
-              </p>
-              <p className="text-2xl font-semibold mt-1">{stats.total}</p>
-            </div>
-            <Award className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-500 to-emerald-700 p-5 text-white shadow-lg shadow-emerald-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Active
-              </p>
-              <p className="text-2xl font-semibold mt-1">{stats.active}</p>
-            </div>
-            <TrendingUp className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-orange-500 to-amber-600 p-5 text-white shadow-lg shadow-orange-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-center">
-            <Star className="w-8 h-8 text-white/60" />
-            <p className="text-xs uppercase tracking-wider text-white/70 ms-2">
-              Gamification
-            </p>
-          </div>
-        </div>
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Inline Pill Tabs */}
       <div className="flex items-center gap-2 flex-wrap">

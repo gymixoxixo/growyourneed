@@ -4,14 +4,20 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Loader2,
   Send,
   Sparkles,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
+import toast from "react-hot-toast";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { StudentAssignment } from "../../../hooks/student/useStudentAssignments";
-import { useStudentAssignments } from "../../../hooks/student/useStudentAssignments";
+import {
+  isStudentAssignmentCompleted,
+  useStudentAssignments,
+  useSubmitStudentAssignment,
+  type StudentAssignment,
+} from "../../../hooks/student/useStudentAssignments";
 
 // â”€â”€ helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -24,8 +30,16 @@ function dueBadge(
   days: number | null,
   status: string,
 ): { label: string; bg: string; text: string } {
-  if (status === "submitted" || status === "graded")
-    return { label: "Done", bg: "bg-emerald-50", text: "text-emerald-700" };
+  if (status === "submitted" || status === "returned")
+    return {
+      label: "Submitted",
+      bg: "bg-emerald-50",
+      text: "text-emerald-700",
+    };
+  if (status === "graded")
+    return { label: "Graded", bg: "bg-emerald-50", text: "text-emerald-700" };
+  if (status === "late")
+    return { label: "Late", bg: "bg-amber-50", text: "text-amber-700" };
   if (days === null)
     return { label: "No due", bg: "bg-gray-50", text: "text-gray-500" };
   if (days < 0)
@@ -69,8 +83,7 @@ function AssignmentCard({ assignment }: { assignment: StudentAssignment }) {
   const color = cardColor(assignment.id);
   const days = daysUntil(assignment.due_date);
   const badge = dueBadge(days, assignment.status);
-  const isDone =
-    assignment.status === "submitted" || assignment.status === "graded";
+  const isDone = isStudentAssignmentCompleted(assignment);
   const isOverdue = days !== null && days < 0 && !isDone;
 
   return (
@@ -172,15 +185,18 @@ function MyAssignments() {
     const list = assignments ?? [];
     const overdue = list.filter((a) => {
       const d = daysUntil(a.due_date);
-      return (
-        d !== null && d < 0 && a.status !== "submitted" && a.status !== "graded"
-      );
+      return d !== null && d < 0 && !isStudentAssignmentCompleted(a);
     });
     const pending = list.filter((a) => {
       const d = daysUntil(a.due_date);
-      return a.status === "pending" && (d === null || d >= 0);
+      return !isStudentAssignmentCompleted(a) && (d === null || d >= 0);
     });
-    const submitted = list.filter((a) => a.status === "submitted");
+    const submitted = list.filter(
+      (a) =>
+        a.status === "submitted" ||
+        a.status === "late" ||
+        a.status === "returned",
+    );
     const graded = list.filter((a) => a.status === "graded");
     return { overdue, pending, submitted, graded };
   }, [assignments]);
@@ -189,6 +205,7 @@ function MyAssignments() {
     const list = assignments ?? [];
     if (filter === "all") return list;
     if (filter === "overdue") return categorized.overdue;
+    if (filter === "submitted") return categorized.submitted;
     return list.filter((a) => a.status === filter);
   }, [assignments, filter, categorized]);
 
@@ -312,7 +329,41 @@ function MyAssignments() {
 
 function Submit() {
   const { data: assignments } = useStudentAssignments();
-  const pendingList = (assignments ?? []).filter((a) => a.status === "pending");
+  const submitAssignment = useSubmitStudentAssignment();
+  const [assignmentId, setAssignmentId] = useState("");
+  const [notes, setNotes] = useState("");
+  const [file, setFile] = useState<File | undefined>();
+
+  const pendingList = (assignments ?? []).filter(
+    (a) => !isStudentAssignmentCompleted(a),
+  );
+  const canSubmit =
+    assignmentId.length > 0 &&
+    (notes.trim().length > 0 || file !== undefined) &&
+    !submitAssignment.isPending;
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canSubmit) {
+      toast.error("Select an assignment and attach work before submitting.");
+      return;
+    }
+
+    submitAssignment.mutate(
+      { assignmentId, textContent: notes, file },
+      {
+        onSuccess: () => {
+          toast.success("Assignment submitted");
+          setAssignmentId("");
+          setNotes("");
+          setFile(undefined);
+        },
+        onError: () => {
+          toast.error("Failed to submit assignment");
+        },
+      },
+    );
+  };
 
   return (
     <motion.div
@@ -347,12 +398,16 @@ function Submit() {
             </div>
           )}
 
-          <div className="space-y-4">
+          <form className="space-y-4" onSubmit={handleSubmit}>
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-1.5">
                 Select Assignment
               </label>
-              <select className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-400 bg-white">
+              <select
+                value={assignmentId}
+                onChange={(event) => setAssignmentId(event.target.value)}
+                className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-400 bg-white"
+              >
                 <option value="">Choose an assignment…</option>
                 {pendingList.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -370,6 +425,8 @@ function Submit() {
               </label>
               <textarea
                 rows={4}
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
                 placeholder="Add any notes for your teacher…"
                 className="w-full border border-gray-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-400 resize-none"
               />
@@ -377,20 +434,36 @@ function Submit() {
             <div className="border-2 border-dashed border-gray-200 rounded-xl p-8 text-center hover:border-orange-300 transition-colors">
               <BookOpen className="w-8 h-8 text-gray-300 mx-auto mb-3" />
               <p className="text-sm font-medium text-gray-500">
-                Drag & drop your file here
+                {file ? file.name : "Attach completed work"}
               </p>
               <p className="text-xs text-gray-400 mt-1">
-                PDF, DOC, or image, up to 10 MB
+                PDF, DOC, image, spreadsheet, or text, up to 10 MB
               </p>
-              <button className="mt-4 px-4 py-2 bg-orange-500 text-white text-sm rounded-lg font-medium hover:bg-orange-600 transition-colors cursor-pointer">
+              <label className="mt-4 inline-flex px-4 py-2 bg-orange-500 text-white text-sm rounded-lg font-medium hover:bg-orange-600 transition-colors cursor-pointer">
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,image/*"
+                  onChange={(event) => setFile(event.target.files?.[0])}
+                />
                 Browse File
-              </button>
+              </label>
             </div>
-            <button className="w-full py-2.5 bg-orange-500 text-white text-sm rounded-xl font-semibold hover:bg-orange-600 transition-colors flex items-center justify-center gap-2 cursor-pointer">
-              <Send className="w-4 h-4" />
-              Submit Assignment
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              className="w-full py-2.5 bg-orange-500 text-white text-sm rounded-xl font-semibold hover:bg-orange-600 transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {submitAssignment.isPending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Send className="w-4 h-4" />
+              )}
+              {submitAssignment.isPending
+                ? "Submitting..."
+                : "Submit Assignment"}
             </button>
-          </div>
+          </form>
         </div>
       </div>
     </motion.div>

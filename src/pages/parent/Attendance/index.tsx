@@ -7,10 +7,10 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { ComponentType, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useParentAttendance } from "../../../hooks/parent/useParentAttendance";
-
-// ── helpers ───────────────────────────────────────────────────────────────────
+import ParentDataErrorState from "../components/ParentDataErrorState";
 
 type AttStatus = "present" | "absent" | "late" | string;
 
@@ -47,10 +47,10 @@ function statusStyle(s: AttStatus): StatusProps {
   );
 }
 
-// ── Summary ───────────────────────────────────────────────────────────────────
-
 function Summary() {
-  const { data: att, isLoading } = useParentAttendance();
+  const { t } = useTranslation();
+  const { data: att, isError, isFetching, isLoading, refetch } =
+    useParentAttendance();
   const records = att?.data ?? [];
   const summary = att?.summary ?? {
     total: 0,
@@ -128,6 +128,22 @@ function Summary() {
         </div>
         <div className="h-48 bg-gray-100 rounded-2xl animate-pulse" />
       </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <ParentDataErrorState
+        title={t("parent.attendance.errorTitle", "Attendance unavailable")}
+        description={t(
+          "parent.attendance.errorDescription",
+          "Your children's attendance records could not be loaded right now.",
+        )}
+        retryLabel={t("common.retry", "Retry")}
+        isFetching={isFetching}
+        onRetry={() => void refetch()}
+        tone="sky"
+      />
     );
   }
 
@@ -291,10 +307,10 @@ function Summary() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-gray-900 truncate">
-                        {r.student_name ?? "—"}
+                        {r.student_name ?? "-"}
                       </p>
                       <p className="text-xs text-gray-400">
-                        {r.class_name ?? "—"} ·{" "}
+                        {r.class_name ?? "-"} -{" "}
                         {new Date(r.date).toLocaleDateString()}
                       </p>
                     </div>
@@ -314,10 +330,10 @@ function Summary() {
   );
 }
 
-// ── History ───────────────────────────────────────────────────────────────────
-
 function History() {
-  const { data: att, isLoading } = useParentAttendance();
+  const { t } = useTranslation();
+  const { data: att, isError, isFetching, isLoading, refetch } =
+    useParentAttendance();
   const records = att?.data ?? [];
   const [filter, setFilter] = useState<"all" | "present" | "absent" | "late">(
     "all",
@@ -336,6 +352,22 @@ function History() {
       filter === "all" ? sorted : sorted.filter((r) => r.status === filter),
     [sorted, filter],
   );
+
+  if (isError) {
+    return (
+      <ParentDataErrorState
+        title={t("parent.attendance.errorTitle", "Attendance unavailable")}
+        description={t(
+          "parent.attendance.errorDescription",
+          "Your children's attendance records could not be loaded right now.",
+        )}
+        retryLabel={t("common.retry", "Retry")}
+        isFetching={isFetching}
+        onRetry={() => void refetch()}
+        tone="sky"
+      />
+    );
+  }
 
   return (
     <div className="p-3 md:p-5 xl:p-6 overflow-y-auto h-full">
@@ -424,10 +456,10 @@ function History() {
                         })}
                       </td>
                       <td className="px-3 py-3 text-gray-600">
-                        {r.student_name ?? "—"}
+                        {r.student_name ?? "-"}
                       </td>
                       <td className="px-3 py-3 text-gray-400">
-                        {r.class_name ?? "—"}
+                        {r.class_name ?? "-"}
                       </td>
                       <td className="px-3 py-3 text-center">
                         <span
@@ -438,7 +470,7 @@ function History() {
                         </span>
                       </td>
                       <td className="px-5 py-3 text-end text-xs text-gray-400 italic">
-                        {r.notes ?? "—"}
+                        {r.notes ?? "-"}
                       </td>
                     </tr>
                   );
@@ -451,8 +483,6 @@ function History() {
     </div>
   );
 }
-
-// ── router ────────────────────────────────────────────────────────────────────
 
 const componentMap: Record<string, ComponentType> = {
   summary: Summary,

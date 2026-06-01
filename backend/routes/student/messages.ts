@@ -1,7 +1,8 @@
 import { NextFunction, Response, Router } from "express";
-import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
 import { AuthRequest, protect } from "../../middleware/auth";
+import { createDirectThreadFromMessage } from "../../services/messaging";
+import { emitMessageRead } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface MessageRow {
@@ -15,6 +16,13 @@ interface MessageRow {
   is_read: number;
   school_id: string;
   created_at: string;
+}
+
+interface MessageReadRow {
+  id: string;
+  thread_id: string | null;
+  sender_id: string;
+  read: number;
 }
 
 const COLS = `m.id, m.sender_id, su.name AS sender_name, m.receiver_id,
@@ -56,19 +64,12 @@ router.post(
       throw new AppError("receiver_id and content are required", 400);
     }
 
-    const id = uuidv4();
-    db.prepare(
-      `INSERT INTO messages (id, sender_id, receiver_id, subject, content, read, school_id)
-       VALUES (?, ?, ?, ?, ?, 0, ?)`,
-    ).run(
-      id,
-      req.user.id,
-      receiver_id,
-      subject ?? null,
+    const thread = await createDirectThreadFromMessage(req.user, {
+      participant_id: receiver_id,
+      subject,
       content,
-      req.user.school_id,
-    );
-
+    });
+    const id = thread.messages[thread.messages.length - 1]?.id;
     res.status(201).json({ status: "success", data: { id } });
   }),
 );
@@ -79,16 +80,26 @@ router.put(
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const existing = db
       .prepare(
-        "SELECT id FROM messages WHERE id = ? AND receiver_id = ? AND school_id = ?",
+        "SELECT id, thread_id, sender_id, read FROM messages WHERE id = ? AND receiver_id = ? AND school_id = ?",
       )
       .get(req.params.id, req.user.id, req.user.school_id) as
-      | { id: string }
+      | MessageReadRow
       | undefined;
     if (!existing) return next(new AppError("Message not found", 404));
 
+    const readAt = new Date().toISOString();
     db.prepare(
-      "UPDATE messages SET read = 1 WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, req.user.school_id);
+      "UPDATE messages SET read = 1, read_at = ?, delivery_status = 'read', updated_at = ? WHERE id = ? AND school_id = ?",
+    ).run(readAt, readAt, req.params.id, req.user.school_id);
+
+    if (existing.read === 0 && existing.thread_id) {
+      emitMessageRead(existing.sender_id, {
+        thread_id: existing.thread_id,
+        message_id: existing.id,
+        user_id: req.user.id,
+        read_at: readAt,
+      });
+    }
 
     res.json({ status: "success" });
   }),

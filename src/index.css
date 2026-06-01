@@ -254,3 +254,142 @@
     scroll-behavior: auto !important;
   }
 }
+
+.provider-shell .bg-mesh-light {
+  background:
+    radial-gradient(circle at 12% 16%, rgba(47, 159, 180, 0.12), transparent 28%),
+    radial-gradient(circle at 84% 14%, rgba(199, 169, 111, 0.12), transparent 30%),
+    radial-gradient(circle at 56% 84%, rgba(143, 173, 198, 0.14), transparent 36%),
+    linear-gradient(180deg, #f9fbfd 0%, #eef4fa 54%, #f6f8fb 100%);
+}
+
+.provider-shell .bg-mesh-light::before {
+  background:
+    radial-gradient(circle at 18% 24%, rgba(120, 198, 214, 0.18), transparent 28%),
+    radial-gradient(circle at 82% 18%, rgba(226, 205, 164, 0.18), transparent 30%),
+    radial-gradient(circle at 62% 76%, rgba(195, 216, 232, 0.16), transparent 36%),
+    radial-gradient(circle at 24% 88%, rgba(235, 242, 247, 0.28), transparent 26%);
+  opacity: 0.9;
+}
+
+.provider-shell .bg-dot-pattern {
+  background-image: radial-gradient(rgba(148, 163, 184, 0.18) 1px, transparent 1px);
+}
+
+.provider-shell :is(
+    [class*="border-white/6"][class*="bg-black/10"],
+    [class*="border-white/6"][class*="bg-white/[0.03]"],
+    [class*="border-white/6"][class*="bg-white/6"],
+    [class*="border-white/10"][class*="bg-white/6"],
+    [class*="border-white/10"][class*="bg-black/10"]
+  ) {
+  border-color: rgba(203, 213, 225, 0.82) !important;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.98) 0%,
+      rgba(244, 248, 252, 0.96) 100%
+    ) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 14px 30px rgba(15, 23, 42, 0.06) !important;
+}
+
+.provider-shell :is(
+    input[class*="border-white/10"][class*="bg-black/20"],
+    select[class*="border-white/10"][class*="bg-black/20"],
+    textarea[class*="border-white/10"][class*="bg-black/20"],
+    div[class*="border-white/10"][class*="bg-black/20"],
+    a[class*="border-white/10"][class*="bg-black/20"]
+  ) {
+  border-color: rgba(203, 213, 225, 0.88) !important;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.98) 0%,
+      rgba(241, 246, 250, 0.98) 100%
+    ) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 8px 20px rgba(15, 23, 42, 0.05) !important;
+}
+
+.provider-shell :is(
+    button[class*="hover:bg-white/[0.06]"]:hover,
+    button[class*="hover:bg-white/[0.05]"]:hover,
+    button[class*="hover:bg-white/10"]:hover,
+    button[class*="hover:bg-black/20"]:hover,
+    a[class*="hover:bg-white/10"]:hover,
+    a[class*="hover:bg-black/20"]:hover
+  ) {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.99) 0%,
+      rgba(233, 243, 249, 0.98) 100%
+    ) !important;
+}
+
+.provider-shell :is(
+    [class*="bg-cyan-400/10"],
+    [class*="bg-cyan-500/10"]
+  ) {
+  background-color: rgba(47, 159, 180, 0.12) !important;
+}
+
+.provider-shell [class*="border-cyan-300/20"],
+.provider-shell [class*="border-cyan-300/30"] {
+  border-color: rgba(47, 159, 180, 0.26) !important;
+}
+
+.provider-shell [class*="text-cyan-100"] {
+  color: #0f6b80 !important;
+}
+
+.provider-shell :is(
+    [class*="bg-emerald-400/10"],
+    [class*="bg-emerald-500/10"]
+  ) {
+  background-color: rgba(16, 185, 129, 0.12) !important;
+}
+
+.provider-shell [class*="border-emerald-300/15"],
+.provider-shell [class*="border-emerald-300/20"] {
+  border-color: rgba(16, 185, 129, 0.24) !important;
+}
+
+.provider-shell [class*="text-emerald-100"] {
+  color: #166534 !important;
+}
+
+.provider-shell :is(
+    [class*="bg-amber-400/10"],
+    [class*="bg-amber-500/10"]
+  ) {
+  background-color: rgba(245, 158, 11, 0.12) !important;
+}
+
+.provider-shell [class*="border-amber-300/15"],
+.provider-shell [class*="border-amber-300/20"] {
+  border-color: rgba(245, 158, 11, 0.24) !important;
+}
+
+.provider-shell [class*="text-amber-100"] {
+  color: #92400e !important;
+}
+
+.provider-shell :is(
+    [class*="bg-rose-400/10"],
+    [class*="bg-rose-500/10"]
+  ) {
+  background-color: rgba(244, 63, 94, 0.11) !important;
+}
+
+.provider-shell [class*="border-rose-300/15"],
+.provider-shell [class*="border-rose-300/20"] {
+  border-color: rgba(244, 63, 94, 0.22) !important;
+}
+
+.provider-shell [class*="text-rose-100"] {
+  color: #be123c !important;
+}

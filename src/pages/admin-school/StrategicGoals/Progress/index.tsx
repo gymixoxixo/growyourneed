@@ -9,6 +9,7 @@ import { motion } from "motion/react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import { useProgress } from "../../../../hooks/admin-school/useStrategic";
 import type { Objective } from "../../../../types";
 
@@ -37,6 +38,39 @@ export default function Progress() {
     };
   }, [progressData]);
 
+  const summaryItems = [
+    {
+      key: "attendance",
+      label: "Attendance Rate",
+      value: `${progStats.attendanceRate}%`,
+      icon: CheckCircle,
+      surfaceClassName: "border-emerald-100/80",
+      iconContainerClassName:
+        "from-emerald-100 via-white to-emerald-50 shadow-[0_10px_24px_-18px_rgba(16,185,129,0.55)]",
+      iconClassName: "text-emerald-600",
+    },
+    {
+      key: "courses",
+      label: "Courses",
+      value: progStats.courses,
+      icon: TrendingUp,
+      surfaceClassName: "border-indigo-100/80",
+      iconContainerClassName:
+        "from-indigo-100 via-white to-indigo-50 shadow-[0_10px_24px_-18px_rgba(79,70,229,0.55)]",
+      iconClassName: "text-indigo-600",
+    },
+    {
+      key: "objectives",
+      label: "Objectives",
+      value: progStats.objectives,
+      icon: BarChart,
+      surfaceClassName: "border-purple-100/80",
+      iconContainerClassName:
+        "from-purple-100 via-white to-purple-50 shadow-[0_10px_24px_-18px_rgba(147,51,234,0.5)]",
+      iconClassName: "text-purple-600",
+    },
+  ];
+
   if (isError) return <ErrorState />;
 
   return (
@@ -46,49 +80,7 @@ export default function Progress() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-500 to-emerald-700 p-5 text-white shadow-lg shadow-emerald-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Attendance Rate
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                {progStats.attendanceRate}%
-              </p>
-            </div>
-            <CheckCircle className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-indigo-500 to-indigo-700 p-5 text-white shadow-lg shadow-indigo-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Courses
-              </p>
-              <p className="text-2xl font-semibold mt-1">{progStats.courses}</p>
-            </div>
-            <TrendingUp className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-purple-500 to-violet-700 p-5 text-white shadow-lg shadow-purple-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Objectives
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                {progStats.objectives}
-              </p>
-            </div>
-            <BarChart className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-      </div>
+      <SummaryChipStrip items={summaryItems} />
 
       {/* Content Card */}
       <div className="flex-1 bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden">

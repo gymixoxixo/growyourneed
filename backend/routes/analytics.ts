@@ -1,10 +1,29 @@
 ﻿import { Response, Router } from "express";
 import db from "../db";
 import { AuthRequest, protect } from "../middleware/auth";
+import { trackAnalyticsEvent } from "../services/analytics";
+import { validate } from "../middleware/validate";
 import { catchAsync } from "../utils/error-handler";
+import { analyticsEventSchema } from "../validations";
 
 const router = Router();
 router.use(protect);
+
+router.post(
+  "/events",
+  validate(analyticsEventSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const event = trackAnalyticsEvent({
+      ...req.body,
+      user_id: req.user.id,
+      school_id: req.user.school_id,
+      individual_account_id: req.user.individual_account_id,
+      session_id: req.sessionId ?? null,
+    });
+
+    res.status(201).json({ status: "success", data: event });
+  }),
+);
 
 type PeriodKey = "year" | "quarter" | "month";
 

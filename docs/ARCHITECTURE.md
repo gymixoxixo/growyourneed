@@ -2,7 +2,7 @@
 
 > Last updated: March 2026
 
-EduFlow Pro is a full-stack, multi-tenant school management ERP built as a React 18 SPA with an Express REST API and SQLite (Better-SQLite3) persistence. It serves as a single platform for administration, academics, finance, HR, admissions, student/teacher portals, credentialing, strategic planning, AI-assisted operations, and an `individual` self-service workspace.
+EduFlow Pro is a full-stack, multi-tenant platform built as a React 18 SPA with an Express REST API. The production runtime is designed around PostgreSQL, Redis, object storage, SMTP, Stripe webhooks, and Sentry, while local development can still fall back to Better-SQLite3 and local disk for fast single-machine setup. It serves three operating layers in one product: the provider control plane, school-admin school operations, and an `individual` self-service workspace.
 
 See `docs/INDIVIDUAL_DASHBOARD.md` for the detailed implementation map of the personal SaaS workspace.
 
@@ -34,7 +34,9 @@ See `docs/INDIVIDUAL_DASHBOARD.md` for the detailed implementation map of the pe
 |---|---|
 | **Node.js + Express 4.19** | REST API server |
 | **TypeScript** | Type safety across backend (compiled via `tsx`) |
-| **Better-SQLite3 12.6** | Synchronous SQLite driver (WAL mode) |
+| **PostgreSQL 16 + `pg`** | Production relational database |
+| **Better-SQLite3 12.6** | Local-development fallback database |
+| **Redis 5 + BullMQ** | Distributed sessions, queues, and Socket.IO fanout |
 | **JSON Web Tokens 9** | Stateless authentication |
 | **bcryptjs 2.4** | Password hashing |
 | **Zod 3.23** | Runtime request validation (75+ schemas) |
@@ -46,6 +48,10 @@ See `docs/INDIVIDUAL_DASHBOARD.md` for the detailed implementation map of the pe
 | **Multer** | File upload middleware |
 | **uuid 10** | UUID v4 primary keys |
 | **Socket.io 4.8** | Real-time WebSocket notifications |
+| **AWS S3 compatible storage** | Production file/object storage |
+| **Nodemailer** | SMTP transport and delivery verification |
+| **Stripe** | Billing, checkout, customer, invoice, and webhook sync |
+| **Sentry** | Production error monitoring and alerting |
 
 ### AI Integration
 
@@ -63,7 +69,7 @@ See `docs/INDIVIDUAL_DASHBOARD.md` for the detailed implementation map of the pe
 
 ### Multi-Tenancy
 
-The `schools` table is the tenant source of truth. Each tenant has a `tenant_type` of either `school` or `individual`.
+Institutional tenants live in the `schools` table. Direct self-service customers live in `individual_accounts` and `individual_profiles`, with their user row carrying `school_id = NULL` and a populated `individual_account_id`.
 
 Most domain tables contain a `school_id` column. The JWT payload includes the user's `school_id`, and every scoped query resolves against that tenant:
 
@@ -71,23 +77,37 @@ Most domain tables contain a `school_id` column. The JWT payload includes the us
 SELECT * FROM students WHERE school_id = ?
 ```
 
-This provides logical data isolation without separate databases per tenant.
+This provides logical data isolation without separate databases per tenant. Shared tables that serve both school and direct-individual flows now carry `individual_account_id` as well, so account-owned records do not need a school tenant.
+
+### Runtime Profiles
+
+- Development can run with Better-SQLite3, local uploads, and optional Redis so contributors can boot the app on one machine.
+- Production is expected to run with PostgreSQL, Redis, S3-compatible object storage, SMTP, Stripe secrets/webhooks, and Sentry. The runtime now fails fast when those dependencies are missing.
 
 Additional tenancy rules:
 
 - School-managed dashboards operate on `tenant_type = 'school'`
-- Self-service personal workspaces operate on `tenant_type = 'individual'`
-- SaaS admin school lists and metrics filter to `tenant_type = 'school'` so personal tenants do not skew institutional reporting
+- Self-service personal workspaces scope primarily by `individual_account_id`
+- Provider school lists and institutional metrics filter to `tenant_type = 'school'` so direct individual customers do not skew school reporting
+- Some legacy migration paths still recognize `tenant_type = 'individual'`, but the canonical direct-consumer model is `users` + `individual_accounts`, not a school tenant
 
 ### Role-Based Access Control (RBAC)
 
-Roles: `admin`, `teacher`, `student`, `parent`, `staff`, `individual`
+Canonical roles: `provider`, `admin`, `teacher`, `student`, `parent`, `individual`
+
+Operating layers:
+
+- `provider` is the platform-owner role. Provider users operate the `/pv/*` console, create schools, provision the first school-admin account, and manage direct individual customers.
+- `admin` means school-admin only. School admins belong to one school tenant through `school_id` and can create and manage only `teacher`, `parent`, and `student` users through `/users`.
+- `individual` is a direct self-service customer role. Individual users have `school_id = NULL`, are scoped by `individual_account_id`, and land in `/i/*`.
+
+Legacy code paths still mention `staff`, but it is not part of the current school-admin provisioning flow.
 
 Two middleware layers enforce access:
 1. **`protect`** — Validates JWT, attaches `req.user { id, email, role, school_id }` to every request
 2. **`restrictTo('admin', 'teacher')`** — Allows only specific roles past the middleware
 
-Provider and super-admin controls are layered on top through dedicated platform routes and `restrictToSuperAdmin` where required.
+Provider controls are enforced through dedicated platform routes plus `restrictToProvider` and `restrictToSuperAdmin` where required.
 
 ### API-First Design
 

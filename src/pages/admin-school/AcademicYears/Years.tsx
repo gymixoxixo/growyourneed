@@ -102,7 +102,7 @@ export default function Years() {
   }, [showModal, editing, reset]);
 
   const onSubmit = async (formData: YearFormData) => {
-    const payload = { ...formData, is_current: formData.is_current ? 1 : 0 };
+    const payload = { ...formData, is_current: formData.is_current };
     try {
       if (editing) {
         await update.mutateAsync({ id: editing.id, ...payload });

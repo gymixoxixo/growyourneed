@@ -13,6 +13,28 @@ const apiClient = axios.create({
   },
 });
 
+const LOGIN_ROUTE = "/login";
+let authRedirectInFlight = false;
+
+function redirectToLogin() {
+  clearAuthSession();
+
+  if (typeof window === "undefined" || authRedirectInFlight) {
+    return;
+  }
+
+  authRedirectInFlight = true;
+
+  if (window.location.pathname !== LOGIN_ROUTE) {
+    window.history.replaceState(window.history.state, "", LOGIN_ROUTE);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }
+
+  window.setTimeout(() => {
+    authRedirectInFlight = false;
+  }, 0);
+}
+
 // Request interceptor for adding auth token
 apiClient.interceptors.request.use((config) => {
   const token = readAuthToken();
@@ -45,8 +67,7 @@ apiClient.interceptors.response.use(
     if (error.response?.status === 401 && !originalRequest._retry) {
       // Don't try to refresh on auth endpoints themselves
       if (originalRequest.url?.includes("/auth/")) {
-        clearAuthSession();
-        window.location.href = "/login";
+        redirectToLogin();
         return Promise.reject(error);
       }
 
@@ -64,8 +85,7 @@ apiClient.interceptors.response.use(
 
       const refreshToken = readRefreshToken();
       if (!refreshToken) {
-        clearAuthSession();
-        window.location.href = "/login";
+        redirectToLogin();
         return Promise.reject(error);
       }
 
@@ -88,8 +108,7 @@ apiClient.interceptors.response.use(
             : new Error("Token refresh failed"),
           null,
         );
-        clearAuthSession();
-        window.location.href = "/login";
+        redirectToLogin();
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;

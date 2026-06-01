@@ -100,7 +100,7 @@ router.post(
         message,
         type || "info",
         link || null,
-        ownership.scopeId,
+        ownership.schoolId,
         ownership.individualAccountId,
       ],
     );

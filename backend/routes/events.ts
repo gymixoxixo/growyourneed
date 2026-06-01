@@ -3,11 +3,18 @@ import { v4 as uuidv4 } from "uuid";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { eventSchema } from "../validations";
 
 const COLS =
   "id, title, description, event_type, start_date, start_time, end_date, end_time, location, organizer_id, target_audience, is_holiday, color, school_id, created_at, updated_at";
+
+interface SchoolEventIdentityRow {
+  id: string;
+  target_audience: string;
+  start_date: string;
+}
 
 const router = Router();
 router.use(protect);
@@ -108,6 +115,12 @@ router.post(
     const data = db
       .prepare(`SELECT ${COLS} FROM school_events WHERE id = ? AND school_id = ?`)
       .get(id, req.user.school_id);
+    emitToSchool(req.user.school_id, "event:created", {
+      id,
+      target_audience: target_audience || "all",
+      start_date,
+      action: "created",
+    });
     res.status(201).json({ status: "success", data });
   }),
 );
@@ -157,6 +170,12 @@ router.put(
     const data = db
       .prepare(`SELECT ${COLS} FROM school_events WHERE id = ? AND school_id = ?`)
       .get(req.params.id, req.user.school_id);
+    emitToSchool(req.user.school_id, "event:updated", {
+      id: req.params.id,
+      target_audience: target_audience || "all",
+      start_date,
+      action: "updated",
+    });
     res.json({ status: "success", data });
   }),
 );
@@ -167,13 +186,21 @@ router.delete(
   restrictTo("admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const existing = db
-      .prepare("SELECT id FROM school_events WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id);
+      .prepare("SELECT id, target_audience, start_date FROM school_events WHERE id = ? AND school_id = ?")
+      .get(req.params.id, req.user.school_id) as
+      | SchoolEventIdentityRow
+      | undefined;
     if (!existing) return next(new AppError("Event not found", 404));
     db.prepare("DELETE FROM school_events WHERE id = ? AND school_id = ?").run(
       req.params.id,
       req.user.school_id,
     );
+    emitToSchool(req.user.school_id, "event:deleted", {
+      id: existing.id,
+      target_audience: existing.target_audience,
+      start_date: existing.start_date,
+      action: "deleted",
+    });
     res.json({ status: "success", message: "Event deleted" });
   }),
 );

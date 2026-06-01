@@ -165,6 +165,11 @@ function ExamSchedule() {
               {exam.subject && (
                 <p className="text-xs text-gray-400 mt-0.5">{exam.subject}</p>
               )}
+              {exam.student_name && (
+                <p className="text-[11px] font-semibold text-indigo-500 mt-0.5">
+                  {exam.student_name}
+                </p>
+              )}
             </div>
           </div>
 
@@ -253,7 +258,7 @@ function ExamSchedule() {
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   {upcoming.map((e) => (
-                    <ExamCard key={e.id} exam={e} />
+                    <ExamCard key={`${e.id}-${e.student_id ?? "school"}`} exam={e} />
                   ))}
                 </div>
               </div>
@@ -268,7 +273,7 @@ function ExamSchedule() {
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   {past.map((e) => (
-                    <ExamCard key={e.id} exam={e} />
+                    <ExamCard key={`${e.id}-${e.student_id ?? "school"}`} exam={e} />
                   ))}
                 </div>
               </div>

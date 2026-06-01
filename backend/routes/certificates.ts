@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { certificateSchema, certificateTemplateSchema } from "../validations";
 
@@ -10,6 +11,11 @@ const CERT_COLS =
   "id, student_id, title, type, issue_date, expiry_date, status, school_id, created_at, updated_at";
 const TMPL_COLS =
   "id, name, type, description, content, school_id, created_at, updated_at";
+
+interface CertificateIdentityRow {
+  id: string;
+  student_id: string;
+}
 
 const router = Router();
 router.use(protect);
@@ -91,6 +97,12 @@ router.post(
         `SELECT ${CERT_COLS} FROM certificates WHERE id = ? AND school_id = ?`,
       )
       .get(id, req.user.school_id);
+    emitToSchool(req.user.school_id, "certificate:created", {
+      id,
+      student_id,
+      status: status || "active",
+      action: "created",
+    });
     res.status(201).json({ status: "success", data: certificate });
   }),
 );
@@ -123,6 +135,12 @@ router.put(
         `SELECT ${CERT_COLS} FROM certificates WHERE id = ? AND school_id = ?`,
       )
       .get(req.params.id, req.user.school_id);
+    emitToSchool(req.user.school_id, "certificate:updated", {
+      id: req.params.id,
+      student_id,
+      status: status || "active",
+      action: "updated",
+    });
     res.json({ status: "success", data });
   }),
 );
@@ -132,13 +150,20 @@ router.delete(
   restrictTo("admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const existing = db
-      .prepare("SELECT id FROM certificates WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id);
+      .prepare("SELECT id, student_id FROM certificates WHERE id = ? AND school_id = ?")
+      .get(req.params.id, req.user.school_id) as
+      | CertificateIdentityRow
+      | undefined;
     if (!existing) return next(new AppError("Certificate not found", 404));
     db.prepare("DELETE FROM certificates WHERE id = ? AND school_id = ?").run(
       req.params.id,
       req.user.school_id,
     );
+    emitToSchool(req.user.school_id, "certificate:deleted", {
+      id: existing.id,
+      student_id: existing.student_id,
+      action: "deleted",
+    });
     res.json({ status: "success", message: "Certificate deleted" });
   }),
 );

@@ -11,8 +11,8 @@ export interface IndividualProfile {
   role: "individual";
   phone: string | null;
   avatar_url: string | null;
-  school_id: string | null;
-  individual_account_id: string | null;
+  school_id: null;
+  individual_account_id: string;
   is_super_admin?: number;
 }
 

@@ -8,18 +8,32 @@ import db from "../db";
 import { qGet, qRun } from "../db-query";
 import { AuthRequest, protect } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import {
+  consumeOAuthHandoff,
+  createOAuthHandoff,
+} from "../services/oauth-handoffs";
+import { assertPasswordMeetsPolicy } from "../services/security-policy";
+import {
+  createAuthSession,
+  findSessionByRefreshToken,
+  revokeAuthSession,
+  revokeSessionByRefreshToken,
+  rotateAuthSession,
+} from "../services/sessions";
 import { passwordResetEmail, sendEmail } from "../utils/email";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { provisionIndividualWorkspace } from "../utils/individual-workspace";
-import { buildOwnershipWhere, isIndividualRole } from "../utils/ownership";
 import passportInstance, { findOrCreateOAuthUser } from "../utils/oauth";
+import { buildOwnershipWhere, isIndividualRole } from "../utils/ownership";
 import {
   changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
+  logoutSchema,
+  oauthCompleteSchema,
   profileUpdateSchema,
-  registerSchema,
   refreshTokenSchema,
+  registerSchema,
   resetPasswordSchema,
 } from "../validations";
 
@@ -65,14 +79,102 @@ interface IdRow {
   id: string;
 }
 
+interface IndividualCompletionProfileRow {
+  name: string | null;
+  email: string;
+  phone: string | null;
+  avatar_url: string | null;
+  billing_email: string | null;
+}
+
 interface RefreshUserRow {
   id: string;
   role: string;
   school_id: string | null;
   individual_account_id: string | null;
+  email?: string;
+  name?: string;
+  is_super_admin?: number;
 }
 
 const router = Router();
+
+const getRequestIp = (req: Request) => {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0]?.trim() ?? null;
+  }
+  return req.ip ?? null;
+};
+
+const appendAuthAuditLog = async (input: {
+  userId: string;
+  schoolId: string | null;
+  individualAccountId: string | null;
+  action: "LOGIN" | "LOGIN_FAILED" | "LOGOUT";
+  details: string;
+  ipAddress: string | null;
+}) => {
+  if (!input.schoolId && !input.individualAccountId) {
+    return;
+  }
+
+  await qRun(
+    `INSERT INTO audit_logs (
+       id,
+       user_id,
+       action,
+       details,
+       ip_address,
+       school_id,
+       individual_account_id
+     ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      uuidv4(),
+      input.userId,
+      input.action,
+      input.details,
+      input.ipAddress,
+      input.schoolId,
+      input.individualAccountId,
+    ],
+  );
+};
+
+const normalizeTenantScopedUser = <
+  T extends {
+    role: string;
+    school_id: string | null;
+    individual_account_id: string | null;
+  },
+>(
+  user: T,
+): T =>
+  user.role === "individual"
+    ? {
+        ...user,
+        school_id: null,
+      }
+    : user;
+
+const buildAuthToken = (
+  user: Pick<UserRow, "id" | "role" | "school_id" | "individual_account_id">,
+  sessionId?: string,
+) => {
+  const normalizedUser = normalizeTenantScopedUser(user);
+
+  return jwt.sign(
+    {
+      id: normalizedUser.id,
+      role: normalizedUser.role,
+      school_id: normalizedUser.school_id,
+      individual_account_id: normalizedUser.individual_account_id,
+      ...(sessionId ? { sid: sessionId } : {}),
+    },
+    config.jwtSecret,
+    { expiresIn: config.jwtExpiresIn } as jwt.SignOptions,
+  );
+};
 
 // Seed all demo accounts synchronously at startup so they exist before any login attempt
 const seedDemoAccounts = () => {
@@ -86,7 +188,7 @@ const seedDemoAccounts = () => {
       email: "admin@school.edu",
       password: "admin123",
       role: "admin",
-      name: "Super Admin",
+      name: "School Admin",
     },
     {
       email: "teacher@school.edu",
@@ -200,42 +302,52 @@ router.post(
       [email],
     );
     if (!user || !(await bcrypt.compare(password, user.password))) {
+      if (user) {
+        const normalizedUser = normalizeTenantScopedUser(user);
+        await appendAuthAuditLog({
+          userId: normalizedUser.id,
+          schoolId: normalizedUser.school_id,
+          individualAccountId: normalizedUser.individual_account_id,
+          action: "LOGIN_FAILED",
+          details: `Failed login attempt for ${normalizedUser.email}`,
+          ipAddress: getRequestIp(req),
+        });
+      }
       return next(new AppError("Incorrect email or password", 401));
     }
 
-    const token = jwt.sign(
-      {
-        id: user.id,
-        role: user.role,
-        school_id: user.school_id,
-        individual_account_id: user.individual_account_id,
-      },
-      config.jwtSecret,
-      { expiresIn: config.jwtExpiresIn } as jwt.SignOptions,
-    );
-
     const refreshToken = crypto.randomBytes(40).toString("hex");
-    const hashedRefreshToken = crypto
-      .createHash("sha256")
-      .update(refreshToken)
-      .digest("hex");
-    await qRun("UPDATE users SET refresh_token = ? WHERE id = ?", [
-      hashedRefreshToken,
-      user.id,
-    ]);
+    const normalizedUser = normalizeTenantScopedUser(user);
+    const { sessionId } = createAuthSession({
+      userId: normalizedUser.id,
+      schoolId: normalizedUser.school_id,
+      individualAccountId: normalizedUser.individual_account_id,
+      refreshToken,
+      ipAddress: getRequestIp(req),
+      userAgent: req.headers["user-agent"] ?? null,
+    });
+    const token = buildAuthToken(normalizedUser, sessionId);
+    await appendAuthAuditLog({
+      userId: normalizedUser.id,
+      schoolId: normalizedUser.school_id,
+      individualAccountId: normalizedUser.individual_account_id,
+      action: "LOGIN",
+      details: `Successful login for ${normalizedUser.email}`,
+      ipAddress: getRequestIp(req),
+    });
 
     res.json({
       status: "success",
       token,
       refreshToken,
       user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        school_id: user.school_id,
-        individual_account_id: user.individual_account_id,
-        is_super_admin: user.is_super_admin,
+        id: normalizedUser.id,
+        email: normalizedUser.email,
+        name: normalizedUser.name,
+        role: normalizedUser.role,
+        school_id: normalizedUser.school_id,
+        individual_account_id: normalizedUser.individual_account_id,
+        is_super_admin: normalizedUser.is_super_admin,
       },
     });
   }),
@@ -260,7 +372,7 @@ router.post(
     }
 
     const hashedPassword = await bcrypt.hash(password, 12);
-    const user = provisionIndividualWorkspace({
+    const user = await provisionIndividualWorkspace({
       email: normalizedEmail,
       name,
       password: hashedPassword,
@@ -347,7 +459,7 @@ router.get(
       return res
         .status(404)
         .json({ status: "error", message: "User not found" });
-    res.json({ status: "success", data: user });
+    res.json({ status: "success", data: normalizeTenantScopedUser(user) });
   }),
 );
 
@@ -355,17 +467,60 @@ router.patch(
   "/me",
   protect,
   validate(profileUpdateSchema),
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const { name, email, phone, avatar_url } = req.body;
-    await qRun(
-      "UPDATE users SET name = COALESCE(?, name), email = COALESCE(?, email), phone = COALESCE(?, phone), avatar_url = COALESCE(?, avatar_url), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-      [name, email, phone, avatar_url, req.user.id],
-    );
+    const existing = await qGet<IdRow>("SELECT id FROM users WHERE id = ?", [
+      req.user.id,
+    ]);
+    if (!existing) return next(new AppError("User not found", 404));
+
+    const normalizedEmail = email?.trim().toLowerCase();
+    if (normalizedEmail) {
+      const conflict = await qGet<IdRow>(
+        "SELECT id FROM users WHERE email = ? AND id != ?",
+        [normalizedEmail, req.user.id],
+      );
+      if (conflict) {
+        return next(new AppError("Email already in use", 409));
+      }
+    }
+
+    const fields: string[] = [];
+    const params: Array<string | null> = [];
+
+    if (name !== undefined) {
+      fields.push("name = ?");
+      params.push(name.trim());
+    }
+    if (email !== undefined) {
+      fields.push("email = ?");
+      params.push(normalizedEmail ?? email);
+    }
+    if (phone !== undefined) {
+      fields.push("phone = ?");
+      params.push(phone?.trim() ? phone.trim() : null);
+    }
+    if (avatar_url !== undefined) {
+      fields.push("avatar_url = ?");
+      params.push(avatar_url?.trim() ? avatar_url.trim() : null);
+    }
+
+    if (fields.length > 0) {
+      fields.push("updated_at = CURRENT_TIMESTAMP");
+      await qRun(`UPDATE users SET ${fields.join(", ")} WHERE id = ?`, [
+        ...params,
+        req.user.id,
+      ]);
+    }
+
     const user = await qGet<UserProfileRow>(
       "SELECT id, email, name, role, phone, avatar_url, school_id, individual_account_id, COALESCE(is_super_admin, 0) AS is_super_admin FROM users WHERE id = ?",
       [req.user.id],
     );
-    res.json({ status: "success", data: user });
+    res.json({
+      status: "success",
+      data: user ? normalizeTenantScopedUser(user) : user,
+    });
   }),
 );
 
@@ -389,21 +544,54 @@ router.get(
       ownershipFilter.params,
     );
     const docCount = docRow?.c || 0;
-    const completionRate = isIndividualRole(req.user.role)
-      ? Math.min(100, Math.round((docCount / Math.max(docCount, 1)) * 100))
-      : (() => {
-          const doneRow = db
-            .prepare(
-              "SELECT COUNT(*) as c FROM assignments WHERE school_id = ? AND status = 'closed'",
-            )
-            .get(req.user.school_id) as CountRow | undefined;
-          const totalRow = db
-            .prepare("SELECT COUNT(*) as c FROM assignments WHERE school_id = ?")
-            .get(req.user.school_id) as CountRow | undefined;
-          return Math.round(
-            (Number(doneRow?.c || 0) / Number(totalRow?.c || 1)) * 100,
-          );
-        })();
+    let completionRate = 0;
+
+    if (isIndividualRole(req.user.role)) {
+      const profile = await qGet<IndividualCompletionProfileRow>(
+        `SELECT
+           u.name,
+           u.email,
+           u.phone,
+           u.avatar_url,
+           ia.billing_email
+         FROM users u
+         LEFT JOIN individual_accounts ia ON ia.id = u.individual_account_id
+         WHERE u.id = ?`,
+        [uid],
+      );
+      const conversationRow = await qGet<CountRow>(
+        `SELECT COUNT(*) as c FROM conversations WHERE ${ownershipFilter.clause} AND user_id = ?`,
+        [...ownershipFilter.params, uid],
+      );
+      const trainingRow = await qGet<CountRow>(
+        `SELECT COUNT(*) as c FROM training_sources WHERE ${ownershipFilter.clause}`,
+        ownershipFilter.params,
+      );
+
+      let score = 0;
+      if (profile?.name?.trim()) score += 20;
+      if (profile?.email?.trim()) score += 15;
+      if (profile?.phone?.trim()) score += 10;
+      if (profile?.avatar_url?.trim()) score += 10;
+      if (profile?.billing_email?.trim()) score += 10;
+      if (docCount > 0) score += 15;
+      if (Number(conversationRow?.c || 0) > 0) score += 10;
+      if (Number(trainingRow?.c || 0) > 0) score += 10;
+
+      completionRate = Math.min(100, score);
+    } else {
+      const doneRow = db
+        .prepare(
+          "SELECT COUNT(*) as c FROM assignments WHERE school_id = ? AND status = 'closed'",
+        )
+        .get(req.user.school_id) as CountRow | undefined;
+      const totalRow = db
+        .prepare("SELECT COUNT(*) as c FROM assignments WHERE school_id = ?")
+        .get(req.user.school_id) as CountRow | undefined;
+      completionRate = Math.round(
+        (Number(doneRow?.c || 0) / Number(totalRow?.c || 1)) * 100,
+      );
+    }
     const daysRow = await qGet<DaysRow>(
       "SELECT CAST((julianday('now') - julianday(created_at)) AS INTEGER) as days FROM users WHERE id = ?",
       [uid],
@@ -452,13 +640,14 @@ router.post(
   validate(changePasswordSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const { currentPassword, newPassword } = req.body;
-    const user = await qGet<Pick<UserRow, "id" | "password">>(
-      "SELECT id, password FROM users WHERE id = ?",
+    const user = await qGet<Pick<UserRow, "id" | "password" | "school_id">>(
+      "SELECT id, password, school_id FROM users WHERE id = ?",
       [req.user.id],
     );
     if (!user || !(await bcrypt.compare(currentPassword, user.password))) {
       return next(new AppError("Current password is incorrect", 401));
     }
+    assertPasswordMeetsPolicy(newPassword, user.school_id);
     const hash = await bcrypt.hash(newPassword, 10);
     await qRun(
       "UPDATE users SET password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -542,8 +731,11 @@ router.post(
     const { token, newPassword } = req.body;
     const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
 
-    const user = await qGet<IdRow>(
-      "SELECT id FROM users WHERE password_reset_token = ? AND password_reset_expires > datetime('now')",
+    const user = await qGet<Pick<UserRow, "id" | "school_id">>(
+      `SELECT id, school_id
+       FROM users
+       WHERE password_reset_token = ?
+         AND password_reset_expires > datetime('now')`,
       [hashedToken],
     );
 
@@ -551,6 +743,7 @@ router.post(
       return next(new AppError("Invalid or expired reset token", 400));
     }
 
+    assertPasswordMeetsPolicy(newPassword, user.school_id);
     const hash = await bcrypt.hash(newPassword, 12);
     await qRun(
       "UPDATE users SET password = ?, password_reset_token = NULL, password_reset_expires = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -566,43 +759,98 @@ router.post(
 
 // ── Refresh Token ───────────────────────────────────
 router.post(
+  "/logout",
+  validate(logoutSchema),
+  catchAsync(async (req: Request, res: Response) => {
+    let logoutContext: Pick<
+      UserRow,
+      "id" | "email" | "school_id" | "individual_account_id"
+    > | null = null;
+
+    const authHeader = req.headers.authorization;
+    if (authHeader?.startsWith("Bearer ")) {
+      const token = authHeader.split(" ")[1];
+      try {
+        const decoded = jwt.verify(token, config.jwtSecret) as {
+          id?: string;
+          sid?: string;
+        };
+        if (decoded.sid) {
+          revokeAuthSession(decoded.sid);
+        }
+        if (decoded.id) {
+          logoutContext =
+            (await qGet<
+              Pick<
+                UserRow,
+                "id" | "email" | "school_id" | "individual_account_id"
+              >
+            >(
+              `SELECT id, email, school_id, individual_account_id
+               FROM users
+               WHERE id = ?`,
+              [decoded.id],
+            )) ?? null;
+        }
+      } catch {
+        logoutContext = null;
+      }
+    }
+
+    if (req.body.refreshToken) {
+      const revokedSession = revokeSessionByRefreshToken(req.body.refreshToken);
+      if (revokedSession && !logoutContext) {
+        logoutContext =
+          (await qGet<
+            Pick<
+              UserRow,
+              "id" | "email" | "school_id" | "individual_account_id"
+            >
+          >(
+            `SELECT id, email, school_id, individual_account_id
+             FROM users
+             WHERE id = ?`,
+            [revokedSession.user_id],
+          )) ?? null;
+      }
+    }
+
+    if (logoutContext) {
+      await appendAuthAuditLog({
+        userId: logoutContext.id,
+        schoolId: logoutContext.school_id,
+        individualAccountId: logoutContext.individual_account_id,
+        action: "LOGOUT",
+        details: `Logout requested for ${logoutContext.email}`,
+        ipAddress: getRequestIp(req),
+      });
+    }
+
+    res.json({ status: "success" });
+  }),
+);
+
+router.post(
   "/refresh-token",
   validate(refreshTokenSchema),
   catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { refreshToken } = req.body;
+    const session = findSessionByRefreshToken(refreshToken);
+    if (!session) {
+      return next(new AppError("Invalid refresh token", 401));
+    }
 
-    const hashedToken = crypto
-      .createHash("sha256")
-      .update(refreshToken)
-      .digest("hex");
     const user = await qGet<RefreshUserRow>(
-      "SELECT id, role, school_id, individual_account_id FROM users WHERE refresh_token = ?",
-      [hashedToken],
+      "SELECT id, role, school_id, individual_account_id FROM users WHERE id = ?",
+      [session.user_id],
     );
     if (!user) {
       return next(new AppError("Invalid refresh token", 401));
     }
 
-    const token = jwt.sign(
-      {
-        id: user.id,
-        role: user.role,
-        school_id: user.school_id,
-        individual_account_id: user.individual_account_id,
-      },
-      config.jwtSecret,
-      { expiresIn: config.jwtExpiresIn } as jwt.SignOptions,
-    );
-
     const newRefreshToken = crypto.randomBytes(40).toString("hex");
-    const hashedNewRefreshToken = crypto
-      .createHash("sha256")
-      .update(newRefreshToken)
-      .digest("hex");
-    await qRun("UPDATE users SET refresh_token = ? WHERE id = ?", [
-      hashedNewRefreshToken,
-      user.id,
-    ]);
+    rotateAuthSession(session.id, newRefreshToken);
+    const token = buildAuthToken(user, session.id);
 
     res.json({ status: "success", token, refreshToken: newRefreshToken });
   }),
@@ -615,7 +863,8 @@ interface OAuthSessionData {
 }
 
 /** Issue a JWT + refresh token for an OAuth-authenticated user and redirect to frontend */
-async function issueOAuthSession(
+async function issueOAuthHandoff(
+  req: Request,
   res: Response,
   user: {
     id: string;
@@ -626,35 +875,8 @@ async function issueOAuthSession(
     individual_account_id: string | null;
   },
 ): Promise<void> {
-  const token = jwt.sign(
-    {
-      id: user.id,
-      role: user.role,
-      school_id: user.school_id,
-      individual_account_id: user.individual_account_id,
-    },
-    config.jwtSecret,
-    { expiresIn: config.jwtExpiresIn } as jwt.SignOptions,
-  );
-  const refreshToken = crypto.randomBytes(40).toString("hex");
-  const hashed = crypto.createHash("sha256").update(refreshToken).digest("hex");
-  await qRun("UPDATE users SET refresh_token = ? WHERE id = ?", [
-    hashed,
-    user.id,
-  ]);
-
-  const params = new URLSearchParams({
-    token,
-    refreshToken,
-    user: JSON.stringify({
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      role: user.role,
-      school_id: user.school_id,
-      individual_account_id: user.individual_account_id,
-    }),
-  });
+  const { code } = createOAuthHandoff(user.id);
+  const params = new URLSearchParams({ code });
   res.redirect(`${config.frontendUrl}/auth/callback?${params.toString()}`);
 }
 
@@ -702,7 +924,7 @@ router.get(
       school_id: string | null;
       individual_account_id: string | null;
     };
-    void issueOAuthSession(res, user).catch(() => {
+    void issueOAuthHandoff(req, res, user).catch(() => {
       res.redirect(`${config.frontendUrl}/login?error=session_error`);
     });
   },
@@ -822,8 +1044,86 @@ router.get(
       return res.redirect(`${config.frontendUrl}/login?error=no_email`);
     }
 
-    const user = findOrCreateOAuthUser(email, graphUser.displayName ?? email);
-    issueOAuthSession(res, user);
+    const user = await findOrCreateOAuthUser(
+      email,
+      graphUser.displayName ?? email,
+    );
+    await issueOAuthHandoff(req, res, user);
+  }),
+);
+
+router.post(
+  "/oauth/complete",
+  validate(oauthCompleteSchema),
+  catchAsync(async (req: Request, res: Response, next: NextFunction) => {
+    const handoff = consumeOAuthHandoff(req.body.code);
+    if (!handoff) {
+      return next(new AppError("Invalid or expired OAuth handoff code.", 400));
+    }
+
+    const user = await qGet<
+      Pick<
+        UserRow,
+        | "id"
+        | "email"
+        | "name"
+        | "role"
+        | "school_id"
+        | "individual_account_id"
+        | "is_super_admin"
+      >
+    >(
+      `SELECT
+         id,
+         email,
+         name,
+         role,
+         school_id,
+         individual_account_id,
+         COALESCE(is_super_admin, 0) AS is_super_admin
+       FROM users
+       WHERE id = ?`,
+      [handoff.userId],
+    );
+
+    if (!user) {
+      return next(new AppError("OAuth user no longer exists.", 404));
+    }
+
+    const refreshToken = crypto.randomBytes(40).toString("hex");
+    const normalizedUser = normalizeTenantScopedUser(user);
+    const { sessionId } = createAuthSession({
+      userId: normalizedUser.id,
+      schoolId: normalizedUser.school_id,
+      individualAccountId: normalizedUser.individual_account_id,
+      refreshToken,
+      ipAddress: getRequestIp(req),
+      userAgent: req.headers["user-agent"] ?? null,
+    });
+    const token = buildAuthToken(normalizedUser, sessionId);
+    await appendAuthAuditLog({
+      userId: normalizedUser.id,
+      schoolId: normalizedUser.school_id,
+      individualAccountId: normalizedUser.individual_account_id,
+      action: "LOGIN",
+      details: `Successful OAuth login for ${normalizedUser.email}`,
+      ipAddress: getRequestIp(req),
+    });
+
+    res.json({
+      status: "success",
+      token,
+      refreshToken,
+      user: {
+        id: normalizedUser.id,
+        email: normalizedUser.email,
+        name: normalizedUser.name,
+        role: normalizedUser.role,
+        school_id: normalizedUser.school_id,
+        individual_account_id: normalizedUser.individual_account_id,
+        is_super_admin: normalizedUser.is_super_admin,
+      },
+    });
   }),
 );
 

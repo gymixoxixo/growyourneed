@@ -2,73 +2,80 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LifeBuoy, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
-import { providerGet, providerPatch } from "../api";
+import { useTranslation } from "react-i18next";
+import {
+  getProviderErrorMessage,
+  providerGet,
+  providerPatch,
+} from "../api";
 import { useAuthSession } from "../../../lib/auth-session";
+import { useProviderSubroute } from "../routing";
+import { useProviderRealtime } from "../useProviderRealtime";
 import {
   EmptyState,
   MetricCard,
+  PageErrorState,
   PageLoader,
   SectionCard,
   StatusBadge,
   formatDateTime,
   formatNumber,
+  translateProviderToken,
 } from "../ui";
+import type {
+  ProviderSupportSummary,
+  ProviderSupportTicketRow,
+  ProviderUpdateSupportTicketRequest,
+} from "../../../types/provider";
 
-interface SupportSummary {
-  open: number;
-  inProgress: number;
-  resolved: number;
-  total: number;
-  schoolTickets: number;
-  individualTickets: number;
-  unassigned: number;
-}
-
-interface TicketRow {
-  id: string;
-  subject: string;
-  message: string;
-  status: string;
-  priority: string;
-  audience: string;
-  school_name?: string | null;
-  individual_account_name?: string | null;
-  user_name?: string | null;
-  user_email?: string | null;
-  assigned_provider_id?: string | null;
-  assigned_provider_name?: string | null;
-  created_at: string;
-}
+const supportViews = ["tickets", "resolution"] as const;
 
 export default function ProviderSupport() {
+  const { t } = useTranslation();
+  const activeView = useProviderSubroute(supportViews, "tickets");
+  useProviderRealtime();
   const { user } = useAuthSession();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [audience, setAudience] = useState("all");
+  const [resolutionDrafts, setResolutionDrafts] = useState<
+    Record<string, string>
+  >({});
 
   const summaryQuery = useQuery({
     queryKey: ["provider", "support", "summary"],
-    queryFn: () => providerGet<SupportSummary>("/provider/support/summary"),
+    queryFn: () => providerGet<ProviderSupportSummary>("/provider/support/summary"),
+    refetchOnMount: "always",
+    retry: false,
   });
 
   const ticketsQuery = useQuery({
     queryKey: ["provider", "support", search, status, audience],
     queryFn: () =>
-      providerGet<TicketRow[]>("/provider/support/tickets", {
+      providerGet<ProviderSupportTicketRow[]>("/provider/support/tickets", {
         q: search || undefined,
         status: status === "all" ? undefined : status,
         audience: audience === "all" ? undefined : audience,
       }),
+    refetchOnMount: "always",
+    retry: false,
   });
 
   const updateTicket = useMutation({
-    mutationFn: (payload: { id: string; body: Record<string, unknown> }) =>
-      providerPatch<TicketRow>(`/provider/support/tickets/${payload.id}`, payload.body),
+    mutationFn: (payload: { id: string; body: ProviderUpdateSupportTicketRequest }) =>
+      providerPatch<ProviderSupportTicketRow, ProviderUpdateSupportTicketRequest>(
+        `/provider/support/tickets/${payload.id}`,
+        payload.body,
+      ),
     onSuccess: async () => {
+      toast.success(t("provider.support.ticketUpdated"));
       await queryClient.invalidateQueries({ queryKey: ["provider", "support"] });
     },
-    onError: () => toast.error("Unable to update ticket"),
+    onError: (error) =>
+      toast.error(
+        getProviderErrorMessage(error, t("provider.support.updateError")),
+      ),
   });
 
   const summary = summaryQuery.data;
@@ -78,45 +85,144 @@ export default function ProviderSupport() {
     () =>
       summary
         ? [
-            { label: "Open", value: summary.open, tone: "rose" as const },
-            { label: "In Progress", value: summary.inProgress, tone: "cyan" as const },
-            { label: "Resolved", value: summary.resolved, tone: "emerald" as const },
-            { label: "Unassigned", value: summary.unassigned, tone: "gold" as const },
+            {
+              label: t("provider.support.metricOpen"),
+              value: summary.open,
+              tone: "rose" as const,
+            },
+            {
+              label: t("provider.support.metricInProgress"),
+              value: summary.inProgress,
+              tone: "cyan" as const,
+            },
+            {
+              label: t("provider.support.metricResolved"),
+              value: summary.resolved,
+              tone: "emerald" as const,
+            },
+            {
+              label: t("provider.support.metricUnassigned"),
+              value: summary.unassigned,
+              tone: "gold" as const,
+            },
           ]
         : [],
-    [summary],
+    [summary, t],
   );
+
+  const displayedTickets =
+    activeView === "resolution"
+      ? tickets.filter((ticket) => ticket.status !== "open")
+      : tickets;
 
   if (summaryQuery.isLoading || ticketsQuery.isLoading) {
     return <PageLoader />;
   }
 
+  if (
+    summaryQuery.isError ||
+    summaryQuery.isRefetchError ||
+    ticketsQuery.isError ||
+    ticketsQuery.isRefetchError
+  ) {
+    return (
+      <PageErrorState
+        title={t("provider.common.unavailableTitle")}
+        description={t("provider.support.loadError")}
+        onRetry={() => {
+          void summaryQuery.refetch();
+          void ticketsQuery.refetch();
+        }}
+      />
+    );
+  }
+
+  const updateResolutionDraft = (ticketId: string, value: string) => {
+    setResolutionDrafts((current) => ({
+      ...current,
+      [ticketId]: value,
+    }));
+  };
+
+  const getResolutionDraft = (ticket: ProviderSupportTicketRow) =>
+    resolutionDrafts[ticket.id] ?? ticket.resolution_notes ?? "";
+
   return (
-    <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4 md:px-5 md:py-5">
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-4">
-        {metricCards.map((card) => (
-          <MetricCard
-            key={card.label}
-            label={card.label}
-            value={formatNumber(card.value)}
-            icon={LifeBuoy}
-            tone={card.tone}
-          />
-        ))}
-      </div>
+    <div
+      className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4 md:px-5 md:py-5"
+      data-provider-view={`support-${activeView}`}
+    >
+      <SectionCard
+        title={
+          activeView === "tickets"
+            ? t("provider.support.titleTickets")
+            : t("provider.support.titleResolution")
+        }
+        subtitle={
+          activeView === "tickets"
+            ? t("provider.support.subtitleTickets")
+            : t("provider.support.subtitleResolution")
+        }
+      >
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-4">
+          {metricCards.map((card) => (
+            <MetricCard
+              key={card.label}
+              label={card.label}
+              value={formatNumber(card.value)}
+              icon={LifeBuoy}
+              tone={card.tone}
+            />
+          ))}
+        </div>
+      </SectionCard>
+
+      {activeView === "resolution" && summary ? (
+        <SectionCard
+          title={t("provider.support.healthTitle")}
+          subtitle={t("provider.support.healthSubtitle")}
+        >
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+            <MetricValueCard
+              label={t("provider.support.slaBreached")}
+              value={formatNumber(summary.slaBreached)}
+            />
+            <MetricValueCard
+              label={t("provider.support.dueWithin24Hours")}
+              value={formatNumber(summary.dueWithin24Hours)}
+            />
+            <MetricValueCard
+              label={t("provider.support.avgFirstResponse")}
+              value={`${summary.averageFirstResponseHours.toFixed(1)}h`}
+            />
+            <MetricValueCard
+              label={t("provider.support.avgResolution")}
+              value={`${summary.averageResolutionHours.toFixed(1)}h`}
+            />
+          </div>
+        </SectionCard>
+      ) : null}
 
       <SectionCard
-        title="Provider Queue"
-        subtitle="Cross-audience support flow with assignment and resolution control."
+        title={
+          activeView === "tickets"
+            ? t("provider.support.filtersTitleTickets")
+            : t("provider.support.filtersTitleResolution")
+        }
+        subtitle={
+          activeView === "tickets"
+            ? t("provider.support.filtersSubtitleTickets")
+            : t("provider.support.filtersSubtitleResolution")
+        }
       >
         <div className="mb-4 flex flex-col gap-3 lg:flex-row">
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+            <Search className="absolute inset-s-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search tickets"
-              className="w-full rounded-2xl border border-white/10 bg-black/20 py-2.5 pr-3 pl-10 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+              placeholder={t("provider.support.searchPlaceholder")}
+              className="w-full rounded-2xl border border-white/10 bg-black/20 py-2.5 pe-3 ps-10 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
             />
           </div>
           <select
@@ -124,105 +230,159 @@ export default function ProviderSupport() {
             onChange={(event) => setStatus(event.target.value)}
             className="rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-sm text-[var(--app-text)] focus:outline-none"
           >
-            <option value="all">All statuses</option>
-            <option value="open">Open</option>
-            <option value="in-progress">In progress</option>
-            <option value="resolved">Resolved</option>
+            <option value="all">{t("provider.support.allStatuses")}</option>
+            <option value="open">{t("provider.status.open")}</option>
+            <option value="in-progress">{t("provider.status.in_progress")}</option>
+            <option value="resolved">{t("provider.status.resolved")}</option>
+            <option value="closed">{t("provider.status.closed")}</option>
           </select>
           <select
             value={audience}
             onChange={(event) => setAudience(event.target.value)}
             className="rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-sm text-[var(--app-text)] focus:outline-none"
           >
-            <option value="all">All audiences</option>
-            <option value="school">Schools</option>
-            <option value="individual">Individuals</option>
+            <option value="all">{t("provider.support.allAudiences")}</option>
+            <option value="school">{t("provider.audience.school")}</option>
+            <option value="individual">{t("provider.audience.individual")}</option>
           </select>
         </div>
 
-        {tickets.length === 0 ? (
+        {displayedTickets.length === 0 ? (
           <EmptyState
             icon={LifeBuoy}
-            title="Queue is clear"
-            description="No tickets match the current filters."
+            title={
+              activeView === "tickets"
+                ? t("provider.support.emptyQueueTitle")
+                : t("provider.support.emptyResolutionTitle")
+            }
+            description={t("provider.support.emptyDescription")}
           />
         ) : (
           <div className="space-y-3">
-            {tickets.map((ticket) => (
-              <div
-                key={ticket.id}
-                className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
-              >
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="text-sm font-medium text-[var(--app-text)]">
-                        {ticket.subject}
+            {displayedTickets.map((ticket) => {
+              const resolutionDraft = getResolutionDraft(ticket);
+              return (
+                <div
+                  key={ticket.id}
+                  className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
+                >
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="text-sm font-medium text-[var(--app-text)]">
+                          {ticket.subject}
+                        </div>
+                        <StatusBadge status={ticket.status} />
+                        <StatusBadge status={ticket.priority} />
                       </div>
-                      <StatusBadge status={ticket.status} />
-                      <StatusBadge status={ticket.priority} />
+                      <div className="mt-2 text-sm text-[var(--app-text-muted)]">
+                        {ticket.message}
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-3 text-xs text-[var(--app-text-muted)]">
+                        <span>{ticket.user_name || ticket.user_email}</span>
+                        <span>
+                          {ticket.school_name ||
+                            ticket.individual_account_name ||
+                            translateProviderToken("audience", ticket.audience)}
+                        </span>
+                        <span>{formatDateTime(ticket.created_at)}</span>
+                        <span>
+                          {ticket.assigned_provider_name
+                            ? t("provider.support.assignedTo", {
+                                name: ticket.assigned_provider_name,
+                              })
+                            : t("provider.support.unassigned")}
+                        </span>
+                      </div>
+
+                      {activeView === "resolution" || ticket.resolution_notes ? (
+                        <div className="mt-4 space-y-2">
+                          <label className="block text-xs tracking-[0.18em] text-[var(--app-text-muted)] uppercase">
+                            {t("provider.support.resolutionNotes")}
+                          </label>
+                          <textarea
+                            value={resolutionDraft}
+                            onChange={(event) =>
+                              updateResolutionDraft(ticket.id, event.target.value)
+                            }
+                            placeholder={t(
+                              "provider.support.resolutionNotesPlaceholder",
+                            )}
+                            className="min-h-[96px] w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                          />
+                        </div>
+                      ) : null}
                     </div>
-                    <div className="mt-2 text-sm text-[var(--app-text-muted)]">
-                      {ticket.message}
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateTicket.mutate({
+                            id: ticket.id,
+                            body: { assigned_provider_id: user.id },
+                          })
+                        }
+                        className="rounded-2xl border border-white/10 bg-white/6 px-3 py-2 text-xs text-[var(--app-text)] transition hover:bg-white/10"
+                      >
+                        {t("provider.support.assignToMe")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateTicket.mutate({
+                            id: ticket.id,
+                            body: { status: "in-progress" },
+                          })
+                        }
+                        className="rounded-2xl border border-cyan-300/20 bg-cyan-400/10 px-3 py-2 text-xs text-cyan-100"
+                      >
+                        {t("provider.support.markInProgress")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateTicket.mutate({
+                            id: ticket.id,
+                            body: {
+                              status: "resolved",
+                              resolution_notes:
+                                resolutionDraft.trim() ||
+                                t("provider.support.defaultResolutionNote"),
+                            },
+                          })
+                        }
+                        className="rounded-2xl border border-emerald-300/20 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-100"
+                      >
+                        {t("provider.support.resolve")}
+                      </button>
                     </div>
-                    <div className="mt-3 flex flex-wrap gap-3 text-xs text-[var(--app-text-muted)]">
-                      <span>{ticket.user_name || ticket.user_email}</span>
-                      <span>{ticket.school_name || ticket.individual_account_name || ticket.audience}</span>
-                      <span>{formatDateTime(ticket.created_at)}</span>
-                      <span>
-                        {ticket.assigned_provider_name
-                          ? `Assigned to ${ticket.assigned_provider_name}`
-                          : "Unassigned"}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateTicket.mutate({
-                          id: ticket.id,
-                          body: { assigned_provider_id: user.id },
-                        })
-                      }
-                      className="rounded-2xl border border-white/10 bg-white/6 px-3 py-2 text-xs text-[var(--app-text)] transition hover:bg-white/10"
-                    >
-                      Assign to me
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateTicket.mutate({
-                          id: ticket.id,
-                          body: { status: "in-progress" },
-                        })
-                      }
-                      className="rounded-2xl border border-cyan-300/20 bg-cyan-400/10 px-3 py-2 text-xs text-cyan-100"
-                    >
-                      In progress
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateTicket.mutate({
-                          id: ticket.id,
-                          body: {
-                            status: "resolved",
-                            resolution_notes: "Resolved from provider console.",
-                          },
-                        })
-                      }
-                      className="rounded-2xl border border-emerald-300/20 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-100"
-                    >
-                      Resolve
-                    </button>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </SectionCard>
+    </div>
+  );
+}
+
+function MetricValueCard({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="rounded-[1.5rem] border border-white/6 bg-black/10 p-4">
+      <div className="text-xs tracking-[0.18em] text-[var(--app-text-muted)] uppercase">
+        {label}
+      </div>
+      <div className="mt-2 text-2xl font-semibold text-[var(--app-text)]">
+        {value}
+      </div>
     </div>
   );
 }

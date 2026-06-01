@@ -14,6 +14,7 @@ import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useBuildings,
   useDeleteBuilding,
@@ -67,6 +68,35 @@ export default function Facilities() {
     ).length;
     return { totalBuildings, totalSpaces, available };
   }, [buildings, facilities]);
+  const summaryItems = [
+    {
+      key: "buildings",
+      label: "Buildings",
+      value: facStats.totalBuildings,
+      icon: Building2,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "spaces",
+      label: "Spaces",
+      value: facStats.totalSpaces,
+      icon: Layers,
+      iconClassName: "text-violet-600",
+      iconContainerClassName: "bg-violet-50",
+      surfaceClassName: "ring-violet-100",
+    },
+    {
+      key: "available",
+      label: "Available",
+      value: facStats.available,
+      icon: MapPin,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+  ] as const;
   const [deleteTarget, setDeleteTarget] = useState<{
     id: string;
     type: "building" | "space";
@@ -114,55 +144,7 @@ export default function Facilities() {
       animate={{ opacity: 1, y: 0 }}
       className="flex-1 flex flex-col min-h-0 gap-3 md:gap-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-3 gap-3 md:gap-4 shrink-0">
-        {[
-          {
-            label: "Buildings",
-            value: facStats.totalBuildings,
-            icon: Building2,
-            gradient: "from-indigo-500 to-indigo-600",
-            shadow: "shadow-indigo-500/20",
-          },
-          {
-            label: "Spaces",
-            value: facStats.totalSpaces,
-            icon: Layers,
-            gradient: "from-violet-500 to-violet-600",
-            shadow: "shadow-violet-500/20",
-          },
-          {
-            label: "Available",
-            value: facStats.available,
-            icon: MapPin,
-            gradient: "from-emerald-500 to-emerald-600",
-            shadow: "shadow-emerald-500/20",
-          },
-        ].map((card, i) => (
-          <motion.div
-            key={card.label}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.05 }}
-            className={`relative overflow-hidden rounded-2xl bg-linear-to-br ${card.gradient} p-4 md:p-5 text-white shadow-lg ${card.shadow} hover:-translate-y-0.5 transition-transform`}
-          >
-            <div className="absolute -top-4 -inset-e-4 w-20 h-20 rounded-full bg-white/10 blur-2xl" />
-            <div className="relative flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-white/70 uppercase tracking-wider">
-                  {card.label}
-                </p>
-                <p className="text-2xl md:text-3xl font-bold mt-1">
-                  {card.value}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
-                <card.icon className="w-5 h-5" />
-              </div>
-            </div>
-          </motion.div>
-        ))}
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Main Content Card */}
       <div className="flex-1 bg-white rounded-2xl border border-gray-100/80 p-4 md:p-6 xl:p-8 shadow-sm flex flex-col min-h-0 overflow-hidden">

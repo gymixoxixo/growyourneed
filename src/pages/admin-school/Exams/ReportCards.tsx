@@ -21,6 +21,7 @@ import {
   type CreateReportCardPayload,
   type ReportCard,
 } from "../../../hooks/admin-school/useReportCards";
+import apiClient from "../../../lib/api-client";
 
 export default function ReportCards() {
   const { data: cards, isLoading, isError } = useReportCards();
@@ -99,6 +100,29 @@ export default function ReportCards() {
       toast.success("Deleted");
     } catch {
       toast.error("Failed to delete");
+    }
+  };
+
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+
+  const handleDownloadPdf = async (card: ReportCard) => {
+    try {
+      setDownloadingId(card.id);
+      const res = await apiClient.get(`/report-cards/${card.id}/pdf`, {
+        responseType: "blob",
+      });
+      const url = window.URL.createObjectURL(new Blob([res.data]));
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", `ReportCard_${card.student_id}_${card.term}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error("Failed to download PDF");
+    } finally {
+      setDownloadingId(null);
     }
   };
 
@@ -220,6 +244,18 @@ export default function ReportCards() {
                 </td>
                 <td className="py-3 px-6 text-end">
                   <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button
+                      onClick={() => handleDownloadPdf(c)}
+                      disabled={downloadingId === c.id}
+                      title="Download PDF"
+                      className="p-1.5 hover:bg-emerald-50 text-emerald-600 rounded-lg cursor-pointer disabled:opacity-50"
+                    >
+                      {downloadingId === c.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                     <button
                       onClick={() => {
                         setEditingCard(c);

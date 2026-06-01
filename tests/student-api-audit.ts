@@ -4,7 +4,11 @@
  * Run: cd c:\Users\Gymix\Desktop\growyourneed && npx tsx tests/student-api-audit.ts
  */
 
-const BASE = "http://localhost:5000/api";
+import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture";
+
+const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
+const BASE = `${BASE_URL}/api`;
+const STUDENT_DEMO = getDemoAuthFixture("student");
 
 interface LoginResponse {
   status: string;
@@ -29,13 +33,13 @@ async function login(): Promise<string> {
   const res = await fetch(`${BASE}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: "student@school.edu",
-      password: "student123",
-    }),
+    body: JSON.stringify(getDemoLoginCredentials("student")),
   });
   const json = (await res.json()) as LoginResponse;
   if (!json.token) throw new Error(`Login failed: ${JSON.stringify(json)}`);
+  if (json.user.role !== STUDENT_DEMO.role) {
+    throw new Error(`Login returned role ${json.user.role} instead of ${STUDENT_DEMO.role}`);
+  }
   console.log(`Logged in as ${json.user.name} (role: ${json.user.role})\n`);
   return json.token;
 }
@@ -164,10 +168,10 @@ async function main() {
     }
   }
 
-  process.exit(failed > 0 ? 1 : 0);
+  process.exitCode = failed > 0 ? 1 : 0;
 }
 
 main().catch((e) => {
   console.error("Fatal:", e);
-  process.exit(1);
+  process.exitCode = 1;
 });

@@ -1,7 +1,10 @@
 import {
+  BarChart2,
   Bell,
   Brain,
   CreditCard,
+  DollarSign,
+  FilePlus,
   FileText,
   Headphones,
   Home,
@@ -11,10 +14,10 @@ import {
   MessageSquare,
   Search,
   Settings,
-  ShieldCheck,
   Sparkles,
   Upload,
   User,
+  Users,
 } from "lucide-react";
 import {
   lazy,
@@ -32,23 +35,39 @@ import {
   Routes,
   useLocation,
   useNavigate,
+  useParams,
 } from "react-router-dom";
 
 import NotificationDrawer from "../../components/NotificationDrawer";
 import {
   ActionToolbar,
+  FooterAppWindowFrame,
+  type FooterAppItem,
+  matchesFooterAppPath,
   RightSidebarRail,
   SubnavTabs,
+  useFooterAppManager,
   WorkspaceShell,
 } from "../../components/workspace-shell";
 import apiClient from "../../lib/api-client";
-import { clearAuthSession, useAuthSession } from "../../lib/auth-session";
+import { logoutAuthSession, useAuthSession } from "../../lib/auth-session";
 import type { SearchResultItem } from "../../types";
+import {
+  findFooterAppConfigByPath,
+  getFooterAppTab,
+  individualFooterAppConfigList,
+  individualFooterAppConfigs,
+  isIndividualFooterAppId,
+} from "./footer-apps";
+import IndividualFooterAppsPanel from "./IndividualFooterAppsPanel";
+import { useUpdateAnyIndividualFooterAppPreference } from "../../hooks/individual";
+import type { IndividualFooterAppId } from "../../types/individual";
 
 const IndividualHome = lazy(() => import("./Home"));
 const IndividualDocuments = lazy(() => import("./Documents"));
 const IndividualAssistant = lazy(() => import("./Assistant"));
 const IndividualBilling = lazy(() => import("./Billing"));
+const IndividualFinance = lazy(() => import("./Finance"));
 const IndividualSupport = lazy(() => import("./Support"));
 const IndividualAccount = lazy(() => import("./Account"));
 
@@ -60,11 +79,27 @@ function PageLoader() {
   );
 }
 
+function FooterAppRouteFallback() {
+  const { appId } = useParams<{ appId: string }>();
+  const resolvedAppId = appId && isIndividualFooterAppId(appId) ? appId : null;
+  const fallbackTab = resolvedAppId
+    ? individualFooterAppConfigs[resolvedAppId].tabs[0]
+    : null;
+
+  return (
+    <Navigate
+      to={fallbackTab?.route || "/i/home/overview"}
+      replace
+    />
+  );
+}
+
 const pageToPathMap: Record<string, string> = {
   Home: "home",
   Documents: "documents",
   "AI Assistant": "assistant",
   Billing: "billing",
+  Finance: "finance",
   Support: "support",
   Account: "account",
 };
@@ -98,6 +133,13 @@ const headerButtonsConfig: Record<
     { icon: User, label: "Profile", key: "profile" },
     { icon: Settings, label: "Security", key: "security" },
   ],
+  Finance: [
+    { icon: Users, label: "Clients", key: "clients" },
+    { icon: FileText, label: "Invoices", key: "invoices" },
+    { icon: FilePlus, label: "Templates", key: "templates" },
+    { icon: Upload, label: "Import", key: "import" },
+    { icon: BarChart2, label: "Reports", key: "reports" },
+  ],
 };
 
 export default function IndividualApp() {
@@ -111,13 +153,13 @@ export default function IndividualApp() {
   }, [i18n.language]);
 
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
-  const [showBottomIcons, setShowBottomIcons] = useState(false);
   const [isNotificationDrawerOpen, setIsNotificationDrawerOpen] =
     useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
+  const updateFooterAppPreference = useUpdateAnyIndividualFooterAppPreference();
 
   const profileDropdownRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -136,7 +178,9 @@ export default function IndividualApp() {
     if (parts.length > 2) {
       return (
         headerButtonsConfig[activePage]?.find((item) => item.key === parts[2])
-          ?.key || headerButtonsConfig[activePage]?.[0]?.key || "overview"
+          ?.key ||
+        headerButtonsConfig[activePage]?.[0]?.key ||
+        "overview"
       );
     }
     return headerButtonsConfig[activePage]?.[0]?.key || "overview";
@@ -156,7 +200,10 @@ export default function IndividualApp() {
       ) {
         setProfileDropdownOpen(false);
       }
-      if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
+      if (
+        searchRef.current &&
+        !searchRef.current.contains(event.target as Node)
+      ) {
         setSearchOpen(false);
       }
     };
@@ -219,38 +266,112 @@ export default function IndividualApp() {
       accent: true,
     },
     { icon: CreditCard, label: "Billing", color: "text-amber-400" },
+    { icon: DollarSign, label: "Finance", color: "text-amber-500" },
     { icon: LifeBuoy, label: "Support", color: "text-emerald-400" },
     { icon: User, label: "Account", color: "text-rose-400" },
   ].map((item) => ({
     ...item,
-    active: activePage === item.label,
+    active: !location.pathname.startsWith("/i/apps/") && activePage === item.label,
     onClick: () => handlePageChange(item.label),
   }));
 
-  const quickActions = [
-    { icon: Upload, label: "Uploads", onClick: () => navigate("/i/documents/uploads") },
-    { icon: Brain, label: "AI", onClick: () => navigate("/i/assistant/chat") },
-    {
-      icon: Bell,
-      label: "Alerts",
-      onClick: () => navigate("/i/home/notifications"),
-    },
-    {
-      icon: LifeBuoy,
-      label: "Support",
-      onClick: () => navigate("/i/support/tickets"),
-    },
-    {
-      icon: ShieldCheck,
-      label: "Security",
-      onClick: () => navigate("/i/account/security"),
-    },
-    {
-      icon: CreditCard,
-      label: "Billing",
-      onClick: () => navigate("/i/billing/plan"),
-    },
-  ];
+  const footerApps = useMemo<FooterAppItem[]>(
+    () =>
+      individualFooterAppConfigList.map((app) => ({
+        id: app.id,
+        icon: app.icon,
+        label: app.title,
+        eyebrow: app.eyebrow,
+        route: app.tabs[0]?.route,
+        matchPrefixes: [app.routeBase],
+      })),
+    [],
+  );
+
+  const footerDock = useFooterAppManager({
+    items: footerApps,
+    pathname: location.pathname,
+    navigate,
+    defaultBasePath: "/i/home/overview",
+  });
+
+  const matchedFooterAppConfig = useMemo(
+    () => findFooterAppConfigByPath(location.pathname),
+    [location.pathname],
+  );
+
+  const activeFooterAppConfig =
+    matchedFooterAppConfig ||
+    (footerDock.activeItemId &&
+    isIndividualFooterAppId(footerDock.activeItemId)
+      ? individualFooterAppConfigs[footerDock.activeItemId]
+      : null);
+
+  const activeFooterAppId = activeFooterAppConfig?.id ?? null;
+
+  const activeFooterAppTab = useMemo(() => {
+    if (!activeFooterAppId) {
+      return null;
+    }
+
+    const segment = location.pathname.split("/").filter(Boolean)[3];
+    return getFooterAppTab(activeFooterAppId, segment);
+  }, [activeFooterAppId, location.pathname]);
+
+  const handleFooterAppTabChange = (
+    appId: IndividualFooterAppId,
+    tabId: string,
+  ) => {
+    const app = individualFooterAppConfigs[appId];
+    const tab = app.tabs.find((item) => item.id === tabId) ?? app.tabs[0];
+    if (!tab) {
+      return;
+    }
+
+    navigate(tab.route);
+    updateFooterAppPreference.mutate({
+      appId,
+      payload: {
+        last_tab_id: tab.id,
+      },
+    });
+  };
+
+  const headerSubnavItems = activeFooterAppConfig
+    ? activeFooterAppConfig.tabs.map((tab) => ({
+        key: tab.id,
+        label: tab.label,
+        icon: tab.icon,
+      }))
+    : headerButtonsConfig[activePage] || [];
+
+  const headerLeft = activeFooterAppConfig && activeFooterAppId ? (
+    <div className="flex min-w-0 items-center gap-3">
+      <button
+        type="button"
+        onClick={() =>
+          navigate(
+            activeFooterAppTab?.route || activeFooterAppConfig.tabs[0]?.route || "/i/home/overview",
+          )
+        }
+        className="btn-magnetic flex shrink-0 items-center gap-2 rounded-xl bg-slate-900 px-3 py-2 text-xs font-black uppercase tracking-[0.16em] text-white shadow-sm md:rounded-2xl md:px-4 md:text-sm"
+      >
+        <activeFooterAppConfig.icon className="h-7 w-7 shrink-0" />
+        <span>{activeFooterAppConfig.title}</span>
+      </button>
+      <SubnavTabs
+        items={headerSubnavItems}
+        activeKey={activeFooterAppTab?.id || activeFooterAppConfig.tabs[0]?.id || ""}
+        onSelect={(key) => handleFooterAppTabChange(activeFooterAppId, key)}
+      />
+    </div>
+  ) : (
+    <SubnavTabs
+      items={headerSubnavItems}
+      activeKey={activeSubPage}
+      onSelect={handleSubPageChange}
+    />
+  );
 
   const header = (
     <header className="relative z-20 shrink-0 px-2 pt-2 pb-2 md:px-1 md:pt-1 md:pb-4">
@@ -258,11 +379,7 @@ export default function IndividualApp() {
         className="glass-header flex flex-row items-center justify-between gap-2 rounded-2xl p-2 md:rounded-3xl md:p-3 md:gap-4"
         style={{ color: "var(--app-header-text, #1e73eb)" }}
       >
-        <SubnavTabs
-          items={headerButtonsConfig[activePage] || []}
-          activeKey={activeSubPage}
-          onSelect={handleSubPageChange}
-        />
+        {headerLeft}
 
         <div className="flex shrink-0 items-center gap-2 sm:gap-3 xl:gap-4">
           <div className="relative" ref={searchRef}>
@@ -376,8 +493,7 @@ export default function IndividualApp() {
                 <button
                   onClick={() => {
                     setProfileDropdownOpen(false);
-                    clearAuthSession();
-                    navigate("/login");
+                    void logoutAuthSession().finally(() => navigate("/login"));
                   }}
                   className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-red-600 transition-colors hover:bg-red-50"
                 >
@@ -394,11 +510,23 @@ export default function IndividualApp() {
 
   const footer = (
     <ActionToolbar
-      expanded={showBottomIcons}
-      onToggle={() => setShowBottomIcons((current) => !current)}
-      actions={quickActions}
-      primaryLabel={activePage}
-      onPrimaryAction={() => handlePageChange(activePage)}
+      expanded={footerDock.expanded}
+      onToggle={footerDock.toggleExpanded}
+      actions={footerApps}
+      minimizedActions={footerDock.minimizedItems}
+      activeActionId={footerDock.activeItemId}
+      onActionSelect={footerDock.openApp}
+      onActionClose={footerDock.closeApp}
+      primaryLabel={activeFooterAppConfig?.title || activePage}
+      onPrimaryAction={() =>
+        activeFooterAppId
+          ? navigate(
+              activeFooterAppTab?.route ||
+                activeFooterAppConfig?.tabs[0]?.route ||
+                "/i/home/overview",
+            )
+          : handlePageChange(activePage)
+      }
     />
   );
 
@@ -411,25 +539,72 @@ export default function IndividualApp() {
     />
   );
 
+  const routeContent = (
+    <Suspense fallback={<PageLoader />}>
+      <Routes>
+        <Route path="/" element={<Navigate to="/i/home/overview" replace />} />
+        <Route path="/i/home/*" element={<IndividualHome />} />
+        <Route path="/i/documents/*" element={<IndividualDocuments />} />
+        <Route path="/i/assistant/*" element={<IndividualAssistant />} />
+        <Route path="/i/billing/*" element={<IndividualBilling />} />
+        <Route path="/i/finance/*" element={<IndividualFinance />} />
+        <Route path="/i/support/*" element={<IndividualSupport />} />
+        <Route path="/i/account/*" element={<IndividualAccount />} />
+        <Route path="/i/apps/:appId" element={<FooterAppRouteFallback />} />
+        <Route path="/i/apps/:appId/:tabId" element={<div className="flex h-full w-full" />} />
+        <Route
+          path="*"
+          element={
+            <div className="p-8 text-center text-slate-500">Page Not Found</div>
+          }
+        />
+      </Routes>
+    </Suspense>
+  );
+
+  const pathMatchedWindowItem = footerApps.find((item) =>
+    matchesFooterAppPath(location.pathname, item),
+  );
+
+  const activeWindowItem =
+    footerDock.activeItem &&
+    (footerDock.activeItem.render ||
+      (footerDock.activeItem.route &&
+        matchesFooterAppPath(location.pathname, footerDock.activeItem)))
+      ? footerDock.activeItem
+      : pathMatchedWindowItem || null;
+
+  const shellContent = activeWindowItem ? (
+    <FooterAppWindowFrame
+      item={activeWindowItem}
+      isMaximized={footerDock.maximized}
+      onMinimize={footerDock.minimizeActiveApp}
+      onToggleMaximize={footerDock.toggleMaximized}
+      onClose={() => footerDock.closeApp(activeWindowItem.id)}
+      onSettings={() => {
+        if (activeFooterAppConfig) {
+          navigate(activeFooterAppConfig.settingsRoute);
+        }
+      }}
+    >
+      {activeFooterAppId ? (
+        <IndividualFooterAppsPanel
+          appId={activeFooterAppId}
+          activeTabId={activeFooterAppTab?.id || activeFooterAppConfig?.tabs[0]?.id}
+        />
+      ) : activeWindowItem.render ? (
+        activeWindowItem.render()
+      ) : (
+        routeContent
+      )}
+    </FooterAppWindowFrame>
+  ) : (
+    routeContent
+  );
+
   return (
     <WorkspaceShell header={header} footer={footer} rail={rail}>
-      <Suspense fallback={<PageLoader />}>
-        <Routes>
-          <Route path="/" element={<Navigate to="home/overview" replace />} />
-          <Route path="home/*" element={<IndividualHome />} />
-          <Route path="documents/*" element={<IndividualDocuments />} />
-          <Route path="assistant/*" element={<IndividualAssistant />} />
-          <Route path="billing/*" element={<IndividualBilling />} />
-          <Route path="support/*" element={<IndividualSupport />} />
-          <Route path="account/*" element={<IndividualAccount />} />
-          <Route
-            path="*"
-            element={
-              <div className="p-8 text-center text-slate-500">Page Not Found</div>
-            }
-          />
-        </Routes>
-      </Suspense>
+      {shellContent}
 
       <NotificationDrawer
         isOpen={isNotificationDrawerOpen}

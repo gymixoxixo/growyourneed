@@ -94,6 +94,8 @@ export function useGradeSubmission() {
       qc.invalidateQueries({
         queryKey: ["speed-grader-detail", vars.submissionId],
       });
+      qc.invalidateQueries({ queryKey: ["speed-grader-submissions"] });
+      qc.invalidateQueries({ queryKey: ["teacher-assignments"] });
     },
   });
 }

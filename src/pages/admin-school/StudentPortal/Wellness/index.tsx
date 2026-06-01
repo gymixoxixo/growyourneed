@@ -20,6 +20,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import { useStudents } from "../../../../hooks/admin-school/useStudents";
 import {
   useCreateWellnessRecord,
@@ -127,6 +128,49 @@ export default function WellnessTracking() {
     return student ? student.name : studentId.slice(0, 8);
   };
 
+  const summaryItems = [
+    {
+      key: "total",
+      label: t("wellness.total", "Total Records"),
+      value: stats.total,
+      icon: Heart,
+      surfaceClassName: "border-indigo-100/80",
+      iconContainerClassName:
+        "from-indigo-100 via-white to-indigo-50 shadow-[0_10px_24px_-18px_rgba(79,70,229,0.55)]",
+      iconClassName: "text-indigo-600",
+    },
+    {
+      key: "active",
+      label: t("wellness.active", "Active"),
+      value: stats.active,
+      icon: Activity,
+      surfaceClassName: "border-emerald-100/80",
+      iconContainerClassName:
+        "from-emerald-100 via-white to-emerald-50 shadow-[0_10px_24px_-18px_rgba(16,185,129,0.55)]",
+      iconClassName: "text-emerald-600",
+    },
+    {
+      key: "critical",
+      label: t("wellness.critical", "Critical"),
+      value: stats.critical,
+      icon: AlertTriangle,
+      surfaceClassName: "border-rose-100/80",
+      iconContainerClassName:
+        "from-rose-100 via-white to-rose-50 shadow-[0_10px_24px_-18px_rgba(244,63,94,0.5)]",
+      iconClassName: "text-rose-600",
+    },
+    {
+      key: "resolved",
+      label: t("wellness.resolved", "Resolved"),
+      value: stats.resolved,
+      icon: CheckCircle2,
+      surfaceClassName: "border-purple-100/80",
+      iconContainerClassName:
+        "from-purple-100 via-white to-purple-50 shadow-[0_10px_24px_-18px_rgba(147,51,234,0.5)]",
+      iconClassName: "text-purple-600",
+    },
+  ];
+
   if (isError) return <ErrorState />;
 
   return (
@@ -136,47 +180,9 @@ export default function WellnessTracking() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 shrink-0">
-        <div className="bg-linear-to-br from-indigo-500 to-indigo-700 rounded-2xl p-5 text-white shadow-lg shadow-indigo-500/20 relative overflow-hidden">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs font-medium text-white/70 mb-1">
-              Total Records
-            </p>
-            <p className="text-2xl font-bold">{stats.total}</p>
-          </div>
-          <Heart className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-        </div>
-        <div className="bg-linear-to-br from-emerald-500 to-emerald-700 rounded-2xl p-5 text-white shadow-lg shadow-emerald-500/20 relative overflow-hidden">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs font-medium text-white/70 mb-1">Active</p>
-            <p className="text-2xl font-bold">{stats.active}</p>
-          </div>
-          <Activity className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-        </div>
-        <div className="bg-linear-to-br from-rose-500 to-rose-700 rounded-2xl p-5 text-white shadow-lg shadow-rose-500/20 relative overflow-hidden">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs font-medium text-white/70 mb-1">Critical</p>
-            <p className="text-2xl font-bold">{stats.critical}</p>
-          </div>
-          <AlertTriangle className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-        </div>
-        <div className="bg-linear-to-br from-purple-500 to-purple-700 rounded-2xl p-5 text-white shadow-lg shadow-purple-500/20 relative overflow-hidden">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs font-medium text-white/70 mb-1">Resolved</p>
-            <p className="text-2xl font-bold">{stats.resolved}</p>
-          </div>
-          <CheckCircle2 className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-        </div>
-      </div>
-
-      {/* Inline Pill Tabs */}
-      <div className="flex flex-wrap items-center gap-2 shrink-0">
-        {[
+      <SummaryChipStrip
+        items={summaryItems}
+        leading={[
           {
             key: "active" as WellnessTab,
             label: t("wellness.active", "Active"),
@@ -201,17 +207,17 @@ export default function WellnessTracking() {
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all ${
               activeTab === tab.key
                 ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
-                : "bg-white text-gray-600 hover:bg-gray-100 border border-gray-200"
+                : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"
             }`}
           >
-            <tab.icon className="w-4 h-4" />
+            <tab.icon className="h-4 w-4" />
             {tab.label}
           </button>
         ))}
-      </div>
+      />
 
       {/* Content Card */}
       <div className="flex-1 bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0">

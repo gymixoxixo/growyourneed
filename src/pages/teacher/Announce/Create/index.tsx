@@ -34,6 +34,7 @@ export default function CreateAnnouncement() {
           | "parents"
           | "students"
           | "staff",
+        status: "published",
       });
       toast.success("Announcement published");
       setForm(empty);

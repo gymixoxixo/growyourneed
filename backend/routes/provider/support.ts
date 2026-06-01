@@ -1,19 +1,25 @@
 import { Router, type Request, type Response } from "express";
 import { protect, restrictToProvider } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import {
   getProviderSupportSummary,
   listProviderSupportTickets,
   updateProviderSupportTicket,
 } from "../../services/provider-console";
+import {
+  providerSupportTicketsQuerySchema,
+  providerStatsQuerySchema,
+  providerUpdateSupportTicketSchema,
+} from "../../validations/provider";
 
 const router = Router();
 
 router.use(protect as never);
 router.use(restrictToProvider as never);
 
-router.get("/tickets", (req: Request, res: Response) => {
+router.get("/tickets", validate(providerSupportTicketsQuerySchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: listProviderSupportTickets({
       q: typeof req.query.q === "string" ? req.query.q : undefined,
       audience:
@@ -28,16 +34,16 @@ router.get("/tickets", (req: Request, res: Response) => {
   });
 });
 
-router.patch("/tickets/:id", (req: Request, res: Response) => {
+router.patch("/tickets/:id", validate(providerUpdateSupportTicketSchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: updateProviderSupportTicket(req.params.id, req.body ?? {}),
   });
 });
 
-router.get("/summary", (_req: Request, res: Response) => {
+router.get("/summary", validate(providerStatsQuerySchema), (_req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: getProviderSupportSummary(),
   });
 });

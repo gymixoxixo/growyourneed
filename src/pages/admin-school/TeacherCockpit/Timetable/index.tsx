@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useCreateTimetableSlot,
   useDeleteTimetableSlot,
@@ -144,62 +145,52 @@ export default function Timetable() {
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      className="flex-1 flex flex-col min-h-0 p-6 gap-2 md:gap-3"
+      className="flex-1 flex flex-col min-h-0 gap-4 p-6"
     >
-      {/* Bento Stats Row */}
-      <div className="grid grid-cols-4 md:grid-cols-8 lg:grid-cols-12 gap-2 md:gap-3 shrink-0">
-        <div className="col-span-4 bg-white border border-gray-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-xl lg:rounded-2xl p-3 lg:p-4 relative overflow-hidden group">
-          <div className="absolute -top-6 -end-6 w-20 h-20 bg-indigo-50 rounded-full blur-3xl opacity-60" />
-          <div className="flex items-center justify-between relative">
-            <div>
-              <p className="text-[8px] lg:text-[9px] uppercase tracking-[0.15em] text-gray-400 font-medium">
-                Total Slots
-              </p>
-              <p className="text-xl lg:text-2xl font-light tracking-tighter text-gray-900 mt-0.5">
-                {ttStats.totalSlots}
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Clock className="w-5 h-5 text-indigo-600" />
-            </div>
-          </div>
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex items-center gap-3">
+          <h2 className="text-xl font-bold text-gray-900">Timetable Builder</h2>
+          <button
+            onClick={() => openCreate()}
+            className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Add Slot
+          </button>
         </div>
-        <div className="col-span-3 bg-white border border-gray-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-xl lg:rounded-2xl p-3 lg:p-4 relative overflow-hidden group">
-          <div className="absolute -top-6 -end-6 w-20 h-20 bg-emerald-50 rounded-full blur-3xl opacity-60" />
-          <div className="flex items-center justify-between relative">
-            <div>
-              <p className="text-[8px] lg:text-[9px] uppercase tracking-[0.15em] text-gray-400 font-medium">
-                Courses
-              </p>
-              <p className="text-xl lg:text-2xl font-light tracking-tighter text-gray-900 mt-0.5">
-                {ttStats.uniqueCourses}
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <Calendar className="w-5 h-5 text-emerald-600" />
-            </div>
-          </div>
-        </div>
-        <div className="col-span-5 bg-linear-to-br from-[#4F46E5] to-[#7C3AED] shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-xl lg:rounded-2xl p-3 lg:p-4 relative overflow-hidden">
-          <div className="absolute -top-6 -end-6 w-20 h-20 bg-white/10 rounded-full blur-3xl" />
-          <div className="relative">
-            <p className="text-[8px] lg:text-[9px] uppercase tracking-[0.15em] text-white/70 font-medium">
-              Days Active
-            </p>
-            <p className="text-lg lg:text-xl font-light tracking-tighter text-white">
-              {ttStats.daysUsed} / 5
-            </p>
-          </div>
-        </div>
-      </div>
-      <div className="flex items-center justify-between mb-6 shrink-0">
-        <h2 className="text-xl font-bold text-gray-900">Timetable Builder</h2>
-        <button
-          onClick={() => openCreate()}
-          className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-indigo-700 flex items-center gap-2 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" /> Add Slot
-        </button>
+        <SummaryChipStrip
+          items={[
+            {
+              key: "slots",
+              label: "Total Slots",
+              value: ttStats.totalSlots,
+              icon: Clock,
+              surfaceClassName: "border-indigo-100/80",
+              iconContainerClassName:
+                "from-indigo-100 via-white to-indigo-50 shadow-[0_10px_24px_-18px_rgba(79,70,229,0.55)]",
+              iconClassName: "text-indigo-600",
+            },
+            {
+              key: "courses",
+              label: "Courses",
+              value: ttStats.uniqueCourses,
+              icon: Calendar,
+              surfaceClassName: "border-emerald-100/80",
+              iconContainerClassName:
+                "from-emerald-100 via-white to-emerald-50 shadow-[0_10px_24px_-18px_rgba(16,185,129,0.55)]",
+              iconClassName: "text-emerald-600",
+            },
+            {
+              key: "days",
+              label: "Days Active",
+              value: `${ttStats.daysUsed} / 5`,
+              icon: Calendar,
+              surfaceClassName: "border-violet-100/80",
+              iconContainerClassName:
+                "from-violet-100 via-white to-violet-50 shadow-[0_10px_24px_-18px_rgba(124,58,237,0.45)]",
+              iconClassName: "text-violet-600",
+            },
+          ]}
+        />
       </div>
 
       {/* Timetable Grid */}

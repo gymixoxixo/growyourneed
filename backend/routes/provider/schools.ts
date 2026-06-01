@@ -4,6 +4,7 @@ import {
   restrictToProvider,
   type AuthRequest,
 } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import {
   changeProviderSchoolPlan,
   createProviderSchool,
@@ -14,17 +15,30 @@ import {
   listProviderSchools,
   recordProviderSchoolBillingEvent,
   setProviderSchoolLifecycle,
+  updateProviderSchoolTransportLocation,
   updateProviderSchool,
 } from "../../services/provider-console";
+import { catchAsync } from "../../utils/error-handler";
+import {
+  providerChangePlanSchema,
+  providerCreateSchoolSchema,
+  providerExtendTrialSchema,
+  providerLifecycleActionSchema,
+  providerListSchoolsQuerySchema,
+  providerRecordBillingEventSchema,
+  providerSchoolParamsSchema,
+  providerSchoolTransportLocationSchema,
+  providerUpdateSchoolSchema,
+} from "../../validations/provider";
 
 const router = Router();
 
 router.use(protect as never);
 router.use(restrictToProvider as never);
 
-router.get("/", (req: Request, res: Response) => {
+router.get("/", validate(providerListSchoolsQuerySchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: listProviderSchools({
       q: typeof req.query.q === "string" ? req.query.q : undefined,
       plan: typeof req.query.plan === "string" ? req.query.plan : undefined,
@@ -34,23 +48,39 @@ router.get("/", (req: Request, res: Response) => {
   });
 });
 
-router.get("/:id/usage", (req: Request, res: Response) => {
+router.get("/:id/usage", validate(providerSchoolParamsSchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: getProviderSchoolUsage(req.params.id),
   });
 });
 
-router.get("/:id/billing", (req: Request, res: Response) => {
+router.get("/:id/billing", validate(providerSchoolParamsSchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: getProviderSchoolBilling(req.params.id),
   });
 });
 
-router.post("/:id/activate", (req: AuthRequest, res: Response) => {
+router.put(
+  "/:id/transport/:routeId/location",
+  validate(providerSchoolTransportLocationSchema),
+  (req: AuthRequest, res: Response) => {
+    res.json({
+      status: "success",
+      data: updateProviderSchoolTransportLocation(
+        req.params.id,
+        req.params.routeId,
+        req.body ?? {},
+        req.user.id,
+      ),
+    });
+  },
+);
+
+router.post("/:id/activate", validate(providerLifecycleActionSchema), (req: AuthRequest, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: setProviderSchoolLifecycle(
       req.params.id,
       "active",
@@ -60,9 +90,9 @@ router.post("/:id/activate", (req: AuthRequest, res: Response) => {
   });
 });
 
-router.post("/:id/suspend", (req: AuthRequest, res: Response) => {
+router.post("/:id/suspend", validate(providerLifecycleActionSchema), (req: AuthRequest, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: setProviderSchoolLifecycle(
       req.params.id,
       "suspended",
@@ -72,9 +102,9 @@ router.post("/:id/suspend", (req: AuthRequest, res: Response) => {
   });
 });
 
-router.post("/:id/cancel", (req: AuthRequest, res: Response) => {
+router.post("/:id/cancel", validate(providerLifecycleActionSchema), (req: AuthRequest, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: setProviderSchoolLifecycle(
       req.params.id,
       "cancelled",
@@ -84,23 +114,23 @@ router.post("/:id/cancel", (req: AuthRequest, res: Response) => {
   });
 });
 
-router.post("/:id/plan", (req: AuthRequest, res: Response) => {
+router.post("/:id/plan", validate(providerChangePlanSchema), (req: AuthRequest, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: changeProviderSchoolPlan(req.params.id, req.body ?? {}, req.user.id),
   });
 });
 
-router.post("/:id/trial", (req: AuthRequest, res: Response) => {
+router.post("/:id/trial", validate(providerExtendTrialSchema), (req: AuthRequest, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: extendProviderSchoolTrial(req.params.id, req.body ?? {}, req.user.id),
   });
 });
 
-router.post("/:id/billing-events", (req: AuthRequest, res: Response) => {
+router.post("/:id/billing-events", validate(providerRecordBillingEventSchema), (req: AuthRequest, res: Response) => {
   res.status(201).json({
-    status: "ok",
+    status: "success",
     data: recordProviderSchoolBillingEvent(
       req.params.id,
       req.body ?? {},
@@ -109,28 +139,28 @@ router.post("/:id/billing-events", (req: AuthRequest, res: Response) => {
   });
 });
 
-router.get("/:id", (req: Request, res: Response) => {
+router.get("/:id", validate(providerSchoolParamsSchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: getProviderSchoolDetail(req.params.id),
   });
 });
 
-router.post("/", async (req: AuthRequest, res: Response) => {
+router.post("/", validate(providerCreateSchoolSchema), catchAsync<AuthRequest>(async (req, res) => {
   const school = await createProviderSchool(req.body ?? {}, req.user.id);
-  res.status(201).json({ status: "ok", data: school });
-});
+  res.status(201).json({ status: "success", data: school });
+}));
 
-router.patch("/:id", (req: Request, res: Response) => {
+router.patch("/:id", validate(providerUpdateSchoolSchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: updateProviderSchool(req.params.id, req.body ?? {}),
   });
 });
 
-router.delete("/:id", (req: AuthRequest, res: Response) => {
+router.delete("/:id", validate(providerSchoolParamsSchema), (req: AuthRequest, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: setProviderSchoolLifecycle(
       req.params.id,
       "cancelled",

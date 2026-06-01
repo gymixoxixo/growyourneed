@@ -1,26 +1,28 @@
 import {
   ChevronUp,
   Plus,
-  type LucideIcon,
+  X,
 } from "lucide-react";
-
-export interface ActionToolbarItem {
-  label: string;
-  icon: LucideIcon;
-  onClick?: () => void;
-  disabled?: boolean;
-}
+import type { FooterAppItem } from "./FooterAppWindows";
 
 export function ActionToolbar({
   expanded,
   onToggle,
   actions,
+  minimizedActions,
+  activeActionId,
+  onActionSelect,
+  onActionClose,
   primaryLabel,
   onPrimaryAction,
 }: {
   expanded: boolean;
   onToggle: () => void;
-  actions: ActionToolbarItem[];
+  actions: FooterAppItem[];
+  minimizedActions: FooterAppItem[];
+  activeActionId?: string | null;
+  onActionSelect: (id: string) => void;
+  onActionClose: (id: string) => void;
   primaryLabel: string;
   onPrimaryAction: () => void;
 }) {
@@ -33,7 +35,7 @@ export function ActionToolbar({
           color: "var(--app-footer-text, #6B7280)",
         }}
       >
-        <div className="no-scrollbar flex max-w-[60%] items-center gap-1.5 overflow-x-auto md:max-w-none md:gap-3 xl:gap-6">
+        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto md:gap-3 xl:gap-4">
           <button
             onClick={onToggle}
             aria-label={expanded ? "Hide quick actions" : "Show quick actions"}
@@ -56,16 +58,23 @@ export function ActionToolbar({
             <div className="flex min-w-max gap-1.5 px-0.5 md:gap-3 md:px-1 xl:gap-5">
               {actions.map((item) => (
                 <button
-                  key={item.label}
+                  key={item.id}
                   type="button"
-                  onClick={item.onClick}
+                  onClick={() => onActionSelect(item.id)}
                   disabled={item.disabled}
+                  aria-pressed={activeActionId === item.id}
                   className={`flex shrink-0 flex-col items-center gap-0.5 transition ${
                     item.disabled ? "opacity-40" : "opacity-90 hover:opacity-100"
                   }`}
                 >
-                  <div className="flex h-6 w-6 items-center justify-center rounded-full bg-white/60 text-slate-500 md:h-7 md:w-7 xl:h-8 xl:w-8">
-                    <item.icon className="h-3.5 w-3.5 xl:h-4 xl:w-4" />
+                  <div
+                    className={`flex h-8 w-8 items-center justify-center rounded-2xl md:h-9 md:w-9 xl:h-10 xl:w-10 ${
+                      activeActionId === item.id
+                        ? "bg-linear-to-b from-slate-100 to-white shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_8px_18px_rgba(15,23,42,0.12)] ring-2 ring-slate-300/70"
+                        : "bg-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] ring-1 ring-slate-200/70"
+                    }`}
+                  >
+                    <item.icon className="h-6 w-6 md:h-7 md:w-7 xl:h-8 xl:w-8" />
                   </div>
                   <span className="text-[9px] font-medium text-slate-500 md:text-[10px] xl:text-[11px]">
                     {item.label}
@@ -74,6 +83,42 @@ export function ActionToolbar({
               ))}
             </div>
           </div>
+
+          {minimizedActions.length > 0 ? (
+            <div className="flex min-w-max items-center gap-2 px-0.5 md:px-1">
+              {minimizedActions.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-footer-app-id={item.id}
+                  onClick={() => onActionSelect(item.id)}
+                  className="group flex shrink-0 items-center gap-2 rounded-full border border-slate-200/80 bg-white/85 px-3 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm transition hover:border-slate-300 hover:bg-white hover:text-slate-900"
+                >
+                  <item.icon className="h-5 w-5 transition" />
+                  <span className="max-w-24 truncate">{item.label}</span>
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Close ${item.label}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onActionClose(item.id);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        onActionClose(item.id);
+                      }
+                    }}
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                  >
+                    <X className="h-3 w-3" />
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
 
         <button

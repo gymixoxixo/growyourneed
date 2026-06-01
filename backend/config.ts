@@ -2,6 +2,83 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const isProduction = process.env.NODE_ENV === "production";
+const parseCorsOriginList = (value?: string | null) =>
+  value
+    ? [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))]
+    : [];
+const parseBooleanEnv = (value?: string | null) =>
+  value?.trim().toLowerCase() === "true";
+const parsePositiveInt = (value: string | undefined, fallback: number) => {
+  const parsed = Number.parseInt(value ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+};
+const readFirstEnv = (...keys: string[]) =>
+  keys.find((key) => {
+    const value = process.env[key];
+    return typeof value === "string" && value.trim().length > 0;
+  });
+const readEnvValue = (...keys: string[]) => {
+  const matchedKey = readFirstEnv(...keys);
+  return matchedKey ? process.env[matchedKey] ?? "" : "";
+};
+const parseBooleanEnvWithAliases = (...keys: string[]) => {
+  const matchedKey = readFirstEnv(...keys);
+  return parseBooleanEnv(matchedKey ? process.env[matchedKey] : undefined);
+};
+const parsePositiveIntWithAliases = (
+  keys: string[],
+  fallback: number,
+) => {
+  const matchedKey = readFirstEnv(...keys);
+  return parsePositiveInt(
+    matchedKey ? process.env[matchedKey] : undefined,
+    fallback,
+  );
+};
+const buildFooterProviderConfig = (
+  sharedPrefix: string,
+  legacyPrefix?: string,
+) => ({
+  enabled: parseBooleanEnvWithAliases(
+    `${sharedPrefix}_ENABLED`,
+    ...(legacyPrefix ? [`${legacyPrefix}_ENABLED`] : []),
+  ),
+  url: readEnvValue(
+    `${sharedPrefix}_PROVIDER_URL`,
+    ...(legacyPrefix ? [`${legacyPrefix}_PROVIDER_URL`] : []),
+  ),
+  token: readEnvValue(
+    `${sharedPrefix}_PROVIDER_TOKEN`,
+    ...(legacyPrefix ? [`${legacyPrefix}_PROVIDER_TOKEN`] : []),
+  ),
+  timeoutMs: parsePositiveIntWithAliases(
+    [
+      `${sharedPrefix}_PROVIDER_TIMEOUT_MS`,
+      ...(legacyPrefix ? [`${legacyPrefix}_PROVIDER_TIMEOUT_MS`] : []),
+    ],
+    8000,
+  ),
+});
+const defaultSessionSecret = "session-secret-change-in-production";
+const defaultRedisUrl = "redis://localhost:6379";
+const sessionSecret = process.env.SESSION_SECRET || defaultSessionSecret;
+const redisUrl = process.env.REDIS_URL || defaultRedisUrl;
+const storageDriver = process.env.STORAGE_DRIVER || "local";
+const sentryDsn = process.env.SENTRY_DSN || "";
+const livekitUrl = process.env.LIVEKIT_URL || "";
+const livekitApiKey = process.env.LIVEKIT_API_KEY || "";
+const livekitApiSecret = process.env.LIVEKIT_API_SECRET || "";
+const corsOrigins = parseCorsOriginList(process.env.CORS_ORIGIN);
+const footerAppProviders = {
+  media: buildFooterProviderConfig("FOOTER_MEDIA", "INDIVIDUAL_MEDIA"),
+  studio: buildFooterProviderConfig("FOOTER_STUDIO", "INDIVIDUAL_STUDIO"),
+  market: buildFooterProviderConfig("FOOTER_MARKET", "INDIVIDUAL_MARKET"),
+  food: buildFooterProviderConfig("FOOTER_FOOD", "INDIVIDUAL_FOOD"),
+  booking: buildFooterProviderConfig("FOOTER_BOOKING", "INDIVIDUAL_BOOKING"),
+  wallet: buildFooterProviderConfig("FOOTER_WALLET", "INDIVIDUAL_WALLET"),
+  religion: buildFooterProviderConfig("FOOTER_RELIGION", "INDIVIDUAL_RELIGION"),
+  sport: buildFooterProviderConfig("FOOTER_SPORT", "INDIVIDUAL_SPORT"),
+};
 
 // Fail fast in production if critical secrets are missing or default
 const jwtSecret = process.env.JWT_SECRET || "super-secret-key-unsafe";
@@ -18,6 +95,83 @@ if (jwtSecret === "super-secret-key-unsafe") {
   }
 }
 
+if (isProduction) {
+  const productionErrors: string[] = [];
+
+  if ((process.env.DB_CLIENT || "sqlite3") !== "pg") {
+    productionErrors.push("DB_CLIENT must be set to 'pg' in production.");
+  }
+
+  if (!process.env.PG_CONNECTION_STRING) {
+    productionErrors.push("PG_CONNECTION_STRING must be set in production.");
+  }
+
+  if (!process.env.REDIS_URL || redisUrl === defaultRedisUrl) {
+    productionErrors.push("REDIS_URL must point to the production Redis cluster.");
+  }
+
+  if (sessionSecret === defaultSessionSecret) {
+    productionErrors.push(
+      "SESSION_SECRET must be set to a secure non-default value in production.",
+    );
+  }
+
+  if (storageDriver !== "s3") {
+    productionErrors.push(
+      "STORAGE_DRIVER must be 's3' in production to avoid local-disk uploads.",
+    );
+  }
+
+  if (
+    storageDriver === "s3" &&
+    (!process.env.AWS_S3_BUCKET ||
+      !process.env.AWS_ACCESS_KEY_ID ||
+      !process.env.AWS_SECRET_ACCESS_KEY)
+  ) {
+    productionErrors.push(
+      "AWS_S3_BUCKET, AWS_ACCESS_KEY_ID, and AWS_SECRET_ACCESS_KEY are required for production object storage.",
+    );
+  }
+
+  if (!process.env.SMTP_HOST) {
+    productionErrors.push("SMTP_HOST must be configured in production.");
+  }
+
+  if (
+    !process.env.STRIPE_SECRET_KEY ||
+    !process.env.STRIPE_PUBLISHABLE_KEY ||
+    !process.env.STRIPE_WEBHOOK_SECRET
+  ) {
+    productionErrors.push(
+      "Stripe secret, publishable, and webhook keys are all required in production.",
+    );
+  }
+
+  if (!sentryDsn) {
+    productionErrors.push("SENTRY_DSN must be configured in production.");
+  }
+
+  if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
+    productionErrors.push(
+      "LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET are required in production.",
+    );
+  }
+
+  for (const [appId, providerConfig] of Object.entries(footerAppProviders)) {
+    if (providerConfig.enabled && !providerConfig.url) {
+      productionErrors.push(
+        `FOOTER_${appId.toUpperCase()}_PROVIDER_URL must be set when FOOTER_${appId.toUpperCase()}_ENABLED=true.`,
+      );
+    }
+  }
+
+  if (productionErrors.length > 0) {
+    throw new Error(
+      `FATAL production configuration error(s): ${productionErrors.join(" ")}`,
+    );
+  }
+}
+
 const config = {
   env: process.env.NODE_ENV || "development",
   isProduction,
@@ -27,12 +181,8 @@ const config = {
   jwtSecret,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || "7d",
 
-  // CORS — must be explicitly set in production; '*' is never used in production
-  corsOrigin: process.env.CORS_ORIGIN
-    ? process.env.CORS_ORIGIN
-    : isProduction
-      ? false // reject all cross-origin if not configured — fail safe
-      : true, // allow all in dev
+  // CORS — production stays explicit; development gets a localhost/127.0.0.1 fallback in the matcher
+  corsOrigins,
 
   // Seeding — only seed demo accounts when explicitly enabled or in non-production
   seedDemoAccounts: process.env.SEED_DEMO_ACCOUNTS === "true" || !isProduction,
@@ -51,6 +201,7 @@ const config = {
   // Rate limits
   apiRateLimit: parseInt(process.env.API_RATE_LIMIT || "1500", 10),
   authRateLimit: parseInt(process.env.AUTH_RATE_LIMIT || "20", 10),
+  disableRateLimits: process.env.DISABLE_RATE_LIMITS === "true",
 
   // File uploads
   maxUploadSize: parseInt(
@@ -64,10 +215,8 @@ const config = {
   smtpUser: process.env.SMTP_USER || "",
   smtpPass: process.env.SMTP_PASS || "",
   fromEmail: process.env.FROM_EMAIL || "noreply@school.edu",
-  frontendUrl: process.env.FRONTEND_URL || "http://localhost:3000",
-
-  // Socket.io
-  socketCorsOrigin: process.env.CORS_ORIGIN || (isProduction ? "" : "*"),
+  // Local development uses the backend-served app on :5000.
+  frontendUrl: process.env.FRONTEND_URL || "http://localhost:5000",
 
   // OAuth2 / SSO
   googleClientId: process.env.GOOGLE_CLIENT_ID || "",
@@ -75,8 +224,7 @@ const config = {
   microsoftClientId: process.env.MICROSOFT_CLIENT_ID || "",
   microsoftClientSecret: process.env.MICROSOFT_CLIENT_SECRET || "",
   oauthRedirectBase: process.env.OAUTH_REDIRECT_BASE || "http://localhost:5000",
-  sessionSecret:
-    process.env.SESSION_SECRET || "session-secret-change-in-production",
+  sessionSecret,
 
   // Stripe billing
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || "",
@@ -91,7 +239,21 @@ const config = {
   twilioFromNumber: process.env.TWILIO_FROM_NUMBER || "",
 
   // Redis
-  redisUrl: process.env.REDIS_URL || "redis://localhost:6379",
+  redisUrl,
+
+  // Observability / storage
+  storageDriver,
+  sentryDsn,
+
+  // Realtime calling / first-party analytics
+  livekitUrl,
+  livekitApiKey,
+  livekitApiSecret,
+  footerAppProviders,
+  analyticsRetentionDays: parseInt(
+    process.env.ANALYTICS_RETENTION_DAYS || "365",
+    10,
+  ),
 };
 
 export default config;

@@ -50,3 +50,9 @@ dist
 error.log
 node_modules
 
+# Agent runtime logs
+.agent-logs/
+
+# Claude Code local secrets
+.claude/settings.local.json
+.claude/setting.json

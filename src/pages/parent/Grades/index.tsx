@@ -1,20 +1,20 @@
 import {
   BarChart2,
   BookOpen,
-  Download,
+  Printer,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { ComponentType, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useParentGrades } from "../../../hooks/parent/useParentGrades";
-
-// ── helpers ───────────────────────────────────────────────────────────────────
+import ParentDataErrorState from "../components/ParentDataErrorState";
 
 function letterFromScore(score: number | null, grade: string): string {
   if (grade && /^[A-F]/.test(grade)) return grade.charAt(0);
-  if (score == null) return "—";
+  if (score == null) return "-";
   if (score >= 90) return "A";
   if (score >= 80) return "B";
   if (score >= 70) return "C";
@@ -47,10 +47,15 @@ function gradeColor(letter: string): {
   );
 }
 
-// ── AllGrades ─────────────────────────────────────────────────────────────────
-
 function AllGrades() {
-  const { data: grades = [], isLoading } = useParentGrades();
+  const { t } = useTranslation();
+  const {
+    data: grades = [],
+    isError,
+    isFetching,
+    isLoading,
+    refetch,
+  } = useParentGrades();
 
   const avgOverall = useMemo(() => {
     const scored = grades.filter((g) => g.score != null);
@@ -101,6 +106,22 @@ function AllGrades() {
     );
   }
 
+  if (isError) {
+    return (
+      <ParentDataErrorState
+        title={t("parent.grades.errorTitle", "Grades unavailable")}
+        description={t(
+          "parent.grades.errorDescription",
+          "Your children's academic records could not be loaded right now.",
+        )}
+        retryLabel={t("common.retry", "Retry")}
+        isFetching={isFetching}
+        onRetry={() => void refetch()}
+        tone="indigo"
+      />
+    );
+  }
+
   return (
     <div className="p-3 md:p-5 xl:p-6 overflow-y-auto h-full">
       <div className="max-w-5xl mx-auto space-y-5">
@@ -126,7 +147,7 @@ function AllGrades() {
           {[
             {
               label: "Overall Average",
-              value: avgOverall ? `${avgOverall}%` : "—",
+              value: avgOverall ? `${avgOverall}%` : "-",
               icon: <BarChart2 className="w-5 h-5" />,
               bg: "bg-linear-to-br from-indigo-50 to-white",
               iconBg: "bg-indigo-500",
@@ -136,7 +157,7 @@ function AllGrades() {
               label: "Best Subject",
               value:
                 highestGrade?.course_name?.split(" ").slice(0, 2).join(" ") ??
-                "—",
+                "-",
               sub:
                 highestGrade?.score != null
                   ? `${highestGrade.score}%`
@@ -150,7 +171,7 @@ function AllGrades() {
               label: "Needs Attention",
               value:
                 lowestGrade?.course_name?.split(" ").slice(0, 2).join(" ") ??
-                "—",
+                "-",
               sub:
                 lowestGrade?.score != null
                   ? `${lowestGrade.score}%`
@@ -242,10 +263,10 @@ function AllGrades() {
                         <p
                           className={`text-sm font-bold ${col.text} pr-12 leading-snug`}
                         >
-                          {g.course_name ?? "Unknown"}
+                          {g.course_name ?? "Unknown course"}
                         </p>
                         <p className="text-xs text-gray-400 mt-0.5">
-                          {g.semester ?? "—"}
+                          {g.semester ?? "-"}
                         </p>
 
                         {/* Score bar */}
@@ -253,7 +274,7 @@ function AllGrades() {
                           <div className="flex justify-between text-xs mb-1">
                             <span className="text-gray-400">Score</span>
                             <span className={`font-bold ${col.text}`}>
-                              {g.score != null ? `${g.score}%` : "—"}
+                              {g.score != null ? `${g.score}%` : "-"}
                             </span>
                           </div>
                           <div className="h-1.5 bg-white/60 rounded-full overflow-hidden">
@@ -282,10 +303,15 @@ function AllGrades() {
   );
 }
 
-// ── ReportCard ────────────────────────────────────────────────────────────────
-
 function ReportCard() {
-  const { data: grades = [], isLoading } = useParentGrades();
+  const { t } = useTranslation();
+  const {
+    data: grades = [],
+    isError,
+    isFetching,
+    isLoading,
+    refetch,
+  } = useParentGrades();
 
   const grouped = useMemo(() => {
     const m = new Map<string, typeof grades>();
@@ -307,6 +333,22 @@ function ReportCard() {
     );
   }
 
+  if (isError) {
+    return (
+      <ParentDataErrorState
+        title={t("parent.grades.errorTitle", "Grades unavailable")}
+        description={t(
+          "parent.grades.errorDescription",
+          "Your children's academic records could not be loaded right now.",
+        )}
+        retryLabel={t("common.retry", "Retry")}
+        isFetching={isFetching}
+        onRetry={() => void refetch()}
+        tone="indigo"
+      />
+    );
+  }
+
   return (
     <div className="p-3 md:p-5 xl:p-6 overflow-y-auto h-full">
       <div className="max-w-4xl mx-auto space-y-6">
@@ -324,7 +366,7 @@ function ReportCard() {
             onClick={() => window.print()}
             className="flex items-center gap-2 bg-indigo-600 text-white text-sm font-semibold px-4 py-2 rounded-xl hover:bg-indigo-700 transition print:hidden"
           >
-            <Download className="w-4 h-4" /> Download PDF
+            <Printer className="w-4 h-4" /> Print report
           </button>
         </div>
         {grades.length === 0 ? (
@@ -411,10 +453,10 @@ function ReportCard() {
                           return (
                             <tr key={g.id} className="hover:bg-gray-50/50">
                               <td className="px-5 py-3 font-medium text-gray-900">
-                                {g.course_name ?? "—"}
+                                {g.course_name ?? "-"}
                               </td>
                               <td className="px-3 py-3 text-center text-gray-500">
-                                {g.score != null ? `${g.score}%` : "—"}
+                                {g.score != null ? `${g.score}%` : "-"}
                               </td>
                               <td className="px-3 py-3 text-center">
                                 <span
@@ -427,7 +469,7 @@ function ReportCard() {
                                 {g.comments ? (
                                   <span className="italic">{g.comments}</span>
                                 ) : (
-                                  <span className="text-gray-200">—</span>
+                                  <span className="text-gray-200">-</span>
                                 )}
                               </td>
                             </tr>
@@ -445,8 +487,6 @@ function ReportCard() {
     </div>
   );
 }
-
-// ── router ────────────────────────────────────────────────────────────────────
 
 const componentMap: Record<string, ComponentType> = {
   "all-grades": AllGrades,

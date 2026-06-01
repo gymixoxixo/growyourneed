@@ -1,15 +1,34 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '../../lib/api-client';
-import type { Transportation, CreateTransportationPayload, UpdateTransportationPayload, InventoryItem, CreateInventoryPayload, UpdateInventoryPayload, Building, CreateBuildingPayload, UpdateBuildingPayload, Facility, CreateFacilityPayload, UpdateFacilityPayload, Announcement, CreateAnnouncementPayload, UpdateAnnouncementPayload } from '../../types';
+import type { Transportation, CreateTransportationPayload, UpdateTransportationPayload, UpdateTransportationLocationPayload, TransportationAssignment, CreateTransportationAssignmentPayload, UpdateTransportationAssignmentPayload, InventoryItem, CreateInventoryPayload, UpdateInventoryPayload, Building, CreateBuildingPayload, UpdateBuildingPayload, Facility, CreateFacilityPayload, UpdateFacilityPayload, Announcement, CreateAnnouncementPayload, UpdateAnnouncementPayload } from '../../types';
+import {
+  TRANSPORT_LIVE_REFETCH_INTERVAL_MS,
+  useTransportLiveUpdates,
+} from '../transport-live';
+import {
+  SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+  useSchoolLiveUpdates,
+} from '../school-live';
 
 // Transportation
+const TRANSPORTATION_QUERY_KEY = ['transportation'] as const;
+const TRANSPORTATION_ASSIGNMENTS_QUERY_KEY = ['transportation-assignments'] as const;
+const ADMIN_TRANSPORT_LIVE_QUERY_KEYS = [
+  TRANSPORTATION_QUERY_KEY,
+  TRANSPORTATION_ASSIGNMENTS_QUERY_KEY,
+] as const;
+
 export function useTransportation() {
+  useTransportLiveUpdates(ADMIN_TRANSPORT_LIVE_QUERY_KEYS);
+
   return useQuery<Transportation[]>({
-    queryKey: ['transportation'],
+    queryKey: TRANSPORTATION_QUERY_KEY,
     queryFn: async () => {
       const { data } = await apiClient.get('/transportation');
       return data.data;
     },
+    refetchInterval: TRANSPORT_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -20,7 +39,7 @@ export function useCreateTransportation() {
       const { data } = await apiClient.post('/transportation', item);
       return data.data as Transportation;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['transportation'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRANSPORTATION_QUERY_KEY }),
   });
 }
 
@@ -31,7 +50,10 @@ export function useUpdateTransportation() {
       const { data } = await apiClient.put(`/transportation/${id}`, item);
       return data.data as Transportation;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['transportation'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_ASSIGNMENTS_QUERY_KEY });
+    },
   });
 }
 
@@ -41,7 +63,94 @@ export function useDeleteTransportation() {
     mutationFn: async (id: string) => {
       await apiClient.delete(`/transportation/${id}`);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['transportation'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_ASSIGNMENTS_QUERY_KEY });
+    },
+  });
+}
+
+export function useUpdateTransportationLocation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...payload }: UpdateTransportationLocationPayload) => {
+      const { data } = await apiClient.put(`/transportation/${id}/location`, payload);
+      return data.data as Transportation;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_ASSIGNMENTS_QUERY_KEY });
+    },
+  });
+}
+
+export function useTransportationAssignments(filters?: {
+  student_id?: string;
+  transport_id?: string;
+}) {
+  useTransportLiveUpdates(ADMIN_TRANSPORT_LIVE_QUERY_KEYS);
+
+  return useQuery<TransportationAssignment[]>({
+    queryKey: [...TRANSPORTATION_ASSIGNMENTS_QUERY_KEY, filters],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (filters?.student_id) params.set('student_id', filters.student_id);
+      if (filters?.transport_id) params.set('transport_id', filters.transport_id);
+      const query = params.toString();
+      const { data } = await apiClient.get(
+        `/transportation/assignments${query ? `?${query}` : ''}`,
+      );
+      return data.data as TransportationAssignment[];
+    },
+    refetchInterval: TRANSPORT_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function useCreateTransportationAssignment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: CreateTransportationAssignmentPayload) => {
+      const { data } = await apiClient.post('/transportation/assignments', payload);
+      return data.data as TransportationAssignment;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_ASSIGNMENTS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_QUERY_KEY });
+    },
+  });
+}
+
+export function useUpdateTransportationAssignment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      assignment_id,
+      ...payload
+    }: UpdateTransportationAssignmentPayload) => {
+      const { data } = await apiClient.put(
+        `/transportation/assignments/${assignment_id}`,
+        payload,
+      );
+      return data.data as TransportationAssignment;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_ASSIGNMENTS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_QUERY_KEY });
+    },
+  });
+}
+
+export function useDeleteTransportationAssignment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (assignmentId: string) => {
+      await apiClient.delete(`/transportation/assignments/${assignmentId}`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_ASSIGNMENTS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: TRANSPORTATION_QUERY_KEY });
+    },
   });
 }
 
@@ -178,13 +287,24 @@ export function useDeleteFacility() {
 }
 
 // Announcements
+const ANNOUNCEMENTS_QUERY_KEY = ['announcements'] as const;
+const ANNOUNCEMENT_LIVE_EVENTS = ['announcement.updated'] as const;
+const ADMIN_ANNOUNCEMENT_LIVE_QUERY_KEYS = [ANNOUNCEMENTS_QUERY_KEY] as const;
+
 export function useAnnouncements() {
+  useSchoolLiveUpdates(
+    ANNOUNCEMENT_LIVE_EVENTS,
+    ADMIN_ANNOUNCEMENT_LIVE_QUERY_KEYS,
+  );
+
   return useQuery<Announcement[]>({
-    queryKey: ['announcements'],
+    queryKey: ANNOUNCEMENTS_QUERY_KEY,
     queryFn: async () => {
       const { data } = await apiClient.get('/announcements');
       return data.data;
     },
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -195,7 +315,7 @@ export function useCreateAnnouncement() {
       const { data } = await apiClient.post('/announcements', item);
       return data.data as Announcement;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['announcements'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ANNOUNCEMENTS_QUERY_KEY }),
   });
 }
 
@@ -206,7 +326,7 @@ export function useUpdateAnnouncement() {
       const { data } = await apiClient.put(`/announcements/${id}`, item);
       return data.data as Announcement;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['announcements'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ANNOUNCEMENTS_QUERY_KEY }),
   });
 }
 
@@ -216,6 +336,6 @@ export function useDeleteAnnouncement() {
     mutationFn: async (id: string) => {
       await apiClient.delete(`/announcements/${id}`);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['announcements'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ANNOUNCEMENTS_QUERY_KEY }),
   });
 }

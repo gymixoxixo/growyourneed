@@ -1,5 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
+import {
+  SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+  useSchoolLiveUpdates,
+} from "../school-live";
 
 export interface ConferenceSlot {
   id: string;
@@ -38,9 +42,19 @@ interface BookConferencePayload {
   notes?: string;
 }
 
+const CONFERENCE_SLOTS_QUERY_KEY = ["conference-slots"] as const;
+const CONFERENCE_BOOKINGS_QUERY_KEY = ["conference-bookings"] as const;
+const CONFERENCE_LIVE_EVENTS = ["conference-booking:updated"] as const;
+const CONFERENCE_LIVE_QUERY_KEYS = [
+  CONFERENCE_SLOTS_QUERY_KEY,
+  CONFERENCE_BOOKINGS_QUERY_KEY,
+] as const;
+
 export function useConferenceSlots() {
+  useSchoolLiveUpdates(CONFERENCE_LIVE_EVENTS, CONFERENCE_LIVE_QUERY_KEYS);
+
   return useQuery({
-    queryKey: ["conference-slots"],
+    queryKey: CONFERENCE_SLOTS_QUERY_KEY,
     queryFn: async () => {
       const { data } = await apiClient.get<{
         status: string;
@@ -48,12 +62,16 @@ export function useConferenceSlots() {
       }>("/parent/conferences/slots");
       return data.data ?? [];
     },
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
 export function useMyConferenceBookings() {
+  useSchoolLiveUpdates(CONFERENCE_LIVE_EVENTS, CONFERENCE_LIVE_QUERY_KEYS);
+
   return useQuery({
-    queryKey: ["conference-bookings"],
+    queryKey: CONFERENCE_BOOKINGS_QUERY_KEY,
     queryFn: async () => {
       const { data } = await apiClient.get<{
         status: string;
@@ -61,6 +79,8 @@ export function useMyConferenceBookings() {
       }>("/parent/conferences/bookings");
       return data.data ?? [];
     },
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -75,8 +95,8 @@ export function useBookConference() {
       return data.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["conference-slots"] });
-      queryClient.invalidateQueries({ queryKey: ["conference-bookings"] });
+      queryClient.invalidateQueries({ queryKey: CONFERENCE_SLOTS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: CONFERENCE_BOOKINGS_QUERY_KEY });
     },
   });
 }
@@ -88,8 +108,8 @@ export function useCancelConference() {
       await apiClient.delete(`/parent/conferences/bookings/${id}`);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["conference-slots"] });
-      queryClient.invalidateQueries({ queryKey: ["conference-bookings"] });
+      queryClient.invalidateQueries({ queryKey: CONFERENCE_SLOTS_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: CONFERENCE_BOOKINGS_QUERY_KEY });
     },
   });
 }

@@ -16,6 +16,7 @@ import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import { useAssignments } from "../../../../hooks/admin-school/useAssignments";
 import { useCourses } from "../../../../hooks/admin-school/useCourses";
 import { useDocuments } from "../../../../hooks/admin-school/useDocuments";
@@ -47,6 +48,44 @@ export default function Courses() {
         : "N/A";
     return { totalCourses, totalMaterials, totalAssignments, avgGrade };
   }, [courses, documents, assignments, grades]);
+  const summaryItems = [
+    {
+      key: "courses",
+      label: "Courses",
+      value: stats.totalCourses,
+      icon: Book,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "materials",
+      label: "Materials",
+      value: stats.totalMaterials,
+      icon: FileText,
+      iconClassName: "text-violet-600",
+      iconContainerClassName: "bg-violet-50",
+      surfaceClassName: "ring-violet-100",
+    },
+    {
+      key: "assignments",
+      label: "Assignments",
+      value: stats.totalAssignments,
+      icon: Clock,
+      iconClassName: "text-amber-600",
+      iconContainerClassName: "bg-amber-50",
+      surfaceClassName: "ring-amber-100",
+    },
+    {
+      key: "grade",
+      label: "Avg Grade",
+      value: stats.avgGrade,
+      icon: Award,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+  ] as const;
 
   const renderContent = () => {
     switch (activeTab) {
@@ -264,43 +303,7 @@ export default function Courses() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 md:gap-4 shrink-0">
-        <div className="bg-linear-to-br from-indigo-500 to-indigo-700 rounded-2xl p-5 text-white shadow-lg shadow-indigo-500/20 relative overflow-hidden">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs font-medium text-white/70 mb-1">Courses</p>
-            <p className="text-2xl font-bold">{stats.totalCourses}</p>
-          </div>
-          <Book className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-        </div>
-        <div className="bg-linear-to-br from-purple-500 to-purple-700 rounded-2xl p-5 text-white shadow-lg shadow-purple-500/20 relative overflow-hidden">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs font-medium text-white/70 mb-1">Materials</p>
-            <p className="text-2xl font-bold">{stats.totalMaterials}</p>
-          </div>
-          <FileText className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-        </div>
-        <div className="bg-linear-to-br from-amber-500 to-amber-700 rounded-2xl p-5 text-white shadow-lg shadow-amber-500/20 relative overflow-hidden">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs font-medium text-white/70 mb-1">
-              Assignments
-            </p>
-            <p className="text-2xl font-bold">{stats.totalAssignments}</p>
-          </div>
-          <Clock className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-        </div>
-        <div className="bg-linear-to-br from-emerald-500 to-emerald-700 rounded-2xl p-5 text-white shadow-lg shadow-emerald-500/20 relative overflow-hidden">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative">
-            <p className="text-xs font-medium text-white/70 mb-1">Avg Grade</p>
-            <p className="text-2xl font-bold">{stats.avgGrade}</p>
-          </div>
-          <Award className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-        </div>
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Inline Pill Tabs */}
       <div className="flex flex-wrap items-center gap-2 shrink-0">

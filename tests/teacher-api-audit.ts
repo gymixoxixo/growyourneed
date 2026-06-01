@@ -3,8 +3,10 @@
  * Tests all 26 teacher backend route groups with teacher auth
  */
 import axios from "axios";
+import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture";
 
-const BASE = "http://localhost:5000";
+const BASE = process.env.AUDIT_BASE_URL || "http://localhost:5000";
+const TEACHER_DEMO = getDemoAuthFixture("teacher");
 
 interface TestResult {
   endpoint: string;
@@ -21,15 +23,15 @@ async function main() {
   // Login as teacher
   let token: string;
   try {
-    const loginRes = await axios.post(`${BASE}/api/auth/login`, {
-      email: "teacher@school.edu",
-      password: "teacher123",
-    });
+    const loginRes = await axios.post(
+      `${BASE}/api/auth/login`,
+      getDemoLoginCredentials("teacher"),
+    );
     token = loginRes.data.token;
     console.log(
       `✅ Logged in as: ${loginRes.data.user.name} (role: ${loginRes.data.user.role})\n`,
     );
-    if (loginRes.data.user.role !== "teacher") {
+    if (loginRes.data.user.role !== TEACHER_DEMO.role) {
       console.error(
         "❌ CRITICAL: Login returned wrong role:",
         loginRes.data.user.role,

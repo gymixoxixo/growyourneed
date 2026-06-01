@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { badgeSchema } from "../validations";
 
@@ -47,6 +48,12 @@ interface BadgeAwardRow {
   created_at: string;
   badge_name: string;
   student_name: string;
+}
+
+interface BadgeAwardIdentityRow {
+  id: string;
+  badge_id: string;
+  student_id: string;
 }
 
 // GET /api/badges/leaderboard — students ranked by badge count (MUST be before /:id)
@@ -99,6 +106,10 @@ router.post(
     const badge = db
       .prepare(`SELECT ${COLS} FROM badges WHERE id = ? AND school_id = ?`)
       .get(id, req.user.school_id);
+    emitToSchool(req.user.school_id, "badge:created", {
+      id,
+      action: "created",
+    });
     res.status(201).json({ status: "success", data: badge });
   }),
 );
@@ -126,6 +137,10 @@ router.put(
     const data = db
       .prepare(`SELECT ${COLS} FROM badges WHERE id = ? AND school_id = ?`)
       .get(req.params.id, req.user.school_id);
+    emitToSchool(req.user.school_id, "badge:updated", {
+      id: req.params.id,
+      action: "updated",
+    });
     res.json({ status: "success", data });
   }),
 );
@@ -142,6 +157,10 @@ router.delete(
       req.params.id,
       req.user.school_id,
     );
+    emitToSchool(req.user.school_id, "badge:deleted", {
+      id: req.params.id,
+      action: "deleted",
+    });
     res.json({ status: "success", message: "Badge deleted" });
   }),
 );
@@ -199,6 +218,12 @@ router.post(
       note || null,
       req.user.school_id,
     );
+    emitToSchool(req.user.school_id, "badge-award:created", {
+      id,
+      badge_id: req.params.id,
+      student_id,
+      action: "created",
+    });
 
     res.status(201).json({ status: "success", data: { id } });
   }),
@@ -210,13 +235,21 @@ router.delete(
   restrictTo("admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const existing = db
-      .prepare("SELECT id FROM badge_awards WHERE id = ? AND school_id = ?")
-      .get(req.params.awardId, req.user.school_id);
+      .prepare("SELECT id, badge_id, student_id FROM badge_awards WHERE id = ? AND school_id = ?")
+      .get(req.params.awardId, req.user.school_id) as
+      | BadgeAwardIdentityRow
+      | undefined;
     if (!existing) return next(new AppError("Award not found", 404));
     db.prepare("DELETE FROM badge_awards WHERE id = ? AND school_id = ?").run(
       req.params.awardId,
       req.user.school_id,
     );
+    emitToSchool(req.user.school_id, "badge-award:deleted", {
+      id: existing.id,
+      badge_id: existing.badge_id,
+      student_id: existing.student_id,
+      action: "deleted",
+    });
     res.json({ status: "success", message: "Award revoked" });
   }),
 );

@@ -13,6 +13,11 @@ import {
   Request as PlaywrightRequest,
   Response as PlaywrightResponse,
 } from "playwright";
+import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture";
+
+const AUDIT_BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
+const PLAYWRIGHT_HEADLESS = process.env.PLAYWRIGHT_HEADLESS !== "0";
+const TEACHER_DEMO = getDemoAuthFixture("teacher");
 
 interface RouteResult {
   route: string;
@@ -27,6 +32,19 @@ interface RouteResult {
 interface SectionConfig {
   sidebarPath: string;
   headerButtons: { key: string; path: string }[];
+}
+
+interface TeacherAuditUser {
+  id?: string;
+  email?: string;
+  name?: string;
+  role?: string;
+}
+
+interface TeacherAuditSession {
+  token: string;
+  refreshToken: string | null;
+  user: TeacherAuditUser | null;
 }
 
 // Full mapping of teacher sections and their header buttons
@@ -238,10 +256,11 @@ class TeacherAudit {
   private page: Page | null = null;
   private results: RouteResult[] = [];
   private authToken: string = "";
-  private baseUrl = "http://localhost:5000";
+  private authSession: TeacherAuditSession | null = null;
+  private baseUrl = AUDIT_BASE_URL;
 
   async init(): Promise<void> {
-    this.browser = await chromium.launch({ headless: false });
+    this.browser = await chromium.launch({ headless: PLAYWRIGHT_HEADLESS });
     this.context = await this.browser.newContext({
       viewport: { width: 1920, height: 1080 },
     });
@@ -257,10 +276,7 @@ class TeacherAudit {
     const response = await this.page.request.post(
       `${this.baseUrl}/api/auth/login`,
       {
-        data: {
-          email: "teacher@school.edu",
-          password: "teacher123",
-        },
+        data: getDemoLoginCredentials("teacher"),
       },
     );
 
@@ -277,11 +293,36 @@ class TeacherAudit {
       return false;
     }
 
-    // Navigate to app and set token in localStorage
+    this.authSession = {
+      token: this.authToken,
+      refreshToken: data.refreshToken ?? null,
+      user: data.user ?? null,
+    };
+
+    await this.context?.addInitScript((session: TeacherAuditSession) => {
+      localStorage.setItem("auth_token", session.token);
+      if (session.refreshToken) {
+        localStorage.setItem("refresh_token", session.refreshToken);
+      }
+      if (session.user) {
+        localStorage.setItem("user", JSON.stringify(session.user));
+      }
+    }, this.authSession);
+
+    // Navigate to app and seed the same session keys the real login flow writes
     await this.page.goto(this.baseUrl);
-    await this.page.evaluate((token) => {
-      localStorage.setItem("auth_token", token);
-    }, this.authToken);
+    await this.page.evaluate(
+      (session: TeacherAuditSession) => {
+        localStorage.setItem("auth_token", session.token);
+        if (session.refreshToken) {
+          localStorage.setItem("refresh_token", session.refreshToken);
+        }
+        if (session.user) {
+          localStorage.setItem("user", JSON.stringify(session.user));
+        }
+      },
+      this.authSession,
+    );
 
     // Navigate to teacher dashboard
     await this.page.goto(`${this.baseUrl}/t/today`);
@@ -295,6 +336,21 @@ class TeacherAudit {
     }
 
     console.log("✅ Logged in as teacher successfully");
+    const storedRole = await this.page.evaluate(() => {
+      try {
+        const storedUser = JSON.parse(localStorage.getItem("user") || "{}") as {
+          role?: string;
+        };
+        return storedUser.role ?? null;
+      } catch {
+        return null;
+      }
+    });
+    if (storedRole !== TEACHER_DEMO.role) {
+      console.error("Teacher session role mismatch:", storedRole);
+      return false;
+    }
+
     return true;
   }
 
@@ -302,9 +358,11 @@ class TeacherAudit {
     section: string,
     button: { key: string; path: string },
   ): Promise<RouteResult> {
-    if (!this.page) {
+    if (!this.context) {
       throw new Error("Page not initialized");
     }
+
+    const routePage = await this.context.newPage();
 
     const result: RouteResult = {
       route: button.path,
@@ -323,7 +381,7 @@ class TeacherAudit {
         result.consoleErrors.push(msg.text());
       }
     };
-    this.page.on("console", consoleHandler);
+    routePage.on("console", consoleHandler);
 
     // Track API calls
     const requestHandler = async (request: PlaywrightRequest) => {
@@ -331,7 +389,7 @@ class TeacherAudit {
         console.log(`   📡 API: ${request.method()} ${request.url()}`);
       }
     };
-    this.page.on("request", requestHandler);
+    routePage.on("request", requestHandler);
 
     const responseHandler = async (response: PlaywrightResponse) => {
       if (response.url().includes("/api/")) {
@@ -345,34 +403,34 @@ class TeacherAudit {
         }
       }
     };
-    this.page.on("response", responseHandler);
+    routePage.on("response", responseHandler);
 
     try {
       // Navigate to route
-      await this.page.goto(`${this.baseUrl}${button.path}`, {
+      await routePage.goto(`${this.baseUrl}${button.path}`, {
         waitUntil: "networkidle",
         timeout: 15000,
       });
 
       // Wait for page to stabilize
-      await this.page.waitForTimeout(1500);
+      await routePage.waitForTimeout(1500);
 
       // Check for React error boundaries
-      const errorBoundary = await this.page.$("text=Something went wrong");
+      const errorBoundary = await routePage.$("text=Something went wrong");
       if (errorBoundary) {
         result.status = "fail";
         result.consoleErrors.push("React Error Boundary triggered");
       }
 
       // Check for 404 page
-      const notFound = await this.page.$("text=Page not found");
+      const notFound = await routePage.$("text=Page not found");
       if (notFound) {
         result.status = "fail";
         result.consoleErrors.push("404 - Page not found");
       }
 
       // Check for blank page (no content)
-      const bodyText = await this.page.textContent("body");
+      const bodyText = await routePage.textContent("body");
       if (!bodyText || bodyText.trim().length < 50) {
         result.status = "fail";
         result.consoleErrors.push("Page appears blank or has minimal content");
@@ -394,9 +452,16 @@ class TeacherAudit {
     }
 
     // Cleanup listeners
-    this.page.off("console", consoleHandler);
-    this.page.off("request", requestHandler);
-    this.page.off("response", responseHandler);
+    routePage.off("console", consoleHandler);
+    routePage.off("request", requestHandler);
+    routePage.off("response", responseHandler);
+    await routePage.close().catch((error: unknown) => {
+      console.warn(
+        `Failed to close teacher audit page: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    });
 
     // Log result
     if (result.status === "pass") {

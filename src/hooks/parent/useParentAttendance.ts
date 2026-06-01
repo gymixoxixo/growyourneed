@@ -1,5 +1,13 @@
 ﻿import { useQuery } from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
+import {
+  SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+  useSchoolLiveUpdates,
+} from "../school-live";
+
+const PARENT_ATTENDANCE_QUERY_KEY = ["parent-attendance"] as const;
+const ATTENDANCE_LIVE_EVENTS = ["attendance:update"] as const;
+const PARENT_ATTENDANCE_LIVE_QUERY_KEYS = [PARENT_ATTENDANCE_QUERY_KEY] as const;
 
 export interface ParentChildAttendance {
   id: string;
@@ -23,11 +31,16 @@ export interface ParentAttendanceSummary {
 }
 
 export function useParentAttendance() {
+  useSchoolLiveUpdates(
+    ATTENDANCE_LIVE_EVENTS,
+    PARENT_ATTENDANCE_LIVE_QUERY_KEYS,
+  );
+
   return useQuery<{
     data: ParentChildAttendance[];
     summary: ParentAttendanceSummary;
   }>({
-    queryKey: ["parent-attendance"],
+    queryKey: PARENT_ATTENDANCE_QUERY_KEY,
     queryFn: async () => {
       const { data } = await apiClient.get<{
         status: string;
@@ -37,6 +50,8 @@ export function useParentAttendance() {
       return { data: data.data ?? [], summary: data.summary ?? { total: 0, present: 0, absent: 0, late: 0, rate: 0 } };
     },
     staleTime: 3 * 60 * 1000,
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 

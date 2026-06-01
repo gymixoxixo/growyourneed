@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  individualSupportCategories,
+  individualSupportPriorities,
+  supportTicketStatuses,
+} from "../../shared/individual";
 
 // ── Auth ────────────────────────────────────────────
 export const loginSchema = z.object({
@@ -31,6 +36,18 @@ export const resetPasswordSchema = z.object({
 export const refreshTokenSchema = z.object({
   body: z.object({
     refreshToken: z.string().min(1, "Refresh token is required"),
+  }),
+});
+
+export const logoutSchema = z.object({
+  body: z.object({
+    refreshToken: z.string().min(1).optional(),
+  }),
+});
+
+export const oauthCompleteSchema = z.object({
+  body: z.object({
+    code: z.string().min(1, "OAuth handoff code is required"),
   }),
 });
 
@@ -229,16 +246,33 @@ export const recruitmentSchema = z.object({
 });
 
 // ── Announcements ───────────────────────────────────
+const announcementAudienceSchema = z.enum([
+  "all",
+  "teachers",
+  "parents",
+  "students",
+  "staff",
+]);
+const announcementPrioritySchema = z.enum(["low", "normal", "high", "urgent"]);
+const announcementStatusSchema = z.enum(["draft", "published", "archived"]);
+const announcementBodySchema = z.object({
+  title: z.string().min(2, "Title is too short"),
+  content: z.string().min(1, "Content is required"),
+  target_audience: announcementAudienceSchema.optional(),
+  priority: announcementPrioritySchema.optional(),
+  status: announcementStatusSchema.optional(),
+  expires_at: z.string().optional(),
+});
+
 export const announcementSchema = z.object({
-  body: z.object({
-    title: z.string().min(2, "Title is too short"),
-    content: z.string().min(1, "Content is required"),
-    target_audience: z
-      .enum(["all", "teachers", "parents", "students", "staff"])
-      .optional(),
-    priority: z.enum(["low", "normal", "high", "urgent"]).optional(),
-    expires_at: z.string().optional(),
-  }),
+  body: announcementBodySchema,
+});
+
+export const announcementUpdateSchema = z.object({
+  body: announcementBodySchema.partial().refine(
+    (body) => Object.keys(body).length > 0,
+    "At least one announcement field is required",
+  ),
 });
 
 // ── Facilities ──────────────────────────────────────
@@ -294,11 +328,85 @@ export const buildingSchema = z.object({
 // ── Transportation ──────────────────────────────────
 export const transportationSchema = z.object({
   body: z.object({
-    route_name: z.string().min(2, "Route name is too short"),
-    driver_name: z.string().optional(),
-    vehicle_number: z.string().optional(),
+    route_name: z
+      .string()
+      .refine((value) => value.trim().length >= 2, {
+        message: "Route name is too short",
+      }),
+    driver_name: z.string().max(120).optional(),
+    driver_phone: z.string().max(40).optional(),
+    vehicle_number: z.string().max(60).optional(),
     capacity: z.number().int().min(0).optional(),
+    stops: z.string().max(5000).optional(),
     status: z.enum(["active", "inactive", "maintenance"]).optional(),
+  }),
+});
+
+export const transportationUpdateSchema = z.object({
+  body: z
+    .object({
+      route_name: z
+        .string()
+        .refine((value) => value.trim().length >= 2, {
+          message: "Route name is too short",
+        })
+        .optional(),
+      driver_name: z.string().max(120).optional(),
+      driver_phone: z.string().max(40).optional(),
+      vehicle_number: z.string().max(60).optional(),
+      capacity: z.number().int().min(0).optional(),
+      stops: z.string().max(5000).optional(),
+      status: z.enum(["active", "inactive", "maintenance"]).optional(),
+    })
+    .refine((value) => Object.keys(value).length > 0, {
+      message: "At least one transportation field is required",
+    }),
+});
+
+export const transportationListQuerySchema = z.object({
+  query: z.object({
+    status: z.enum(["active", "inactive", "maintenance"]).optional(),
+  }),
+});
+
+export const transportationLocationSchema = z.object({
+  body: z.object({
+    current_latitude: z.number().min(-90).max(90),
+    current_longitude: z.number().min(-180).max(180),
+    location_accuracy_meters: z.number().min(0).optional(),
+    location_source: z.string().max(80).optional(),
+    location_updated_at: z.string().optional(),
+  }),
+});
+
+export const transportationAssignmentQuerySchema = z.object({
+  query: z.object({
+    student_id: z.string().min(1).optional(),
+    transport_id: z.string().min(1).optional(),
+  }),
+});
+
+export const transportationAssignmentSchema = z.object({
+  body: z.object({
+    student_id: z.string().min(1, "Student is required"),
+    transport_id: z.string().min(1, "Route is required"),
+    pickup_stop: z.string().max(200).optional(),
+    dropoff_stop: z.string().max(200).optional(),
+    pickup_time: z.string().max(40).optional(),
+    dropoff_time: z.string().max(40).optional(),
+    status: z.enum(["active", "paused", "inactive"]).optional(),
+  }),
+});
+
+export const transportationAssignmentUpdateSchema = z.object({
+  body: z.object({
+    student_id: z.string().min(1).optional(),
+    transport_id: z.string().min(1).optional(),
+    pickup_stop: z.string().max(200).optional(),
+    dropoff_stop: z.string().max(200).optional(),
+    pickup_time: z.string().max(40).optional(),
+    dropoff_time: z.string().max(40).optional(),
+    status: z.enum(["active", "paused", "inactive"]).optional(),
   }),
 });
 
@@ -406,6 +514,34 @@ export const messageSchema = z.object({
   }),
 });
 
+export const messageThreadCreateSchema = z.object({
+  body: z.object({
+    participant_ids: z.array(z.string().uuid("Invalid participant ID")).min(1),
+    topic: z.string().max(120).optional(),
+    subject: z.string().max(200).optional(),
+    content: z.string().min(1, "Message content is required"),
+    attachment_ids: z
+      .array(z.string().uuid("Invalid attachment ID"))
+      .optional(),
+  }),
+});
+
+export const messageThreadSendSchema = z.object({
+  body: z.object({
+    subject: z.string().max(200).optional(),
+    content: z.string().min(1, "Message content is required"),
+    attachment_ids: z
+      .array(z.string().uuid("Invalid attachment ID"))
+      .optional(),
+  }),
+});
+
+export const messageCallSchema = z.object({
+  body: z.object({
+    mode: z.enum(["audio", "video"]),
+  }),
+});
+
 // ── Documents ───────────────────────────────────────
 export const documentSchema = z.object({
   body: z.object({
@@ -452,6 +588,20 @@ export const enrollmentSchema = z.object({
 // ── Settings ────────────────────────────────────────
 export const settingsSchema = z.object({
   body: z.record(z.string()),
+});
+
+export const securitySettingsSchema = z.object({
+  body: z
+    .object({
+      session_timeout_minutes: z.coerce.number().int().min(5).max(1440),
+      min_password_length: z.coerce.number().int().min(8).max(32),
+      require_uppercase: z.coerce.boolean(),
+      require_numbers: z.coerce.boolean(),
+    })
+    .partial()
+    .refine((body) => Object.keys(body).length > 0, {
+      message: "At least one security setting is required",
+    }),
 });
 
 // ── Approvals ───────────────────────────────────────
@@ -614,6 +764,43 @@ export const feedbackSchema = z.object({
 });
 
 // ── Training Sources ────────────────────────────────
+const allSupportCategories = [
+  ...individualSupportCategories,
+  "grades",
+  "attendance",
+  "technical",
+  "assignments",
+  "fees",
+  "other",
+  "Technical Issue",
+  "Feature Request",
+  "Grade/Data Error",
+  "Access Problem",
+  "Training Request",
+  "Other",
+] as const;
+
+export const supportTicketCreateSchema = z.object({
+  body: z.object({
+    subject: z.string().min(3, "Subject is required").max(200),
+    category: z.enum(allSupportCategories).optional(),
+    priority: z
+      .union([
+        z.enum(individualSupportPriorities),
+        z.enum(["Low", "Medium", "High", "Urgent"]),
+      ])
+      .optional(),
+    message: z.string().min(5).max(5000).optional(),
+    description: z.string().min(5).max(5000).optional(),
+  }),
+});
+
+export const supportTicketUpdateSchema = z.object({
+  body: z.object({
+    status: z.enum(supportTicketStatuses).optional(),
+  }),
+});
+
 export const trainingSourceSchema = z.object({
   body: z
     .object({
@@ -875,6 +1062,89 @@ export const hostelAllocationSchema = z.object({
 });
 
 // ── Custom Forms ────────────────────────────────────
+type JsonPrimitive = string | number | boolean | null;
+type JsonValue =
+  | JsonPrimitive
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+const jsonPrimitiveSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+]);
+
+const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    jsonPrimitiveSchema,
+    z.array(jsonValueSchema),
+    z.record(jsonValueSchema),
+  ]),
+);
+
+const jsonStringMatching = (schema: z.ZodType<unknown>, label: string) =>
+  z.string().superRefine((value, ctx) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${label} must be valid JSON`,
+      });
+      return;
+    }
+
+    const result = schema.safeParse(parsed);
+    if (!result.success) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `${label} must match the expected structure`,
+      });
+    }
+  });
+
+const customFormOptionSchema = z.union([
+  z.string().min(1).max(160),
+  z
+    .object({
+      label: z.string().min(1).max(160),
+      value: jsonPrimitiveSchema,
+    })
+    .catchall(jsonValueSchema),
+]);
+
+const customFormFieldSchema = z
+  .object({
+    id: z.string().min(1).max(120).optional(),
+    name: z.string().min(1).max(120).optional(),
+    label: z.string().min(1).max(200),
+    type: z.string().min(1).max(60),
+    required: z.boolean().optional(),
+    placeholder: z.string().max(200).optional(),
+    help_text: z.string().max(500).optional(),
+    options: z.array(customFormOptionSchema).max(200).optional(),
+    validation: z.record(jsonValueSchema).optional(),
+    metadata: z.record(jsonValueSchema).optional(),
+  })
+  .catchall(jsonValueSchema);
+
+const customFormFieldsSchema = z.array(customFormFieldSchema).min(1).max(100);
+
+const customFormAnswerValueSchema = z.union([
+  jsonPrimitiveSchema,
+  z.array(jsonPrimitiveSchema).max(200),
+]);
+
+const customFormAnswersObjectSchema = z
+  .record(customFormAnswerValueSchema)
+  .refine(
+    (answers) =>
+      Object.keys(answers).every((fieldKey) => fieldKey.trim().length > 0),
+    { message: "Answer field keys cannot be empty" },
+  );
+
 export const customFormSchema = z.object({
   body: z.object({
     title: z.string().min(2, "Title is too short"),
@@ -889,7 +1159,10 @@ export const customFormSchema = z.object({
         "other",
       ])
       .optional(),
-    fields: z.any(),
+    fields: z.union([
+      customFormFieldsSchema,
+      jsonStringMatching(customFormFieldsSchema, "fields"),
+    ]),
     target_audience: z
       .enum(["all", "students", "teachers", "parents", "staff"])
       .optional(),
@@ -901,7 +1174,10 @@ export const customFormSchema = z.object({
 
 export const customFormResponseSchema = z.object({
   body: z.object({
-    answers: z.any(),
+    answers: z.union([
+      customFormAnswersObjectSchema,
+      jsonStringMatching(customFormAnswersObjectSchema, "answers"),
+    ]),
     respondent_name: z.string().optional(),
     respondent_email: z.string().email().optional().or(z.literal("")),
   }),
@@ -945,26 +1221,66 @@ export const alumniDonationSchema = z.object({
 export const idCardSchema = z.object({
   body: z.object({
     student_id: z.string().uuid("Invalid student ID"),
-    student_name: z.string().min(2, "Student name is too short"),
+    student_name: z.string().min(2, "Student name is too short").optional(),
     class_name: z.string().optional(),
     photo_url: z.string().optional(),
-    issue_date: z.string().refine((val) => !isNaN(Date.parse(val)), {
-      message: "Invalid date format",
-    }),
-    expiry_date: z.string().refine((val) => !isNaN(Date.parse(val)), {
-      message: "Invalid date format",
-    }),
+    issue_date: z
+      .string()
+      .optional()
+      .refine((val) => !val || !isNaN(Date.parse(val)), {
+        message: "Invalid date format",
+      }),
+    expiry_date: z
+      .string()
+      .optional()
+      .refine((val) => !val || !isNaN(Date.parse(val)), {
+        message: "Invalid date format",
+      }),
     status: z.enum(["active", "expired", "revoked", "lost"]).optional(),
   }),
+});
+
+export const idCardUpdateSchema = z.object({
+  body: z
+    .object({
+      class_name: z.string().optional(),
+      photo_url: z.string().optional(),
+      status: z.enum(["active", "expired", "revoked", "lost"]).optional(),
+      issue_date: z
+        .string()
+        .optional()
+        .refine((val) => !val || !isNaN(Date.parse(val)), {
+          message: "Invalid date format",
+        }),
+      expiry_date: z
+        .string()
+        .optional()
+        .refine((val) => !val || !isNaN(Date.parse(val)), {
+          message: "Invalid date format",
+        }),
+    })
+    .refine((value) => Object.keys(value).length > 0, {
+      message: "At least one ID card field is required",
+    }),
 });
 
 export const idCardBatchSchema = z.object({
   body: z.object({
     student_ids: z
       .array(z.string().uuid())
-      .min(1, "At least one student ID is required"),
-    issue_date: z.string().optional(),
-    expiry_date: z.string().optional(),
+      .optional(),
+    issue_date: z
+      .string()
+      .optional()
+      .refine((val) => !val || !isNaN(Date.parse(val)), {
+        message: "Invalid issue date",
+      }),
+    expiry_date: z
+      .string()
+      .optional()
+      .refine((val) => !val || !isNaN(Date.parse(val)), {
+        message: "Invalid expiry date",
+      }),
   }),
 });
 
@@ -1009,8 +1325,13 @@ export const academicYearSchema = z.object({
     end_date: z.string().refine((val) => !isNaN(Date.parse(val)), {
       message: "Invalid end date",
     }),
-    is_current: z.boolean().optional(),
-    status: z.enum(["planning", "active", "archived"]).optional(),
+    is_current: z
+      .union([z.boolean(), z.number().int().min(0).max(1)])
+      .optional()
+      .transform((value) =>
+        typeof value === "number" ? value === 1 : value,
+      ),
+    status: z.enum(["planning", "active", "completed", "archived"]).optional(),
   }),
 });
 
@@ -1018,7 +1339,7 @@ export const academicYearRolloverSchema = z.object({
   body: z.object({
     from_year_id: z.string().uuid("Invalid source year ID"),
     to_year_id: z.string().uuid("Invalid target year ID"),
-    action: z.enum(["promote", "retain", "graduate"]).optional(),
+    action: z.enum(["promote", "retain", "transfer", "archive"]).optional(),
   }),
 });
 
@@ -1258,32 +1579,69 @@ export const iepUpdateSchema = z.object({
 });
 
 // ── Admin: Medical ──────────────────────────────────
+const optionalMedicalText = z.string().max(1000).optional();
+const optionalMedicalShortText = z.string().max(200).optional();
+const optionalMedicalDate = z
+  .string()
+  .refine((value) => !value.trim() || !isNaN(Date.parse(value)), {
+    message: "Invalid clinic visit date",
+  })
+  .optional();
+const optionalMedicalJson = z
+  .string()
+  .max(10000)
+  .refine(
+    (value) => {
+      if (!value.trim()) return true;
+      try {
+        JSON.parse(value);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Immunizations must be valid JSON" },
+  )
+  .optional();
+
 export const medicalCreateSchema = z.object({
   body: z.object({
     student_id: z.string().uuid("Invalid student ID"),
-    allergies: z.string().optional(),
-    medications: z.string().optional(),
-    conditions: z.string().optional(),
-    immunizations_json: z.string().optional(),
-    emergency_contact: z.string().optional(),
-    insurance_provider: z.string().optional(),
-    insurance_number: z.string().optional(),
-    blood_type: z.string().optional(),
-    notes: z.string().optional(),
+    allergies: optionalMedicalText,
+    medications: optionalMedicalText,
+    conditions: optionalMedicalText,
+    immunizations_json: optionalMedicalJson,
+    emergency_contact: optionalMedicalShortText,
+    insurance_provider: optionalMedicalShortText,
+    insurance_number: optionalMedicalShortText,
+    blood_type: z.string().max(20).optional(),
+    last_clinic_visit: optionalMedicalDate,
+    notes: optionalMedicalText,
   }),
 });
 
 export const medicalUpdateSchema = z.object({
-  body: z.object({
-    allergies: z.string().optional(),
-    medications: z.string().optional(),
-    conditions: z.string().optional(),
-    immunizations_json: z.string().optional(),
-    emergency_contact: z.string().optional(),
-    insurance_provider: z.string().optional(),
-    insurance_number: z.string().optional(),
-    blood_type: z.string().optional(),
-    notes: z.string().optional(),
+  body: z
+    .object({
+      allergies: optionalMedicalText,
+      medications: optionalMedicalText,
+      conditions: optionalMedicalText,
+      immunizations_json: optionalMedicalJson,
+      emergency_contact: optionalMedicalShortText,
+      insurance_provider: optionalMedicalShortText,
+      insurance_number: optionalMedicalShortText,
+      blood_type: z.string().max(20).optional(),
+      last_clinic_visit: optionalMedicalDate,
+      notes: optionalMedicalText,
+    })
+    .refine((value) => Object.keys(value).length > 0, {
+      message: "At least one medical field is required",
+    }),
+});
+
+export const schoolRoleStudentQuerySchema = z.object({
+  query: z.object({
+    student_id: z.string().uuid("Invalid student ID").optional(),
   }),
 });
 
@@ -1502,6 +1860,265 @@ export const updateSchoolSchema = z.object({
   }),
 });
 
+// ── Individual: Finance (clients, invoices, line items) ───────────────────────
+const financeBillingAddressSchema = z.object({
+  company: z.string().max(200).optional().nullable(),
+  contact_name: z.string().max(200).optional().nullable(),
+  address_line1: z.string().max(200).optional().nullable(),
+  address_line2: z.string().max(200).optional().nullable(),
+  city: z.string().max(120).optional().nullable(),
+  region: z.string().max(120).optional().nullable(),
+  postal_code: z.string().max(40).optional().nullable(),
+  country: z.string().max(120).optional().nullable(),
+});
+
+const optionalNullableTemplateText = (maxLength: number) =>
+  z.preprocess(
+    (value: unknown) =>
+      typeof value === "string" && value.trim().length === 0 ? null : value,
+    z.string().max(maxLength).optional().nullable(),
+  );
+
+const optionalNullableTemplateEmail = z.preprocess(
+  (value: unknown) =>
+    typeof value === "string" && value.trim().length === 0 ? null : value,
+  z.string().email("Invalid reply-to email").optional().nullable(),
+);
+
+const financeTemplateConfigSchema = z.object({
+  placeholders: z.array(z.string().min(1).max(80)).max(20).optional(),
+  tone: z.enum(["professional", "friendly", "direct"]).optional(),
+  footer_note: optionalNullableTemplateText(1000),
+  payment_instructions: optionalNullableTemplateText(1500),
+  reply_to: optionalNullableTemplateEmail,
+  cta_label: optionalNullableTemplateText(120),
+});
+
+export const financeClientCreateSchema = z.object({
+  body: z.object({
+    name: z.string().min(1, "Client name is required"),
+    email: z.string().email("Invalid email address").optional().nullable(),
+    phone: z.string().optional().nullable(),
+    billing_address_json: z.string().optional().default("{}"),
+    billing_address: financeBillingAddressSchema.optional(),
+  }),
+});
+
+export const financeClientUpdateSchema = z.object({
+  body: z.object({
+    name: z.string().min(1).optional(),
+    email: z.string().email("Invalid email address").optional().nullable(),
+    phone: z.string().optional().nullable(),
+    billing_address_json: z.string().optional(),
+    billing_address: financeBillingAddressSchema.optional(),
+  }),
+});
+
+export const financeClientListQuerySchema = z.object({
+  query: z.object({
+    search: z.string().max(100).optional(),
+    view: z
+      .enum(["all", "attention", "uninvoiced"])
+      .optional()
+      .default("all"),
+    page: z.coerce.number().int().min(1).optional().default(1),
+    limit: z.coerce.number().int().min(1).max(100).optional().default(12),
+    sortBy: z
+      .enum([
+        "updated_at",
+        "created_at",
+        "name",
+        "outstanding_total",
+        "total_billed",
+        "invoice_count",
+      ])
+      .optional()
+      .default("updated_at"),
+    sortDir: z.enum(["asc", "desc"]).optional().default("desc"),
+  }),
+});
+
+export const financeInvoiceCreateSchema = z.object({
+  body: z.object({
+    client_id: z.string().optional().nullable(),
+    currency: z.string().length(3).optional().default("USD"),
+    total_amount: z.number().nullable().optional(),
+    due_date: z
+      .string()
+      .refine((val) => !isNaN(Date.parse(val)), {
+        message: "Invalid date format",
+      })
+      .optional()
+      .nullable(),
+    status: z.enum(["draft", "sent", "paid", "cancelled"]).optional(),
+    metadata_json: z.string().optional(),
+  }),
+});
+
+export const financeInvoiceUpdateSchema = z.object({
+  body: z.object({
+    client_id: z.string().optional().nullable(),
+    status: z.enum(["draft", "sent", "paid", "cancelled"]).optional(),
+    currency: z.string().length(3).optional(),
+    due_date: z
+      .string()
+      .refine((val) => !isNaN(Date.parse(val)), {
+        message: "Invalid date format",
+      })
+      .optional()
+      .nullable(),
+    metadata_json: z.string().optional(),
+  }),
+});
+
+export const financeInvoiceListQuerySchema = z.object({
+  query: z.object({
+    search: z.string().max(100).optional(),
+    status: z
+      .enum(["all", "draft", "sent", "paid", "cancelled", "overdue"])
+      .optional()
+      .default("all"),
+    client_id: z.string().optional(),
+    page: z.coerce.number().int().min(1).optional().default(1),
+    limit: z.coerce.number().int().min(1).max(100).optional().default(12),
+    sortBy: z
+      .enum([
+        "created_at",
+        "updated_at",
+        "due_date",
+        "total_amount",
+        "invoice_number",
+        "status",
+      ])
+      .optional()
+      .default("created_at"),
+    sortDir: z.enum(["asc", "desc"]).optional().default("desc"),
+  }),
+});
+
+export const financeInvoiceSendSchema = z.object({
+  body: z
+    .object({
+      template_id: z.string().optional().nullable(),
+    })
+    .optional(),
+});
+
+export const financeInvoicePaymentCreateSchema = z.object({
+  body: z.object({
+    entry_type: z.enum(["payment", "refund"]).optional().default("payment"),
+    amount: z.coerce.number().positive("Amount must be greater than zero."),
+    payment_date: z
+      .string()
+      .refine((val) => !isNaN(Date.parse(val)), {
+        message: "Invalid payment date format",
+      })
+      .optional()
+      .nullable(),
+    reference: z.string().max(200).optional().nullable(),
+    note: z.string().max(2000).optional().nullable(),
+  }),
+});
+
+export const financeLineItemCreateSchema = z.object({
+  body: z.object({
+    description: z.string().min(1, "Description is required"),
+    quantity: z.coerce.number().positive().optional().default(1),
+    unit_amount: z.coerce.number().min(0).optional().default(0),
+    tax_amount: z.coerce.number().min(0).optional().default(0),
+  }),
+});
+
+export const financeLineItemUpdateSchema = z.object({
+  body: z.object({
+    description: z.string().min(1).optional(),
+    quantity: z.coerce.number().positive().optional(),
+    unit_amount: z.coerce.number().min(0).optional(),
+    tax_amount: z.coerce.number().min(0).optional(),
+  }),
+});
+
+export const financeTemplateCreateSchema = z.object({
+  body: z.object({
+    name: z.string().min(1, "Template name is required"),
+    subject: z.string().optional().nullable(),
+    body_html: z.string().optional().nullable(),
+    template_json: z.string().optional().nullable(),
+    config: financeTemplateConfigSchema.optional(),
+  }),
+});
+
+export const financeTemplateUpdateSchema = z.object({
+  body: z.object({
+    name: z.string().min(1).optional(),
+    subject: z.string().optional().nullable(),
+    body_html: z.string().optional().nullable(),
+    template_json: z.string().optional().nullable(),
+    config: financeTemplateConfigSchema.optional(),
+  }),
+});
+
+const financeImportModeSchema = z
+  .enum(["skip_existing", "upsert"])
+  .optional()
+  .default("skip_existing");
+
+export const financeImportPreviewSchema = z.object({
+  body: z.object({
+    csv: z.string().min(1, "CSV content is required"),
+    delimiter: z.string().min(1).max(1).optional().default(","),
+    mode: financeImportModeSchema,
+    source_name: z.string().max(240).optional().nullable(),
+  }),
+});
+
+export const financeImportCommitSchema = z.object({
+  body: z.object({
+    csv: z.string().min(1, "CSV content is required"),
+    delimiter: z.string().min(1).max(1).optional().default(","),
+    mode: financeImportModeSchema,
+    source_name: z.string().max(240).optional().nullable(),
+  }),
+});
+
+export const financeImportHistoryQuerySchema = z.object({
+  query: z.object({
+    limit: z.coerce.number().int().min(1).max(50).optional().default(12),
+  }),
+});
+
+export const financeReportQuerySchema = z.object({
+  query: z
+    .object({
+      start_date: z
+        .string()
+        .refine((val) => !isNaN(Date.parse(val)), {
+          message: "Invalid start date format",
+        })
+        .optional(),
+      end_date: z
+        .string()
+        .refine((val) => !isNaN(Date.parse(val)), {
+          message: "Invalid end date format",
+        })
+        .optional(),
+      client_id: z.string().optional(),
+      status: z
+        .enum(["all", "draft", "sent", "paid", "cancelled", "overdue"])
+        .optional()
+        .default("all"),
+    })
+    .refine(
+      (query) =>
+        !query.start_date ||
+        !query.end_date ||
+        new Date(query.start_date).getTime() <= new Date(query.end_date).getTime(),
+      {
+        message: "start_date must be before or equal to end_date",
+      },
+    ),
+});
+
 // ── Webhook events ───────────────────────────────────────────────────────────
 const WEBHOOK_EVENTS = [
   "student.created",
@@ -1557,6 +2174,35 @@ export const moduleConfigUpdateSchema = z.object({
   body: z.object({
     is_enabled: z.boolean(),
     config_json: z.record(z.unknown()).optional().default({}),
+  }),
+});
+
+const analyticsEventNames = [
+  "page_view",
+  "search.performed",
+  "upload.completed",
+  "message.sent",
+  "message.read",
+  "notification.opened",
+  "broadcast.sent",
+  "support.ticket_created",
+  "support.ticket_updated",
+  "call.started",
+  "call.joined",
+  "call.ended",
+  "quick_action.clicked",
+] as const;
+
+export const analyticsEventSchema = z.object({
+  body: z.object({
+    event_name: z.enum(analyticsEventNames),
+    event_source: z.enum(["web", "server", "worker"]).optional(),
+    route: z.string().max(255).optional(),
+    entity_type: z.string().max(120).optional(),
+    entity_id: z.string().max(120).optional(),
+    metadata: z
+      .record(z.union([z.string(), z.number(), z.boolean(), z.null()]))
+      .optional(),
   }),
 });
 

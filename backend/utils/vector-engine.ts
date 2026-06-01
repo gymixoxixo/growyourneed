@@ -38,6 +38,9 @@ const RERANK_BOOST_EXACT = 0.15;
 const RERANK_BOOST_TITLE = 0.1;
 const RERANK_PENALTY_SHORT = 0.05;
 
+const TRAINING_JOB_COLUMNS =
+  "id, status, total_docs, processed_docs, total_chunks, embedded_chunks, model_name, school_id, individual_account_id, created_at, completed_at";
+
 // ── Timeout & Resilience Config ─────────────────────
 
 const OLLAMA_TIMEOUT_MS = parseInt(
@@ -114,6 +117,7 @@ type OwnerColumn = "school_id" | "individual_account_id";
 interface OwnerScope {
   ownerId: string;
   ownerColumn: OwnerColumn;
+  schoolId: string | null;
   individualAccountId: string | null;
 }
 
@@ -126,6 +130,7 @@ function resolveOwnerScope(ownerId: string): OwnerScope {
   return {
     ownerId,
     ownerColumn: isIndividualOwner ? "individual_account_id" : "school_id",
+    schoolId: isIndividualOwner ? null : ownerId,
     individualAccountId: isIndividualOwner ? ownerId : null,
   };
 }
@@ -581,7 +586,7 @@ export async function ingestDocument(
           batch[j].split(/\s+/).length,
           chunkType,
           metadata,
-          schoolId,
+          owner.schoolId,
           owner.individualAccountId,
         );
       }
@@ -637,7 +642,7 @@ async function generateDocSummary(
     ).run(
       id,
       documentId,
-      schoolId,
+      owner.schoolId,
       owner.individualAccountId,
       summary,
       topics,
@@ -666,7 +671,7 @@ export async function extractEntities(
       `${config.ollamaBaseUrl}/api/generate`,
       {
         model: config.ollamaModel,
-        prompt: `Extract key entities from this school document. Return a JSON array of objects with "name", "type" (one of: person, department, policy, course, event, location, date, rule), and "description" (one sentence).\n\nReturn ONLY valid JSON array, no other text.\n\nDocument:\n${truncated}`,
+        prompt: `Extract key entities from this workspace document. Return a JSON array of objects with "name", "type" (one of: person, department, policy, course, event, location, date, rule), and "description" (one sentence).\n\nReturn ONLY valid JSON array, no other text.\n\nDocument:\n${truncated}`,
         stream: false,
       },
       OLLAMA_GENERATE_TIMEOUT_MS,
@@ -719,7 +724,7 @@ export async function extractEntities(
         } else {
           insertEntity.run(
             uuidv4(),
-            schoolId,
+            owner.schoolId,
             owner.individualAccountId,
             ent.name,
             type,
@@ -906,7 +911,7 @@ export async function semanticSearch(
       "INSERT INTO search_analytics (id, school_id, individual_account_id, query, results_count, top_score, search_method, response_time_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(
       uuidv4(),
-      schoolId,
+      owner.schoolId,
       owner.individualAccountId,
       query.substring(0, 500),
       finalResults.length,
@@ -1194,7 +1199,7 @@ export async function runTrainingJob(
         `Q&A: ${qa.question.substring(0, 50)}`,
         combined,
         "qa_pair",
-        schoolId,
+        owner.schoolId,
         owner.individualAccountId,
       );
     } else {
@@ -1228,7 +1233,7 @@ export async function runTrainingJob(
         src.title,
         src.content,
         "training_text",
-        schoolId,
+        owner.schoolId,
         owner.individualAccountId,
       );
     } else {
@@ -1284,7 +1289,7 @@ export function getKnowledgeStats(schoolId: string) {
   ).c;
   const lastJob = db
     .prepare(
-      `SELECT * FROM training_jobs WHERE ${owner.clause} ORDER BY created_at DESC LIMIT 1`,
+      `SELECT ${TRAINING_JOB_COLUMNS} FROM training_jobs WHERE ${owner.clause} ORDER BY created_at DESC LIMIT 1`,
     )
     .get(...owner.params) as TrainingJobRow | undefined;
   const totalEntities = (

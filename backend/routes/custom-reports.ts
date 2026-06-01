@@ -23,7 +23,7 @@ interface DatasetDef {
   groupByColumns: Set<string>;
 }
 
-const DATASETS: Record<string, DatasetDef> = {
+const DATASETS = {
   students: {
     table: "students",
     columns: {
@@ -103,9 +103,11 @@ const DATASETS: Record<string, DatasetDef> = {
     filterColumns: new Set(["status", "course_id"]),
     groupByColumns: new Set(["status", "course_id", "created_at"]),
   },
-};
+} satisfies Record<string, DatasetDef>;
 
-const TABLE_ALIAS: Record<string, string> = {
+type DatasetKey = keyof typeof DATASETS;
+
+const TABLE_ALIAS: Record<DatasetKey, string> = {
   students: "s",
   attendance: "a",
   invoices: "i",
@@ -113,6 +115,11 @@ const TABLE_ALIAS: Record<string, string> = {
   users: "u",
   enrollments: "e",
 };
+
+const REPORT_ORDER_DIRECTIONS = {
+  asc: "ASC",
+  desc: "DESC",
+} as const;
 
 interface ReportConfig {
   dataset: string;
@@ -141,24 +148,48 @@ interface CustomReportRow {
 const COLS =
   "id, name, description, query_type, config_json, author, school_id, last_run_at, created_at, updated_at";
 
+function isDatasetKey(value: string): value is DatasetKey {
+  return Object.prototype.hasOwnProperty.call(DATASETS, value);
+}
+
+function resolveDataset(value: string): {
+  key: DatasetKey;
+  definition: DatasetDef;
+  alias: string;
+} {
+  if (!isDatasetKey(value)) {
+    throw new AppError(`Unknown dataset: ${value}`, 400);
+  }
+
+  return {
+    key: value,
+    definition: DATASETS[value],
+    alias: TABLE_ALIAS[value],
+  };
+}
+
+function resolveDatasetColumn(
+  dataset: DatasetDef,
+  key: string,
+  label: string,
+): ColumnDef {
+  const column = dataset.columns[key];
+  if (!column) {
+    throw new AppError(`${label} '${key}' not allowed`, 400);
+  }
+  return column;
+}
+
 // ── Safe SQL builder (type-safe whitelist, no injection possible) ───────────
 function buildReportQuery(
   config: ReportConfig,
   schoolId: string,
 ): { sql: string; params: (string | number)[] } {
-  const dataset = DATASETS[config.dataset];
-  if (!dataset) throw new AppError(`Unknown dataset: ${config.dataset}`, 400);
-
-  const alias = TABLE_ALIAS[config.dataset];
+  const { definition: dataset, alias } = resolveDataset(config.dataset);
   const selectParts: string[] = [];
 
   for (const col of config.columns) {
-    const def = dataset.columns[col];
-    if (!def)
-      throw new AppError(
-        `Column '${col}' not allowed on dataset '${config.dataset}'`,
-        400,
-      );
+    const def = resolveDatasetColumn(dataset, col, "Column");
     selectParts.push(`${def.sql} AS "${col}"`);
   }
 
@@ -172,9 +203,7 @@ function buildReportQuery(
           `Filter key '${key}' not allowed on dataset '${config.dataset}'`,
           400,
         );
-      const colDef = dataset.columns[key];
-      if (!colDef)
-        throw new AppError(`Filter column '${key}' not found`, 400);
+      const colDef = resolveDatasetColumn(dataset, key, "Filter key");
       whereParts.push(`${colDef.sql} = ?`);
       params.push(val);
     }
@@ -188,20 +217,13 @@ function buildReportQuery(
         `group_by '${config.group_by}' not allowed on dataset '${config.dataset}'`,
         400,
       );
-    const gbDef = dataset.columns[config.group_by];
-    if (!gbDef)
-      throw new AppError(
-        `group_by column '${config.group_by}' not found`,
-        400,
-      );
+    const gbDef = resolveDatasetColumn(dataset, config.group_by, "group_by");
     sql += ` GROUP BY ${gbDef.sql}`;
   }
 
   if (config.sort_by) {
-    const sbDef = dataset.columns[config.sort_by];
-    if (!sbDef)
-      throw new AppError(`sort_by '${config.sort_by}' not allowed`, 400);
-    const dir = config.sort_dir === "desc" ? "DESC" : "ASC";
+    const sbDef = resolveDatasetColumn(dataset, config.sort_by, "sort_by");
+    const dir = REPORT_ORDER_DIRECTIONS[config.sort_dir ?? "asc"];
     sql += ` ORDER BY ${sbDef.sql} ${dir}`;
   }
 

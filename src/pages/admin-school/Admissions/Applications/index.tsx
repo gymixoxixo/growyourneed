@@ -22,6 +22,7 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useApplications,
   useCreateApplication,
@@ -138,6 +139,44 @@ export default function Applications() {
     }),
     [applications],
   );
+  const summaryItems = [
+    {
+      key: "applications",
+      label: "Applications",
+      value: stats.total,
+      icon: UserPlus,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "pending",
+      label: "Pending",
+      value: stats.pending,
+      icon: Clock,
+      iconClassName: "text-amber-600",
+      iconContainerClassName: "bg-amber-50",
+      surfaceClassName: "ring-amber-100",
+    },
+    {
+      key: "accepted",
+      label: "Accepted",
+      value: stats.accepted,
+      icon: CheckCircle,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "rejected",
+      label: "Rejected",
+      value: stats.rejected,
+      icon: XCircle,
+      iconClassName: "text-rose-600",
+      iconContainerClassName: "bg-rose-50",
+      surfaceClassName: "ring-rose-100",
+    },
+  ] as const;
 
   const openCreate = () => {
     setEditingApp(null);
@@ -210,57 +249,7 @@ export default function Applications() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-indigo-500 to-indigo-700 p-5 text-white shadow-lg shadow-indigo-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Applications
-              </p>
-              <p className="text-2xl font-semibold mt-1">{stats.total}</p>
-            </div>
-            <UserPlus className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-amber-500 to-orange-600 p-5 text-white shadow-lg shadow-amber-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Pending
-              </p>
-              <p className="text-2xl font-semibold mt-1">{stats.pending}</p>
-            </div>
-            <Clock className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-500 to-emerald-700 p-5 text-white shadow-lg shadow-emerald-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Accepted
-              </p>
-              <p className="text-2xl font-semibold mt-1">{stats.accepted}</p>
-            </div>
-            <CheckCircle className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-rose-500 to-pink-600 p-5 text-white shadow-lg shadow-rose-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Rejected
-              </p>
-              <p className="text-2xl font-semibold mt-1">{stats.rejected}</p>
-            </div>
-            <XCircle className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Inline Pill Tabs */}
       <div className="flex items-center gap-2 flex-wrap">

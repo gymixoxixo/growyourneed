@@ -82,7 +82,11 @@ export function useCreateTrainingSource() {
       queryClient.invalidateQueries({ queryKey: ["knowledge-stats"] });
       toast.success("Training source added and embedded");
     },
-    onError: () => toast.error("Failed to add training source"),
+    onError: (error: ApiError) => {
+      const msg =
+        error.response?.data?.message || "Failed to add training source";
+      toast.error(msg);
+    },
   });
 }
 

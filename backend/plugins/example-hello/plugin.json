@@ -1,0 +1,7 @@
+{
+  "id": "example-hello",
+  "name": "Hello World Plugin",
+  "version": "1.0.0",
+  "author": "EduFlow Pro",
+  "description": "A demonstration plugin that adds a simple greeting route."
+}

@@ -38,6 +38,10 @@
 
 ## Getting Started
 
+For local development, open the app in a normal browser tab at `http://localhost:5000` or use the VS Code launch configuration that targets the same URL. Do not rely on a generic Live Preview tab for this repo, because it may attach to another local server instead of the backend-served EduFlow app.
+
+EduFlow Pro serves three operating layers in one platform: the `provider` control plane, the school-admin school workspace, and the direct self-service `individual` workspace for normal people who register from the public website.
+
 EduFlow Pro is a comprehensive school management ERP accessible through any modern web browser. It provides tools for managing every aspect of school operations — from student enrollment to financial reporting to AI-powered assistance.
 
 ### System Requirements
@@ -48,33 +52,53 @@ EduFlow Pro is a comprehensive school management ERP accessible through any mode
 
 ### Default Credentials
 
-| Field | Value |
-|-------|-------|
-| URL | `http://localhost:5000` |
-| Email | `admin@school.edu` |
-| Password | `admin123` |
+| Role | URL | Email | Password |
+|------|-----|-------|----------|
+| School admin | `http://localhost:5000` | `admin@school.edu` | `admin123` |
+| Provider | `http://localhost:5000` | `super@eduflow.dev` | `SuperAdmin@2024!` |
+| Individual | `http://localhost:5000` | `individual.audit@eduflow.dev` | `PersonalPass123!` |
 
-> Change the default password immediately after first login.
+> Change the default passwords immediately after first login.
+
+If the page appears to loop or reload inside a preview tab, verify that the address bar still shows `http://localhost:5000`. A preview on `5173` or `3000` is not the canonical local app for this repository.
 
 ---
 
 ## Login & Authentication
 
 1. Navigate to the application URL
-2. Enter your email and password
-3. Click **Login**
+2. Use the sign-in form if you already have an account, or the create-account form if you are registering as a new individual customer
+3. Enter your credentials
+4. Click **Login** or complete the signup flow
 
-The system supports the following roles:
+The login page exposes two public entry points:
+
+- A sign-in form for existing provider, school-admin, teacher, parent, student, and individual users
+- A self-service account creation form for new `individual` customers
+
+The canonical role model is:
 
 | Role | Access Level |
 |------|-------------|
-| **Admin** | Full access to all modules and settings |
+| **Provider** | Platform owner. Creates school tenants, provisions the first school-admin account, and manages direct individual customers |
+| **School admin (`admin`)** | Admin for one school tenant. Can create and manage only `teacher`, `parent`, and `student` accounts |
 | **Teacher** | Teaching tools, grades, attendance, messages |
 | **Student** | Student portal, courses, grades, schedule |
 | **Parent** | View-only access to child's information |
-| **Staff** | Module-specific access based on assignment |
+| **Individual** | Direct self-service personal account created from the public website and routed to the `/i/*` workspace |
+
+Important boundaries:
+
+- Provider users land in `/pv/*`
+- School admins land in `/dashboard/*`
+- Individual users land in `/i/*`
+- Public signup creates only `individual` accounts
+- Provider creates the first school-admin account for each school
+- School-admin user management is limited to `teacher`, `parent`, and `student`
 
 Sessions are maintained via JWT tokens. You will be automatically logged out if your session expires or the token becomes invalid.
+
+Unless a section says otherwise, the paths and modules below describe the school-admin experience.
 
 ---
 
@@ -100,7 +124,7 @@ Available languages: **English**, **Spanish**, **French**, **Russian**, **Arabic
 
 **Path:** `/dashboard`
 
-The dashboard provides an at-a-glance overview of your school's key metrics.
+The school-admin dashboard provides an at-a-glance overview of school tenant metrics. Provider users use `/pv/*`, and individual users use `/i/*`.
 
 ### Overview Tab
 - Total students, teachers, and staff counts
@@ -130,8 +154,9 @@ Administrative operations hub for managing core school infrastructure.
 
 ### Users
 - View, create, edit, and delete user accounts
-- Assign roles (admin, teacher, student, staff, parent)
-- Manage permissions
+- School admins can create and manage only `teacher`, `parent`, and `student`
+- The first school-admin account is provisioned by the provider, not by another school-admin
+- Provider and individual identities are managed outside this screen
 
 ### Announcements
 - Create school-wide or targeted announcements

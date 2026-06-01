@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import * as conciergeProvider from "../services/concierge-provider";
 import type { TrainingSourceRow } from "../types/db-rows";
 import { catchAsync } from "../utils/error-handler";
 import logger from "../utils/logger";
@@ -57,11 +58,20 @@ router.post(
     const { source_type, title, content, url, question, answer } = req.body;
     const id = uuidv4();
 
+    const shouldEmbedTextSource =
+      (source_type === "document" || source_type === "text") && Boolean(content);
+    const shouldEmbedQaSource =
+      source_type === "qa_pair" && Boolean(question) && Boolean(answer);
+
+    if (shouldEmbedTextSource || shouldEmbedQaSource) {
+      await conciergeProvider.assertConciergeTrainingReady();
+    }
+
     db.prepare(
       "INSERT INTO training_sources (id, school_id, individual_account_id, source_type, title, content, url, question, answer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(
       id,
-      ownership.scopeId,
+      ownership.schoolId,
       ownership.individualAccountId,
       source_type,
       title,
@@ -81,7 +91,7 @@ router.post(
         title,
         content,
         "training_text",
-        ownership.scopeId,
+        ownership.schoolId,
         ownership.individualAccountId,
       );
 
@@ -107,7 +117,7 @@ router.post(
         `Q&A: ${question.substring(0, 50)}`,
         combined,
         "qa_pair",
-        ownership.scopeId,
+        ownership.schoolId,
         ownership.individualAccountId,
       );
 
@@ -190,6 +200,7 @@ router.post(
   restrictTo("admin", "individual"),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const { ownership, scopeColumn } = getTrainingScope(req);
+    await conciergeProvider.assertConciergeTrainingReady();
     // Check if there's already a processing job
     const active = db
       .prepare(
@@ -207,7 +218,7 @@ router.post(
     const jobId = uuidv4();
     db.prepare(
       "INSERT INTO training_jobs (id, school_id, individual_account_id, started_by) VALUES (?, ?, ?, ?)",
-    ).run(jobId, ownership.scopeId, ownership.individualAccountId, req.user.id);
+    ).run(jobId, ownership.schoolId, ownership.individualAccountId, req.user.id);
 
     // Run async (don't await — let the client poll status)
     runTrainingJob(jobId, ownership.scopeId!, req.user.id).catch((err) => {

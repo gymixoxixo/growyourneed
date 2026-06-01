@@ -1,7 +1,7 @@
 import nodemailer from "nodemailer";
 import config from "../config";
-import logger from "./logger";
 import { emailQueue } from "../queues";
+import logger from "./logger";
 
 const transporter = nodemailer.createTransport({
   host: config.smtpHost,
@@ -12,7 +12,7 @@ const transporter = nodemailer.createTransport({
     : undefined,
 });
 
-interface EmailOptions {
+export interface EmailOptions {
   to: string;
   subject: string;
   html: string;
@@ -22,29 +22,35 @@ interface EmailOptions {
 export async function sendEmail(options: EmailOptions): Promise<void> {
   if (!config.smtpHost) {
     logger.warn(
-      "SMTP not configured — email skipped (queue simulated): %s → %s",
+      "SMTP not configured - email skipped (queue simulated): %s -> %s",
       options.subject,
       options.to,
     );
     return;
   }
 
-  // Push to queue instead of sending synchronously
-  await emailQueue.add("sendEmail", options, {
-    attempts: 3,
-    backoff: { type: "exponential", delay: 1000 },
-  });
-  logger.info("Email queued: %s → %s", options.subject, options.to);
-}
+  if (emailQueue) {
+    await emailQueue.add("sendEmail", options, {
+      attempts: 3,
+      backoff: { type: "exponential", delay: 1000 },
+    });
+    logger.info("Email queued: %s -> %s", options.subject, options.to);
+    return;
+  }
 
-// ---------------------------------------------------------------------------
-// Worker Implementation (Internal)
-// ---------------------------------------------------------------------------
+  if (config.isProduction) {
+    throw new Error(
+      "SMTP is configured but the Redis-backed email queue is unavailable in production.",
+    );
+  }
+
+  await _sendEmailNow(options);
+}
 
 export async function _sendEmailNow(options: EmailOptions): Promise<void> {
   if (!config.smtpHost) {
     logger.warn(
-      "SMTP not configured — email not sent: %s → %s",
+      "SMTP not configured - email not sent: %s -> %s",
       options.subject,
       options.to,
     );
@@ -56,14 +62,11 @@ export async function _sendEmailNow(options: EmailOptions): Promise<void> {
     to: options.to,
     subject: options.subject,
     html: options.html,
+    text: options.text,
   });
 
-  logger.info("Email sent: %s → %s", options.subject, options.to);
+  logger.info("Email sent: %s -> %s", options.subject, options.to);
 }
-
-// ---------------------------------------------------------------------------
-// Shared layout wrapper
-// ---------------------------------------------------------------------------
 
 function emailLayout(title: string, body: string): string {
   return `<!DOCTYPE html>
@@ -77,19 +80,16 @@ function emailLayout(title: string, body: string): string {
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#F4F5F7;padding:32px 0;">
     <tr><td align="center">
       <table width="520" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
-        <!-- Header -->
         <tr>
           <td style="background:#4F46E5;padding:24px 32px;">
             <span style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:-0.3px;">EduFlow Pro</span>
           </td>
         </tr>
-        <!-- Body -->
         <tr>
           <td style="padding:32px;">
             ${body}
           </td>
         </tr>
-        <!-- Footer -->
         <tr>
           <td style="padding:16px 32px 24px;border-top:1px solid #E5E7EB;">
             <p style="margin:0;font-size:12px;color:#9CA3AF;">
@@ -107,10 +107,6 @@ function emailLayout(title: string, body: string): string {
 function primaryButton(text: string, url: string): string {
   return `<a href="${url}" style="display:inline-block;padding:12px 28px;background:#4F46E5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;font-size:15px;margin:20px 0;">${text}</a>`;
 }
-
-// ---------------------------------------------------------------------------
-// Templates
-// ---------------------------------------------------------------------------
 
 export function passwordResetEmail(resetUrl: string): string {
   return emailLayout(
@@ -176,7 +172,8 @@ export function leaveDecisionEmail(
   comments: string,
 ): string {
   const color = decision === "approved" ? "#059669" : "#DC2626";
-  const label = decision === "approved" ? "Approved ✓" : "Rejected ✗";
+  const label = decision === "approved" ? "Approved" : "Rejected";
+
   return emailLayout(
     `Leave Request ${label}`,
     `
@@ -185,7 +182,7 @@ export function leaveDecisionEmail(
     <table style="width:100%;border-collapse:collapse;margin:16px 0;">
       <tr>
         <td style="padding:10px 12px;background:#F9FAFB;border:1px solid #E5E7EB;font-size:13px;color:#6B7280;width:40%;">Period</td>
-        <td style="padding:10px 12px;border:1px solid #E5E7EB;font-size:14px;color:#111827;">${startDate} — ${endDate}</td>
+        <td style="padding:10px 12px;border:1px solid #E5E7EB;font-size:14px;color:#111827;">${startDate} - ${endDate}</td>
       </tr>
       <tr>
         <td style="padding:10px 12px;background:#F9FAFB;border:1px solid #E5E7EB;font-size:13px;color:#6B7280;">Decision</td>
@@ -216,6 +213,7 @@ export function invoiceEmail(
     style: "currency",
     currency,
   }).format(amount);
+
   return emailLayout(
     `Invoice ${invoiceNumber}`,
     `

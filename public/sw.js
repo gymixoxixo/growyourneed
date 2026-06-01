@@ -1,59 +1,126 @@
-const CACHE_NAME = "eduflow-v1";
+const CACHE_VERSION =
+  new URL(self.location.href).searchParams.get("v") || "legacy";
+const CACHE_PREFIX = "eduflow-runtime-";
+const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
+const LEGACY_CACHE_NAMES = ["eduflow-v1"];
+const PRECACHE_URLS = [
+  "/manifest.json",
+  "/icons/icon-192.svg",
+  "/icons/icon-512.svg",
+];
 
-const PRECACHE_URLS = ["/", "/manifest.json"];
+function shouldHandleRequest(request, url) {
+  if (request.method !== "GET" || url.origin !== self.location.origin) {
+    return false;
+  }
 
-// ---------- Install: precache shell ----------
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/uploads/") ||
+    url.pathname.startsWith("/src/") ||
+    url.pathname.startsWith("/@vite/") ||
+    url.pathname === "/@react-refresh" ||
+    url.pathname.startsWith("/node_modules/.vite/")
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+function isImmutableAsset(url) {
+  return (
+    url.pathname.startsWith("/assets/") || url.pathname.startsWith("/icons/")
+  );
+}
+
+async function cacheResponse(cache, request, response) {
+  if (!response || !response.ok) return response;
+  await cache.put(request, response.clone());
+  return response;
+}
+
+// Install: precache explicit PWA resources.
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)),
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .catch(() => undefined),
   );
   self.skipWaiting();
 });
 
-// ---------- Activate: purge old caches ----------
+// Activate: purge legacy and stale runtime caches.
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((names) =>
-        Promise.all(
-          names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n)),
-        ),
-      ),
+    caches.keys().then((names) =>
+      Promise.all(
+        names
+          .filter(
+            (name) =>
+              LEGACY_CACHE_NAMES.includes(name) ||
+              (name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME),
+          )
+          .map((name) => caches.delete(name)),
+      ).then(() => self.clients.claim()),
+    ),
   );
-  self.clients.claim();
 });
 
-// ---------- Fetch: network-first for API, cache-first for assets ----------
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
+// Fetch: network-first for navigations, cache-first for immutable assets.
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Skip non-GET and cross-origin
-  if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (!shouldHandleRequest(request, url)) return;
 
-  // API calls → network-only (don't cache dynamic data)
-  if (url.pathname.startsWith("/api/")) return;
+  if (request.mode === "navigate" || request.destination === "document") {
+    event.respondWith(fetch(request));
+    return;
+  }
 
-  // Assets → stale-while-revalidate
+  if (url.pathname === "/manifest.json") {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(async (cache) => {
+        try {
+          const response = await fetch(request, { cache: "no-cache" });
+          return cacheResponse(cache, request, response);
+        } catch {
+          return cache.match(request);
+        }
+      }),
+    );
+    return;
+  }
+
+  if (!isImmutableAsset(url)) {
+    return;
+  }
+
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
       const cached = await cache.match(request);
-      const fetchPromise = fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            cache.put(request, response.clone());
-          }
-          return response;
-        })
-        .catch(() => cached);
+      if (cached) {
+        void fetch(request)
+          .then((response) => cacheResponse(cache, request, response))
+          .catch(() => undefined);
+        return cached;
+      }
 
-      return cached || fetchPromise;
+      const response = await fetch(request);
+      return cacheResponse(cache, request, response);
     }),
   );
 });
 
-// ---------- Push notifications ----------
+// Push notifications.
 self.addEventListener("push", (event) => {
   if (!event.data) return;
 
@@ -69,7 +136,7 @@ self.addEventListener("push", (event) => {
   );
 });
 
-// ---------- Notification click → open app ----------
+// Notification click opens or focuses the app.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = event.notification.data?.url || "/";

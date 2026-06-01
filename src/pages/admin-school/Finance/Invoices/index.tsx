@@ -20,6 +20,7 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useDeleteInvoice,
   useInvoices,
@@ -65,6 +66,48 @@ export default function Invoices() {
       paidCount: all.filter((inv) => inv.status === "paid").length,
     };
   }, [invoices]);
+  const summaryItems = [
+    {
+      key: "revenue",
+      label: "Total Revenue",
+      value: `$${stats.totalAmount.toLocaleString(undefined, { maximumFractionDigits: 0 })}`,
+      meta: `${stats.total} invoices`,
+      icon: DollarSign,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "collected",
+      label: "Collected",
+      value: `$${stats.paidAmount.toLocaleString(undefined, { maximumFractionDigits: 0 })}`,
+      meta: `${stats.paidCount} paid`,
+      icon: CheckCircle,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "pending",
+      label: "Pending",
+      value: `$${stats.pendingAmount.toLocaleString(undefined, { maximumFractionDigits: 0 })}`,
+      meta: "Awaiting payment",
+      icon: Clock,
+      iconClassName: "text-amber-600",
+      iconContainerClassName: "bg-amber-50",
+      surfaceClassName: "ring-amber-100",
+    },
+    {
+      key: "overdue",
+      label: "Overdue",
+      value: stats.overdueCount,
+      meta: "Attention needed",
+      icon: AlertCircle,
+      iconClassName: "text-rose-600",
+      iconContainerClassName: "bg-rose-50",
+      surfaceClassName: "ring-rose-100",
+    },
+  ] as const;
 
   // Filter invoices by type
   const sentInvoices = (invoices ?? []).filter((inv) => inv.type === "sent");
@@ -548,105 +591,31 @@ export default function Invoices() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-indigo-500 to-indigo-700 p-5 text-white shadow-lg shadow-indigo-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Total Revenue
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                $
-                {stats.totalAmount.toLocaleString(undefined, {
-                  minimumFractionDigits: 0,
-                  maximumFractionDigits: 0,
-                })}
-              </p>
-              <span className="text-xs text-white/60">
-                {stats.total} invoices
-              </span>
-            </div>
-            <DollarSign className="w-8 h-8 text-white/40" />
+      <SummaryChipStrip
+        items={summaryItems.map((item) => ({ ...item }))}
+        leading={
+          <div className="flex items-center gap-1.5 flex-wrap bg-white/80 backdrop-blur-xl p-1.5 rounded-full border border-gray-200/80 shadow-xs">
+            {[
+              { key: "Received", icon: Inbox, label: "Received" },
+              { key: "Sent", icon: Send, label: "Sent" },
+              { key: "Overdue", icon: AlertCircle, label: "Overdue" },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-all ${
+                  activeTab === tab.key
+                    ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/25"
+                    : "bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
+              >
+                <tab.icon className={`w-4 h-4 ${activeTab === tab.key ? "text-indigo-100" : "text-slate-400"}`} />
+                {tab.label}
+              </button>
+            ))}
           </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-500 to-emerald-700 p-5 text-white shadow-lg shadow-emerald-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Collected
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                $
-                {stats.paidAmount.toLocaleString(undefined, {
-                  maximumFractionDigits: 0,
-                })}
-              </p>
-              <span className="text-xs text-white/60">
-                {stats.paidCount} paid
-              </span>
-            </div>
-            <CheckCircle className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-amber-500 to-orange-600 p-5 text-white shadow-lg shadow-amber-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Pending
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                $
-                {stats.pendingAmount.toLocaleString(undefined, {
-                  maximumFractionDigits: 0,
-                })}
-              </p>
-              <span className="text-xs text-white/60">awaiting</span>
-            </div>
-            <Clock className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-rose-500 to-red-700 p-5 text-white shadow-lg shadow-rose-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Overdue
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                {stats.overdueCount}
-              </p>
-              <span className="text-xs text-white/60">attention needed</span>
-            </div>
-            <AlertCircle className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-      </div>
-
-      {/* Inline Pill Tabs */}
-      <div className="flex items-center gap-2 flex-wrap">
-        {[
-          { key: "Received", icon: Inbox, label: "Received" },
-          { key: "Sent", icon: Send, label: "Sent" },
-          { key: "Overdue", icon: AlertCircle, label: "Overdue" },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium transition-all ${
-              activeTab === tab.key
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
-                : "bg-white text-gray-600 hover:bg-gray-100 border border-gray-200"
-            }`}
-          >
-            <tab.icon className="w-4 h-4" />
-            {tab.label}
-          </button>
-        ))}
-      </div>
+        }
+      />
 
       {/* Content Card */}
       <div className="flex-1 bg-white rounded-2xl p-4 md:p-6 xl:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden">

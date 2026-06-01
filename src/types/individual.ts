@@ -1,3 +1,50 @@
+export type {
+  AssistantFeedbackRating,
+  IndividualAssistantAttachment,
+  IndividualAssistantCitation,
+  IndividualAssistantConfidence,
+  IndividualAssistantFeedbackSummary,
+  IndividualChatMessage,
+  IndividualConversation,
+  IndividualConversationExport,
+  IndividualKnowledgeEntity,
+  IndividualKnowledgeGraph,
+  IndividualKnowledgeRelation,
+  IndividualSearchAnalyticsRecord,
+  IndividualSearchAnalyticsSummary,
+  IndividualSupportCategory,
+  IndividualSupportPriority,
+  SupportTicketStatus,
+} from "../../shared/individual";
+export type {
+  IndividualBookingAppData,
+  IndividualFoodAppData,
+  IndividualFooterAppId,
+  IndividualFooterAppMetric,
+  IndividualFooterAppPreference,
+  IndividualFooterAppPreferenceInput,
+  IndividualFooterAppProviderStatus,
+  IndividualFooterChannelCard,
+  IndividualFooterSavedItem,
+  IndividualFooterSavedItemInput,
+  IndividualFooterStatusRow,
+  IndividualFooterVisualCard,
+  IndividualMarketAppData,
+  IndividualMediaAppData,
+  IndividualReligionAppData,
+  IndividualSportAppData,
+  IndividualStudioAppData,
+  IndividualWalletAppData,
+} from "../../shared/individual-footer-apps";
+export {
+  assistantFeedbackRatings,
+  individualSupportCategories,
+  individualSupportPriorities,
+  supportTicketStatuses,
+} from "../../shared/individual";
+export { individualFooterAppIds } from "../../shared/individual-footer-apps";
+import type { SessionRegistryEntry } from "./platform";
+
 export type TenantType = "school" | "individual";
 
 export type BillingPlan = "starter" | "professional" | "enterprise";
@@ -156,6 +203,355 @@ export interface IndividualBillingPlansResponse {
   plans: BillingPlanSummary[];
 }
 
+export type IndividualFinanceInvoiceStatus =
+  | "draft"
+  | "sent"
+  | "paid"
+  | "cancelled";
+
+export interface IndividualFinanceBillingAddress {
+  company?: string | null;
+  contact_name?: string | null;
+  address_line1?: string | null;
+  address_line2?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postal_code?: string | null;
+  country?: string | null;
+}
+
+export interface IndividualFinanceTemplateConfig {
+  placeholders: string[];
+  tone?: "professional" | "friendly" | "direct";
+  footer_note?: string | null;
+  payment_instructions?: string | null;
+  reply_to?: string | null;
+  cta_label?: string | null;
+}
+
+export interface IndividualFinanceClient {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  billing_address_json: string;
+  billing_address: IndividualFinanceBillingAddress;
+  created_at: string;
+  updated_at: string;
+  invoice_count: number;
+  total_billed: number;
+  outstanding_total: number;
+  last_invoice_at: string | null;
+}
+
+export type IndividualFinanceClientListView =
+  | "all"
+  | "attention"
+  | "uninvoiced";
+
+export type IndividualFinanceClientSortBy =
+  | "updated_at"
+  | "created_at"
+  | "name"
+  | "outstanding_total"
+  | "total_billed"
+  | "invoice_count";
+
+export interface IndividualFinanceInvoice {
+  id: string;
+  invoice_number: string;
+  client_id: string | null;
+  client_name: string | null;
+  status: IndividualFinanceInvoiceStatus;
+  total_amount: number | null;
+  currency: string;
+  due_date: string | null;
+  metadata_json: string;
+  overdue: boolean;
+  paid_amount: number;
+  balance_due: number;
+  payment_count: number;
+  delivery_status: IndividualFinanceDeliveryStatus | null;
+  last_sent_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface IndividualFinanceLineItem {
+  id: string;
+  description: string;
+  quantity: number;
+  unit_amount: number;
+  tax_amount: number;
+  line_total: number;
+  created_at: string;
+}
+
+export interface IndividualFinanceTemplate {
+  id: string;
+  name: string;
+  subject: string | null;
+  body_html: string | null;
+  template_json: string | null;
+  config: IndividualFinanceTemplateConfig;
+  created_at: string;
+}
+
+export type IndividualFinancePaymentEntryType = "payment" | "refund";
+
+export type IndividualFinanceDeliveryStatus = "recorded" | "sent" | "failed";
+
+export interface IndividualFinancePayment {
+  id: string;
+  invoice_id: string;
+  entry_type: IndividualFinancePaymentEntryType;
+  amount: number;
+  currency: string;
+  payment_date: string;
+  reference: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface IndividualFinanceInvoiceDelivery {
+  id: string;
+  invoice_id: string;
+  template_id: string | null;
+  recipient_email: string;
+  subject: string;
+  body_html: string;
+  status: IndividualFinanceDeliveryStatus;
+  failure_message: string | null;
+  sent_at: string | null;
+  created_at: string;
+}
+
+export interface IndividualFinanceImportRun {
+  id: string;
+  source_name: string | null;
+  delimiter: string;
+  mode: IndividualFinanceImportMode;
+  total_rows: number;
+  imported_count: number;
+  updated_count: number;
+  skipped_count: number;
+  invalid_count: number;
+  error_count: number;
+  summary_json: string;
+  created_at: string;
+}
+
+export type IndividualFinanceInvoiceListStatus =
+  | "all"
+  | IndividualFinanceInvoiceStatus
+  | "overdue";
+
+export type IndividualFinanceInvoiceSortBy =
+  | "created_at"
+  | "updated_at"
+  | "due_date"
+  | "total_amount"
+  | "invoice_number"
+  | "status";
+
+export interface IndividualFinanceClientDetail extends IndividualFinanceClient {
+  recent_invoices: IndividualFinanceInvoice[];
+}
+
+export interface IndividualFinanceInvoiceDetail
+  extends IndividualFinanceInvoice {
+  line_items: IndividualFinanceLineItem[];
+  client: IndividualFinanceClient | null;
+  template: IndividualFinanceTemplate | null;
+  payments: IndividualFinancePayment[];
+  deliveries: IndividualFinanceInvoiceDelivery[];
+}
+
+export interface IndividualFinanceClientInput {
+  name: string;
+  email?: string;
+  phone?: string;
+  billing_address_json?: string;
+  billing_address?: IndividualFinanceBillingAddress;
+}
+
+export interface IndividualFinancePagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface IndividualFinanceClientListParams {
+  search?: string;
+  view?: IndividualFinanceClientListView;
+  page?: number;
+  limit?: number;
+  sortBy?: IndividualFinanceClientSortBy;
+  sortDir?: "asc" | "desc";
+}
+
+export interface IndividualFinanceClientListSummary {
+  total_clients: number;
+  total_invoices: number;
+  total_billed: number;
+  outstanding_total: number;
+  attention_count: number;
+  uninvoiced_count: number;
+}
+
+export interface IndividualFinanceInvoiceInput {
+  client_id?: string | null;
+  total_amount?: number | null;
+  currency?: string;
+  due_date?: string | null;
+  status?: IndividualFinanceInvoiceStatus;
+  metadata_json?: string;
+}
+
+export interface IndividualFinanceInvoicePatch {
+  client_id?: string | null;
+  status?: IndividualFinanceInvoiceStatus;
+  currency?: string;
+  due_date?: string | null;
+  metadata_json?: string;
+}
+
+export interface IndividualFinanceInvoiceListParams {
+  search?: string;
+  status?: IndividualFinanceInvoiceListStatus;
+  client_id?: string;
+  page?: number;
+  limit?: number;
+  sortBy?: IndividualFinanceInvoiceSortBy;
+  sortDir?: "asc" | "desc";
+}
+
+export interface IndividualFinanceInvoiceListSummary {
+  total: number;
+  draft: number;
+  sent: number;
+  paid: number;
+  cancelled: number;
+  overdue: number;
+  outstanding_total: number;
+  collected_total: number;
+}
+
+export interface IndividualFinanceLineItemInput {
+  description: string;
+  quantity?: number;
+  unit_amount?: number;
+  tax_amount?: number;
+}
+
+export interface IndividualFinanceTemplateInput {
+  name: string;
+  subject?: string | null;
+  body_html?: string | null;
+  template_json?: string | null;
+  config?: IndividualFinanceTemplateConfig;
+}
+
+export type IndividualFinanceImportMode = "skip_existing" | "upsert";
+
+export interface IndividualFinanceImportPreviewRow {
+  index: number;
+  raw: Record<string, string>;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  billing_address_json: string;
+  errors: string[];
+  action: "create" | "update" | "skip";
+}
+
+export interface IndividualFinanceImportPreview {
+  headers: string[];
+  rows: IndividualFinanceImportPreviewRow[];
+  summary: {
+    total_rows: number;
+    valid_rows: number;
+    invalid_rows: number;
+    create_rows: number;
+    update_rows: number;
+    skip_rows: number;
+  };
+}
+
+export interface IndividualFinanceImportCommitResult {
+  total_rows: number;
+  imported: number;
+  updated: number;
+  skipped: number;
+  errors: string[];
+  run: IndividualFinanceImportRun;
+}
+
+export interface IndividualFinanceSendInvoiceResult {
+  invoice: IndividualFinanceInvoiceDetail;
+  delivery: IndividualFinanceInvoiceDelivery;
+  message: string;
+}
+
+export interface IndividualFinanceRecordPaymentResult {
+  invoice: IndividualFinanceInvoiceDetail;
+  payment: IndividualFinancePayment;
+  message: string;
+}
+
+export interface IndividualFinanceMonthlyTrendPoint {
+  month: string;
+  month_label: string;
+  invoiced_total: number;
+  collected_total: number;
+  invoice_count: number;
+}
+
+export interface IndividualFinanceStatusBreakdown {
+  status: string;
+  count: number;
+  total_amount: number;
+}
+
+export interface IndividualFinanceTopClient {
+  client_id: string;
+  client_name: string;
+  invoice_count: number;
+  total_billed: number;
+  outstanding_total: number;
+  last_invoice_at: string | null;
+}
+
+export interface IndividualFinanceReportSummary {
+  client_count: number;
+  invoice_count: number;
+  template_count: number;
+  total_invoiced: number;
+  total_collected: number;
+  outstanding_total: number;
+  overdue_total: number;
+  average_invoice_value: number;
+  paid_invoice_count: number;
+  sent_invoice_count: number;
+  draft_invoice_count: number;
+}
+
+export interface IndividualFinanceReportData {
+  summary: IndividualFinanceReportSummary;
+  status_breakdown: IndividualFinanceStatusBreakdown[];
+  monthly_trend: IndividualFinanceMonthlyTrendPoint[];
+  top_clients: IndividualFinanceTopClient[];
+  recent_invoices: IndividualFinanceInvoice[];
+}
+
+export interface IndividualFinanceReportFilters {
+  start_date?: string;
+  end_date?: string;
+  client_id?: string;
+  status?: IndividualFinanceInvoiceListStatus;
+}
+
 export interface IndividualSubscriptionSnapshot {
   account: IndividualAccountSummary;
   customer: IndividualCustomerSnapshot | null;
@@ -198,6 +594,35 @@ export interface HelpArticle {
   updated_at: string;
 }
 
+export interface IndividualSupportTicket {
+  id: string;
+  user_id: string;
+  subject: string;
+  category: import("../../shared/individual").IndividualSupportCategory | string;
+  priority: import("../../shared/individual").IndividualSupportPriority | string;
+  message: string;
+  status: import("../../shared/individual").SupportTicketStatus;
+  school_id: string | null;
+  individual_account_id: string | null;
+  created_at: string;
+  updated_at: string;
+  user_name?: string | null;
+  user_email?: string | null;
+  user_role?: string | null;
+}
+
+export interface IndividualNotification {
+  id: string;
+  title: string;
+  message: string;
+  type: "info" | "warning" | "success" | "error";
+  read: boolean;
+  link?: string | null;
+  created_at: string;
+}
+
+export interface IndividualSecuritySession extends SessionRegistryEntry {}
+
 export const individualQueryKeys = {
   root: ["individual"] as const,
   overview: () => ["individual", "overview"] as const,
@@ -208,4 +633,38 @@ export const individualQueryKeys = {
     ["individual", "help", "articles", filters ?? {}] as const,
   accountProfile: () => ["individual", "account", "profile"] as const,
   accountStats: () => ["individual", "account", "stats"] as const,
+  assistantConversations: () => ["individual", "assistant", "conversations"] as const,
+  assistantMessages: (conversationId: string | null) =>
+    ["individual", "assistant", "messages", conversationId] as const,
+  assistantFeedbackSummary: () =>
+    ["individual", "assistant", "feedback", "summary"] as const,
+  assistantEntities: () => ["individual", "assistant", "entities"] as const,
+  assistantGraph: () => ["individual", "assistant", "graph"] as const,
+  assistantAnalytics: () =>
+    ["individual", "assistant", "analytics"] as const,
+  supportTickets: (filters?: { status?: string; page?: number }) =>
+    ["individual", "support", "tickets", filters ?? {}] as const,
+  notifications: () => ["individual", "notifications"] as const,
+  securitySessions: () => ["individual", "security", "sessions"] as const,
+  search: (query: string) => ["individual", "search", query] as const,
+  financeClientsRoot: () => ["individual", "finance", "clients"] as const,
+  financeClients: (filters?: IndividualFinanceClientListParams) =>
+    ["individual", "finance", "clients", filters ?? {}] as const,
+  financeClient: (clientId: string | null) =>
+    ["individual", "finance", "clients", clientId] as const,
+  financeInvoicesRoot: () => ["individual", "finance", "invoices"] as const,
+  financeInvoices: (filters?: IndividualFinanceInvoiceListParams) =>
+    ["individual", "finance", "invoices", filters ?? {}] as const,
+  financeInvoice: (invoiceId: string | null) =>
+    ["individual", "finance", "invoices", invoiceId] as const,
+  financeTemplates: () => ["individual", "finance", "templates"] as const,
+  financeImportHistory: () => ["individual", "finance", "import-history"] as const,
+  financeReportsRoot: () => ["individual", "finance", "reports"] as const,
+  financeReports: (filters?: IndividualFinanceReportFilters) =>
+    ["individual", "finance", "reports", filters ?? {}] as const,
+  footerApp: (appId: import("../../shared/individual-footer-apps").IndividualFooterAppId) =>
+    ["individual", "footer-apps", appId] as const,
+  footerAppPreference: (
+    appId: import("../../shared/individual-footer-apps").IndividualFooterAppId,
+  ) => ["individual", "footer-apps", appId, "preference"] as const,
 };

@@ -4,27 +4,32 @@ import {
   restrictToProvider,
   type AuthRequest,
 } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import {
   createProviderBroadcast,
   listProviderBroadcasts,
 } from "../../services/provider-console";
+import {
+  providerBroadcastsQuerySchema,
+  providerCreateBroadcastSchema,
+} from "../../validations/provider";
 
 const router = Router();
 
 router.use(protect as never);
 router.use(restrictToProvider as never);
 
-router.get("/", (req: Request, res: Response) => {
+router.get("/", validate(providerBroadcastsQuerySchema), (req: Request, res: Response) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 300);
   res.json({
-    status: "ok",
+    status: "success",
     data: listProviderBroadcasts(limit),
   });
 });
 
-router.post("/", (req: AuthRequest, res: Response) => {
+router.post("/", validate(providerCreateBroadcastSchema), (req: AuthRequest, res: Response) => {
   res.status(201).json({
-    status: "ok",
+    status: "success",
     data: createProviderBroadcast(req.body ?? {}, req.user.id),
   });
 });

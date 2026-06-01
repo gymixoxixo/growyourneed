@@ -148,8 +148,12 @@ router.delete(
   "/:id",
   restrictTo("admin", "teacher"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = await qGet(
-      "SELECT id FROM grades WHERE id = ? AND school_id = ?",
+    const existing = await qGet<{
+      id: string;
+      student_id: string;
+      course_id: string;
+    }>(
+      "SELECT id, student_id, course_id FROM grades WHERE id = ? AND school_id = ?",
       [req.params.id, req.user.school_id],
     );
     if (!existing) return next(new AppError("Grade not found", 404));
@@ -157,6 +161,12 @@ router.delete(
       req.params.id,
       req.user.school_id,
     ]);
+    emitToSchool(req.user.school_id, "grade:deleted", {
+      id: existing.id,
+      student_id: existing.student_id,
+      course_id: existing.course_id,
+      action: "deleted",
+    });
     res.json({ status: "success", message: "Grade deleted" });
   }),
 );

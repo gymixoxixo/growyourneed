@@ -5,14 +5,18 @@ export function WorkspaceShell({
   footer,
   rail,
   children,
+  className = "",
 }: {
   header: ReactNode;
   footer: ReactNode;
   rail: ReactNode;
   children: ReactNode;
+  className?: string;
 }) {
   return (
-    <div className="relative flex h-screen flex-col overflow-hidden font-sans text-sm text-[var(--color-ink)] md:text-base">
+    <div
+      className={`relative flex h-screen flex-col overflow-hidden font-sans text-sm text-[var(--color-ink)] md:text-base ${className}`}
+    >
       <div className="bg-mesh-light">
         <div className="bg-dot-pattern"></div>
       </div>

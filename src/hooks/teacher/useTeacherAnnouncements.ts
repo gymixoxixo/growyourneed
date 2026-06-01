@@ -7,15 +7,30 @@ import type {
   CreateAnnouncementPayload,
   UpdateAnnouncementPayload,
 } from "../../types";
+import {
+  SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+  useSchoolLiveUpdates,
+} from "../school-live";
 
 export interface AnnouncementFilters {
   status?: AnnouncementStatus;
   priority?: AnnouncementPriority;
 }
 
+const TEACHER_ANNOUNCEMENTS_QUERY_KEY = ["teacher-announcements"] as const;
+const ANNOUNCEMENT_LIVE_EVENTS = ["announcement.updated"] as const;
+const TEACHER_ANNOUNCEMENT_LIVE_QUERY_KEYS = [
+  TEACHER_ANNOUNCEMENTS_QUERY_KEY,
+] as const;
+
 export function useTeacherAnnouncements(filters?: AnnouncementFilters) {
+  useSchoolLiveUpdates(
+    ANNOUNCEMENT_LIVE_EVENTS,
+    TEACHER_ANNOUNCEMENT_LIVE_QUERY_KEYS,
+  );
+
   return useQuery<Announcement[]>({
-    queryKey: ["teacher-announcements", filters],
+    queryKey: [...TEACHER_ANNOUNCEMENTS_QUERY_KEY, filters],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (filters?.status) params.set("status", filters.status);
@@ -26,17 +41,26 @@ export function useTeacherAnnouncements(filters?: AnnouncementFilters) {
       );
       return data.data as Announcement[];
     },
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
 export function useTeacherAnnouncement(id: string) {
+  useSchoolLiveUpdates(
+    ANNOUNCEMENT_LIVE_EVENTS,
+    TEACHER_ANNOUNCEMENT_LIVE_QUERY_KEYS,
+  );
+
   return useQuery<Announcement>({
-    queryKey: ["teacher-announcements", id],
+    queryKey: [...TEACHER_ANNOUNCEMENTS_QUERY_KEY, id],
     queryFn: async () => {
       const { data } = await apiClient.get(`/teacher/announcements/${id}`);
       return data.data as Announcement;
     },
     enabled: !!id,
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
@@ -48,7 +72,7 @@ export function useCreateTeacherAnnouncement() {
       return data.data as Announcement;
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["teacher-announcements"] }),
+      qc.invalidateQueries({ queryKey: TEACHER_ANNOUNCEMENTS_QUERY_KEY }),
   });
 }
 
@@ -63,7 +87,7 @@ export function useUpdateTeacherAnnouncement() {
       return data.data as Announcement;
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["teacher-announcements"] }),
+      qc.invalidateQueries({ queryKey: TEACHER_ANNOUNCEMENTS_QUERY_KEY }),
   });
 }
 
@@ -74,7 +98,7 @@ export function useDeleteTeacherAnnouncement() {
       await apiClient.delete(`/teacher/announcements/${id}`);
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["teacher-announcements"] }),
+      qc.invalidateQueries({ queryKey: TEACHER_ANNOUNCEMENTS_QUERY_KEY }),
   });
 }
 
@@ -89,7 +113,7 @@ export function usePublishAnnouncement() {
       return data.data as Announcement;
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["teacher-announcements"] }),
+      qc.invalidateQueries({ queryKey: TEACHER_ANNOUNCEMENTS_QUERY_KEY }),
   });
 }
 
@@ -104,6 +128,6 @@ export function useArchiveAnnouncement() {
       return data.data as Announcement;
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["teacher-announcements"] }),
+      qc.invalidateQueries({ queryKey: TEACHER_ANNOUNCEMENTS_QUERY_KEY }),
   });
 }

@@ -1,8 +1,9 @@
 import { NextFunction, Response, Router } from "express";
-import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
+import { createDirectThreadFromMessage } from "../../services/messaging";
+import { emitMessageRead } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import { messageSchema } from "../../validations";
 
@@ -19,6 +20,13 @@ interface MessageRow {
   receiver_name: string | null;
   created_at: string;
   updated_at: string;
+}
+
+interface MessageReadRow {
+  id: string;
+  thread_id: string | null;
+  sender_id: string;
+  read: number;
 }
 
 const COLS = `m.id, m.sender_id, m.receiver_id, m.subject, m.content, m.read,
@@ -134,18 +142,12 @@ router.post(
       subject?: string;
       content: string;
     };
-    const id = uuidv4();
-    db.prepare(
-      "INSERT INTO messages (id, sender_id, receiver_id, subject, content, school_id) VALUES (?,?,?,?,?,?)",
-    ).run(
-      id,
-      req.user.id,
-      receiver_id,
-      subject ?? null,
+    const thread = await createDirectThreadFromMessage(req.user, {
+      participant_id: receiver_id,
+      subject,
       content,
-      req.user.school_id,
-    );
-
+    });
+    const latestMessageId = thread.messages[thread.messages.length - 1]?.id;
     const message = db
       .prepare(
         `SELECT ${COLS} FROM messages m
@@ -153,7 +155,7 @@ router.post(
          LEFT JOIN users receiver ON m.receiver_id = receiver.id
          WHERE m.id = ? AND m.school_id = ?`,
       )
-      .get(id, req.user.school_id) as MessageRow;
+      .get(latestMessageId, req.user.school_id) as MessageRow;
     res.status(201).json({ status: "success", data: message });
   }),
 );
@@ -164,16 +166,26 @@ router.put(
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const existing = db
       .prepare(
-        "SELECT id FROM messages WHERE id = ? AND school_id = ? AND receiver_id = ?",
+        "SELECT id, thread_id, sender_id, read FROM messages WHERE id = ? AND school_id = ? AND receiver_id = ?",
       )
       .get(req.params.id, req.user.school_id, req.user.id) as
-      | { id: string }
+      | MessageReadRow
       | undefined;
     if (!existing) return next(new AppError("Message not found", 404));
 
+    const readAt = new Date().toISOString();
     db.prepare(
-      "UPDATE messages SET read = 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, req.user.school_id);
+      "UPDATE messages SET read = 1, read_at = ?, delivery_status = 'read', updated_at = ? WHERE id = ? AND school_id = ?",
+    ).run(readAt, readAt, req.params.id, req.user.school_id);
+
+    if (existing.read === 0 && existing.thread_id) {
+      emitMessageRead(existing.sender_id, {
+        thread_id: existing.thread_id,
+        message_id: existing.id,
+        user_id: req.user.id,
+        read_at: readAt,
+      });
+    }
 
     const updated = db
       .prepare(

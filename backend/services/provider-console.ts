@@ -1,8 +1,57 @@
 import bcrypt from "bcryptjs";
-import config from "../config";
 import crypto from "crypto";
-import db from "../db";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  ProviderActivityFilters,
+  ProviderActivityItem,
+  ProviderActivityPage,
+  ProviderAlert,
+  ProviderAnalyticsOverview,
+  ProviderBillingInvoiceRow,
+  ProviderBillingPlanSummary,
+  ProviderBillingSummary,
+  ProviderBroadcastRow,
+  ProviderClientSummary,
+  ProviderComplianceOverview,
+  ProviderComplianceReport,
+  ProviderCreatedIndividual,
+  ProviderCreatedSchool,
+  ProviderDirectoryUser,
+  ProviderGrowthOverview,
+  ProviderIndividualBilling,
+  ProviderIndividualDetail,
+  ProviderIndividualSummary,
+  ProviderMarketplaceOverview,
+  ProviderOwnerActionItem,
+  ProviderOwnerCommandCenter,
+  ProviderOverviewStats,
+  ProviderSchoolBilling,
+  ProviderSchoolClinicVisit,
+  ProviderSchoolDetail,
+  ProviderSchoolOperations,
+  ProviderSchoolRow,
+  ProviderSchoolTransportRoute,
+  ProviderSettingsOverview,
+  ProviderSupportSummary,
+  ProviderSupportTicketRow,
+  ProviderUpdateTransportLocationRequest,
+} from "../../shared/provider";
+import config from "../config";
+import db from "../db";
+import {
+  emitBroadcastProgress,
+  emitProviderActivityUpdated,
+  emitTransportLocationUpdated,
+} from "../socket";
+import type { BillingPlan } from "../types/billing";
+import {
+  announcementEmail,
+  passwordResetEmail,
+  sendEmail,
+} from "../utils/email";
+import { AppError } from "../utils/error-handler";
+import { provisionIndividualWorkspace } from "../utils/individual-workspace";
+import { getProviderEngagementMetrics, trackAnalyticsEvent } from "./analytics";
 import { listBillingPlans } from "./billing/catalog";
 import {
   appendAccountBillingEvent,
@@ -15,10 +64,14 @@ import {
   getDefaultPaymentMethodForSchool,
 } from "./billing/projection";
 import { PLATFORM_MODULE_CATALOG } from "./module-catalog";
-import { provisionIndividualWorkspace } from "../utils/individual-workspace";
-import { passwordResetEmail, sendEmail } from "../utils/email";
-import { AppError } from "../utils/error-handler";
-import type { BillingPlan } from "../types/billing";
+import {
+  getProviderIntegrationSummaries,
+  getProviderReadinessSnapshot,
+} from "./provider/infrastructure";
+import {
+  assertPasswordMeetsPolicy,
+  generatePolicyCompliantTemporaryPassword,
+} from "./security-policy";
 
 const VALID_PLANS = ["starter", "professional", "enterprise"] as const;
 const VALID_SCHOOL_STATUSES = [
@@ -74,25 +127,144 @@ const PLAN_DEFAULTS: Record<
 };
 
 export const PROVIDER_THEME_FALLBACK = {
-  primary: "#72d5db",
-  primaryGlow: "rgba(114, 213, 219, 0.34)",
-  pageBg: "#091117",
-  headerBg: "rgba(13, 23, 32, 0.82)",
-  sidebarBg: "rgba(10, 18, 26, 0.76)",
-  sidebarAccent: "#17212b",
-  text: "#f4efe7",
-  textMuted: "#9fb0bd",
-  border: "rgba(174, 190, 204, 0.18)",
-  glassBorder: "rgba(255, 244, 220, 0.08)",
-  glassShadow: "0 18px 64px rgba(0, 0, 0, 0.28)",
-  subnavBg: "rgba(20, 29, 39, 0.92)",
-  subnavText: "#f8f4ec",
-  footerBg: "rgba(14, 22, 30, 0.92)",
-  footerText: "#d9d2c6",
+  primary: "#2f9fb4",
+  primaryGlow: "rgba(47, 159, 180, 0.22)",
+  pageBg: "#eef4fa",
+  headerBg: "rgba(255, 255, 255, 0.55)",
+  sidebarBg: "rgba(255, 255, 255, 0.5)",
+  sidebarAccent: "rgba(22, 45, 74, 0.85)",
+  text: "#0f172a",
+  textMuted: "#64748b",
+  border: "rgba(148, 163, 184, 0.22)",
+  glassBorder: "rgba(255, 255, 255, 0.6)",
+  glassShadow: "0 8px 32px 0 rgba(31, 38, 135, 0.05)",
+  subnavBg: "#1e3a5f",
+  subnavText: "#ffffff",
+  footerBg: "#ffffff",
+  footerText: "#6b7280",
   radius: 28,
-  accent: "#d6b780",
-  chrome: "#111a22",
+  accent: "#c7a96f",
+  chrome: "#e7edf5",
 };
+
+const PROVIDER_ADMIN_CHROME = {
+  headerBg: "rgba(255, 255, 255, 0.55)",
+  sidebarBg: "rgba(255, 255, 255, 0.5)",
+  sidebarAccent: "rgba(22, 45, 74, 0.85)",
+  glassBorder: "rgba(255, 255, 255, 0.6)",
+  glassShadow: "0 8px 32px 0 rgba(31, 38, 135, 0.05)",
+  subnavBg: "#1e3a5f",
+  subnavText: "#ffffff",
+  footerBg: "#ffffff",
+  footerText: "#6b7280",
+} as const;
+
+const sanitizeProviderThemeColor = (
+  value: string | null | undefined,
+  fallback: string,
+) => {
+  const trimmed = value?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : fallback;
+};
+
+const toProviderThemeGlow = (hex: string) => {
+  const normalized = hex.trim();
+  const compactHex = normalized.startsWith("#") ? normalized.slice(1) : normalized;
+  const expanded =
+    compactHex.length === 3
+      ? compactHex
+          .split("")
+          .map((segment) => `${segment}${segment}`)
+          .join("")
+      : compactHex;
+
+  if (!/^[0-9a-fA-F]{6}$/.test(expanded)) {
+    return PROVIDER_THEME_FALLBACK.primaryGlow;
+  }
+
+  const red = Number.parseInt(expanded.slice(0, 2), 16);
+  const green = Number.parseInt(expanded.slice(2, 4), 16);
+  const blue = Number.parseInt(expanded.slice(4, 6), 16);
+
+  return `rgba(${red}, ${green}, ${blue}, 0.22)`;
+};
+
+const buildProviderTheme = (
+  input: Partial<typeof PROVIDER_THEME_FALLBACK> | null | undefined,
+) => {
+  const primary = sanitizeProviderThemeColor(
+    input?.primary,
+    PROVIDER_THEME_FALLBACK.primary,
+  );
+  const pageBg = sanitizeProviderThemeColor(
+    input?.pageBg,
+    PROVIDER_THEME_FALLBACK.pageBg,
+  );
+  const accent = sanitizeProviderThemeColor(
+    input?.accent,
+    PROVIDER_THEME_FALLBACK.accent,
+  );
+  const chrome = sanitizeProviderThemeColor(
+    input?.chrome,
+    PROVIDER_THEME_FALLBACK.chrome,
+  );
+
+  return {
+    ...PROVIDER_THEME_FALLBACK,
+    primary,
+    primaryGlow: sanitizeProviderThemeColor(
+      input?.primaryGlow,
+      toProviderThemeGlow(primary),
+    ),
+    pageBg,
+    accent,
+    chrome,
+    radius:
+      typeof input?.radius === "number" && Number.isFinite(input.radius)
+        ? input.radius
+        : PROVIDER_THEME_FALLBACK.radius,
+    ...PROVIDER_ADMIN_CHROME,
+  };
+};
+
+interface BillingStateRecord {
+  [key: string]: string | number | boolean | null;
+}
+
+interface ProviderActivityRow extends ProviderActivityItem {
+  entity_id?: string | null;
+}
+
+interface ProviderSchoolBillingEventRow {
+  id: string;
+  event_type: string;
+  old_value?: string | null;
+  new_value?: string | null;
+  amount?: number | null;
+  currency?: string | null;
+  notes?: string | null;
+  created_by?: string | null;
+  created_at: string;
+}
+
+interface ProviderIndividualBillingEventRow extends ProviderSchoolBillingEventRow {}
+
+interface ProviderSupportTicketDetailRow extends ProviderSupportTicketRow {
+  category?: string | null;
+  user_id?: string | null;
+  updated_at?: string;
+  user_role?: string | null;
+}
+
+interface ProviderWebhookDeliveryRow {
+  id: string;
+  event: string;
+  status: string;
+  response_status?: number | null;
+  error_message?: string | null;
+  created_at: string;
+  webhook_name?: string | null;
+}
 
 const parseJson = <T>(value: string | null | undefined, fallback: T): T => {
   if (!value) return fallback;
@@ -124,25 +296,20 @@ const ensureUniqueSchoolSlug = (baseLabel: string) => {
   return slug;
 };
 
-const generateTemporaryPassword = () =>
-  `Adm!${Math.random().toString(36).slice(2, 8)}${Date.now()
-    .toString(36)
-    .slice(-4)}`;
-
-const normalizePlan = (value: unknown): BillingPlan => {
+const normalizePlan = (value: string | null | undefined): BillingPlan => {
   return VALID_PLANS.includes(value as BillingPlan)
     ? (value as BillingPlan)
     : "starter";
 };
 
-const normalizeTicketStatus = (value: unknown) => {
+const normalizeTicketStatus = (value: string | null | undefined) => {
   if (!value) return undefined;
   return VALID_TICKET_STATUSES.includes(value as never)
     ? (value as (typeof VALID_TICKET_STATUSES)[number])
     : undefined;
 };
 
-const normalizeTicketPriority = (value: unknown) => {
+const normalizeTicketPriority = (value: string | null | undefined) => {
   if (!value) return undefined;
   return VALID_TICKET_PRIORITIES.includes(value as never)
     ? (value as (typeof VALID_TICKET_PRIORITIES)[number])
@@ -150,7 +317,7 @@ const normalizeTicketPriority = (value: unknown) => {
 };
 
 const normalizeBroadcastType = (
-  value: unknown,
+  value: string | null | undefined,
 ): (typeof VALID_BROADCAST_TYPES)[number] => {
   return VALID_BROADCAST_TYPES.includes(value as never)
     ? (value as (typeof VALID_BROADCAST_TYPES)[number])
@@ -158,7 +325,7 @@ const normalizeBroadcastType = (
 };
 
 const normalizeBroadcastAudience = (
-  value: unknown,
+  value: string | null | undefined,
 ): (typeof VALID_BROADCAST_AUDIENCES)[number] => {
   return VALID_BROADCAST_AUDIENCES.includes(value as never)
     ? (value as (typeof VALID_BROADCAST_AUDIENCES)[number])
@@ -166,7 +333,7 @@ const normalizeBroadcastAudience = (
 };
 
 const normalizeBillingEventType = (
-  value: unknown,
+  value: string | null | undefined,
 ): (typeof VALID_BILLING_EVENTS)[number] => {
   if (!VALID_BILLING_EVENTS.includes(value as never)) {
     throw new AppError("Invalid billing event type.", 400);
@@ -212,7 +379,7 @@ const readPlatformSetting = <T>(key: string, fallback: T) => {
   return parseJson(row?.value, fallback);
 };
 
-const writePlatformSetting = (key: string, value: unknown, updatedBy: string) => {
+const writePlatformSetting = <T>(key: string, value: T, updatedBy: string) => {
   db.prepare(
     `INSERT INTO platform_settings (key, value, updated_by, updated_at)
      VALUES (?, ?, ?, CURRENT_TIMESTAMP)
@@ -251,7 +418,10 @@ const ensureProviderModuleCatalogSeeded = () => {
 
 const issueActivationReset = async (userId: string, email: string) => {
   const resetToken = crypto.randomBytes(32).toString("hex");
-  const hashedToken = crypto.createHash("sha256").update(resetToken).digest("hex");
+  const hashedToken = crypto
+    .createHash("sha256")
+    .update(resetToken)
+    .digest("hex");
   const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const resetUrl = `${config.frontendUrl}/reset-password?token=${resetToken}`;
 
@@ -272,8 +442,40 @@ const issueActivationReset = async (userId: string, email: string) => {
   };
 };
 
-export const listProviderActivity = (limit = 50) => {
-  return db
+export const listProviderActivity = (
+  filters: ProviderActivityFilters = {},
+): ProviderActivityPage => {
+  const params: Array<string | number> = [];
+  let whereClause = "WHERE 1 = 1";
+
+  if (filters.q?.trim()) {
+    whereClause +=
+      " AND (al.action LIKE ? OR al.details LIKE ? OR u.name LIKE ? OR u.email LIKE ? OR s.name LIKE ? OR ia.display_name LIKE ?)";
+    const term = `%${filters.q.trim()}%`;
+    params.push(term, term, term, term, term, term);
+  }
+
+  if (filters.entity_type?.trim()) {
+    whereClause += " AND al.entity_type = ?";
+    params.push(filters.entity_type.trim());
+  }
+
+  const page = Math.max(filters.page ?? 1, 1);
+  const limit = Math.min(Math.max(filters.limit ?? 25, 1), 100);
+  const offset = (page - 1) * limit;
+
+  const totalRow = db
+    .prepare(
+      `SELECT COUNT(*) as count
+       FROM audit_logs al
+       LEFT JOIN users u ON al.user_id = u.id
+       LEFT JOIN schools s ON al.school_id = s.id AND s.tenant_type = 'school'
+       LEFT JOIN individual_accounts ia ON al.individual_account_id = ia.id
+       ${whereClause}`,
+    )
+    .get(...params) as { count: number } | undefined;
+
+  const items = db
     .prepare(
       `SELECT
          al.id,
@@ -290,13 +492,28 @@ export const listProviderActivity = (limit = 50) => {
        LEFT JOIN users u ON al.user_id = u.id
        LEFT JOIN schools s ON al.school_id = s.id AND s.tenant_type = 'school'
        LEFT JOIN individual_accounts ia ON al.individual_account_id = ia.id
+       ${whereClause}
        ORDER BY al.created_at DESC
-       LIMIT ?`,
+       LIMIT ? OFFSET ?`,
     )
-    .all(limit) as Array<Record<string, unknown>>;
+    .all(...params, limit, offset) as ProviderActivityRow[];
+
+  const total = totalRow?.count ?? 0;
+
+  return {
+    items,
+    page,
+    limit,
+    total,
+    total_pages: Math.max(Math.ceil(total / limit), 1),
+    filters: {
+      q: filters.q?.trim() || undefined,
+      entity_type: filters.entity_type?.trim() || undefined,
+    },
+  };
 };
 
-export const getProviderAlerts = () => {
+export const getProviderAlerts = (): ProviderAlert[] => {
   const expiringTrials = db
     .prepare(
       `SELECT COUNT(*) as count
@@ -369,7 +586,7 @@ export const getProviderAlerts = () => {
   return alerts.filter((alert) => Number(alert.value ?? 0) > 0);
 };
 
-export const getProviderOverviewStats = () => {
+export const getProviderOverviewStats = (): ProviderOverviewStats => {
   const row = db
     .prepare(
       `SELECT
@@ -422,10 +639,373 @@ export const getProviderOverviewStats = () => {
     | undefined;
 
   return {
-    ...(row ?? {}),
+    totalSchools: row?.totalSchools ?? 0,
+    activeSchools: row?.activeSchools ?? 0,
+    trialSchools: row?.trialSchools ?? 0,
+    totalIndividuals: row?.totalIndividuals ?? 0,
+    activeIndividuals: row?.activeIndividuals ?? 0,
+    totalUsers: row?.totalUsers ?? 0,
+    totalProviders: row?.totalProviders ?? 0,
+    totalStudents: row?.totalStudents ?? 0,
+    schoolRevenue: row?.schoolRevenue ?? 0,
+    individualRevenue: row?.individualRevenue ?? 0,
+    monthlyRevenue: row?.monthlyRevenue ?? 0,
+    newSchoolsThisMonth: row?.newSchoolsThisMonth ?? 0,
+    newIndividualsThisMonth: row?.newIndividualsThisMonth ?? 0,
+    inquiriesThisMonth: row?.inquiriesThisMonth ?? 0,
+    applicationsThisMonth: row?.applicationsThisMonth ?? 0,
+    unresolvedTickets: row?.unresolvedTickets ?? 0,
+    overdueInvoices: row?.overdueInvoices ?? 0,
     totalRevenue:
       Number(row?.schoolRevenue ?? 0) + Number(row?.individualRevenue ?? 0),
     alerts: getProviderAlerts(),
+  };
+};
+
+type ProviderOwnerOperationsAggregate = ProviderOwnerCommandCenter["operations"];
+type ProviderOwnerPresenceAggregate = ProviderOwnerCommandCenter["presence"];
+type ProviderOwnerSecurityAggregate = ProviderOwnerCommandCenter["security"];
+
+interface ProviderOwnerOperationsAggregateRow {
+  medical_records: number;
+  clinic_visit_records: number;
+  recent_clinic_visits: number;
+  transport_routes: number;
+  active_transport_routes: number;
+  live_transport_routes: number;
+  transport_assignments: number;
+}
+
+interface ProviderOwnerSecurityAggregateRow {
+  active_sessions: number;
+  revoked_sessions: number;
+  expired_sessions: number;
+  logins_24h: number;
+  failed_logins_24h: number;
+}
+
+interface ProviderCountryAggregateRow {
+  country: string | null;
+  count: number;
+}
+
+const normalizeProviderCountry = (country: string | null | undefined) => {
+  const trimmed = country?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : "Unspecified";
+};
+
+const getProviderOwnerPresenceAggregate = (): ProviderOwnerPresenceAggregate => {
+  const schoolRows = db
+    .prepare(
+      `SELECT country, COUNT(*) AS count
+       FROM schools
+       WHERE tenant_type = 'school'
+       GROUP BY country`,
+    )
+    .all() as ProviderCountryAggregateRow[];
+  const individualRows = db
+    .prepare(
+      `SELECT country, COUNT(*) AS count
+       FROM individual_accounts
+       GROUP BY country`,
+    )
+    .all() as ProviderCountryAggregateRow[];
+
+  const countryMap = new Map<
+    string,
+    {
+      country: string;
+      school_count: number;
+      individual_count: number;
+      total_accounts: number;
+    }
+  >();
+  const ensureCountry = (country: string) => {
+    const existing = countryMap.get(country);
+    if (existing) {
+      return existing;
+    }
+
+    const created = {
+      country,
+      school_count: 0,
+      individual_count: 0,
+      total_accounts: 0,
+    };
+    countryMap.set(country, created);
+    return created;
+  };
+
+  for (const row of schoolRows) {
+    const country = ensureCountry(normalizeProviderCountry(row.country));
+    country.school_count += Number(row.count ?? 0);
+  }
+
+  for (const row of individualRows) {
+    const country = ensureCountry(normalizeProviderCountry(row.country));
+    country.individual_count += Number(row.count ?? 0);
+  }
+
+  const countries = Array.from(countryMap.values())
+    .map((country) => ({
+      ...country,
+      total_accounts: country.school_count + country.individual_count,
+    }))
+    .sort((left, right) => {
+      if (right.total_accounts !== left.total_accounts) {
+        return right.total_accounts - left.total_accounts;
+      }
+      return left.country.localeCompare(right.country);
+    });
+
+  return {
+    total_countries: countries.filter((country) => country.country !== "Unspecified")
+      .length,
+    top_country: countries[0]?.country ?? null,
+    countries: countries.slice(0, 6),
+  };
+};
+
+const getProviderOwnerOperationsAggregate =
+  (): ProviderOwnerOperationsAggregate => {
+    const row = db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM medical_records) AS medical_records,
+           (SELECT COUNT(*) FROM medical_records
+             WHERE last_clinic_visit IS NOT NULL
+               AND TRIM(last_clinic_visit) != '') AS clinic_visit_records,
+           (SELECT COUNT(*) FROM medical_records
+             WHERE last_clinic_visit IS NOT NULL
+               AND TRIM(last_clinic_visit) != ''
+               AND date(last_clinic_visit) >= date('now', '-30 days')) AS recent_clinic_visits,
+           (SELECT COUNT(*) FROM transportation) AS transport_routes,
+           (SELECT COUNT(*) FROM transportation WHERE status = 'active') AS active_transport_routes,
+           (SELECT COUNT(*) FROM transportation
+             WHERE status = 'active'
+               AND current_latitude IS NOT NULL
+               AND current_longitude IS NOT NULL) AS live_transport_routes,
+           (SELECT COUNT(*) FROM student_transport_assignments
+             WHERE status = 'active') AS transport_assignments`,
+      )
+      .get() as ProviderOwnerOperationsAggregateRow | undefined;
+
+    const activeTransportRoutes = Number(row?.active_transport_routes ?? 0);
+    const liveTransportRoutes = Number(row?.live_transport_routes ?? 0);
+
+    return {
+      medical_records: Number(row?.medical_records ?? 0),
+      clinic_visit_records: Number(row?.clinic_visit_records ?? 0),
+      recent_clinic_visits: Number(row?.recent_clinic_visits ?? 0),
+      transport_routes: Number(row?.transport_routes ?? 0),
+      active_transport_routes: activeTransportRoutes,
+      live_transport_routes: liveTransportRoutes,
+      transport_assignments: Number(row?.transport_assignments ?? 0),
+      transport_live_coverage_rate:
+        activeTransportRoutes > 0
+          ? Math.round((liveTransportRoutes / activeTransportRoutes) * 100)
+          : 0,
+    };
+  };
+
+const getProviderOwnerSecurityAggregate = (): ProviderOwnerSecurityAggregate => {
+  const row = db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM session_registry
+           WHERE revoked_at IS NULL
+             AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))) AS active_sessions,
+         (SELECT COUNT(*) FROM session_registry
+           WHERE revoked_at IS NOT NULL) AS revoked_sessions,
+         (SELECT COUNT(*) FROM session_registry
+           WHERE revoked_at IS NULL
+             AND expires_at IS NOT NULL
+             AND datetime(expires_at) <= datetime('now')) AS expired_sessions,
+         (SELECT COUNT(*) FROM audit_logs
+           WHERE action = 'LOGIN'
+             AND datetime(created_at) >= datetime('now', '-24 hours')) AS logins_24h,
+         (SELECT COUNT(*) FROM audit_logs
+           WHERE action = 'LOGIN_FAILED'
+             AND datetime(created_at) >= datetime('now', '-24 hours')) AS failed_logins_24h`,
+    )
+    .get() as ProviderOwnerSecurityAggregateRow | undefined;
+
+  return {
+    active_sessions: Number(row?.active_sessions ?? 0),
+    revoked_sessions: Number(row?.revoked_sessions ?? 0),
+    expired_sessions: Number(row?.expired_sessions ?? 0),
+    logins_24h: Number(row?.logins_24h ?? 0),
+    failed_logins_24h: Number(row?.failed_logins_24h ?? 0),
+  };
+};
+
+export const getProviderOwnerCommandCenter = (
+  userId: string,
+): ProviderOwnerCommandCenter => {
+  const stats = getProviderOverviewStats();
+  const billing = getProviderBillingSummary();
+  const growth = getProviderGrowthOverview();
+  const support = getProviderSupportSummary();
+  const compliance = getProviderComplianceOverview();
+  const analytics = getProviderAnalyticsOverview();
+  const settings = getProviderSettingsOverview(userId);
+  const presence = getProviderOwnerPresenceAggregate();
+  const operations = getProviderOwnerOperationsAggregate();
+  const security = getProviderOwnerSecurityAggregate();
+
+  const topModules = analytics.moduleAdoption
+    .filter((module) => Number(module.enabled_count ?? 0) > 0)
+    .slice(0, 5)
+    .map((module) => ({
+      key: module.key,
+      label: module.label,
+      enabled_count: Number(module.enabled_count ?? 0),
+      adoption_rate: Number(module.adoption_rate ?? 0),
+    }));
+
+  const averageAdoptionRate =
+    analytics.moduleAdoption.length > 0
+      ? Math.round(
+          analytics.moduleAdoption.reduce(
+            (total, module) => total + Number(module.adoption_rate ?? 0),
+            0,
+          ) / analytics.moduleAdoption.length,
+        )
+      : 0;
+
+  const actionItems: ProviderOwnerActionItem[] = [];
+  const appendActionItem = (item: ProviderOwnerActionItem) => {
+    if (item.value > 0 || Number(item.amount ?? 0) > 0) {
+      actionItems.push(item);
+    }
+  };
+
+  appendActionItem({
+    key: "readiness_blockers",
+    tone: "danger",
+    value: settings.readiness.blockers.length,
+    href: "/pv/settings/integrations",
+  });
+  appendActionItem({
+    key: "integration_gaps",
+    tone: "warning",
+    value:
+      settings.integration_posture.missing +
+      settings.integration_posture.degraded,
+    href: "/pv/settings/integrations",
+  });
+  appendActionItem({
+    key: "support_sla",
+    tone: "danger",
+    value: support.slaBreached,
+    href: "/pv/support/tickets",
+  });
+  appendActionItem({
+    key: "overdue_invoices",
+    tone: "warning",
+    value: billing.overdue,
+    amount: billing.pending,
+    href: "/pv/billing/invoices",
+  });
+  appendActionItem({
+    key: "compliance_missing",
+    tone: "warning",
+    value: compliance.missing_reports,
+    href: "/pv/compliance/reports",
+  });
+  appendActionItem({
+    key: "trial_pressure",
+    tone: "info",
+    value: stats.trialSchools,
+    href: "/pv/schools/lifecycle",
+  });
+  appendActionItem({
+    key: "clinic_visibility_gap",
+    tone: "warning",
+    value: Math.max(operations.medical_records - operations.clinic_visit_records, 0),
+    href: "/pv/schools/usage",
+  });
+  appendActionItem({
+    key: "transport_gps_gap",
+    tone: "warning",
+    value: Math.max(
+      operations.active_transport_routes - operations.live_transport_routes,
+      0,
+    ),
+    href: "/pv/schools/usage",
+  });
+  appendActionItem({
+    key: "security_failed_logins",
+    tone: security.failed_logins_24h >= 10 ? "danger" : "warning",
+    value: security.failed_logins_24h,
+    href: "/pv/overview/activity",
+  });
+
+  return {
+    generated_at: new Date().toISOString(),
+    portfolio: {
+      total_schools: stats.totalSchools,
+      active_schools: stats.activeSchools,
+      trial_schools: stats.trialSchools,
+      total_individuals: stats.totalIndividuals,
+      active_individuals: stats.activeIndividuals,
+      total_users: stats.totalUsers,
+      total_students: stats.totalStudents,
+    },
+    revenue: {
+      lifetime: billing.total,
+      this_month: billing.thisMonth,
+      pending: billing.pending,
+      overdue_count: billing.overdue,
+      school_revenue: billing.schoolRevenue,
+      individual_revenue: billing.individualRevenue,
+    },
+    growth: {
+      inquiries: growth.funnel.inquiries,
+      applications: growth.funnel.applications,
+      accepted_applications: growth.funnel.acceptedApplications,
+      active_enrollments: growth.funnel.activeEnrollments,
+      schools_created: growth.funnel.schoolsCreated,
+      individual_registrations: growth.funnel.individualRegistrations,
+    },
+    support: {
+      open: support.open,
+      in_progress: support.inProgress,
+      unassigned: support.unassigned,
+      sla_breached: support.slaBreached,
+      due_within_24_hours: support.dueWithin24Hours,
+      average_first_response_hours: support.averageFirstResponseHours,
+      average_resolution_hours: support.averageResolutionHours,
+    },
+    compliance: {
+      current_year: compliance.currentYear,
+      expected_reports_this_year: compliance.expected_reports_this_year ?? 0,
+      submitted_reports: compliance.summary.submitted_reports,
+      pending_reports: compliance.summary.pending_reports,
+      error_reports: compliance.summary.error_reports,
+      missing_reports: compliance.missing_reports,
+    },
+    presence,
+    operations,
+    security,
+    readiness: {
+      status: settings.readiness.status,
+      blockers: settings.readiness.blockers.length,
+      warnings: settings.readiness.warnings.length,
+      configured_integrations: settings.integration_posture.configured,
+      healthy_integrations: settings.integration_posture.healthy,
+      degraded_integrations: settings.integration_posture.degraded,
+      missing_integrations: settings.integration_posture.missing,
+      webhook_success_rate:
+        settings.webhook_observability.success_rate,
+    },
+    adoption: {
+      enabled_modules: topModules.length,
+      average_module_adoption_rate: averageAdoptionRate,
+      top_modules: topModules,
+    },
+    top_schools: analytics.topSchools.slice(0, 5),
+    action_items: actionItems,
   };
 };
 
@@ -442,9 +1022,23 @@ const getSchoolUsageSnapshot = (schoolId: string) => {
          (SELECT COALESCE(SUM(amount), 0) FROM invoices WHERE school_id = ? AND status = 'paid') AS revenue_total,
          (SELECT COUNT(*) FROM attendance WHERE school_id = ?) AS attendance_records,
          (SELECT COUNT(*) FROM assignments WHERE school_id = ?) AS assignment_count,
+         (SELECT COUNT(*) FROM medical_records WHERE school_id = ?) AS medical_record_count,
+         (SELECT COUNT(*) FROM medical_records WHERE school_id = ?
+           AND last_clinic_visit IS NOT NULL
+           AND date(last_clinic_visit) >= date('now', '-30 days')) AS recent_clinic_visit_count,
+         (SELECT COUNT(*) FROM transportation WHERE school_id = ?) AS transport_route_count,
+         (SELECT COUNT(*) FROM student_transport_assignments WHERE school_id = ?) AS transport_assignment_count,
+         (SELECT COUNT(*) FROM transportation WHERE school_id = ?
+           AND current_latitude IS NOT NULL
+           AND current_longitude IS NOT NULL) AS live_transport_route_count,
          (SELECT COUNT(*) FROM documents WHERE school_id = ?) AS storage_doc_count`,
     )
     .get(
+      schoolId,
+      schoolId,
+      schoolId,
+      schoolId,
+      schoolId,
       schoolId,
       schoolId,
       schoolId,
@@ -463,7 +1057,118 @@ const getSchoolUsageSnapshot = (schoolId: string) => {
     revenue_total: number;
     attendance_records: number;
     assignment_count: number;
+    medical_record_count: number;
+    recent_clinic_visit_count: number;
+    transport_route_count: number;
+    transport_assignment_count: number;
+    live_transport_route_count: number;
     storage_doc_count: number;
+  };
+};
+
+const SCHOOL_TRANSPORT_ROUTE_OPERATION_SELECT = `
+  SELECT
+    t.id,
+    t.route_name,
+    t.vehicle_number,
+    t.driver_name,
+    t.driver_phone,
+    t.capacity,
+    t.status,
+    t.current_latitude,
+    t.current_longitude,
+    t.location_accuracy_meters,
+    t.location_source,
+    t.location_updated_at,
+    COUNT(a.id) AS assigned_student_count,
+    COALESCE(SUM(CASE WHEN a.status = 'active' THEN 1 ELSE 0 END), 0) AS active_assignment_count,
+    t.updated_at
+  FROM transportation t
+  LEFT JOIN student_transport_assignments a
+    ON a.transport_id = t.id
+   AND a.school_id = t.school_id
+`;
+
+const mapSchoolTransportRouteOperation = (
+  row: ProviderSchoolTransportRoute,
+): ProviderSchoolTransportRoute => ({
+  ...row,
+  assigned_student_count: Number(row.assigned_student_count ?? 0),
+  active_assignment_count: Number(row.active_assignment_count ?? 0),
+});
+
+const getSchoolTransportRouteOperation = (
+  schoolId: string,
+  routeId: string,
+): ProviderSchoolTransportRoute | null => {
+  const row = db
+    .prepare(
+      `${SCHOOL_TRANSPORT_ROUTE_OPERATION_SELECT}
+       WHERE t.school_id = ?
+         AND t.id = ?
+       GROUP BY t.id`,
+    )
+    .get(schoolId, routeId) as ProviderSchoolTransportRoute | undefined;
+
+  return row ? mapSchoolTransportRouteOperation(row) : null;
+};
+
+const getSchoolOperationsSnapshot = (
+  schoolId: string,
+): ProviderSchoolOperations => {
+  const recentClinicVisits = db
+    .prepare(
+      `SELECT
+         m.id AS record_id,
+         m.student_id,
+         s.name AS student_name,
+         s.grade,
+         m.blood_type,
+         m.allergies,
+         m.conditions,
+         m.medications,
+         m.last_clinic_visit,
+         m.updated_at
+       FROM medical_records m
+       INNER JOIN students s
+         ON s.id = m.student_id
+        AND s.school_id = m.school_id
+       WHERE m.school_id = ?
+         AND m.last_clinic_visit IS NOT NULL
+       ORDER BY date(m.last_clinic_visit) DESC, datetime(m.updated_at) DESC
+       LIMIT 8`,
+    )
+    .all(schoolId) as ProviderSchoolClinicVisit[];
+
+  const liveTransportRoutes = (
+    db
+      .prepare(
+        `${SCHOOL_TRANSPORT_ROUTE_OPERATION_SELECT}
+         WHERE t.school_id = ?
+           AND t.current_latitude IS NOT NULL
+           AND t.current_longitude IS NOT NULL
+         GROUP BY t.id
+         ORDER BY datetime(t.location_updated_at) DESC, t.route_name ASC
+         LIMIT 8`,
+      )
+      .all(schoolId) as ProviderSchoolTransportRoute[]
+  ).map(mapSchoolTransportRouteOperation);
+
+  const transportRoutes = (
+    db
+      .prepare(
+        `${SCHOOL_TRANSPORT_ROUTE_OPERATION_SELECT}
+         WHERE t.school_id = ?
+         GROUP BY t.id
+         ORDER BY t.route_name ASC, datetime(t.updated_at) DESC`,
+      )
+      .all(schoolId) as ProviderSchoolTransportRoute[]
+  ).map(mapSchoolTransportRouteOperation);
+
+  return {
+    recent_clinic_visits: recentClinicVisits,
+    transport_routes: transportRoutes,
+    live_transport_routes: liveTransportRoutes,
   };
 };
 
@@ -598,7 +1303,7 @@ export const listProviderSchools = (filters?: {
   q?: string;
   plan?: string;
   status?: string;
-}) => {
+}): ProviderSchoolRow[] => {
   const params: Array<string> = [];
   let sql = `SELECT
       s.id,
@@ -648,16 +1353,19 @@ export const listProviderSchools = (filters?: {
 
   sql += " ORDER BY s.created_at DESC";
 
-  return db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
+  return db.prepare(sql).all(...params) as ProviderSchoolRow[];
 };
 
-export const getProviderSchoolDetail = (schoolId: string) => {
+export const getProviderSchoolDetail = (
+  schoolId: string,
+): ProviderSchoolDetail => {
   const school = getSchoolRow(schoolId);
   if (!school) {
     throw new AppError("School not found.", 404);
   }
 
   const usage = getSchoolUsageSnapshot(schoolId);
+  const operations = getSchoolOperationsSnapshot(schoolId);
   const recentActivity = db
     .prepare(
       `SELECT id, action, entity_type, entity_id, details, created_at
@@ -666,11 +1374,19 @@ export const getProviderSchoolDetail = (schoolId: string) => {
        ORDER BY created_at DESC
        LIMIT 10`,
     )
-    .all(schoolId) as Array<Record<string, unknown>>;
+    .all(schoolId) as Array<{
+    id: string;
+    action: string;
+    entity_type?: string | null;
+    entity_id?: string | null;
+    details?: string | null;
+    created_at: string;
+  }>;
 
   return {
     ...school,
     usage,
+    operations,
     student_utilization:
       school.max_students > 0
         ? Math.round((usage.student_count / school.max_students) * 100)
@@ -704,7 +1420,97 @@ export const getProviderSchoolUsage = (schoolId: string) => {
   };
 };
 
-export const getProviderSchoolBilling = (schoolId: string) => {
+export const updateProviderSchoolTransportLocation = (
+  schoolId: string,
+  routeId: string,
+  input: ProviderUpdateTransportLocationRequest,
+  actorId: string,
+): ProviderSchoolTransportRoute => {
+  const school = getSchoolRow(schoolId);
+  if (!school) {
+    throw new AppError("School not found.", 404);
+  }
+
+  const existing = getSchoolTransportRouteOperation(schoolId, routeId);
+  if (!existing) {
+    throw new AppError("Transportation route not found.", 404);
+  }
+
+  const reportedAt =
+    input.location_updated_at &&
+    !Number.isNaN(new Date(input.location_updated_at).getTime())
+      ? input.location_updated_at
+      : new Date().toISOString();
+  const source = input.location_source?.trim() || "provider";
+
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE transportation
+       SET current_latitude = ?,
+           current_longitude = ?,
+           location_accuracy_meters = ?,
+           location_source = ?,
+           location_updated_at = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?
+         AND school_id = ?`,
+    ).run(
+      input.current_latitude,
+      input.current_longitude,
+      input.location_accuracy_meters ?? null,
+      source,
+      reportedAt,
+      routeId,
+      schoolId,
+    );
+
+    db.prepare(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id
+       ) VALUES (?, ?, 'TRANSPORT_LOCATION_UPDATED', 'TRANSPORTATION', ?, ?, ?)`,
+    ).run(
+      uuidv4(),
+      actorId,
+      routeId,
+      `Provider updated GPS location for ${existing.route_name} (${source}).`,
+      schoolId,
+    );
+  })();
+
+  emitProviderActivityUpdated({
+    entity_type: "TRANSPORTATION",
+    entity_id: routeId,
+    action: "TRANSPORT_LOCATION_UPDATED",
+    created_at: new Date().toISOString(),
+  });
+
+  const updated = getSchoolTransportRouteOperation(schoolId, routeId);
+  if (!updated) {
+    throw new AppError("Transportation route not found after update.", 404);
+  }
+  emitTransportLocationUpdated(schoolId, {
+    school_id: schoolId,
+    route_id: updated.id,
+    route_name: updated.route_name,
+    current_latitude: updated.current_latitude ?? input.current_latitude,
+    current_longitude: updated.current_longitude ?? input.current_longitude,
+    location_accuracy_meters: updated.location_accuracy_meters,
+    location_source: updated.location_source ?? source,
+    location_updated_at: updated.location_updated_at ?? reportedAt,
+    updated_at: updated.updated_at,
+  });
+  return updated;
+};
+
+export const getProviderSchoolBilling = (
+  schoolId: string,
+): ProviderSchoolBilling => {
   const school = getSchoolRow(schoolId);
   if (!school) {
     throw new AppError("School not found.", 404);
@@ -748,7 +1554,7 @@ export const getProviderSchoolBilling = (schoolId: string) => {
        ORDER BY created_at DESC
        LIMIT 50`,
     )
-    .all(schoolId) as Array<Record<string, unknown>>;
+    .all(schoolId) as ProviderSchoolBillingEventRow[];
 
   return {
     school,
@@ -761,8 +1567,13 @@ export const getProviderSchoolBilling = (schoolId: string) => {
     },
     events,
     invoices: getBillingInvoicesForSchool(schoolId, 24),
-    subscription: getCurrentBillingSubscription(schoolId) ?? null,
-    payment_method: getDefaultPaymentMethodForSchool(schoolId) ?? null,
+    subscription:
+      (getCurrentBillingSubscription(schoolId) as BillingStateRecord | null) ??
+      null,
+    payment_method:
+      (getDefaultPaymentMethodForSchool(
+        schoolId,
+      ) as BillingStateRecord | null) ?? null,
   };
 };
 
@@ -781,7 +1592,7 @@ export const createProviderSchool = async (
     trial_ends_at?: string | null;
   },
   providerUserId: string,
-) => {
+): Promise<ProviderCreatedSchool> => {
   const name = input.name?.trim();
   if (!name) {
     throw new AppError("School name is required.", 400);
@@ -806,7 +1617,9 @@ export const createProviderSchool = async (
   const plan = normalizePlan(input.plan);
   const defaults = PLAN_DEFAULTS[plan];
   const temporaryPassword =
-    input.admin_password?.trim() || generateTemporaryPassword();
+    input.admin_password?.trim() ||
+    generatePolicyCompliantTemporaryPassword(null);
+  assertPasswordMeetsPolicy(temporaryPassword, null);
   const passwordHash = await bcrypt.hash(temporaryPassword, 10);
   const trialEndsAt =
     input.trial_ends_at ??
@@ -918,7 +1731,7 @@ export const updateProviderSchool = (
     max_teachers?: number;
     trial_ends_at?: string | null;
   },
-) => {
+): ProviderSchoolDetail => {
   const existing = getSchoolRow(schoolId);
   if (!existing) {
     throw new AppError("School not found.", 404);
@@ -961,7 +1774,7 @@ export const setProviderSchoolLifecycle = (
   nextStatus: "active" | "suspended" | "cancelled",
   actorId: string,
   notes?: string,
-) => {
+): ProviderSchoolDetail => {
   const existing = getSchoolRow(schoolId);
   if (!existing) {
     throw new AppError("School not found.", 404);
@@ -1010,7 +1823,7 @@ export const changeProviderSchoolPlan = (
     notes?: string;
   },
   actorId: string,
-) => {
+): ProviderSchoolDetail => {
   const existing = getSchoolRow(schoolId);
   if (!existing) {
     throw new AppError("School not found.", 404);
@@ -1046,7 +1859,7 @@ export const extendProviderSchoolTrial = (
   schoolId: string,
   input: { trial_ends_at?: string; notes?: string },
   actorId: string,
-) => {
+): ProviderSchoolDetail => {
   const existing = getSchoolRow(schoolId);
   if (!existing) {
     throw new AppError("School not found.", 404);
@@ -1088,7 +1901,7 @@ export const recordProviderSchoolBillingEvent = (
     new_value?: string;
   },
   actorId: string,
-) => {
+): ProviderSchoolBilling => {
   if (!getSchoolRow(schoolId)) {
     throw new AppError("School not found.", 404);
   }
@@ -1111,7 +1924,7 @@ export const listProviderClients = (filters?: {
   q?: string;
   audience?: string;
   role?: string;
-}) => {
+}): ProviderDirectoryUser[] => {
   const params: Array<string> = [];
   let sql = `SELECT
       u.id,
@@ -1170,10 +1983,10 @@ export const listProviderClients = (filters?: {
   }
 
   sql += " ORDER BY u.created_at DESC LIMIT 500";
-  return db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
+  return db.prepare(sql).all(...params) as ProviderDirectoryUser[];
 };
 
-export const getProviderClientSummary = () => {
+export const getProviderClientSummary = (): ProviderClientSummary => {
   const row = db
     .prepare(
       `SELECT
@@ -1183,22 +1996,95 @@ export const getProviderClientSummary = () => {
          (SELECT COUNT(*) FROM users WHERE role = 'teacher') AS teachers,
          (SELECT COUNT(*) FROM users WHERE role = 'parent') AS parents,
          (SELECT COUNT(*) FROM users WHERE role = 'student') AS students,
+         (SELECT COUNT(*) FROM users WHERE role = 'staff') AS staff,
          (SELECT COUNT(*) FROM users WHERE role = 'individual') AS individuals,
+         (SELECT COUNT(*) FROM users WHERE COALESCE(is_active, 1) = 1) AS active,
+         (SELECT COUNT(*) FROM users WHERE COALESCE(is_active, 1) = 0) AS inactive,
+         (SELECT COUNT(*) FROM schools WHERE tenant_type = 'school' AND status = 'trial') AS trialSchools,
+         (SELECT COUNT(*) FROM schools WHERE tenant_type = 'school' AND status = 'suspended') AS suspendedSchools,
+         (SELECT COUNT(*) FROM individual_accounts WHERE status = 'trial') AS trialIndividuals,
+         (SELECT COUNT(*) FROM individual_accounts WHERE status = 'suspended') AS suspendedIndividuals,
          (SELECT COUNT(DISTINCT user_id) FROM audit_logs
            WHERE user_id IS NOT NULL
              AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')) AS activeThisMonth`,
     )
-    .get() as Record<string, number> | undefined;
+    .get() as
+    | {
+        total: number;
+        providers: number;
+        admins: number;
+        teachers: number;
+        parents: number;
+        students: number;
+        staff: number;
+        individuals: number;
+        active: number;
+        inactive: number;
+        trialSchools: number;
+        suspendedSchools: number;
+        trialIndividuals: number;
+        suspendedIndividuals: number;
+        activeThisMonth: number;
+      }
+    | undefined;
 
-  return row ?? {
+  const summary = row ?? {
     total: 0,
     providers: 0,
     admins: 0,
     teachers: 0,
     parents: 0,
     students: 0,
+    staff: 0,
     individuals: 0,
+    active: 0,
+    inactive: 0,
+    trialSchools: 0,
+    suspendedSchools: 0,
+    trialIndividuals: 0,
+    suspendedIndividuals: 0,
     activeThisMonth: 0,
+  };
+
+  const schoolAudienceTotal =
+    summary.admins +
+    summary.teachers +
+    summary.parents +
+    summary.students +
+    summary.staff;
+
+  return {
+    total: summary.total,
+    providers: summary.providers,
+    admins: summary.admins,
+    teachers: summary.teachers,
+    parents: summary.parents,
+    students: summary.students,
+    staff: summary.staff,
+    individuals: summary.individuals,
+    activeThisMonth: summary.activeThisMonth,
+    audienceBreakdown: {
+      provider: summary.providers,
+      school: schoolAudienceTotal,
+      individual: summary.individuals,
+    },
+    identityBreakdown: [
+      { key: "providers", label: "Providers", count: summary.providers },
+      { key: "admins", label: "School Admins", count: summary.admins },
+      { key: "teachers", label: "Teachers", count: summary.teachers },
+      { key: "parents", label: "Parents", count: summary.parents },
+      { key: "students", label: "Students", count: summary.students },
+      { key: "staff", label: "Staff", count: summary.staff },
+      { key: "individuals", label: "Individuals", count: summary.individuals },
+    ],
+    activationBreakdown: {
+      active: summary.active,
+      inactive: summary.inactive,
+      trialSchools: summary.trialSchools,
+      suspendedSchools: summary.suspendedSchools,
+      trialIndividuals: summary.trialIndividuals,
+      suspendedIndividuals: summary.suspendedIndividuals,
+    },
   };
 };
 
@@ -1206,7 +2092,7 @@ export const listProviderIndividuals = (filters?: {
   q?: string;
   plan?: string;
   status?: string;
-}) => {
+}): ProviderIndividualSummary[] => {
   const params: Array<string> = [];
   let sql = `SELECT
       ia.id,
@@ -1252,10 +2138,12 @@ export const listProviderIndividuals = (filters?: {
   }
 
   sql += " ORDER BY ia.created_at DESC";
-  return db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
+  return db.prepare(sql).all(...params) as ProviderIndividualSummary[];
 };
 
-export const getProviderIndividualDetail = (accountId: string) => {
+export const getProviderIndividualDetail = (
+  accountId: string,
+): ProviderIndividualDetail => {
   const account = getIndividualRow(accountId);
   if (!account) {
     throw new AppError("Individual account not found.", 404);
@@ -1269,7 +2157,14 @@ export const getProviderIndividualDetail = (accountId: string) => {
        ORDER BY created_at DESC
        LIMIT 12`,
     )
-    .all(accountId) as Array<Record<string, unknown>>;
+    .all(accountId) as Array<{
+    id: string;
+    action: string;
+    entity_type?: string | null;
+    entity_id?: string | null;
+    details?: string | null;
+    created_at: string;
+  }>;
 
   return {
     ...account,
@@ -1277,7 +2172,9 @@ export const getProviderIndividualDetail = (accountId: string) => {
   };
 };
 
-export const getProviderIndividualBilling = (accountId: string) => {
+export const getProviderIndividualBilling = (
+  accountId: string,
+): ProviderIndividualBilling => {
   const account = getIndividualRow(accountId);
   if (!account) {
     throw new AppError("Individual account not found.", 404);
@@ -1292,10 +2189,13 @@ export const getProviderIndividualBilling = (accountId: string) => {
          (SELECT COUNT(*) FROM training_sources WHERE individual_account_id = ?) AS training_sources,
          (SELECT COUNT(*) FROM notifications WHERE individual_account_id = ?) AS notifications`,
     )
-    .get(accountId, accountId, accountId, accountId, accountId) as Record<
-      string,
-      number
-    >;
+    .get(accountId, accountId, accountId, accountId, accountId) as {
+    documents: number;
+    conversations: number;
+    tickets: number;
+    training_sources: number;
+    notifications: number;
+  };
 
   const history = db
     .prepare(
@@ -1314,19 +2214,27 @@ export const getProviderIndividualBilling = (accountId: string) => {
        ORDER BY created_at DESC
        LIMIT 50`,
     )
-    .all(accountId) as Array<Record<string, unknown>>;
+    .all(accountId) as ProviderIndividualBillingEventRow[];
 
   return {
     account,
     usage,
     history,
-    subscription: getCurrentBillingSubscriptionForIndividual(accountId) ?? null,
-    payment_method: getDefaultPaymentMethodForIndividual(accountId) ?? null,
+    subscription:
+      (getCurrentBillingSubscriptionForIndividual(
+        accountId,
+      ) as BillingStateRecord | null) ?? null,
+    payment_method:
+      (getDefaultPaymentMethodForIndividual(
+        accountId,
+      ) as BillingStateRecord | null) ?? null,
     invoices: getBillingInvoicesForIndividual(accountId, 24),
   };
 };
 
-export const getProviderIndividualSupport = (accountId: string) => {
+export const getProviderIndividualSupport = (
+  accountId: string,
+): ProviderSupportTicketRow[] => {
   if (!getIndividualRow(accountId)) {
     throw new AppError("Individual account not found.", 404);
   }
@@ -1354,7 +2262,7 @@ export const getProviderIndividualSupport = (accountId: string) => {
        WHERE st.individual_account_id = ?
        ORDER BY st.created_at DESC`,
     )
-    .all(accountId) as Array<Record<string, unknown>>;
+    .all(accountId) as ProviderSupportTicketRow[];
 };
 
 export const createProviderIndividual = async (
@@ -1369,7 +2277,7 @@ export const createProviderIndividual = async (
     temporary_password?: string;
   },
   actorId: string,
-) => {
+): Promise<ProviderCreatedIndividual> => {
   const name = input.name?.trim();
   const email = input.email?.trim().toLowerCase();
   if (!name) {
@@ -1391,16 +2299,20 @@ export const createProviderIndividual = async (
     input.onboarding_mode === "invite" ? "invite" : "temp_password";
   const temporaryPassword =
     onboardingMode === "temp_password"
-      ? input.temporary_password?.trim() || generateTemporaryPassword()
-      : generateTemporaryPassword();
+      ? input.temporary_password?.trim() ||
+        generatePolicyCompliantTemporaryPassword(null)
+      : generatePolicyCompliantTemporaryPassword(null);
+  assertPasswordMeetsPolicy(temporaryPassword, null);
   const passwordHash = await bcrypt.hash(temporaryPassword, 12);
 
-  const user = provisionIndividualWorkspace({
+  const user = await provisionIndividualWorkspace({
     email,
     name,
     password: passwordHash,
     source:
-      onboardingMode === "invite" ? "provider_invite" : "provider_temp_password",
+      onboardingMode === "invite"
+        ? "provider_invite"
+        : "provider_temp_password",
     plan,
     billingEmail: input.billing_email?.trim().toLowerCase() || email,
     timezone: input.timezone?.trim() || "UTC",
@@ -1432,7 +2344,7 @@ export const createProviderIndividual = async (
     actorId,
     user.individual_account_id,
     `Provider created ${email} using ${onboardingMode} onboarding.`,
-    user.individual_account_id,
+    null,
     user.individual_account_id,
   );
 
@@ -1457,7 +2369,7 @@ export const updateProviderIndividual = (
     country?: string;
     marketing_opt_in?: boolean;
   },
-) => {
+): ProviderIndividualDetail => {
   const existing = getIndividualRow(accountId);
   if (!existing) {
     throw new AppError("Individual account not found.", 404);
@@ -1522,7 +2434,7 @@ export const setProviderIndividualLifecycle = (
   nextStatus: "active" | "suspended" | "cancelled",
   actorId: string,
   notes?: string,
-) => {
+): ProviderIndividualDetail => {
   const existing = getIndividualRow(accountId);
   if (!existing) {
     throw new AppError("Individual account not found.", 404);
@@ -1567,7 +2479,7 @@ export const changeProviderIndividualPlan = (
   accountId: string,
   input: { plan?: string; notes?: string },
   actorId: string,
-) => {
+): ProviderIndividualDetail => {
   const existing = getIndividualRow(accountId);
   if (!existing) {
     throw new AppError("Individual account not found.", 404);
@@ -1604,7 +2516,7 @@ export const recordProviderIndividualBillingEvent = (
     new_value?: string;
   },
   actorId: string,
-) => {
+): ProviderIndividualBilling => {
   if (!getIndividualRow(accountId)) {
     throw new AppError("Individual account not found.", 404);
   }
@@ -1623,7 +2535,7 @@ export const recordProviderIndividualBillingEvent = (
   return getProviderIndividualBilling(accountId);
 };
 
-export const getProviderBillingSummary = () => {
+export const getProviderBillingSummary = (): ProviderBillingSummary => {
   const row = db
     .prepare(
       `SELECT
@@ -1635,7 +2547,16 @@ export const getProviderBillingSummary = () => {
          COALESCE(SUM(CASE WHEN individual_account_id IS NOT NULL AND status = 'paid' THEN amount_paid ELSE 0 END), 0) AS individualRevenue
        FROM billing_invoices`,
     )
-    .get() as Record<string, number> | undefined;
+    .get() as
+    | {
+        total: number;
+        thisMonth: number;
+        pending: number;
+        overdue: number;
+        schoolRevenue: number;
+        individualRevenue: number;
+      }
+    | undefined;
 
   const schoolPlanMix = db
     .prepare(
@@ -1695,10 +2616,10 @@ export const listProviderBillingInvoices = (limit = 200) => {
        ORDER BY i.created_at DESC
        LIMIT ?`,
     )
-    .all(limit) as Array<Record<string, unknown>>;
+    .all(limit) as ProviderBillingInvoiceRow[];
 };
 
-export const listProviderBillingPlans = () => {
+export const listProviderBillingPlans = (): ProviderBillingPlanSummary[] => {
   const planUsageRows = db
     .prepare(
       `SELECT plan, COUNT(*) as school_count, 0 as individual_count
@@ -1711,10 +2632,10 @@ export const listProviderBillingPlans = () => {
        GROUP BY plan`,
     )
     .all() as Array<{
-      plan: BillingPlan;
-      school_count: number;
-      individual_count: number;
-    }>;
+    plan: BillingPlan;
+    school_count: number;
+    individual_count: number;
+  }>;
 
   const usageMap = new Map<
     BillingPlan,
@@ -1738,7 +2659,7 @@ export const listProviderBillingPlans = () => {
   }));
 };
 
-export const getProviderAnalyticsOverview = () => {
+export const getProviderAnalyticsOverview = (): ProviderAnalyticsOverview => {
   const monthlySchools = fillMonthSeries(
     db
       .prepare(
@@ -1816,7 +2737,10 @@ export const getProviderAnalyticsOverview = () => {
     .all() as Array<{ module_key: string; enabled_count: number }>;
 
   const moduleMap = new Map(
-    moduleAdoptionRows.map((row) => [row.module_key, Number(row.enabled_count)]),
+    moduleAdoptionRows.map((row) => [
+      row.module_key,
+      Number(row.enabled_count),
+    ]),
   );
 
   const moduleAdoption = PLATFORM_MODULE_CATALOG.map((module) => {
@@ -1843,19 +2767,27 @@ export const getProviderAnalyticsOverview = () => {
        ORDER BY revenue DESC, student_count DESC, user_count DESC
        LIMIT 10`,
     )
-    .all() as Array<Record<string, unknown>>;
+    .all() as Array<{
+    id: string;
+    name: string;
+    plan: string;
+    student_count: number;
+    user_count: number;
+    revenue: number;
+  }>;
 
   return {
     monthlySchools,
     monthlyIndividuals,
     monthlyRevenue,
+    engagement: getProviderEngagementMetrics(),
     planDistribution,
     moduleAdoption,
     topSchools,
   };
 };
 
-export const getProviderGrowthOverview = () => {
+export const getProviderGrowthOverview = (): ProviderGrowthOverview => {
   const funnel = db
     .prepare(
       `SELECT
@@ -1866,7 +2798,16 @@ export const getProviderGrowthOverview = () => {
          (SELECT COUNT(*) FROM schools WHERE tenant_type = 'school') AS schoolsCreated,
          (SELECT COUNT(*) FROM individual_accounts) AS individualRegistrations`,
     )
-    .get() as Record<string, number> | undefined;
+    .get() as
+    | {
+        inquiries: number;
+        applications: number;
+        acceptedApplications: number;
+        activeEnrollments: number;
+        schoolsCreated: number;
+        individualRegistrations: number;
+      }
+    | undefined;
 
   const sourceMix = db
     .prepare(
@@ -1912,13 +2853,13 @@ export const getProviderGrowthOverview = () => {
        ORDER BY month ASC`,
     )
     .all() as Array<{
-      month: string;
-      inquiries: number;
-      applications: number;
-      enrollments: number;
-      schools: number;
-      individuals: number;
-    }>;
+    month: string;
+    inquiries: number;
+    applications: number;
+    enrollments: number;
+    schools: number;
+    individuals: number;
+  }>;
 
   const trends = fillMonthSeries(trendRows, [
     "inquiries",
@@ -1949,7 +2890,13 @@ export const getProviderGrowthOverview = () => {
        ORDER BY created_at DESC
        LIMIT 12`,
     )
-    .all() as Array<Record<string, unknown>>;
+    .all() as Array<{
+    id: string;
+    type: string;
+    label: string;
+    plan: string;
+    created_at: string;
+  }>;
 
   return {
     funnel: funnel ?? {
@@ -1966,7 +2913,7 @@ export const getProviderGrowthOverview = () => {
   };
 };
 
-export const getProviderComplianceOverview = () => {
+export const getProviderComplianceOverview = (): ProviderComplianceOverview => {
   const currentYear = String(new Date().getUTCFullYear());
   const summary = db
     .prepare(
@@ -1978,7 +2925,15 @@ export const getProviderComplianceOverview = () => {
          SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) as error_reports
        FROM compliance_exports`,
     )
-    .get() as Record<string, number> | undefined;
+    .get() as
+    | {
+        total_reports: number;
+        submitted_reports: number;
+        generated_reports: number;
+        pending_reports: number;
+        error_reports: number;
+      }
+    | undefined;
 
   const activeSchools =
     (
@@ -2020,7 +2975,17 @@ export const getProviderComplianceOverview = () => {
        ORDER BY COALESCE(ce.submitted_at, ce.generated_at) DESC
        LIMIT 20`,
     )
-    .all() as Array<Record<string, unknown>>;
+    .all() as Array<{
+    id: string;
+    report_type: string;
+    report_year: string;
+    status: string;
+    generated_at: string;
+    submitted_at?: string | null;
+    notes?: string | null;
+    school_name?: string | null;
+    generated_by_name?: string | null;
+  }>;
 
   const reportTypeBreakdown = db
     .prepare(
@@ -2034,7 +2999,13 @@ export const getProviderComplianceOverview = () => {
        GROUP BY report_type
        ORDER BY report_type ASC`,
     )
-    .all() as Array<Record<string, unknown>>;
+    .all() as Array<{
+    report_type: string;
+    submitted: number;
+    generated: number;
+    pending: number;
+    errors: number;
+  }>;
 
   return {
     summary: summary ?? {
@@ -2057,7 +3028,7 @@ export const listProviderComplianceReports = (filters?: {
   report_type?: string;
   status?: string;
   year?: string;
-}) => {
+}): ProviderComplianceReport[] => {
   const params: Array<string> = [];
   let sql = `SELECT
       ce.id,
@@ -2093,23 +3064,24 @@ export const listProviderComplianceReports = (filters?: {
     params.push(filters.year.trim());
   }
   sql += " ORDER BY COALESCE(ce.submitted_at, ce.generated_at) DESC";
-  return db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
+  return db.prepare(sql).all(...params) as ProviderComplianceReport[];
 };
 
-export const getProviderMarketplaceOverview = () => {
-  ensureProviderModuleCatalogSeeded();
-  const totalSchools =
-    (
-      db
-        .prepare(
-          "SELECT COUNT(*) as count FROM schools WHERE tenant_type = 'school'",
-        )
-        .get() as { count: number } | undefined
-    )?.count ?? 0;
+export const getProviderMarketplaceOverview =
+  (): ProviderMarketplaceOverview => {
+    ensureProviderModuleCatalogSeeded();
+    const totalSchools =
+      (
+        db
+          .prepare(
+            "SELECT COUNT(*) as count FROM schools WHERE tenant_type = 'school'",
+          )
+          .get() as { count: number } | undefined
+      )?.count ?? 0;
 
-  const rows = db
-    .prepare(
-      `SELECT
+    const rows = db
+      .prepare(
+        `SELECT
          pmc.module_key,
          pmc.featured,
          pmc.badge,
@@ -2128,8 +3100,8 @@ export const getProviderMarketplaceOverview = () => {
          GROUP BY module_key
        ) mc ON mc.module_key = pmc.module_key
        ORDER BY pmc.sort_order ASC, pmc.module_key ASC`,
-    )
-    .all() as Array<{
+      )
+      .all() as Array<{
       module_key: string;
       featured: number;
       badge: string | null;
@@ -2142,40 +3114,39 @@ export const getProviderMarketplaceOverview = () => {
       enabled_count: number;
     }>;
 
-  const catalog = rows.map((row) => {
-    const module = PLATFORM_MODULE_CATALOG.find(
-      (item) => item.key === row.module_key,
-    );
-    return {
-      key: row.module_key,
-      label: module?.label ?? row.module_key,
-      description: module?.description ?? row.marketing_copy ?? "",
-      category: module?.category ?? "Platform",
-      featured: row.featured === 1,
-      badge: row.badge,
-      tagline: row.tagline,
-      marketing_copy: row.marketing_copy,
-      accent: row.accent,
-      plan_availability: parseJson<string[]>(
-        row.plan_availability_json,
-        [...VALID_PLANS],
-      ),
-      sort_order: row.sort_order,
-      enabled_count: Number(row.enabled_count ?? 0),
-      adoption_rate:
-        totalSchools > 0
-          ? Math.round((Number(row.enabled_count ?? 0) / totalSchools) * 100)
-          : 0,
-      updated_at: row.updated_at,
-    };
-  });
+    const catalog = rows.map((row) => {
+      const module = PLATFORM_MODULE_CATALOG.find(
+        (item) => item.key === row.module_key,
+      );
+      return {
+        key: row.module_key,
+        label: module?.label ?? row.module_key,
+        description: module?.description ?? row.marketing_copy ?? "",
+        category: module?.category ?? "Platform",
+        featured: row.featured === 1,
+        badge: row.badge,
+        tagline: row.tagline,
+        marketing_copy: row.marketing_copy,
+        accent: row.accent,
+        plan_availability: parseJson<string[]>(row.plan_availability_json, [
+          ...VALID_PLANS,
+        ]),
+        sort_order: row.sort_order,
+        enabled_count: Number(row.enabled_count ?? 0),
+        adoption_rate:
+          totalSchools > 0
+            ? Math.round((Number(row.enabled_count ?? 0) / totalSchools) * 100)
+            : 0,
+        updated_at: row.updated_at,
+      };
+    });
 
-  return {
-    totalSchools,
-    modules: catalog,
-    featured: catalog.filter((module) => module.featured),
+    return {
+      totalSchools,
+      modules: catalog,
+      featured: catalog.filter((module) => module.featured),
+    };
   };
-};
 
 export const updateProviderModuleCatalog = (
   moduleKey: string,
@@ -2190,7 +3161,9 @@ export const updateProviderModuleCatalog = (
   },
 ) => {
   ensureProviderModuleCatalogSeeded();
-  const exists = PLATFORM_MODULE_CATALOG.some((module) => module.key === moduleKey);
+  const exists = PLATFORM_MODULE_CATALOG.some(
+    (module) => module.key === moduleKey,
+  );
   if (!exists) {
     throw new AppError("Unknown module key.", 404);
   }
@@ -2226,7 +3199,7 @@ export const updateProviderModuleCatalog = (
   );
 };
 
-export const listProviderBroadcasts = (limit = 100) => {
+export const listProviderBroadcasts = (limit = 100): ProviderBroadcastRow[] => {
   return db
     .prepare(
       `SELECT
@@ -2248,10 +3221,38 @@ export const listProviderBroadcasts = (limit = 100) => {
        LIMIT ?`,
     )
     .all(limit)
-    .map((row) => ({
-      ...(row as Record<string, unknown>),
-      filters: parseJson((row as { filters_json?: string }).filters_json, {}),
-    }));
+    .map((row) => {
+      const typedRow = row as {
+        id: string;
+        title: string;
+        message: string;
+        type: "info" | "warning" | "success" | "error";
+        audience: "schools" | "individuals" | "all";
+        filters_json?: string | null;
+        target_count: number;
+        delivered_count: number;
+        failed_count: number;
+        created_at: string;
+        created_by_name?: string | null;
+      };
+
+      return {
+        id: typedRow.id,
+        title: typedRow.title,
+        message: typedRow.message,
+        type: typedRow.type,
+        audience: typedRow.audience,
+        filters: parseJson(typedRow.filters_json, {
+          school_ids: [],
+          individual_account_ids: [],
+        }),
+        target_count: typedRow.target_count,
+        delivered_count: typedRow.delivered_count,
+        failed_count: typedRow.failed_count,
+        created_at: typedRow.created_at,
+        created_by_name: typedRow.created_by_name ?? null,
+      };
+    });
 };
 
 export const createProviderBroadcast = (
@@ -2264,7 +3265,7 @@ export const createProviderBroadcast = (
     individual_account_ids?: string[];
   },
   actorId: string,
-) => {
+): ProviderBroadcastRow => {
   const title = input.title?.trim();
   const message = input.message?.trim();
   if (!title || !message) {
@@ -2285,15 +3286,19 @@ export const createProviderBroadcast = (
       ? (db
           .prepare(
             filters.school_ids.length > 0
-              ? `SELECT id FROM schools
+              ? `SELECT id, name, admin_email FROM schools
                  WHERE tenant_type = 'school'
                    AND status IN ('trial','active')
                    AND id IN (${filters.school_ids.map(() => "?").join(", ")})`
-              : `SELECT id FROM schools
+              : `SELECT id, name, admin_email FROM schools
                  WHERE tenant_type = 'school'
                    AND status IN ('trial','active')`,
           )
-          .all(...filters.school_ids) as Array<{ id: string }>)
+          .all(...filters.school_ids) as Array<{
+          id: string;
+          name: string;
+          admin_email: string | null;
+        }>)
       : [];
 
   const individualTargets =
@@ -2301,15 +3306,20 @@ export const createProviderBroadcast = (
       ? (db
           .prepare(
             filters.individual_account_ids.length > 0
-              ? `SELECT id, user_id FROM individual_accounts
-                 WHERE status IN ('trial','active')
-                   AND id IN (${filters.individual_account_ids.map(() => "?").join(", ")})`
-              : `SELECT id, user_id FROM individual_accounts
-                 WHERE status IN ('trial','active')`,
+              ? `SELECT ia.id, ia.user_id, u.email
+                 FROM individual_accounts ia
+                 LEFT JOIN users u ON u.id = ia.user_id
+                 WHERE ia.status IN ('trial','active')
+                   AND ia.id IN (${filters.individual_account_ids.map(() => "?").join(", ")})`
+              : `SELECT ia.id, ia.user_id, u.email
+                 FROM individual_accounts ia
+                 LEFT JOIN users u ON u.id = ia.user_id
+                 WHERE ia.status IN ('trial','active')`,
           )
           .all(...filters.individual_account_ids) as Array<{
           id: string;
           user_id: string;
+          email: string | null;
         }>)
       : [];
 
@@ -2376,12 +3386,84 @@ export const createProviderBroadcast = (
         title,
         message,
         type,
-        account.id,
+        null,
         account.id,
         broadcastId,
       );
     }
+
+    db.prepare(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id
+       ) VALUES (?, ?, 'BROADCAST_SENT', 'PROVIDER_BROADCAST', ?, ?, ?)`,
+    ).run(
+      uuidv4(),
+      actorId,
+      broadcastId,
+      `Provider broadcast "${title}" sent to ${targetCount} targets.`,
+      "platform",
+    );
   })();
+
+  emitBroadcastProgress("platform", {
+    broadcast_id: broadcastId,
+    delivered_count: targetCount,
+    failed_count: 0,
+    target_count: targetCount,
+  });
+  emitProviderActivityUpdated({
+    entity_type: "PROVIDER_BROADCAST",
+    entity_id: broadcastId,
+    action: "BROADCAST_SENT",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "broadcast.sent",
+    event_source: "server",
+    user_id: actorId,
+    route: "/provider/broadcasts",
+    entity_type: "provider_broadcast",
+    entity_id: broadcastId,
+    metadata: {
+      audience,
+      target_count: targetCount,
+    },
+  });
+
+  for (const school of schoolTargets) {
+    if (!school.admin_email) {
+      continue;
+    }
+    void sendEmail({
+      to: school.admin_email,
+      subject: `[EduFlow] ${title}`,
+      html: announcementEmail(title, message, school.name),
+      text: `${title}\n\n${message}`,
+    }).catch(() => {
+      // Broadcast email delivery is best-effort and should not roll back fanout.
+    });
+  }
+
+  for (const account of individualTargets) {
+    if (!account.email) {
+      continue;
+    }
+    void sendEmail({
+      to: account.email,
+      subject: `[EduFlow] ${title}`,
+      html: announcementEmail(title, message, "EduFlow Direct"),
+      text: `${title}\n\n${message}`,
+    }).catch(() => {
+      // Broadcast email delivery is best-effort and should not roll back fanout.
+    });
+  }
 
   return {
     id: broadcastId,
@@ -2396,7 +3478,7 @@ export const createProviderBroadcast = (
   };
 };
 
-export const getProviderSupportSummary = () => {
+export const getProviderSupportSummary = (): ProviderSupportSummary => {
   const row = db
     .prepare(
       `SELECT
@@ -2406,19 +3488,54 @@ export const getProviderSupportSummary = () => {
          COUNT(*) as total,
          SUM(CASE WHEN individual_account_id IS NULL THEN 1 ELSE 0 END) as schoolTickets,
          SUM(CASE WHEN individual_account_id IS NOT NULL THEN 1 ELSE 0 END) as individualTickets,
-         SUM(CASE WHEN assigned_provider_id IS NULL AND status IN ('open', 'in-progress') THEN 1 ELSE 0 END) as unassigned
+         SUM(CASE WHEN assigned_provider_id IS NULL AND status IN ('open', 'in-progress') THEN 1 ELSE 0 END) as unassigned,
+         SUM(CASE WHEN status IN ('open','in-progress') AND datetime(created_at) <= datetime('now', '-48 hours') THEN 1 ELSE 0 END) as slaBreached,
+         SUM(CASE WHEN status IN ('open','in-progress')
+                    AND datetime(created_at) <= datetime('now', '-24 hours')
+                    AND datetime(created_at) > datetime('now', '-48 hours')
+                  THEN 1 ELSE 0 END) as dueWithin24Hours,
+         AVG(
+           CASE
+             WHEN resolved_at IS NOT NULL THEN (julianday(resolved_at) - julianday(created_at)) * 24
+             ELSE NULL
+           END
+         ) as averageResolutionHours,
+         AVG(
+           CASE
+             WHEN updated_at IS NOT NULL THEN (julianday(updated_at) - julianday(created_at)) * 24
+             ELSE NULL
+           END
+         ) as averageFirstResponseHours
        FROM support_tickets`,
     )
-    .get() as Record<string, number> | undefined;
+    .get() as
+    | {
+        open: number;
+        inProgress: number;
+        resolved: number;
+        total: number;
+        schoolTickets: number;
+        individualTickets: number;
+        unassigned: number;
+        slaBreached: number;
+        dueWithin24Hours: number;
+        averageResolutionHours: number | null;
+        averageFirstResponseHours: number | null;
+      }
+    | undefined;
 
-  return row ?? {
-    open: 0,
-    inProgress: 0,
-    resolved: 0,
-    total: 0,
-    schoolTickets: 0,
-    individualTickets: 0,
-    unassigned: 0,
+  return {
+    open: Number(row?.open ?? 0),
+    inProgress: Number(row?.inProgress ?? 0),
+    resolved: Number(row?.resolved ?? 0),
+    total: Number(row?.total ?? 0),
+    schoolTickets: Number(row?.schoolTickets ?? 0),
+    individualTickets: Number(row?.individualTickets ?? 0),
+    unassigned: Number(row?.unassigned ?? 0),
+    slaBreached: Number(row?.slaBreached ?? 0),
+    dueWithin24Hours: Number(row?.dueWithin24Hours ?? 0),
+    averageResolutionHours: Number(row?.averageResolutionHours ?? 0),
+    averageFirstResponseHours: Number(row?.averageFirstResponseHours ?? 0),
   };
 };
 
@@ -2428,7 +3545,7 @@ export const listProviderSupportTickets = (filters?: {
   school_id?: string;
   status?: string;
   priority?: string;
-}) => {
+}): ProviderSupportTicketRow[] => {
   const params: Array<string> = [];
   let sql = `SELECT
       st.id,
@@ -2466,7 +3583,10 @@ export const listProviderSupportTickets = (filters?: {
     params.push(term, term, term, term, term, term);
   }
 
-  if (filters?.audience && ["school", "individual"].includes(filters.audience)) {
+  if (
+    filters?.audience &&
+    ["school", "individual"].includes(filters.audience)
+  ) {
     sql +=
       filters.audience === "individual"
         ? " AND st.individual_account_id IS NOT NULL"
@@ -2492,7 +3612,7 @@ export const listProviderSupportTickets = (filters?: {
 
   sql +=
     " ORDER BY CASE WHEN st.status IN ('open','in-progress') THEN 0 ELSE 1 END, st.created_at DESC LIMIT 250";
-  return db.prepare(sql).all(...params) as Array<Record<string, unknown>>;
+  return db.prepare(sql).all(...params) as ProviderSupportTicketDetailRow[];
 };
 
 export const updateProviderSupportTicket = (
@@ -2503,7 +3623,7 @@ export const updateProviderSupportTicket = (
     assigned_provider_id?: string | null;
     resolution_notes?: string | null;
   },
-) => {
+): ProviderSupportTicketRow | undefined => {
   const existing = db
     .prepare("SELECT id, status FROM support_tickets WHERE id = ?")
     .get(ticketId) as { id: string; status: string } | undefined;
@@ -2532,7 +3652,9 @@ export const updateProviderSupportTicket = (
   ).run(
     status ?? null,
     priority ?? null,
-    input.assigned_provider_id === undefined ? null : input.assigned_provider_id,
+    input.assigned_provider_id === undefined
+      ? null
+      : input.assigned_provider_id,
     input.assigned_provider_id ?? null,
     input.resolution_notes === undefined ? null : input.resolution_notes,
     input.resolution_notes ?? null,
@@ -2563,13 +3685,19 @@ export const updateProviderSupportTicket = (
        LEFT JOIN users assignee ON assignee.id = st.assigned_provider_id
        WHERE st.id = ?`,
     )
-    .get(ticketId) as Record<string, unknown> | undefined;
+    .get(ticketId) as ProviderSupportTicketDetailRow | undefined;
 };
 
-export const getProviderSettingsOverview = (userId: string) => {
+export const getProviderSettingsOverview = (
+  userId: string,
+): ProviderSettingsOverview => {
   const user = db
-    .prepare("SELECT id, name, email FROM users WHERE id = ? AND role = 'provider'")
-    .get(userId) as { id: string; name: string | null; email: string } | undefined;
+    .prepare(
+      "SELECT id, name, email FROM users WHERE id = ? AND role = 'provider'",
+    )
+    .get(userId) as
+    | { id: string; name: string | null; email: string }
+    | undefined;
   if (!user) {
     throw new AppError("Provider profile not found.", 404);
   }
@@ -2629,57 +3757,20 @@ export const getProviderSettingsOverview = (userId: string) => {
        ORDER BY wd.created_at DESC
        LIMIT 12`,
     )
-    .all() as Array<Record<string, unknown>>;
+    .all() as ProviderWebhookDeliveryRow[];
 
-  const integrations = [
-    { key: "jwt", label: "JWT Auth", configured: true, masked_value: "Always available" },
-    {
-      key: "stripe",
-      label: "Stripe Billing",
-      configured: Boolean(config.stripeSecretKey),
-      masked_value: config.stripeSecretKey
-        ? `sk_live_...${config.stripeSecretKey.slice(-4)}`
-        : "Not configured",
-    },
-    {
-      key: "smtp",
-      label: "SMTP Mail",
-      configured: Boolean(config.smtpHost),
-      masked_value: config.smtpHost
-        ? `${config.smtpHost}:${config.smtpPort}`
-        : "Not configured",
-    },
-    {
-      key: "google_oauth",
-      label: "Google OAuth",
-      configured: Boolean(config.googleClientId && config.googleClientSecret),
-      masked_value: config.googleClientId
-        ? `${config.googleClientId.slice(0, 6)}...`
-        : "Not configured",
-    },
-    {
-      key: "gemini",
-      label: "Gemini AI",
-      configured: Boolean(config.geminiApiKey),
-      masked_value: config.geminiApiKey
-        ? `${config.geminiApiKey.slice(0, 6)}...`
-        : "Not configured",
-    },
-    {
-      key: "ollama",
-      label: "Ollama AI",
-      configured: Boolean(config.ollamaBaseUrl),
-      masked_value: config.ollamaBaseUrl || "Not configured",
-    },
-    {
-      key: "twilio",
-      label: "Twilio SMS",
-      configured: Boolean(config.twilioAccountSid && config.twilioAuthToken),
-      masked_value: config.twilioAccountSid
-        ? `${config.twilioAccountSid.slice(0, 6)}...`
-        : "Not configured",
-    },
-  ];
+  const integrations = getProviderIntegrationSummaries();
+  const readiness = getProviderReadinessSnapshot();
+  const healthyIntegrations = integrations.filter(
+    (integration) => integration.state === "healthy",
+  ).length;
+  const degradedIntegrations = integrations.filter(
+    (integration) =>
+      integration.state === "degraded" || integration.state === "error",
+  ).length;
+  const missingIntegrations = integrations.filter(
+    (integration) => integration.state === "missing",
+  ).length;
 
   return {
     profile: {
@@ -2688,16 +3779,34 @@ export const getProviderSettingsOverview = (userId: string) => {
       support_email: profile?.support_email || user.email,
       login_email: user.email,
     },
-    theme: readPlatformSetting("provider_theme", PROVIDER_THEME_FALLBACK),
+    theme: buildProviderTheme(
+      readPlatformSetting("provider_theme", PROVIDER_THEME_FALLBACK),
+    ),
     integrations,
+    integration_posture: {
+      configured: integrations.filter((integration) => integration.configured)
+        .length,
+      healthy: healthyIntegrations,
+      degraded: degradedIntegrations,
+      missing: missingIntegrations,
+    },
     webhook_observability: {
       total_webhooks: webhooks?.total_webhooks ?? 0,
       active_webhooks: webhooks?.active_webhooks ?? 0,
       total_deliveries: deliveries?.total_deliveries ?? 0,
       successful_deliveries: deliveries?.successful_deliveries ?? 0,
       failed_deliveries: deliveries?.failed_deliveries ?? 0,
+      success_rate:
+        (deliveries?.total_deliveries ?? 0) > 0
+          ? Math.round(
+              ((deliveries?.successful_deliveries ?? 0) /
+                (deliveries?.total_deliveries ?? 1)) *
+                100,
+            )
+          : 0,
       recent_deliveries: recentDeliveries,
     },
+    readiness,
   };
 };
 
@@ -2756,7 +3865,10 @@ export const updateProviderThemeSettings = (
     "provider_theme",
     PROVIDER_THEME_FALLBACK,
   ) as typeof PROVIDER_THEME_FALLBACK;
-  const next = { ...current, ...input };
+  const next = buildProviderTheme({
+    ...current,
+    ...input,
+  });
   writePlatformSetting("provider_theme", next, userId);
   return next;
 };

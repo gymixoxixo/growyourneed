@@ -1,11 +1,24 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRightLeft, Search, UserRound, Users } from "lucide-react";
+import { CreditCard, LifeBuoy, Search, UserRound, Users } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useForm } from "react-hook-form";
+import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { providerGet, providerPatch, providerPost } from "../api";
+import { z } from "zod";
+import {
+  getProviderErrorMessage,
+  providerGet,
+  providerPatch,
+  providerPost,
+} from "../api";
+import { useProviderSubroute } from "../routing";
 import {
   EmptyState,
+  InlineErrorState,
+  InlineLoadingState,
+  PageErrorState,
   PageLoader,
   SectionCard,
   StatusBadge,
@@ -13,143 +26,136 @@ import {
   formatDate,
   formatNumber,
 } from "../ui";
+import type {
+  ProviderBillingPlan,
+  ProviderClientSummary,
+  ProviderCreateIndividualRequest,
+  ProviderCreatedIndividual,
+  ProviderDirectoryUser,
+  ProviderIndividualBilling,
+  ProviderIndividualDetail,
+  ProviderIndividualSummary,
+  ProviderSupportTicketRow,
+  ProviderUpdateIndividualRequest,
+} from "../../../types/provider";
 
-interface ClientSummary {
-  total: number;
-  providers: number;
-  admins: number;
-  teachers: number;
-  parents: number;
-  students: number;
-  individuals: number;
-  activeThisMonth: number;
-}
+const clientViews = ["directory", "individuals", "identity"] as const;
 
-interface DirectoryUser {
-  id: string;
-  name?: string | null;
-  email: string;
-  role: string;
-  audience: string;
-  school_name?: string | null;
-  account_name?: string | null;
-  individual_account_id?: string | null;
-  is_active: number;
-  created_at: string;
-}
+const createIndividualSchema = z.object({
+  name: z.string().trim().min(2, "Full name must be at least 2 characters"),
+  email: z.string().trim().email("Enter a valid login email"),
+  billing_email: z
+    .string()
+    .trim()
+    .refine(
+      (value) =>
+        value.length === 0 || z.string().email().safeParse(value).success,
+      {
+        message: "Enter a valid billing email",
+      },
+    ),
+  plan: z.enum(["starter", "professional", "enterprise"]),
+  onboarding_mode: z.enum(["invite", "temp_password"]),
+});
 
-interface IndividualSummary {
-  id: string;
-  display_name: string;
-  user_name?: string | null;
-  user_email: string;
-  status: string;
-  plan: string;
-  revenue_total: number;
-  open_ticket_count: number;
-  created_at: string;
-}
+const editIndividualSchema = z.object({
+  display_name: z
+    .string()
+    .trim()
+    .min(2, "Display name must be at least 2 characters"),
+  email: z.string().trim().email("Enter a valid login email"),
+  billing_email: z
+    .string()
+    .trim()
+    .refine(
+      (value) =>
+        value.length === 0 || z.string().email().safeParse(value).success,
+      {
+        message: "Enter a valid billing email",
+      },
+    ),
+});
 
-interface IndividualDetail extends IndividualSummary {
-  billing_email: string;
-  timezone: string;
-  country?: string | null;
-  is_active: number;
-  user_phone?: string | null;
-  recent_activity: Array<{
-    id: string;
-    action: string;
-    details?: string | null;
-    created_at: string;
-  }>;
-}
+type CreateIndividualFormValues = z.infer<typeof createIndividualSchema>;
+type EditIndividualFormValues = z.infer<typeof editIndividualSchema>;
 
-interface CreatedIndividual extends IndividualDetail {
-  onboarding_mode: "invite" | "temp_password";
-  temporary_password?: string | null;
-  activation_sent?: boolean;
-  activation_expires_at?: string | null;
-  activation_preview_url?: string | null;
-}
-
-interface IndividualBilling {
-  history: Array<{
-    id: string;
-    event_type: string;
-    notes?: string | null;
-    created_at: string;
-  }>;
-  invoices: Array<{
-    id: string;
-    status: string;
-    amount_due: number;
-    amount_remaining: number;
-    created_at: string;
-  }>;
-}
-
-interface SupportTicket {
-  id: string;
-  subject: string;
-  status: string;
-  priority: string;
-  created_at: string;
-}
-
-const initialForm = {
+const initialCreateFormValues: CreateIndividualFormValues = {
   name: "",
   email: "",
   billing_email: "",
   plan: "starter",
-  onboarding_mode: "invite" as "invite" | "temp_password",
+  onboarding_mode: "invite",
+};
+
+const initialEditFormValues: EditIndividualFormValues = {
+  display_name: "",
+  email: "",
+  billing_email: "",
 };
 
 export default function ProviderClients() {
+  const { t } = useTranslation();
+  const activeView = useProviderSubroute(clientViews, "directory");
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState("");
-  const [form, setForm] = useState(initialForm);
-  const [selectedPlan, setSelectedPlan] = useState("starter");
+  const [selectedPlan, setSelectedPlan] = useState<ProviderBillingPlan>("starter");
   const [lastCreatedIndividual, setLastCreatedIndividual] =
-    useState<CreatedIndividual | null>(null);
+    useState<ProviderCreatedIndividual | null>(null);
   const selectedId = params.get("individual");
+  const createIndividualForm = useForm<CreateIndividualFormValues>({
+    resolver: zodResolver(createIndividualSchema),
+    defaultValues: initialCreateFormValues,
+  });
+  const editIndividualForm = useForm<EditIndividualFormValues>({
+    resolver: zodResolver(editIndividualSchema),
+    defaultValues: initialEditFormValues,
+  });
 
   const summaryQuery = useQuery({
     queryKey: ["provider", "clients", "summary"],
-    queryFn: () => providerGet<ClientSummary>("/provider/clients/summary"),
+    queryFn: () =>
+      providerGet<ProviderClientSummary>("/provider/clients/summary"),
   });
 
   const clientsQuery = useQuery({
     queryKey: ["provider", "clients", "directory", search],
     queryFn: () =>
-      providerGet<DirectoryUser[]>("/provider/clients", { q: search || undefined }),
+      providerGet<ProviderDirectoryUser[]>("/provider/clients", {
+        q: search || undefined,
+      }),
   });
 
   const individualsQuery = useQuery({
     queryKey: ["provider", "individuals", search],
     queryFn: () =>
-      providerGet<IndividualSummary[]>("/provider/individuals", {
+      providerGet<ProviderIndividualSummary[]>("/provider/individuals", {
         q: search || undefined,
       }),
   });
 
   const detailQuery = useQuery({
     queryKey: ["provider", "individual", selectedId],
-    queryFn: () => providerGet<IndividualDetail>(`/provider/individuals/${selectedId}`),
+    queryFn: () =>
+      providerGet<ProviderIndividualDetail>(`/provider/individuals/${selectedId}`),
     enabled: Boolean(selectedId),
   });
 
   const billingQuery = useQuery({
     queryKey: ["provider", "individual", selectedId, "billing"],
     queryFn: () =>
-      providerGet<IndividualBilling>(`/provider/individuals/${selectedId}/billing`),
+      providerGet<ProviderIndividualBilling>(
+        `/provider/individuals/${selectedId}/billing`,
+      ),
     enabled: Boolean(selectedId),
   });
 
   const supportQuery = useQuery({
     queryKey: ["provider", "individual", selectedId, "support"],
     queryFn: () =>
-      providerGet<SupportTicket[]>(`/provider/individuals/${selectedId}/support`),
+      providerGet<ProviderSupportTicketRow[]>(
+        `/provider/individuals/${selectedId}/support`,
+      ),
     enabled: Boolean(selectedId),
   });
 
@@ -169,6 +175,19 @@ export default function ProviderClients() {
     }
   }, [detailQuery.data?.plan]);
 
+  useEffect(() => {
+    if (!detailQuery.data) {
+      editIndividualForm.reset(initialEditFormValues);
+      return;
+    }
+
+    editIndividualForm.reset({
+      display_name: detailQuery.data.display_name,
+      email: detailQuery.data.user_email,
+      billing_email: detailQuery.data.billing_email ?? "",
+    });
+  }, [detailQuery.data, editIndividualForm]);
+
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: ["provider", "clients"] });
     await queryClient.invalidateQueries({ queryKey: ["provider", "individual"] });
@@ -176,15 +195,21 @@ export default function ProviderClients() {
   };
 
   const createIndividual = useMutation({
-    mutationFn: () =>
-      providerPost<CreatedIndividual>("/provider/individuals", form),
+    mutationFn: (values: CreateIndividualFormValues) =>
+      providerPost<ProviderCreatedIndividual, ProviderCreateIndividualRequest>(
+        "/provider/individuals",
+        {
+          ...values,
+          billing_email: values.billing_email.trim() || undefined,
+        },
+      ),
     onSuccess: async (created) => {
       toast.success(
-        form.onboarding_mode === "invite"
+        created.onboarding_mode === "invite"
           ? "Invite sent"
           : "Individual account created",
       );
-      setForm(initialForm);
+      createIndividualForm.reset(initialCreateFormValues);
       setLastCreatedIndividual(created);
       setParams((current) => {
         const next = new URLSearchParams(current);
@@ -193,39 +218,54 @@ export default function ProviderClients() {
       });
       await invalidate();
     },
-    onError: () => toast.error("Unable to create individual account"),
+    onError: (error) =>
+      toast.error(
+        getProviderErrorMessage(error, "Unable to create individual account"),
+      ),
   });
 
   const lifecycleMutation = useMutation({
     mutationFn: (action: "activate" | "suspend" | "cancel") =>
-      providerPost<IndividualDetail>(`/provider/individuals/${selectedId}/${action}`),
+      providerPost<ProviderIndividualDetail, { notes?: string }>(
+        `/provider/individuals/${selectedId}/${action}`,
+        {},
+      ),
     onSuccess: async () => {
       toast.success("Lifecycle updated");
       await invalidate();
     },
-    onError: () => toast.error("Unable to update lifecycle"),
+    onError: (error) =>
+      toast.error(getProviderErrorMessage(error, "Unable to update lifecycle")),
   });
 
   const planMutation = useMutation({
     mutationFn: () =>
-      providerPost<IndividualDetail>(`/provider/individuals/${selectedId}/plan`, {
-        plan: selectedPlan,
-      }),
+      providerPost<ProviderIndividualDetail, { plan: ProviderBillingPlan }>(
+        `/provider/individuals/${selectedId}/plan`,
+        {
+          plan: selectedPlan,
+        },
+      ),
     onSuccess: async () => {
       toast.success("Plan updated");
       await invalidate();
     },
-    onError: () => toast.error("Unable to update plan"),
+    onError: (error) =>
+      toast.error(getProviderErrorMessage(error, "Unable to update plan")),
   });
 
   const profileMutation = useMutation({
-    mutationFn: (payload: Record<string, string>) =>
-      providerPatch<IndividualDetail>(`/provider/individuals/${selectedId}`, payload),
+    mutationFn: (payload: ProviderUpdateIndividualRequest) =>
+      providerPatch<ProviderIndividualDetail, ProviderUpdateIndividualRequest>(
+        `/provider/individuals/${selectedId}`,
+        payload,
+      ),
     onSuccess: async () => {
       toast.success("Profile updated");
       await invalidate();
     },
-    onError: () => toast.error("Unable to update profile"),
+    onError: (error) =>
+      toast.error(getProviderErrorMessage(error, "Unable to update profile")),
   });
 
   const directory = clientsQuery.data ?? [];
@@ -250,40 +290,171 @@ export default function ProviderClients() {
     return <PageLoader />;
   }
 
+  if (summaryQuery.isError || clientsQuery.isError || individualsQuery.isError) {
+    return (
+      <PageErrorState
+        title={t("provider.common.unavailableTitle")}
+        description={t("provider.common.unavailableDescription")}
+        onRetry={() => {
+          void summaryQuery.refetch();
+          void clientsQuery.refetch();
+          void individualsQuery.refetch();
+        }}
+      />
+    );
+  }
+
   return (
-    <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4 md:px-5 md:py-5">
+    <div
+      className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4 md:px-5 md:py-5"
+      data-provider-view={`clients-${activeView}`}
+    >
+      <SectionCard
+        title={
+          activeView === "directory"
+            ? "Identity Directory"
+            : activeView === "individuals"
+              ? "Direct Individual Accounts"
+              : "Identity Breakdown"
+        }
+        subtitle={
+          activeView === "directory"
+            ? "Search everyone the provider console can reach across schools and direct accounts."
+            : activeView === "individuals"
+              ? "Create and manage direct customer accounts owned by the provider."
+              : "Role mix, audience mix, and activation posture across the identity surface."
+        }
+      >
+        <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+          {metricCards.map((card) => (
+            <div
+              key={card.label}
+              className="rounded-[2rem] border border-white/6 bg-white/[0.03] p-5"
+            >
+              <div className="text-[10px] tracking-[0.2em] text-[var(--app-text-muted)] uppercase">
+                {card.label}
+              </div>
+              <div className="mt-3 text-3xl font-semibold text-[var(--app-text)]">
+                {formatNumber(card.value)}
+              </div>
+            </div>
+          ))}
+        </div>
+      </SectionCard>
+
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        {metricCards.map((card) => (
+        {summary?.identityBreakdown.slice(0, 4).map((item) => (
           <div
-            key={card.label}
-            className="rounded-[2rem] border border-white/6 bg-white/[0.03] p-5"
+            key={item.key}
+            className="rounded-[2rem] border border-white/6 bg-black/10 p-5"
           >
             <div className="text-[10px] tracking-[0.2em] text-[var(--app-text-muted)] uppercase">
-              {card.label}
+              {item.label}
             </div>
             <div className="mt-3 text-3xl font-semibold text-[var(--app-text)]">
-              {formatNumber(card.value)}
+              {formatNumber(item.count)}
             </div>
           </div>
         ))}
       </div>
 
+      {activeView === "identity" && summary ? (
+        <SectionCard
+          title="Audience + Activation Posture"
+          subtitle="How identities are distributed and whether they are currently serviceable."
+        >
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="rounded-[1.5rem] border border-white/6 bg-black/10 p-4">
+              <div className="text-xs tracking-[0.18em] text-[var(--app-text-muted)] uppercase">
+                Provider audience
+              </div>
+              <div className="mt-2 text-2xl font-semibold text-[var(--app-text)]">
+                {formatNumber(summary.audienceBreakdown.provider)}
+              </div>
+            </div>
+            <div className="rounded-[1.5rem] border border-white/6 bg-black/10 p-4">
+              <div className="text-xs tracking-[0.18em] text-[var(--app-text-muted)] uppercase">
+                School audience
+              </div>
+              <div className="mt-2 text-2xl font-semibold text-[var(--app-text)]">
+                {formatNumber(summary.audienceBreakdown.school)}
+              </div>
+            </div>
+            <div className="rounded-[1.5rem] border border-white/6 bg-black/10 p-4">
+              <div className="text-xs tracking-[0.18em] text-[var(--app-text-muted)] uppercase">
+                Direct individuals
+              </div>
+              <div className="mt-2 text-2xl font-semibold text-[var(--app-text)]">
+                {formatNumber(summary.audienceBreakdown.individual)}
+              </div>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4">
+              <div className="text-sm font-medium text-[var(--app-text)]">
+                Activation posture
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-3 text-sm text-[var(--app-text-muted)]">
+                <div>Active: {formatNumber(summary.activationBreakdown.active)}</div>
+                <div>Inactive: {formatNumber(summary.activationBreakdown.inactive)}</div>
+                <div>
+                  Trial schools: {formatNumber(summary.activationBreakdown.trialSchools)}
+                </div>
+                <div>
+                  Suspended schools:{" "}
+                  {formatNumber(summary.activationBreakdown.suspendedSchools)}
+                </div>
+                <div>
+                  Trial individuals:{" "}
+                  {formatNumber(summary.activationBreakdown.trialIndividuals)}
+                </div>
+                <div>
+                  Suspended individuals:{" "}
+                  {formatNumber(summary.activationBreakdown.suspendedIndividuals)}
+                </div>
+              </div>
+            </div>
+            <div className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4">
+              <div className="text-sm font-medium text-[var(--app-text)]">
+                Current month activity
+              </div>
+              <div className="mt-3 text-3xl font-semibold text-[var(--app-text)]">
+                {formatNumber(summary.activeThisMonth)}
+              </div>
+              <div className="mt-2 text-sm text-[var(--app-text-muted)]">
+                Distinct identities generated provider-visible activity in the current month.
+              </div>
+            </div>
+          </div>
+        </SectionCard>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[0.9fr,1.4fr]">
         <div className="space-y-5">
           <SectionCard
-            title="Identity Directory"
-            subtitle="Search everyone the provider console can reach."
+            title={
+              activeView === "identity"
+                ? "Identity Directory"
+                : activeView === "individuals"
+                  ? "Identity Directory"
+                  : "Identity Directory"
+            }
+            subtitle={
+              activeView === "identity"
+                ? "Use the directory to trace roles and audience membership across the provider surface."
+                : "Search everyone the provider console can reach."
+            }
           >
             <div className="relative mb-4">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+              <Search className="absolute inset-s-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search by person, school, or account"
-                className="w-full rounded-2xl border border-white/10 bg-black/20 py-2.5 pr-3 pl-10 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                className="w-full rounded-2xl border border-white/10 bg-black/20 py-2.5 pe-3 ps-10 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
               />
             </div>
-            <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
+            <div className="max-h-[420px] space-y-3 overflow-y-auto pe-1">
               {directory.slice(0, 40).map((user) => (
                 <button
                   key={user.id}
@@ -323,69 +494,75 @@ export default function ProviderClients() {
             title="Create Individual"
             subtitle="Invite a direct customer or issue a one-time temporary password."
           >
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              <input
-                value={form.name}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, name: event.target.value }))
-                }
-                placeholder="Full name"
-                className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
-              />
-              <input
-                value={form.email}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, email: event.target.value }))
-                }
-                placeholder="Login email"
-                className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
-              />
-              <input
-                value={form.billing_email}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    billing_email: event.target.value,
-                  }))
-                }
-                placeholder="Billing email"
-                className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
-              />
-              <select
-                value={form.plan}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, plan: event.target.value }))
-                }
-                className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
-              >
-                <option value="starter">Starter</option>
-                <option value="professional">Professional</option>
-                <option value="enterprise">Enterprise</option>
-              </select>
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <select
-                value={form.onboarding_mode}
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    onboarding_mode: event.target.value as "invite" | "temp_password",
-                  }))
-                }
-                className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
-              >
-                <option value="invite">Invite flow</option>
-                <option value="temp_password">Temp password</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => createIndividual.mutate()}
-                disabled={createIndividual.isPending}
-                className="rounded-2xl bg-[var(--app-primary)] px-5 py-3 text-sm font-medium text-slate-950 transition hover:brightness-110 disabled:opacity-60"
-              >
-                Create account
-              </button>
-            </div>
+            <form
+              className="space-y-3"
+              onSubmit={createIndividualForm.handleSubmit((values) => {
+                createIndividual.mutate(values);
+              })}
+            >
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div>
+                  <input
+                    {...createIndividualForm.register("name")}
+                    placeholder="Full name"
+                    className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                  />
+                  {createIndividualForm.formState.errors.name?.message ? (
+                    <p className="mt-2 text-xs text-rose-500">
+                      {createIndividualForm.formState.errors.name.message}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <input
+                    {...createIndividualForm.register("email")}
+                    placeholder="Login email"
+                    className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                  />
+                  {createIndividualForm.formState.errors.email?.message ? (
+                    <p className="mt-2 text-xs text-rose-500">
+                      {createIndividualForm.formState.errors.email.message}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <input
+                    {...createIndividualForm.register("billing_email")}
+                    placeholder="Billing email"
+                    className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                  />
+                  {createIndividualForm.formState.errors.billing_email?.message ? (
+                    <p className="mt-2 text-xs text-rose-500">
+                      {createIndividualForm.formState.errors.billing_email.message}
+                    </p>
+                  ) : null}
+                </div>
+                <select
+                  {...createIndividualForm.register("plan")}
+                  className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                >
+                  <option value="starter">Starter</option>
+                  <option value="professional">Professional</option>
+                  <option value="enterprise">Enterprise</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <select
+                  {...createIndividualForm.register("onboarding_mode")}
+                  className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                >
+                  <option value="invite">Invite flow</option>
+                  <option value="temp_password">Temp password</option>
+                </select>
+                <button
+                  type="submit"
+                  disabled={createIndividual.isPending}
+                  className="rounded-2xl bg-[var(--app-primary)] px-5 py-3 text-sm font-medium text-slate-950 transition hover:brightness-110 disabled:opacity-60"
+                >
+                  Create account
+                </button>
+              </div>
+            </form>
 
             {lastCreatedIndividual ? (
               <div className="mt-4 rounded-[1.5rem] border border-cyan-300/20 bg-cyan-400/10 p-4">
@@ -442,7 +619,18 @@ export default function ProviderClients() {
 
         <div className="space-y-5">
           {detailQuery.isLoading && selectedId ? (
-            <PageLoader />
+            <InlineLoadingState label={t("provider.common.loading")} />
+          ) : detailQuery.isError && selectedId ? (
+            <SectionCard
+              title="Individual Detail"
+              subtitle="The selected account couldn't be loaded right now."
+            >
+              <InlineErrorState
+                title={t("provider.common.unavailableTitle")}
+                description={t("provider.common.unavailableDescription")}
+                onRetry={() => void detailQuery.refetch()}
+              />
+            </SectionCard>
           ) : selected ? (
             <>
               <SectionCard
@@ -459,7 +647,9 @@ export default function ProviderClients() {
                     <div className="mt-3 flex items-center gap-2">
                       <select
                         value={selectedPlan}
-                        onChange={(event) => setSelectedPlan(event.target.value)}
+                        onChange={(event) =>
+                          setSelectedPlan(event.target.value as ProviderBillingPlan)
+                        }
                         className="rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-[var(--app-text)] focus:outline-none"
                       >
                         <option value="starter">Starter</option>
@@ -514,21 +704,65 @@ export default function ProviderClients() {
                   </div>
                 </div>
 
-                <div className="mt-4 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      profileMutation.mutate({ display_name: `${selected.display_name}` })
-                    }
-                    className="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-white/6 px-4 py-2.5 text-sm text-[var(--app-text)] transition hover:bg-white/10"
-                  >
-                    <ArrowRightLeft className="h-4 w-4" />
-                    Sync profile
-                  </button>
-                  <span className="text-sm text-[var(--app-text-muted)]">
-                    Joined {formatDate(selected.created_at)}
-                  </span>
-                </div>
+                <form
+                  className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr),minmax(0,1fr),auto]"
+                  onSubmit={editIndividualForm.handleSubmit((values) => {
+                    profileMutation.mutate({
+                      display_name: values.display_name,
+                      email: values.email,
+                      billing_email: values.billing_email.trim() || undefined,
+                    });
+                  })}
+                >
+                  <div>
+                    <input
+                      {...editIndividualForm.register("display_name")}
+                      placeholder="Display name"
+                      className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-sm text-[var(--app-text)] focus:outline-none"
+                    />
+                    {editIndividualForm.formState.errors.display_name?.message ? (
+                      <p className="mt-2 text-xs text-rose-500">
+                        {editIndividualForm.formState.errors.display_name.message}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div>
+                    <input
+                      {...editIndividualForm.register("email")}
+                      placeholder="Login email"
+                      className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-sm text-[var(--app-text)] focus:outline-none"
+                    />
+                    {editIndividualForm.formState.errors.email?.message ? (
+                      <p className="mt-2 text-xs text-rose-500">
+                        {editIndividualForm.formState.errors.email.message}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="md:col-span-1">
+                    <input
+                      {...editIndividualForm.register("billing_email")}
+                      placeholder="Billing email"
+                      className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-sm text-[var(--app-text)] focus:outline-none"
+                    />
+                    {editIndividualForm.formState.errors.billing_email?.message ? (
+                      <p className="mt-2 text-xs text-rose-500">
+                        {editIndividualForm.formState.errors.billing_email.message}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-sm text-[var(--app-text-muted)]">
+                      Joined {formatDate(selected.created_at)}
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={profileMutation.isPending}
+                      className="rounded-2xl border border-white/10 bg-white/6 px-4 py-2.5 text-sm text-[var(--app-text)] transition hover:bg-white/10 disabled:opacity-60"
+                    >
+                      Save profile
+                    </button>
+                  </div>
+                </form>
               </SectionCard>
 
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -536,80 +770,114 @@ export default function ProviderClients() {
                   title="Billing History"
                   subtitle="Invoices and lifecycle events for this direct customer."
                 >
-                  <div className="space-y-3">
-                    {(billingQuery.data?.history ?? []).slice(0, 6).map((event) => (
-                      <div
-                        key={event.id}
-                        className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
-                      >
-                        <div className="flex items-center justify-between gap-3">
-                          <StatusBadge status={event.event_type} />
-                          <span className="text-xs text-[var(--app-text-muted)]">
-                            {formatDate(event.created_at)}
-                          </span>
+                  {billingQuery.isLoading ? (
+                    <InlineLoadingState label={t("provider.common.loading")} />
+                  ) : billingQuery.isError ? (
+                    <InlineErrorState
+                      title={t("provider.common.unavailableTitle")}
+                      description="Billing history for this individual couldn't be loaded."
+                      onRetry={() => void billingQuery.refetch()}
+                    />
+                  ) : (billingQuery.data?.history?.length ?? 0) === 0 &&
+                    (billingQuery.data?.invoices?.length ?? 0) === 0 ? (
+                    <EmptyState
+                      icon={CreditCard}
+                      title="No billing history yet"
+                      description="Invoices and billing events will appear here once this direct customer begins billing activity."
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {(billingQuery.data?.history ?? []).slice(0, 6).map((event) => (
+                        <div
+                          key={event.id}
+                          className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <StatusBadge status={event.event_type} />
+                            <span className="text-xs text-[var(--app-text-muted)]">
+                              {formatDate(event.created_at)}
+                            </span>
+                          </div>
+                          <div className="mt-2 text-sm text-[var(--app-text)]">
+                            {event.notes || event.event_type}
+                          </div>
                         </div>
-                        <div className="mt-2 text-sm text-[var(--app-text)]">
-                          {event.notes || event.event_type}
+                      ))}
+                      {(billingQuery.data?.invoices ?? []).slice(0, 4).map((invoice) => (
+                        <div
+                          key={invoice.id}
+                          className="rounded-[1.5rem] border border-white/6 bg-black/10 p-4"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <StatusBadge status={invoice.status} />
+                            <span className="text-xs text-[var(--app-text-muted)]">
+                              {formatDate(invoice.created_at)}
+                            </span>
+                          </div>
+                          <div className="mt-2 text-sm text-[var(--app-text-muted)]">
+                            Due {formatCurrency(invoice.amount_due)} / Remaining{" "}
+                            {formatCurrency(invoice.amount_remaining)}
+                          </div>
                         </div>
-                      </div>
-                    ))}
-                    {(billingQuery.data?.invoices ?? []).slice(0, 4).map((invoice) => (
-                      <div
-                        key={invoice.id}
-                        className="rounded-[1.5rem] border border-white/6 bg-black/10 p-4"
-                      >
-                        <div className="flex items-center justify-between gap-3">
-                          <StatusBadge status={invoice.status} />
-                          <span className="text-xs text-[var(--app-text-muted)]">
-                            {formatDate(invoice.created_at)}
-                          </span>
-                        </div>
-                        <div className="mt-2 text-sm text-[var(--app-text-muted)]">
-                          Due {formatCurrency(invoice.amount_due)} · Remaining{" "}
-                          {formatCurrency(invoice.amount_remaining)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </SectionCard>
 
                 <SectionCard
                   title="Support + Activity"
                   subtitle="Recent support load and account movement."
                 >
-                  <div className="space-y-3">
-                    {(supportQuery.data ?? []).slice(0, 4).map((ticket) => (
-                      <div
-                        key={ticket.id}
-                        className="rounded-[1.5rem] border border-white/6 bg-black/10 p-4"
-                      >
-                        <div className="flex items-center justify-between gap-3">
+                  {supportQuery.isLoading ? (
+                    <InlineLoadingState label={t("provider.common.loading")} />
+                  ) : supportQuery.isError ? (
+                    <InlineErrorState
+                      title={t("provider.common.unavailableTitle")}
+                      description="Support activity for this individual couldn't be loaded."
+                      onRetry={() => void supportQuery.refetch()}
+                    />
+                  ) : (supportQuery.data?.length ?? 0) === 0 &&
+                    selected.recent_activity.length === 0 ? (
+                    <EmptyState
+                      icon={LifeBuoy}
+                      title="No support or activity yet"
+                      description="Support tickets and recent lifecycle activity will appear here once this account starts generating events."
+                    />
+                  ) : (
+                    <div className="space-y-3">
+                      {(supportQuery.data ?? []).slice(0, 4).map((ticket) => (
+                        <div
+                          key={ticket.id}
+                          className="rounded-[1.5rem] border border-white/6 bg-black/10 p-4"
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="text-sm font-medium text-[var(--app-text)]">
+                              {ticket.subject}
+                            </div>
+                            <StatusBadge status={ticket.status} />
+                          </div>
+                          <div className="mt-1 text-xs text-[var(--app-text-muted)]">
+                            {ticket.priority} / {formatDate(ticket.created_at)}
+                          </div>
+                        </div>
+                      ))}
+                      {selected.recent_activity.slice(0, 4).map((item) => (
+                        <div
+                          key={item.id}
+                          className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
+                        >
                           <div className="text-sm font-medium text-[var(--app-text)]">
-                            {ticket.subject}
+                            {item.action.replace(/_/g, " ")}
                           </div>
-                          <StatusBadge status={ticket.status} />
+                          {item.details ? (
+                            <div className="mt-1 text-sm text-[var(--app-text-muted)]">
+                              {item.details}
+                            </div>
+                          ) : null}
                         </div>
-                        <div className="mt-1 text-xs text-[var(--app-text-muted)]">
-                          {ticket.priority} · {formatDate(ticket.created_at)}
-                        </div>
-                      </div>
-                    ))}
-                    {selected.recent_activity.slice(0, 4).map((item) => (
-                      <div
-                        key={item.id}
-                        className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
-                      >
-                        <div className="text-sm font-medium text-[var(--app-text)]">
-                          {item.action.replace(/_/g, " ")}
-                        </div>
-                        {item.details ? (
-                          <div className="mt-1 text-sm text-[var(--app-text-muted)]">
-                            {item.details}
-                          </div>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </SectionCard>
               </div>
             </>
@@ -625,7 +893,18 @@ export default function ProviderClients() {
         </div>
       </div>
 
-      <SectionCard title="Direct Individual Accounts" subtitle="Provider-owned accounts across personal plans.">
+      <SectionCard
+        title={
+          activeView === "individuals"
+            ? "Direct Individual Accounts"
+            : "Direct Individual Snapshot"
+        }
+        subtitle={
+          activeView === "individuals"
+            ? "Provider-owned accounts across personal plans."
+            : "A quick slice of provider-owned direct customer accounts."
+        }
+      >
         {individuals.length === 0 ? (
           <EmptyState
             icon={Users}

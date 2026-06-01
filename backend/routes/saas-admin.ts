@@ -49,6 +49,16 @@ interface SchoolStatsRow {
   total_teachers: number;
 }
 
+const SCHOOL_WITH_USAGE_SELECT = `
+  s.id, s.name, s.slug, s.tenant_type, s.plan, s.status,
+  s.max_students, s.max_teachers, s.admin_email,
+  s.logo_url, s.timezone, s.country,
+  s.trial_ends_at, s.created_at, s.updated_at,
+  (SELECT COUNT(*) FROM students st WHERE st.school_id = s.id) AS student_count,
+  (SELECT COUNT(*) FROM users u WHERE u.school_id = s.id
+    AND u.role IN ('teacher','staff','admin') AND u.is_super_admin = 0) AS teacher_count
+`;
+
 // GET /api/saas — list all schools with live usage counts
 router.get(
   "/",
@@ -191,9 +201,12 @@ router.post(
       ],
     );
 
-    const school = await qGet<SchoolRow>("SELECT * FROM schools WHERE id = ?", [
-      id,
-    ]);
+    const school = await qGet<SchoolRow>(
+      `SELECT ${SCHOOL_WITH_USAGE_SELECT}
+       FROM schools s
+       WHERE s.id = ? AND s.tenant_type = 'school'`,
+      [id],
+    );
     res.status(201).json({ status: "success", data: school });
   }),
 );
@@ -355,6 +368,9 @@ interface BillingEventRow {
   created_by: string;
   created_at: string;
 }
+
+const BILLING_EVENT_COLUMNS =
+  "id, school_id, event_type, old_value, new_value, amount, currency, notes, created_by, created_at";
 
 interface SchoolUsageRow {
   student_count: number;
@@ -626,7 +642,7 @@ router.post(
     );
 
     const event = await qGet<BillingEventRow>(
-      "SELECT * FROM school_billing_events WHERE id = ?",
+      `SELECT ${BILLING_EVENT_COLUMNS} FROM school_billing_events WHERE id = ?`,
       [id],
     );
     res.status(201).json({ status: "success", data: event });

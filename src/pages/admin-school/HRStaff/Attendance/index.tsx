@@ -15,6 +15,7 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useAttendance,
   useDeleteAttendance,
@@ -100,6 +101,44 @@ export default function Attendance() {
     }),
     [attendance],
   );
+  const summaryItems = [
+    {
+      key: "total",
+      label: t("common.total"),
+      value: stats.total,
+      icon: Users,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "present",
+      label: t("attendance.present"),
+      value: stats.present,
+      icon: CheckCircle,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "absent",
+      label: t("attendance.absent"),
+      value: stats.absent,
+      icon: XCircle,
+      iconClassName: "text-rose-600",
+      iconContainerClassName: "bg-rose-50",
+      surfaceClassName: "ring-rose-100",
+    },
+    {
+      key: "late",
+      label: t("attendance.late"),
+      value: stats.late,
+      icon: AlertTriangle,
+      iconClassName: "text-amber-600",
+      iconContainerClassName: "bg-amber-50",
+      surfaceClassName: "ring-amber-100",
+    },
+  ] as const;
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,62 +171,7 @@ export default function Attendance() {
       animate={{ opacity: 1, y: 0 }}
       className="flex-1 flex flex-col min-h-0 gap-3 md:gap-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 shrink-0">
-        {[
-          {
-            label: t("common.total"),
-            value: stats.total,
-            icon: Users,
-            gradient: "from-indigo-500 to-indigo-600",
-            shadow: "shadow-indigo-500/20",
-          },
-          {
-            label: t("attendance.present"),
-            value: stats.present,
-            icon: CheckCircle,
-            gradient: "from-emerald-500 to-emerald-600",
-            shadow: "shadow-emerald-500/20",
-          },
-          {
-            label: t("attendance.absent"),
-            value: stats.absent,
-            icon: XCircle,
-            gradient: "from-rose-500 to-rose-600",
-            shadow: "shadow-rose-500/20",
-          },
-          {
-            label: t("attendance.late"),
-            value: stats.late,
-            icon: AlertTriangle,
-            gradient: "from-amber-500 to-amber-600",
-            shadow: "shadow-amber-500/20",
-          },
-        ].map((card, i) => (
-          <motion.div
-            key={card.label}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.05 }}
-            className={`relative overflow-hidden rounded-2xl bg-linear-to-br ${card.gradient} p-4 md:p-5 text-white shadow-lg ${card.shadow} hover:-translate-y-0.5 transition-transform`}
-          >
-            <div className="absolute -top-4 -inset-e-4 w-20 h-20 rounded-full bg-white/10 blur-2xl" />
-            <div className="relative flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-white/70 uppercase tracking-wider">
-                  {card.label}
-                </p>
-                <p className="text-2xl md:text-3xl font-bold mt-1">
-                  {card.value}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
-                <card.icon className="w-5 h-5" />
-              </div>
-            </div>
-          </motion.div>
-        ))}
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Main Content Card */}
       <div className="flex-1 bg-white rounded-2xl border border-gray-100/80 p-4 md:p-6 xl:p-8 shadow-sm flex flex-col min-h-0 overflow-hidden">

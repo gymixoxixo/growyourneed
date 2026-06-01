@@ -21,7 +21,13 @@ const ALLOWED_MIME = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.ms-excel',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'text/csv', 'text/plain',
+  'text/csv', 'text/plain', 'text/markdown', 'text/x-markdown',
+]);
+
+const ALLOWED_EXTENSIONS = new Set([
+  '.jpg', '.jpeg', '.png', '.gif', '.webp',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx',
+  '.csv', '.txt', '.md',
 ]);
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -39,7 +45,8 @@ function makeStorage(subdir: string) {
 }
 
 function fileFilter(_req: Request, file: Express.Multer.File, cb: multer.FileFilterCallback) {
-  if (ALLOWED_MIME.has(file.mimetype)) {
+  const ext = path.extname(file.originalname).toLowerCase();
+  if (ALLOWED_MIME.has(file.mimetype) || ALLOWED_EXTENSIONS.has(ext)) {
     cb(null, true);
   } else {
     cb(new AppError(`File type "${file.mimetype}" is not allowed.`, 400));

@@ -22,6 +22,13 @@ interface InvoiceStatusRow {
   student_id: string | null;
 }
 
+interface InvoiceIdentityRow {
+  id: string;
+  invoice_number: string;
+  student_id: string | null;
+  status: string;
+}
+
 const router = Router();
 router.use(protect);
 
@@ -272,6 +279,13 @@ router.put(
       `SELECT ${COLS} FROM invoices WHERE id = ? AND school_id = ?`,
       [req.params.id, req.user.school_id],
     );
+    emitToSchool(req.user.school_id, "invoice:updated", {
+      id: req.params.id,
+      student_id: student_id || null,
+      amount,
+      status: status || "pending",
+      action: "updated",
+    });
 
     // Send SMS when invoice is marked paid or overdue (if linked to a student with a guardian phone)
     if (status === "paid" || status === "overdue") {
@@ -311,8 +325,8 @@ router.delete(
   "/:id",
   restrictTo("admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = await qGet(
-      "SELECT id FROM invoices WHERE id = ? AND school_id = ? AND deleted_at IS NULL",
+    const existing = await qGet<InvoiceIdentityRow>(
+      "SELECT id, invoice_number, student_id, status FROM invoices WHERE id = ? AND school_id = ? AND deleted_at IS NULL",
       [req.params.id, req.user.school_id],
     );
     if (!existing) return next(new AppError("Invoice not found", 404));
@@ -332,6 +346,13 @@ router.delete(
         req.user.school_id,
       ],
     );
+    emitToSchool(req.user.school_id, "invoice:deleted", {
+      id: existing.id,
+      invoice_number: existing.invoice_number,
+      student_id: existing.student_id,
+      status: existing.status,
+      action: "deleted",
+    });
     res.json({ status: "success", message: "Invoice voided" });
   }),
 );

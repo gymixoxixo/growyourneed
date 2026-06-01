@@ -137,6 +137,14 @@ export interface Assignment extends BaseEntity {
   max_score: number | null;
   status: AssignmentStatus;
   course_name?: string | null;
+  enrolled_student_count?: number;
+  submitted_count?: number;
+  pending_review_count?: number;
+  graded_count?: number;
+  returned_count?: number;
+  late_count?: number;
+  missing_submission_count?: number;
+  latest_submission_at?: string | null;
 }
 
 export interface CreateAssignmentPayload {
@@ -448,25 +456,86 @@ export type FacilityDetailItem =
 
 // ── Transportation ──────────────────────────────────
 export type TransportationStatus = "active" | "inactive" | "maintenance";
+export type TransportationAssignmentStatus = "active" | "paused" | "inactive";
 
 export interface Transportation extends BaseEntity {
   route_name: string;
   driver_name: string | null;
+  driver_phone: string | null;
   vehicle_number: string | null;
   capacity: number | null;
+  stops: string | null;
+  current_latitude: number | null;
+  current_longitude: number | null;
+  location_accuracy_meters: number | null;
+  location_source: string | null;
+  location_updated_at: string | null;
   status: TransportationStatus;
 }
 
 export interface CreateTransportationPayload {
   route_name: string;
   driver_name?: string;
+  driver_phone?: string;
   vehicle_number?: string;
   capacity?: number;
+  stops?: string;
   status?: TransportationStatus;
 }
 
 export interface UpdateTransportationPayload extends Partial<CreateTransportationPayload> {
   id: string;
+}
+
+export interface UpdateTransportationLocationPayload {
+  id: string;
+  current_latitude: number;
+  current_longitude: number;
+  location_accuracy_meters?: number;
+  location_source?: string;
+  location_updated_at?: string;
+}
+
+export interface TransportationAssignment {
+  assignment_id: string;
+  student_id: string;
+  student_name: string | null;
+  transport_id: string;
+  route_name: string | null;
+  vehicle_number: string | null;
+  driver_name: string | null;
+  driver_phone: string | null;
+  capacity: number | null;
+  stops: string | null;
+  pickup_stop: string | null;
+  dropoff_stop: string | null;
+  pickup_time: string | null;
+  dropoff_time: string | null;
+  assignment_status: TransportationAssignmentStatus;
+  current_latitude: number | null;
+  current_longitude: number | null;
+  location_accuracy_meters: number | null;
+  location_source: string | null;
+  location_updated_at: string | null;
+  status: TransportationStatus | null;
+  school_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateTransportationAssignmentPayload {
+  student_id: string;
+  transport_id: string;
+  pickup_stop?: string;
+  dropoff_stop?: string;
+  pickup_time?: string;
+  dropoff_time?: string;
+  status?: TransportationAssignmentStatus;
+}
+
+export interface UpdateTransportationAssignmentPayload
+  extends Partial<CreateTransportationAssignmentPayload> {
+  assignment_id: string;
 }
 
 // ── Inventory ───────────────────────────────────────
@@ -1225,3 +1294,4 @@ export interface SearchResultItem {
 }
 
 export * from "./individual";
+export * from "./platform";

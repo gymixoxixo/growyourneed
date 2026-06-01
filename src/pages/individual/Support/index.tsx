@@ -12,9 +12,11 @@ import {
 } from "../../../components/individual";
 import { useIndividualHelpArticles } from "../../../hooks/individual";
 import {
-  useCreateSupportTicket,
-  useSupportTickets,
-} from "../../../hooks/useSupportTickets";
+  useCreateIndividualSupportTicket,
+  useDeleteIndividualSupportTicket,
+  useIndividualSupportTickets,
+  useUpdateIndividualSupportTicketStatus,
+} from "../../../hooks/individual";
 import {
   EmptyState,
   SectionCard,
@@ -22,6 +24,14 @@ import {
   StatusPill,
   formatDateTime,
 } from "../ui";
+import {
+  individualSupportCategories,
+  individualSupportPriorities,
+  supportTicketStatuses,
+  type IndividualSupportCategory,
+  type IndividualSupportPriority,
+  type SupportTicketStatus,
+} from "../../../types/individual";
 
 type SupportTab = "tickets" | "help";
 
@@ -32,8 +42,8 @@ const getTab = (): SupportTab => {
 
 const ticketSchema = z.object({
   subject: z.string().min(3, "Subject must be at least 3 characters"),
-  category: z.enum(["general", "billing", "documents", "ai", "account"]),
-  priority: z.enum(["low", "normal", "high", "urgent"]),
+  category: z.enum(individualSupportCategories),
+  priority: z.enum(individualSupportPriorities),
   message: z.string().min(10, "Please include a few more details"),
 });
 
@@ -41,8 +51,10 @@ type TicketFormValues = z.infer<typeof ticketSchema>;
 
 export default function IndividualSupportPage() {
   const tab = getTab();
-  const { data, isLoading, isError } = useSupportTickets();
-  const createTicket = useCreateSupportTicket();
+  const { data, isLoading, isError } = useIndividualSupportTickets();
+  const createTicket = useCreateIndividualSupportTicket();
+  const updateTicketStatus = useUpdateIndividualSupportTicketStatus();
+  const deleteTicket = useDeleteIndividualSupportTicket();
 
   const [articleQuery, setArticleQuery] = useState("");
   const [category, setCategory] = useState("");
@@ -88,6 +100,26 @@ export default function IndividualSupportPage() {
     () => Array.from(new Set(articles.map((article) => article.category))).sort(),
     [articles],
   );
+  const categoryLabels: Record<IndividualSupportCategory, string> = {
+    general: "General",
+    billing: "Billing",
+    documents: "Documents",
+    ai: "AI Assistant",
+    account: "Account",
+  };
+  const priorityLabels: Record<IndividualSupportPriority, string> = {
+    low: "Low",
+    normal: "Normal",
+    high: "High",
+    urgent: "Urgent",
+  };
+  const statusOptions = supportTicketStatuses.map((status) => ({
+    value: status,
+    label:
+      status === "in-progress"
+        ? "In Progress"
+        : status.charAt(0).toUpperCase() + status.slice(1),
+  }));
 
   if (tab === "help") {
     return (
@@ -305,7 +337,23 @@ export default function IndividualSupportPage() {
             description="Refresh the page to try again."
           />
         ) : (
-          <TicketList tickets={data?.data ?? []} />
+          <TicketList
+            tickets={data?.data ?? []}
+            categoryLabels={categoryLabels}
+            priorityLabels={priorityLabels}
+            statusOptions={statusOptions}
+            onDelete={(ticketId) => deleteTicket.mutate(ticketId)}
+            onStatusChange={(ticketId, status) =>
+              updateTicketStatus.mutate({
+                id: ticketId,
+                status: status as SupportTicketStatus,
+              })
+            }
+            updatingTicketId={
+              updateTicketStatus.isPending ? updateTicketStatus.variables?.id : null
+            }
+            deletingTicketId={deleteTicket.isPending ? deleteTicket.variables : null}
+          />
         )}
       </SectionCard>
 

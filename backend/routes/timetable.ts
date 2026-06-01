@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { timetableSchema } from "../validations";
 
@@ -125,7 +126,15 @@ router.post(
     );
     const data = db
       .prepare(`SELECT ${COLS} FROM timetable_slots WHERE id = ? AND school_id = ?`)
-      .get(id, req.user.school_id);
+      .get(id, req.user.school_id) as TimetableSlotRow;
+    emitToSchool(req.user.school_id, "timetable:updated", {
+      id: data.id,
+      course_id: data.course_id,
+      teacher_id: data.teacher_id,
+      day_of_week: data.day_of_week,
+      period: data.period,
+      action: "created",
+    });
     res.status(201).json({ status: "success", data });
   }),
 );
@@ -183,7 +192,15 @@ router.put(
     );
     const data = db
       .prepare(`SELECT ${COLS} FROM timetable_slots WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, req.user.school_id);
+      .get(req.params.id, req.user.school_id) as TimetableSlotRow;
+    emitToSchool(req.user.school_id, "timetable:updated", {
+      id: data.id,
+      course_id: data.course_id,
+      teacher_id: data.teacher_id,
+      day_of_week: data.day_of_week,
+      period: data.period,
+      action: "updated",
+    });
     res.json({ status: "success", data });
   }),
 );
@@ -200,6 +217,10 @@ router.delete(
     db.prepare(
       "DELETE FROM timetable_slots WHERE id = ? AND school_id = ?",
     ).run(req.params.id, req.user.school_id);
+    emitToSchool(req.user.school_id, "timetable:updated", {
+      id: req.params.id,
+      action: "deleted",
+    });
     res.json({ status: "success", message: "Timetable slot deleted" });
   }),
 );

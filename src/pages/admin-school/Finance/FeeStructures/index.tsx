@@ -19,6 +19,7 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useCreateFeeStructure,
   useDeleteFeeStructure,
@@ -154,6 +155,35 @@ export default function FeeStructures() {
   };
 
   const totalRevenue = (fees ?? []).reduce((sum, f) => sum + f.amount, 0);
+  const summaryItems = [
+    {
+      key: "types",
+      label: t("fee_structures.total_fee_types"),
+      value: fees?.length ?? 0,
+      icon: Layers,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "active",
+      label: t("fee_structures.active_fees"),
+      value: (fees ?? []).filter((f) => f.status === "active").length,
+      icon: Zap,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "amount",
+      label: t("fee_structures.total_amount"),
+      value: `$${totalRevenue.toLocaleString()}`,
+      icon: Sparkles,
+      iconClassName: "text-violet-600",
+      iconContainerClassName: "bg-violet-50",
+      surfaceClassName: "ring-violet-100",
+    },
+  ] as const;
 
   if (isLoading)
     return (
@@ -169,55 +199,7 @@ export default function FeeStructures() {
       animate={{ opacity: 1, y: 0 }}
       className="flex-1 flex flex-col min-h-0 gap-3 md:gap-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-3 gap-3 md:gap-4 shrink-0">
-        {[
-          {
-            label: t("fee_structures.total_fee_types"),
-            value: fees?.length ?? 0,
-            icon: Layers,
-            gradient: "from-indigo-500 to-indigo-600",
-            shadow: "shadow-indigo-500/20",
-          },
-          {
-            label: t("fee_structures.active_fees"),
-            value: (fees ?? []).filter((f) => f.status === "active").length,
-            icon: Zap,
-            gradient: "from-emerald-500 to-emerald-600",
-            shadow: "shadow-emerald-500/20",
-          },
-          {
-            label: t("fee_structures.total_amount"),
-            value: `$${totalRevenue.toLocaleString()}`,
-            icon: Sparkles,
-            gradient: "from-violet-500 to-violet-600",
-            shadow: "shadow-violet-500/20",
-          },
-        ].map((card, i) => (
-          <motion.div
-            key={card.label}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.05 }}
-            className={`relative overflow-hidden rounded-2xl bg-linear-to-br ${card.gradient} p-4 md:p-5 text-white shadow-lg ${card.shadow} hover:-translate-y-0.5 transition-transform`}
-          >
-            <div className="absolute -top-4 -inset-e-4 w-20 h-20 rounded-full bg-white/10 blur-2xl" />
-            <div className="relative flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-white/70 uppercase tracking-wider">
-                  {card.label}
-                </p>
-                <p className="text-2xl md:text-3xl font-bold mt-1">
-                  {card.value}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
-                <card.icon className="w-5 h-5" />
-              </div>
-            </div>
-          </motion.div>
-        ))}
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Main Content Card */}
       <div className="flex-1 bg-white rounded-2xl border border-gray-100/80 p-4 md:p-6 xl:p-8 shadow-sm flex flex-col min-h-0 overflow-hidden">

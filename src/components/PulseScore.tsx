@@ -103,15 +103,15 @@ export default function PulseScore({ data, compact }: PulseScoreProps) {
 
   if (compact) {
     return (
-      <div className="flex items-center gap-3">
-        <CircularGauge score={data.score} grade={data.grade} size={64} />
-        <div>
-          <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+      <div className="flex items-center gap-2.5">
+        <CircularGauge score={data.score} grade={data.grade} size={58} />
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
             School Pulse
           </p>
-          <div className="flex items-center gap-1 mt-0.5">
-            <TrendIcon className={`w-3.5 h-3.5 ${trendColor}`} />
-            <span className={`text-xs font-semibold ${trendColor}`}>
+          <div className="mt-0.5 flex items-center gap-1">
+            <TrendIcon className={`h-3.5 w-3.5 ${trendColor}`} />
+            <span className={`truncate text-[11px] font-semibold ${trendColor}`}>
               {trendLabel}
             </span>
           </div>

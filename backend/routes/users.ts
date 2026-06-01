@@ -3,6 +3,7 @@ import { NextFunction, Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { qAll, qGet, qRun } from "../db-query";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { assertPasswordMeetsPolicy } from "../services/security-policy";
 import { validate } from "../middleware/validate";
 import type { CountRow, EmailRow, IdRow, UserRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -16,8 +17,26 @@ import {
 const USER_COLUMNS =
   "id, email, role, name, phone, school_id, email_verified, created_at, updated_at";
 
-const ALLOWED_SORT_COLUMNS = ["name", "email", "role", "created_at"] as const;
-type SortColumn = (typeof ALLOWED_SORT_COLUMNS)[number];
+const USER_SORT_COLUMNS = {
+  name: "name",
+  email: "email",
+  role: "role",
+  created_at: "created_at",
+} as const;
+type SortColumn = keyof typeof USER_SORT_COLUMNS;
+
+function isUserSortColumn(value: unknown): value is SortColumn {
+  return (
+    typeof value === "string" &&
+    Object.prototype.hasOwnProperty.call(USER_SORT_COLUMNS, value)
+  );
+}
+
+function resolveUserSortColumn(sortBy: unknown): (typeof USER_SORT_COLUMNS)[SortColumn] {
+  return isUserSortColumn(sortBy)
+    ? USER_SORT_COLUMNS[sortBy]
+    : USER_SORT_COLUMNS.created_at;
+}
 
 const router = Router();
 router.use(protect);
@@ -32,7 +51,7 @@ router.get(
     const search = req.query.search as string | undefined;
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 25;
-    const sortBy = (req.query.sortBy as SortColumn) || "created_at";
+    const sortBy = resolveUserSortColumn(req.query.sortBy);
     const sortDir = req.query.sortDir === "asc" ? "ASC" : "DESC";
     const offset = (page - 1) * limit;
 
@@ -106,6 +125,7 @@ router.post(
       return next(new AppError("A user with this email already exists", 409));
     }
 
+    assertPasswordMeetsPolicy(password, req.user.school_id);
     const id = uuidv4();
     const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -218,6 +238,7 @@ router.patch(
     if (!existingUser) return next(new AppError("User not found", 404));
 
     const { newPassword } = req.body as { newPassword: string };
+    assertPasswordMeetsPolicy(newPassword, req.user.school_id);
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
     await qRun(

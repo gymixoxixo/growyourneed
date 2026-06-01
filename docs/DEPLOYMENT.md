@@ -27,10 +27,13 @@
 | Requirement | Version |
 |-------------|---------|
 | Node.js | 18+ (LTS recommended) |
-| pnpm | 9+ |
+| pnpm / npm | 9+ / 10+ |
+| PostgreSQL | 16+ for production |
+| Redis | 7+ for production |
+| S3-compatible object storage | Required in production |
 | OS | Linux, macOS, or Windows |
 
-No external database server required — SQLite runs embedded.
+Local development can run with embedded SQLite and local uploads. Production should use PostgreSQL, Redis, S3-compatible storage, SMTP, Stripe, and Sentry.
 
 ---
 
@@ -39,11 +42,36 @@ No external database server required — SQLite runs embedded.
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `PORT` | No | `5000` | Server listening port |
-| `JWT_SECRET` | **Yes (prod)** | Hardcoded dev value | Secret for signing JWTs — **must override in production** |
-| `GEMINI_API_KEY` | No | — | Google Gemini API key for AI Concierge |
 | `NODE_ENV` | No | `development` | Set to `production` for prod builds |
+| `JWT_SECRET` | **Yes (prod)** | Hardcoded dev value | Secret for signing JWTs — **must override in production** |
+| `SESSION_SECRET` | **Yes (prod)** | Hardcoded dev value | Secret for session signing |
+| `DB_CLIENT` | **Yes (prod)** | `sqlite3` | Must be `pg` in production |
+| `PG_CONNECTION_STRING` | **Yes (prod)** | — | PostgreSQL connection string |
+| `REDIS_URL` | **Yes (prod)** | `redis://localhost:6379` | Redis for fanout, queues, rate limits, and sessions |
+| `STORAGE_DRIVER` | **Yes (prod)** | `local` | Must be `s3` in production |
+| `AWS_S3_BUCKET` | **Yes (prod)** | — | S3 bucket name |
+| `AWS_ACCESS_KEY_ID` | **Yes (prod)** | — | S3 access key |
+| `AWS_SECRET_ACCESS_KEY` | **Yes (prod)** | — | S3 secret key |
+| `SMTP_HOST` | **Yes (prod)** | — | SMTP relay host |
+| `SMTP_PORT` | No | `587` | SMTP relay port |
+| `SMTP_USER` | Usually | — | SMTP username |
+| `SMTP_PASS` | Usually | — | SMTP password |
+| `STRIPE_SECRET_KEY` | **Yes (prod)** | — | Stripe secret API key |
+| `STRIPE_PUBLISHABLE_KEY` | **Yes (prod)** | — | Stripe publishable key |
+| `STRIPE_WEBHOOK_SECRET` | **Yes (prod)** | — | Stripe webhook signing secret |
+| `SENTRY_DSN` | **Yes (prod)** | — | Sentry DSN |
+| `GEMINI_API_KEY` | No | — | Google Gemini API key for AI Concierge |
 
-> **Warning:** The JWT secret defaults to a hardcoded value in development. Never deploy without setting a strong, unique `JWT_SECRET` environment variable.
+| `INDIVIDUAL_RELIGION_ENABLED` | No | `false` | Enables the Religion footer app provider |
+| `INDIVIDUAL_RELIGION_PROVIDER_URL` | If enabled | â€” | Base URL for the Religion footer app provider |
+| `INDIVIDUAL_RELIGION_PROVIDER_TOKEN` | No | â€” | Bearer token for the Religion provider when required |
+| `INDIVIDUAL_RELIGION_PROVIDER_TIMEOUT_MS` | No | `8000` | Request timeout for Religion provider calls |
+| `INDIVIDUAL_SPORT_ENABLED` | No | `false` | Enables the Sport footer app provider |
+| `INDIVIDUAL_SPORT_PROVIDER_URL` | If enabled | â€” | Base URL for the Sport footer app provider |
+| `INDIVIDUAL_SPORT_PROVIDER_TOKEN` | No | â€” | Bearer token for the Sport provider when required |
+| `INDIVIDUAL_SPORT_PROVIDER_TIMEOUT_MS` | No | `8000` | Request timeout for Sport provider calls |
+
+> **Warning:** The production runtime now fails fast when PostgreSQL, Redis, S3-compatible storage, SMTP, Stripe, or Sentry are missing.
 
 ---
 
@@ -64,13 +92,24 @@ pnpm run dev
 This runs `tsx backend/server.ts` which:
 - Starts Express on port 5000
 - Mounts Vite dev middleware for HMR
-- Auto-creates `school.db` with full schema on first run
-- Seeds a default admin account:
-  - Email: `admin@school.edu`
-  - Password: `admin123`
-  - School ID: `school_1`
+- Can auto-create `school.db` with the full schema on first run when using the local SQLite fallback
+- Seeds default demo accounts:
+  - School admin: `admin@school.edu` / `admin123` / `school_1`
+  - Provider: `super@eduflow.dev` / `SuperAdmin@2024!`
 
 Visit `http://localhost:5000` to access the app.
+
+### Local Preview Guidance
+
+Use a normal browser tab or the VS Code launch configuration that opens `http://localhost:5000`.
+
+Do not use the generic VS Code **Live Preview** extension for this repo. This application is served by the backend process, and Live Preview can attach to a different local Vite server such as `http://localhost:5173` or `http://localhost:3000`.
+
+Quick sanity checks when preview behavior looks wrong:
+
+- `http://localhost:5000` should load the `EduFlow Pro` app shell.
+- `http://localhost:5000/api/health` should return `200 OK`.
+- If the preview tab opens `5173` or `3000`, you are looking at a different local app, not the canonical EduFlow runtime.
 
 ### Available Scripts
 
@@ -105,8 +144,24 @@ The Express server in production mode serves the `dist/` folder as static files,
 ```bash
 # Set environment variables
 export JWT_SECRET="your-strong-random-secret-here"
-export GEMINI_API_KEY="your-gemini-key"  # Optional, for AI features
+export SESSION_SECRET="your-strong-session-secret"
 export NODE_ENV="production"
+export DB_CLIENT="pg"
+export PG_CONNECTION_STRING="postgres://user:pass@db-host:5432/eduflow"
+export REDIS_URL="redis://cache-host:6379"
+export STORAGE_DRIVER="s3"
+export AWS_S3_BUCKET="eduflow-prod"
+export AWS_ACCESS_KEY_ID="..."
+export AWS_SECRET_ACCESS_KEY="..."
+export SMTP_HOST="smtp.example.com"
+export SMTP_PORT=587
+export SMTP_USER="smtp-user"
+export SMTP_PASS="smtp-password"
+export STRIPE_SECRET_KEY="sk_live_..."
+export STRIPE_PUBLISHABLE_KEY="pk_live_..."
+export STRIPE_WEBHOOK_SECRET="whsec_..."
+export SENTRY_DSN="https://example.ingest.sentry.io/123"
+export GEMINI_API_KEY="your-gemini-key"  # Optional, for AI features
 export PORT=5000
 
 # Build
@@ -150,28 +205,51 @@ module.exports = {
       NODE_ENV: 'production',
       PORT: 5000,
       JWT_SECRET: 'your-strong-secret-here',
+      SESSION_SECRET: 'your-strong-session-secret',
+      DB_CLIENT: 'pg',
+      PG_CONNECTION_STRING: 'postgres://user:pass@db-host:5432/eduflow',
+      REDIS_URL: 'redis://cache-host:6379',
+      STORAGE_DRIVER: 's3',
+      AWS_S3_BUCKET: 'eduflow-prod',
+      AWS_ACCESS_KEY_ID: '...',
+      AWS_SECRET_ACCESS_KEY: '...',
+      SMTP_HOST: 'smtp.example.com',
+      SMTP_PORT: 587,
+      SMTP_USER: 'smtp-user',
+      SMTP_PASS: 'smtp-password',
+      STRIPE_SECRET_KEY: 'sk_live_...',
+      STRIPE_PUBLISHABLE_KEY: 'pk_live_...',
+      STRIPE_WEBHOOK_SECRET: 'whsec_...',
+      SENTRY_DSN: 'https://example.ingest.sentry.io/123',
     },
-    instances: 1,         // SQLite: single instance only
+    instances: 'max',
     max_memory_restart: '500M',
     log_date_format: 'YYYY-MM-DD HH:mm:ss',
   }]
 };
 ```
 
-> **Important:** SQLite does not support multiple writer processes. Always run a single instance. Use WAL mode (already enabled) for concurrent read performance.
+> **Important:** Single-instance SQLite and local disk are development conveniences only. Production should use PostgreSQL, Redis, and object storage so the app can scale horizontally.
 
 ---
 
 ## Database
 
-### Location
+### Production
 
-The database file `school.db` is created in the project root directory on first run.
+Production deployments should set `DB_CLIENT=pg` and point `PG_CONNECTION_STRING` at PostgreSQL.
+
+### Local Development
+
+The fallback database file `school.db` is created in the project root directory on first run when using SQLite locally.
 
 ### Backups
 
 ```bash
-# Simple file copy (safe with WAL mode)
+# PostgreSQL example
+pg_dump "$PG_CONNECTION_STRING" > eduflow.$(date +%Y%m%d).sql
+
+# Optional local SQLite backup
 cp school.db school.db.backup.$(date +%Y%m%d)
 
 # Or use the built-in backup API
@@ -181,29 +259,36 @@ curl -X POST http://localhost:5000/api/data/backup \
 
 ### Schema Management
 
-- Schema is auto-created on server start via `db.ts`
+- PostgreSQL production mode should run the versioned Knex migrations
+- SQLite local mode can still auto-create schema via `db.ts`
 - All tables include `school_id` for multi-tenant isolation
 - Primary keys are UUID strings
-- WAL (Write-Ahead Logging) mode is enabled for performance
+- WAL (Write-Ahead Logging) mode is enabled for local SQLite performance
 
 ### Data Persistence
 
-- `school.db` — Main database file
-- `school.db-wal` — WAL file (auto-managed)
-- `school.db-shm` — Shared memory file (auto-managed)
-- `uploads/` — Uploaded files directory
+- PostgreSQL backups and WAL retention
+- Redis persistence / managed Redis durability
+- S3 object storage bucket data
+- Optional local-development files only:
+  - `school.db`
+  - `school.db-wal`
+  - `school.db-shm`
+  - `uploads/`
 
-Ensure all these files/directories are included in backups and persisted across deployments.
+Ensure production backups cover PostgreSQL, Redis strategy, S3 retention, and credential recovery for Stripe/Sentry/SMTP.
 
 ---
 
 ## File Storage
 
-Uploaded files are stored in the `uploads/` directory on the local filesystem. Ensure:
+Production uploads should use `STORAGE_DRIVER=s3` with an S3-compatible bucket.
 
-- The `uploads/` directory exists and is writable
-- It is included in backup procedures
-- For containerized deployments, mount it as a persistent volume
+Local development can still use the `uploads/` directory on disk. If you do:
+
+- Ensure the `uploads/` directory exists and is writable
+- Include it in local backup procedures when needed
+- Mount it as a persistent volume for containerized local development
 
 ---
 
@@ -323,10 +408,29 @@ volumes:
 
 ## Security Checklist
 
+- Footer app providers are configured through shared env vars:
+  - `FOOTER_MEDIA_*`
+  - `FOOTER_STUDIO_*`
+  - `FOOTER_MARKET_*`
+  - `FOOTER_FOOD_*`
+  - `FOOTER_BOOKING_*`
+  - `FOOTER_WALLET_*`
+  - `FOOTER_RELIGION_*`
+  - `FOOTER_SPORT_*`
+- Each app accepts:
+  - `ENABLED`
+  - `PROVIDER_URL`
+  - `PROVIDER_TOKEN`
+  - `PROVIDER_TIMEOUT_MS`
+- When `FOOTER_<APP>_ENABLED=true`, set a real `FOOTER_<APP>_PROVIDER_URL` or production startup validation will fail.
+- Legacy individual-only env aliases remain readable for backward compatibility, but new deployments should use the shared `FOOTER_<APP>_*` names.
+
 - [ ] Set a strong, unique `JWT_SECRET` (min 64 characters)
+- [ ] Set a strong, unique `SESSION_SECRET`
 - [ ] Run behind HTTPS (TLS termination at reverse proxy)
 - [ ] Set `NODE_ENV=production`
-- [ ] Restrict database file permissions (`chmod 600 school.db`)
+- [ ] Configure PostgreSQL backups, Redis durability, and S3 retention
+- [ ] Configure SMTP, Stripe, and Sentry secrets
 - [ ] Configure firewall — only expose ports 80/443
 - [ ] Enable rate limiting (already built into the app)
 - [ ] Review CORS settings for your domain
@@ -341,8 +445,8 @@ volumes:
 ### Health Check
 
 ```bash
-curl http://localhost:5000/api/health
-# → { "status": "ok" }
+curl http://localhost:5000/api/health/ready
+# → { "status": "ready" | "degraded", "data": { ... } }
 ```
 
 ### Logs
@@ -368,10 +472,11 @@ The `/api/system`, `/api/metrics`, and `/api/analytics` endpoints provide:
 | Issue | Solution |
 |-------|----------|
 | Port already in use | Change `PORT` env variable or kill the existing process |
-| Database locked errors | Ensure only one server instance is running (SQLite limitation) |
+| Database connectivity errors | Verify `PG_CONNECTION_STRING` and PostgreSQL network access |
+| Redis degraded warnings | Verify `REDIS_URL` and Redis reachability |
 | JWT errors after deploy | Verify `JWT_SECRET` is set consistently across restarts |
 | AI Concierge not working | Verify `GEMINI_API_KEY` is set and valid |
-| Upload failures | Ensure `uploads/` directory exists with write permissions |
+| Upload failures | Verify S3 credentials in production or local `uploads/` permissions in development |
 | Build failures | Run `pnpm install` first; check Node.js version ≥ 18 |
 | CORS errors | Configure allowed origins in server.ts for your frontend domain |
-| Slow queries | SQLite indexes are auto-created; check db.ts for index definitions |
+| Slow queries | Review PostgreSQL indexes and query plans; local SQLite guidance only applies in development |

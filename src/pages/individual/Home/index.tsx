@@ -8,11 +8,11 @@ import {
   Loader2,
 } from "lucide-react";
 import {
-  useMarkAllNotificationsRead,
-  useMarkNotificationRead,
-  useNotifications,
-} from "../../../hooks/admin-school/useNotifications";
-import { useIndividualOverview } from "../../../hooks/individual";
+  useIndividualNotifications,
+  useIndividualOverview,
+  useMarkAllIndividualNotificationsRead,
+  useMarkIndividualNotificationRead,
+} from "../../../hooks/individual";
 import {
   EmptyState,
   formatDate,
@@ -44,9 +44,9 @@ export default function IndividualHome() {
   const tab = getTab();
   const { data, isLoading, isError } = useIndividualOverview();
   const { data: notifications = [], isLoading: notificationsLoading } =
-    useNotifications();
-  const markRead = useMarkNotificationRead();
-  const markAllRead = useMarkAllNotificationsRead();
+    useIndividualNotifications();
+  const markRead = useMarkIndividualNotificationRead();
+  const markAllRead = useMarkAllIndividualNotificationsRead();
 
   if (isLoading) {
     return (

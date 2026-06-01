@@ -1,6 +1,6 @@
 # Individual Dashboard
 
-> Last updated: March 29, 2026
+> Last updated: April 1, 2026
 
 This document is the implementation reference for the `individual` self-service workspace. It maps the production code in the repo to the architecture, routing, UI system, data contracts, billing model, permissions, and operating rules that power the personal SaaS experience.
 
@@ -12,8 +12,8 @@ The individual workspace uses the same production stack as the school admin suit
 
 - Frontend: React 18 SPA, React Router, TanStack Query, Tailwind CSS 4, Motion, React Hook Form, Zod
 - Backend: Express, Better-SQLite3, JWT auth, Zod validation, Stripe-hosted checkout and billing portal
-- Data model: one `schools` row per tenant, with `tenant_type` distinguishing `school` and `individual`
-- Auth model: self-registration or OAuth creates exactly one personal tenant and one `individual` user
+- Data model: institutions live in `schools`, while direct self-service customers live in `individual_accounts` and `individual_profiles`
+- Auth model: self-registration or OAuth creates exactly one personal account and one `individual` user with `school_id = NULL`
 - Billing model: Stripe is the payment surface; the app mirrors customer, subscription, invoice, payment method, and webhook state into SQLite for queries and audits
 
 The application is split into four layers:
@@ -28,22 +28,24 @@ The application is split into four layers:
 - `src/pages/individual/IndividualApp.tsx` owns the workspace shell, route switching, right rail, search, notification drawer, profile controls, and sub-navigation
 - `src/components/workspace-shell/*` contains shell-level layout primitives reused by the individual dashboard
 - `src/components/individual/*` contains feature-grade cards, tables, forms, timelines, split panes, and billing widgets
-- `src/hooks/individual/*` provides TanStack Query hooks for overview, documents, billing, account, and help content
+- `src/hooks/individual/*` provides TanStack Query hooks for overview, documents, assistant, billing, support, notifications, account security, and help content
 - `src/lib/auth-session.tsx` centralizes auth session storage and exposes the shared `AuthSessionProvider`
 
 ### Backend architecture
 
 - `backend/routes/auth.ts` handles register, login, profile, stats, password change, and OAuth
 - `backend/routes/individual/*` exposes overview, billing, subscription, and help APIs for the individual workspace
+- Shared route surfaces such as `/documents`, `/support`, `/notifications`, `/search`, `/training`, `/concierge`, and `/settings/security` are individual-safe through `individual_account_id` ownership scoping
 - `backend/routes/billing/stripe-webhook.ts` verifies Stripe signatures and processes webhook events
 - `backend/services/billing/*` isolates plan catalog reads, checkout creation, billing portal creation, webhook projection, and mirrored billing queries
 - `backend/utils/individual-workspace.ts` provisions a personal tenant, user, welcome notification, audit log, and starter billing event in a single transaction
 
 ### Tenant architecture
 
-- `school` tenants represent institution workspaces
-- `individual` tenants represent one-person self-service workspaces
-- SaaS admin reporting filters to `tenant_type = 'school'` so personal workspaces do not pollute school metrics
+- `school` tenants represent institution workspaces stored in `schools`
+- personal self-service workspaces are account-based and stored in `individual_accounts`
+- shared operational tables now support nullable `school_id` plus `individual_account_id` ownership so direct customers do not need a school tenant
+- provider reporting filters to institutional tenants so direct customer workspaces do not pollute school metrics
 
 ---
 
@@ -175,7 +177,7 @@ tests/
 ### Billing
 
 - `Plan`: live plans, monthly or annual interval switch, checkout CTA, portal CTA, subscription and payment method summary
-- `History`: invoice list and `school_billing_events` timeline
+- `History`: invoice list and account-scoped billing event timeline
 
 ### Support
 
@@ -185,7 +187,7 @@ tests/
 ### Account
 
 - `Profile`: profile update form, avatar upload, account stats
-- `Security`: password change form and recent auth usage summary
+- `Security`: password change form, active session list, and revoke-session controls
 
 ---
 
@@ -372,21 +374,24 @@ Defined in `backend/types/billing.ts`:
 
 | Table | Purpose |
 |---|---|
-| `schools` | Tenant source of truth for both institutions and personal workspaces |
-| `users` | Authenticated identities scoped to a tenant |
+| `schools` | Tenant source of truth for institutional workspaces |
+| `users` | Authenticated identities for provider, school, and individual roles |
+| `individual_accounts` | Direct self-service account records |
+| `individual_profiles` | Profile metadata for direct self-service accounts |
 | `audit_logs` | Cross-cutting activity log |
 | `notifications` | User and workspace notices |
 
 ### Individual-specific tenancy rules
 
-- `schools.tenant_type` is `school` or `individual`
 - `users.role` includes `individual`
+- `users.school_id` stays `NULL` for direct self-service customers
 - one self-service signup creates:
-  - one `schools` row with `tenant_type = 'individual'`
+  - one `individual_accounts` row
+  - one `individual_profiles` row
   - one `users` row with `role = 'individual'`
   - one welcome notification
   - audit log entries
-  - one starter `school_billing_events` note
+  - one starter account billing note
 
 ### Billing mirror tables
 
@@ -399,7 +404,7 @@ Defined in `backend/types/billing.ts`:
 | `billing_invoices` | Mirrored Stripe invoices |
 | `billing_payment_methods` | Mirrored default and known payment methods |
 | `billing_webhook_events` | Raw Stripe webhook events with processing and idempotency state |
-| `school_billing_events` | Human-readable billing timeline used in the app |
+| `account_billing_events` | Human-readable billing timeline used in the individual app |
 
 ### Help content table
 
@@ -415,7 +420,7 @@ Defined in `backend/types/billing.ts`:
 
 | Method | Endpoint | Notes |
 |---|---|---|
-| `POST` | `/api/auth/register` | Creates personal tenant + `individual` user |
+| `POST` | `/api/auth/register` | Creates personal account + `individual` user |
 | `POST` | `/api/auth/login` | Returns tokens and user |
 | `GET` | `/api/auth/me` | Current profile |
 | `PATCH` | `/api/auth/me` | Profile update |
@@ -546,11 +551,12 @@ Design intent:
 
 ### Provisioned per new individual workspace
 
-- `schools` row with starter plan
+- `individual_accounts` row with starter plan
+- `individual_profiles` row for preferences and profile state
 - `users` row with role `individual`
 - welcome notification
 - audit log entries
-- starter note in `school_billing_events`
+- starter note in `account_billing_events`
 
 ### Test seed helpers
 

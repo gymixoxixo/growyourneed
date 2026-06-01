@@ -7,7 +7,10 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { ElementType, useMemo } from "react";
-import { useParentAssignments } from "../../../hooks/parent/useParentAssignments";
+import {
+  isParentAssignmentCompleted,
+  useParentAssignments,
+} from "../../../hooks/parent/useParentAssignments";
 import { useParentAttendance } from "../../../hooks/parent/useParentAttendance";
 import { useParentChildren } from "../../../hooks/parent/useParentChildren";
 import { useParentFees } from "../../../hooks/parent/useParentFees";
@@ -85,7 +88,7 @@ function CompareView() {
 
       // Pending assignments
       const pending = assignments.filter(
-        (a) => a.student_id === child.id && a.status === "pending",
+        (a) => a.student_id === child.id && !isParentAssignmentCompleted(a),
       ).length;
 
       // Outstanding fees

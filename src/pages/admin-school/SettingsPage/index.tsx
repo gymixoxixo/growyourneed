@@ -9,6 +9,7 @@ import Modules from "./Modules";
 import Security from "./Security";
 import StandardsConfig from "./StandardsConfig";
 import Webhooks from "./Webhooks";
+import Plugins from "./Plugins";
 
 const componentMap: Record<string, React.ComponentType> = {
   general: General,
@@ -20,6 +21,7 @@ const componentMap: Record<string, React.ComponentType> = {
   "standards-config": StandardsConfig,
   webhooks: Webhooks,
   modules: Modules,
+  plugins: Plugins,
 };
 
 export default function SettingsPage() {

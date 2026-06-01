@@ -18,6 +18,7 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useCreateEnrollment,
   useDeleteEnrollment,
@@ -92,6 +93,44 @@ export default function Enrollment() {
     }),
     [enrollments],
   );
+  const summaryItems = [
+    {
+      key: "enrollments",
+      label: "Enrollments",
+      value: stats.total,
+      icon: GraduationCap,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "active",
+      label: "Active",
+      value: stats.active,
+      icon: CheckCircle,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "completed",
+      label: "Completed",
+      value: stats.completed,
+      icon: BookOpen,
+      iconClassName: "text-blue-600",
+      iconContainerClassName: "bg-blue-50",
+      surfaceClassName: "ring-blue-100",
+    },
+    {
+      key: "dropped",
+      label: "Dropped",
+      value: stats.dropped,
+      icon: AlertTriangle,
+      iconClassName: "text-rose-600",
+      iconContainerClassName: "bg-rose-50",
+      surfaceClassName: "ring-rose-100",
+    },
+  ] as const;
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,57 +179,7 @@ export default function Enrollment() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-indigo-500 to-indigo-700 p-5 text-white shadow-lg shadow-indigo-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Enrollments
-              </p>
-              <p className="text-2xl font-semibold mt-1">{stats.total}</p>
-            </div>
-            <GraduationCap className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-500 to-emerald-700 p-5 text-white shadow-lg shadow-emerald-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Active
-              </p>
-              <p className="text-2xl font-semibold mt-1">{stats.active}</p>
-            </div>
-            <CheckCircle className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-blue-500 to-blue-700 p-5 text-white shadow-lg shadow-blue-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Completed
-              </p>
-              <p className="text-2xl font-semibold mt-1">{stats.completed}</p>
-            </div>
-            <BookOpen className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-rose-500 to-pink-600 p-5 text-white shadow-lg shadow-rose-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Dropped
-              </p>
-              <p className="text-2xl font-semibold mt-1">{stats.dropped}</p>
-            </div>
-            <AlertTriangle className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Inline Pill Tabs */}
       <div className="flex items-center gap-2 flex-wrap">

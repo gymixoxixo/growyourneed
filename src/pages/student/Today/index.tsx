@@ -16,7 +16,10 @@ import { motion } from "motion/react";
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import PulseScore from "../../../components/PulseScore";
-import { useStudentAssignments } from "../../../hooks/student/useStudentAssignments";
+import {
+  isStudentAssignmentCompleted,
+  useStudentAssignments,
+} from "../../../hooks/student/useStudentAssignments";
 import { useStudentAttendance } from "../../../hooks/student/useStudentAttendance";
 import { useStudentExams } from "../../../hooks/student/useStudentExams";
 import { useStudentGrades } from "../../../hooks/student/useStudentGrades";
@@ -63,24 +66,24 @@ function StatTile({
   return (
     <button
       onClick={() => navigate(to)}
-      className={`relative bg-linear-to-br ${from} to-white border border-gray-100 rounded-2xl p-5 flex items-start gap-4 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 text-start w-full overflow-hidden`}
+      className={`min-w-[148px] flex-1 bg-linear-to-br ${from} to-white border border-gray-100 rounded-2xl px-3 py-2 flex items-center gap-2 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 text-start overflow-hidden shadow-sm`}
     >
       <div
-        className={`w-12 h-12 ${accent} rounded-2xl flex items-center justify-center shrink-0 shadow-sm`}
+        className={`w-9 h-9 ${accent} rounded-xl flex items-center justify-center shrink-0 shadow-sm`}
       >
         {icon}
       </div>
       <div className="flex-1 min-w-0">
-        <p className="text-2xl font-black text-gray-900 leading-none">
+        <p className="truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-gray-400">
+          {label}
+        </p>
+        <p className="text-lg font-bold leading-tight text-gray-900">
           {value}
         </p>
-        <p className="text-xs text-gray-500 mt-1 font-medium">{label}</p>
-        {sub && <p className="text-xs text-gray-400 mt-0.5 truncate">{sub}</p>}
+        {sub ? (
+          <p className="truncate text-xs text-gray-500 mt-0.5">{sub}</p>
+        ) : null}
       </div>
-      {/* decorative circle */}
-      <div
-        className={`absolute -bottom-4 -inset-e-4 w-20 h-20 ${accent} rounded-full opacity-5`}
-      />
     </button>
   );
 }
@@ -160,11 +163,11 @@ export default function Today() {
 
   const stats = useMemo(() => {
     const pending = assignments_list.filter(
-      (a) => a.status === "pending",
+      (a) => !isStudentAssignmentCompleted(a),
     ).length;
     const overdue = assignments_list.filter((a) => {
       if (!a.due_date) return false;
-      return new Date(a.due_date) < new Date() && a.status === "pending";
+      return new Date(a.due_date) < new Date() && !isStudentAssignmentCompleted(a);
     }).length;
     const avgScore = grades_list.length
       ? Math.round(
@@ -199,7 +202,7 @@ export default function Today() {
   };
   const upcomingDeadlines: Deadline[] = useMemo(() => {
     const aList: Deadline[] = assignments_list
-      .filter((a) => a.status === "pending")
+      .filter((a) => !isStudentAssignmentCompleted(a))
       .map((a) => ({
         id: a.id,
         title: a.title,
@@ -251,7 +254,7 @@ export default function Today() {
         </div>
 
         {/* Stats grid */}
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+        <div className="flex flex-wrap gap-3">
           <StatTile
             label="Pending Assignments"
             value={stats.pending}

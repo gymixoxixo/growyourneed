@@ -15,6 +15,7 @@ import { motion } from "motion/react";
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import PulseScore from "../../../components/PulseScore";
+import { SummaryChipStrip } from "../../../components/SummaryChipStrip";
 import { useTeacherAssignments } from "../../../hooks/teacher/useTeacherAssignments";
 import { useTeacherAttendance } from "../../../hooks/teacher/useTeacherAttendance";
 import { useTeacherClasses } from "../../../hooks/teacher/useTeacherClasses";
@@ -91,9 +92,10 @@ export default function Today() {
   // ── Computed stats ─────────────────────────────────────────────────────
 
   const stats = useMemo(() => {
-    const pendingGrades = assignments.filter(
-      (a) => a.status === "active",
-    ).length;
+    const pendingGrades = assignments.reduce(
+      (sum, assignment) => sum + (assignment.pending_review_count ?? 0),
+      0,
+    );
     const overdueAssignments = assignments.filter((a) => {
       if (!a.due_date) return false;
       return new Date(a.due_date) < new Date() && a.status === "active";
@@ -155,7 +157,7 @@ export default function Today() {
       desc: `${stats.pendingGrades} pending`,
       icon: CheckCircle2,
       color: "bg-indigo-500",
-      path: "/t/gradebook/grade-entry",
+      path: "/t/assignments/submissions",
     },
     {
       label: "View Timetable",
@@ -176,7 +178,7 @@ export default function Today() {
       desc: `${stats.overdueAssignments > 0 ? stats.overdueAssignments + " overdue" : "All on track"}`,
       icon: FileText,
       color: "bg-violet-500",
-      path: "/t/assignments/overview",
+      path: "/t/assignments/all-assignments",
     },
     {
       label: "Messages",
@@ -189,65 +191,77 @@ export default function Today() {
 
   // ── Stat cards config ──────────────────────────────────────────────────
 
-  const statCards = [
+  const summaryItems = [
     {
+      key: "classes",
       label: "My Classes",
       value: stats.classCount,
       icon: BookMarked,
-      accent: "bg-indigo-500",
-      from: "from-indigo-50",
-      onClick: () => navigate("/t/my-classes/overview"),
+      iconContainerClassName: "bg-indigo-500",
+      iconClassName: "text-white",
+      surfaceClassName: "border-indigo-100 bg-indigo-50/70 ring-indigo-100",
+      onClick: () => navigate("/t/my-classes/all-classes"),
     },
     {
+      key: "students",
       label: "Total Students",
       value: stats.totalStudents,
       icon: Users,
-      accent: "bg-emerald-500",
-      from: "from-emerald-50",
-      onClick: () => navigate("/t/students/roster"),
+      iconContainerClassName: "bg-emerald-500",
+      iconClassName: "text-white",
+      surfaceClassName: "border-emerald-100 bg-emerald-50/70 ring-emerald-100",
+      onClick: () => navigate("/t/reports/student-progress"),
     },
     {
+      key: "attendance",
       label: "Attendance Rate",
       value: `${stats.attendanceRate}%`,
       icon: UserCheck,
-      accent: "bg-sky-500",
-      from: "from-sky-50",
-      sub: `${stats.todayAttendance} records`,
+      iconContainerClassName: "bg-sky-500",
+      iconClassName: "text-white",
+      surfaceClassName: "border-sky-100 bg-sky-50/70 ring-sky-100",
+      meta: `${stats.todayAttendance} records`,
       onClick: () => navigate("/t/attendance/take-attendance"),
     },
     {
+      key: "pending",
       label: "Pending Grades",
       value: stats.pendingGrades,
       icon: TrendingUp,
-      accent: "bg-amber-500",
-      from: "from-amber-50",
-      sub:
+      iconContainerClassName: "bg-amber-500",
+      iconClassName: "text-white",
+      surfaceClassName: "border-amber-100 bg-amber-50/70 ring-amber-100",
+      meta:
         stats.overdueAssignments > 0
           ? `${stats.overdueAssignments} overdue`
           : undefined,
-      onClick: () => navigate("/t/gradebook/grade-entry"),
+      onClick: () => navigate("/t/assignments/submissions"),
     },
     {
+      key: "avg-grade",
       label: "Avg Grade",
       value: stats.avgGrade > 0 ? `${stats.avgGrade}%` : "-",
       icon: TrendingUp,
-      accent: "bg-violet-500",
-      from: "from-violet-50",
+      iconContainerClassName: "bg-violet-500",
+      iconClassName: "text-white",
+      surfaceClassName: "border-violet-100 bg-violet-50/70 ring-violet-100",
       onClick: () => navigate("/t/gradebook/grade-entry"),
     },
     {
+      key: "assignments",
       label: "Assignments",
       value: assignments.length,
       icon: FileText,
-      accent: "bg-rose-500",
-      from: "from-rose-50",
-      sub:
+      iconContainerClassName: "bg-rose-500",
+      iconClassName: "text-white",
+      surfaceClassName: "border-rose-100 bg-rose-50/70 ring-rose-100",
+      meta:
         stats.overdueAssignments > 0
           ? `${stats.overdueAssignments} overdue`
           : "All active",
-      onClick: () => navigate("/t/assignments/overview"),
+      onClick: () => navigate("/t/assignments/all-assignments"),
     },
-  ];
+  ] as const;
 
   return (
     <motion.div
@@ -274,65 +288,33 @@ export default function Today() {
             <p className="text-indigo-200 text-sm mt-1">
               {dateStr} &middot; {todaySlots.length} class
               {todaySlots.length !== 1 ? "es" : ""} today &middot;{" "}
-              {stats.pendingGrades} items need grading
+              {stats.pendingGrades} submission
+              {stats.pendingGrades !== 1 ? "s" : ""} need grading
             </p>
           </div>
         </div>
 
         {/* ── Stat tiles ──────────────────────────────────────────────── */}
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          {statCards.map((stat, i) => {
-            const Icon = stat.icon;
-            return (
-              <motion.button
-                key={i}
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay: i * 0.05 }}
-                onClick={stat.onClick}
-                className={`relative bg-linear-to-br ${stat.from} to-white border border-gray-100 rounded-2xl p-5 flex items-start gap-4 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 text-start w-full overflow-hidden cursor-pointer`}
-              >
-                <div
-                  className={`w-12 h-12 ${stat.accent} rounded-2xl flex items-center justify-center shrink-0 shadow-sm`}
-                >
-                  <Icon className="w-6 h-6 text-white" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-2xl font-black text-gray-900 leading-none">
-                    {stat.value}
-                  </p>
-                  <p className="text-xs text-gray-500 mt-1 font-medium">
-                    {stat.label}
-                  </p>
-                  {"sub" in stat && stat.sub && (
-                    <p className="text-xs text-gray-400 mt-0.5 truncate">
-                      {stat.sub}
-                    </p>
-                  )}
-                </div>
-                <div
-                  className={`absolute -bottom-4 -inset-e-4 w-20 h-20 ${stat.accent} rounded-full opacity-5`}
-                />
-              </motion.button>
-            );
-          })}
-        </div>
+        <SummaryChipStrip
+          items={summaryItems.map((item) => ({ ...item }))}
+          chipsClassName="gap-3"
+        />
 
         {/* ── Overdue alert ───────────────────────────────────────────── */}
-        {stats.overdueAssignments > 0 && (
+        {stats.pendingGrades > 0 && (
           <div className="bg-red-50 border border-red-200 rounded-2xl px-5 py-4 flex items-center gap-3">
             <AlertCircle className="w-5 h-5 text-red-500 shrink-0" />
             <div className="flex-1">
               <p className="text-sm font-bold text-red-700">
-                {stats.overdueAssignments} overdue assignment
-                {stats.overdueAssignments > 1 ? "s" : ""} need grading
+                {stats.pendingGrades} submission
+                {stats.pendingGrades > 1 ? "s" : ""} need grading
               </p>
               <p className="text-xs text-red-500">
-                Students are waiting for their results
+                Latest student work is waiting for review
               </p>
             </div>
             <button
-              onClick={() => navigate("/t/gradebook/grade-entry")}
+              onClick={() => navigate("/t/assignments/submissions")}
               className="text-xs font-bold text-red-700 bg-red-100 px-3 py-1.5 rounded-xl hover:bg-red-200 transition-colors whitespace-nowrap cursor-pointer"
             >
               Grade Now
@@ -448,7 +430,7 @@ export default function Today() {
                   My Classes
                 </h2>
                 <button
-                  onClick={() => navigate("/t/my-classes/overview")}
+                  onClick={() => navigate("/t/my-classes/all-classes")}
                   className="text-xs text-indigo-600 font-semibold hover:underline cursor-pointer"
                 >
                   View all
@@ -473,7 +455,7 @@ export default function Today() {
                   {classes.slice(0, 5).map((cls) => (
                     <button
                       key={cls.id}
-                      onClick={() => navigate(`/t/my-classes/overview`)}
+                      onClick={() => navigate("/t/my-classes/all-classes")}
                       className="w-full flex items-center justify-between p-3 rounded-xl bg-gray-50 border border-gray-100 hover:bg-indigo-50 hover:border-indigo-100 transition-colors text-start cursor-pointer"
                     >
                       <div className="min-w-0">

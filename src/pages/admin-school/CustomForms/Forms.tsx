@@ -20,6 +20,7 @@ import toast from "react-hot-toast";
 import * as z from "zod";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ErrorState from "../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../components/SummaryChipStrip";
 import {
   useCreateCustomForm,
   useCustomForms,
@@ -269,6 +270,35 @@ export default function Forms() {
     0,
   );
   const activeCount = (forms ?? []).filter((f) => f.is_active).length;
+  const summaryItems = [
+    {
+      key: "forms",
+      label: "Total Forms",
+      value: forms?.length ?? 0,
+      icon: ClipboardList,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "active",
+      label: "Active",
+      value: activeCount,
+      icon: ToggleRight,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "responses",
+      label: "Total Responses",
+      value: totalResponses,
+      icon: Eye,
+      iconClassName: "text-violet-600",
+      iconContainerClassName: "bg-violet-50",
+      surfaceClassName: "ring-violet-100",
+    },
+  ] as const;
 
   return (
     <motion.div
@@ -277,61 +307,31 @@ export default function Forms() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-4 shrink-0">
-        {[
-          {
-            label: "Total Forms",
-            value: forms?.length ?? 0,
-            icon: ClipboardList,
-            from: "from-indigo-500",
-            to: "to-indigo-700",
-            shadow: "shadow-indigo-500/20",
-          },
-          {
-            label: "Active",
-            value: activeCount,
-            icon: ToggleRight,
-            from: "from-emerald-500",
-            to: "to-emerald-700",
-            shadow: "shadow-emerald-500/20",
-          },
-          {
-            label: "Total Responses",
-            value: totalResponses,
-            icon: Eye,
-            from: "from-purple-500",
-            to: "to-purple-700",
-            shadow: "shadow-purple-500/20",
-          },
-        ].map((s, i) => (
-          <div
-            key={i}
-            className={`bg-linear-to-br ${s.from} ${s.to} rounded-2xl p-5 text-white shadow-lg ${s.shadow} relative overflow-hidden`}
-          >
-            <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-            <p className="text-sm font-medium text-white/80">{s.label}</p>
-            <p className="text-2xl font-bold mt-1">{s.value}</p>
-            <s.icon className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-          </div>
-        ))}
-      </div>
+      <SummaryChipStrip
+        items={summaryItems.map((item) => ({ ...item }))}
+        leading={
+          <>
+            <div>
+              <h2 className="flex items-center gap-2 text-xl font-bold text-gray-900">
+                <ClipboardList className="h-5 w-5 text-indigo-500" />
+                Custom Forms & Surveys
+              </h2>
+              <p className="mt-0.5 text-sm text-gray-500">
+                Create, publish, and review school form activity in one place.
+              </p>
+            </div>
+            <button
+              onClick={openCreate}
+              className="cursor-pointer rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-lg shadow-indigo-500/25 hover:bg-indigo-700 flex items-center gap-2"
+            >
+              <Plus className="h-4 w-4" /> New Form
+            </button>
+          </>
+        }
+      />
 
       {/* Content Card */}
       <div className="bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden flex-1">
-        <div className="flex items-center justify-between mb-6 shrink-0">
-          <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <ClipboardList className="w-5 h-5 text-indigo-500" /> Custom Forms &
-            Surveys
-          </h2>
-          <button
-            onClick={openCreate}
-            className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-indigo-700 shadow-lg shadow-indigo-500/25 flex items-center gap-2 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> New Form
-          </button>
-        </div>
-
         <div className="flex gap-3 mb-6 shrink-0">
           <div className="relative flex-1">
             <Search className="absolute inset-s-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />

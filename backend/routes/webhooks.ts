@@ -15,6 +15,9 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("admin"));
 
+const WEBHOOK_COLUMNS =
+  "id, name, url, secret, events, is_active, school_id, created_at, updated_at";
+
 interface WebhookRow {
   id: string;
   name: string;
@@ -62,7 +65,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const rows = db
       .prepare(
-        "SELECT id, name, url, secret, events, is_active, school_id, created_at, updated_at FROM webhooks WHERE school_id = ? ORDER BY created_at DESC",
+        `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE school_id = ? ORDER BY created_at DESC`,
       )
       .all(req.user.school_id) as WebhookRow[];
 
@@ -109,8 +112,8 @@ router.post(
     );
 
     const row = db
-      .prepare("SELECT * FROM webhooks WHERE id = ?")
-      .get(id) as WebhookRow;
+      .prepare(`SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`)
+      .get(id, req.user.school_id) as WebhookRow;
 
     res.status(201).json({ status: "success", data: parseWebhook(row) });
   }),
@@ -122,7 +125,9 @@ router.get(
   validate(webhookParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const row = db
-      .prepare("SELECT * FROM webhooks WHERE id = ? AND school_id = ?")
+      .prepare(
+        `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`,
+      )
       .get(req.params.id, req.user.school_id) as WebhookRow | undefined;
 
     if (!row) throw new AppError("Webhook not found", 404);
@@ -136,7 +141,9 @@ router.put(
   validate(webhookUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const existing = db
-      .prepare("SELECT * FROM webhooks WHERE id = ? AND school_id = ?")
+      .prepare(
+        `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`,
+      )
       .get(req.params.id, req.user.school_id) as WebhookRow | undefined;
 
     if (!existing) throw new AppError("Webhook not found", 404);
@@ -178,8 +185,10 @@ router.put(
     );
 
     const updated = db
-      .prepare("SELECT * FROM webhooks WHERE id = ?")
-      .get(req.params.id) as WebhookRow;
+      .prepare(
+        `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`,
+      )
+      .get(req.params.id, req.user.school_id) as WebhookRow;
 
     res.json({ status: "success", data: parseWebhook(updated) });
   }),
@@ -211,7 +220,9 @@ router.post(
   validate(webhookParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const row = db
-      .prepare("SELECT * FROM webhooks WHERE id = ? AND school_id = ?")
+      .prepare(
+        `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`,
+      )
       .get(req.params.id, req.user.school_id) as WebhookRow | undefined;
 
     if (!row) throw new AppError("Webhook not found", 404);

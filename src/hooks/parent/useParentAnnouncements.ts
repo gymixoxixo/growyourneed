@@ -1,5 +1,9 @@
 ﻿import { useQuery } from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
+import {
+  SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+  useSchoolLiveUpdates,
+} from "../school-live";
 
 export interface ParentAnnouncement {
   id: string;
@@ -14,9 +18,20 @@ export interface ParentAnnouncement {
   updated_at: string;
 }
 
+const PARENT_ANNOUNCEMENTS_QUERY_KEY = ["parent-announcements"] as const;
+const ANNOUNCEMENT_LIVE_EVENTS = ["announcement.updated"] as const;
+const PARENT_ANNOUNCEMENT_LIVE_QUERY_KEYS = [
+  PARENT_ANNOUNCEMENTS_QUERY_KEY,
+] as const;
+
 export function useParentAnnouncements() {
+  useSchoolLiveUpdates(
+    ANNOUNCEMENT_LIVE_EVENTS,
+    PARENT_ANNOUNCEMENT_LIVE_QUERY_KEYS,
+  );
+
   return useQuery<ParentAnnouncement[]>({
-    queryKey: ["parent-announcements"],
+    queryKey: PARENT_ANNOUNCEMENTS_QUERY_KEY,
     queryFn: async () => {
       const { data } = await apiClient.get<{
         status: string;
@@ -25,6 +40,8 @@ export function useParentAnnouncements() {
       return data.data ?? [];
     },
     staleTime: 5 * 60 * 1000,
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 

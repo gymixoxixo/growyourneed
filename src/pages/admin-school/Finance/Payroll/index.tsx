@@ -17,6 +17,7 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useDeletePayroll,
   usePayroll,
@@ -57,6 +58,48 @@ export default function Payroll() {
       paidCount,
     };
   }, [payrolls]);
+  const summaryItems = [
+    {
+      key: "gross",
+      label: "Total Payroll",
+      value: `$${stats.totalGross.toLocaleString(undefined, { maximumFractionDigits: 0 })}`,
+      meta: `${stats.count} employees`,
+      icon: DollarSign,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "net",
+      label: "Net Pay",
+      value: `$${stats.netPayroll.toLocaleString(undefined, { maximumFractionDigits: 0 })}`,
+      meta: `${stats.paidCount} processed`,
+      icon: CheckCircle,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "deductions",
+      label: "Deductions",
+      value: `$${stats.totalDeductions.toLocaleString(undefined, { maximumFractionDigits: 0 })}`,
+      meta: "Taxes & benefits",
+      icon: FileText,
+      iconClassName: "text-amber-600",
+      iconContainerClassName: "bg-amber-50",
+      surfaceClassName: "ring-amber-100",
+    },
+    {
+      key: "completion",
+      label: "Completion Rate",
+      value: `${stats.count ? Math.round((stats.paidCount / stats.count) * 100) : 0}%`,
+      meta: "Payroll cycle",
+      icon: Users,
+      iconClassName: "text-violet-600",
+      iconContainerClassName: "bg-violet-50",
+      surfaceClassName: "ring-violet-100",
+    },
+  ] as const;
 
   const openEdit = (p: PayrollRecord) => {
     setEditTarget(p);
@@ -374,106 +417,31 @@ export default function Payroll() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-indigo-500 to-indigo-700 p-5 text-white shadow-lg shadow-indigo-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Total Payroll
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                $
-                {stats.totalGross.toLocaleString(undefined, {
-                  maximumFractionDigits: 0,
-                })}
-              </p>
-              <span className="text-xs text-white/60">
-                {stats.count} employees
-              </span>
-            </div>
-            <DollarSign className="w-8 h-8 text-white/40" />
+      <SummaryChipStrip
+        items={summaryItems.map((item) => ({ ...item }))}
+        leading={
+          <div className="flex items-center gap-1.5 flex-wrap bg-white/80 backdrop-blur-xl p-1.5 rounded-full border border-gray-200/80 shadow-xs">
+            {[
+              { key: "Employees", icon: Users, label: t("nav.hr") },
+              { key: "Taxes", icon: FileText, label: "Taxes" },
+              { key: "Benefits", icon: Heart, label: "Benefits" },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                onClick={() => setActiveTab(tab.key)}
+                className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-all ${
+                  activeTab === tab.key
+                    ? "bg-indigo-600 text-white shadow-lg shadow-indigo-500/25"
+                    : "bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
+              >
+                <tab.icon className={`w-4 h-4 ${activeTab === tab.key ? "text-indigo-100" : "text-slate-400"}`} />
+                {tab.label}
+              </button>
+            ))}
           </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-500 to-emerald-700 p-5 text-white shadow-lg shadow-emerald-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Net Pay
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                $
-                {stats.netPayroll.toLocaleString(undefined, {
-                  maximumFractionDigits: 0,
-                })}
-              </p>
-              <span className="text-xs text-white/60">
-                {stats.paidCount} processed
-              </span>
-            </div>
-            <CheckCircle className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-amber-500 to-orange-600 p-5 text-white shadow-lg shadow-amber-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Deductions
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                $
-                {stats.totalDeductions.toLocaleString(undefined, {
-                  maximumFractionDigits: 0,
-                })}
-              </p>
-              <span className="text-xs text-white/60">taxes & benefits</span>
-            </div>
-            <FileText className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-purple-500 to-indigo-600 p-5 text-white shadow-lg shadow-purple-500/20">
-          <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-          <div className="relative flex items-center justify-between">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-white/70">
-                Completion Rate
-              </p>
-              <p className="text-2xl font-semibold mt-1">
-                {stats.count
-                  ? Math.round((stats.paidCount / stats.count) * 100)
-                  : 0}
-                %
-              </p>
-            </div>
-            <Users className="w-8 h-8 text-white/40" />
-          </div>
-        </div>
-      </div>
-
-      {/* Inline Pill Tabs */}
-      <div className="flex items-center gap-2 flex-wrap">
-        {[
-          { key: "Employees", icon: Users, label: t("nav.hr") },
-          { key: "Taxes", icon: FileText, label: "Taxes" },
-          { key: "Benefits", icon: Heart, label: "Benefits" },
-        ].map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium transition-all ${
-              activeTab === tab.key
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
-                : "bg-white text-gray-600 hover:bg-gray-100 border border-gray-200"
-            }`}
-          >
-            <tab.icon className="w-4 h-4" />
-            {tab.label}
-          </button>
-        ))}
-      </div>
+        }
+      />
 
       {/* Content Card */}
       <div className="flex-1 bg-white rounded-2xl p-4 md:p-6 xl:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden">

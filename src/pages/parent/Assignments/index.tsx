@@ -8,10 +8,14 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { ComponentType, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useParentAssignments } from "../../../hooks/parent/useParentAssignments";
-
-// ── helpers ───────────────────────────────────────────────────────────────────
+import {
+  getParentAssignmentTaskStatus,
+  isParentAssignmentCompleted,
+  useParentAssignments,
+} from "../../../hooks/parent/useParentAssignments";
+import ParentDataErrorState from "../components/ParentDataErrorState";
 
 function daysUntil(dateStr: string | null): number | null {
   if (!dateStr) return null;
@@ -27,12 +31,19 @@ interface DueStyle {
 }
 
 function dueStyle(days: number | null, status: string): DueStyle {
-  if (status === "submitted" || status === "graded")
+  if (status === "submitted" || status === "graded" || status === "returned")
     return {
-      label: status,
+      label: status === "submitted" ? "submitted" : status,
       bg: "bg-emerald-50",
       text: "text-emerald-700",
       border: "border-emerald-100",
+    };
+  if (status === "late")
+    return {
+      label: "submitted late",
+      bg: "bg-amber-50",
+      text: "text-amber-700",
+      border: "border-amber-200",
     };
   if (days == null)
     return {
@@ -69,8 +80,6 @@ function dueStyle(days: number | null, status: string): DueStyle {
     border: "border-sky-100",
   };
 }
-
-// ── shared card component ─────────────────────────────────────────────────────
 
 function AssignmentCard({
   title,
@@ -148,7 +157,7 @@ function AssignmentCard({
           <div className="mt-3 flex items-center gap-1.5 bg-red-50 rounded-xl px-3 py-2 text-red-600">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
             <span className="text-xs font-semibold">
-              Overdue — please check in with teacher
+              Overdue - please check in with teacher
             </span>
           </div>
         )}
@@ -157,10 +166,15 @@ function AssignmentCard({
   );
 }
 
-// ── AllAssignments ────────────────────────────────────────────────────────────
-
 function AllAssignments() {
-  const { data: assignments = [], isLoading } = useParentAssignments();
+  const { t } = useTranslation();
+  const {
+    data: assignments = [],
+    isError,
+    isFetching,
+    isLoading,
+    refetch,
+  } = useParentAssignments();
   const [search, setSearch] = useState("");
 
   const filtered = useMemo(
@@ -178,7 +192,7 @@ function AllAssignments() {
   const summary = useMemo<Summary>(() => {
     return assignments.reduce<Summary>(
       (acc, a) => {
-        if (a.status === "submitted" || a.status === "graded") acc.submitted++;
+        if (isParentAssignmentCompleted(a)) acc.submitted++;
         else if (a.due_date && new Date(a.due_date) < new Date()) acc.overdue++;
         else acc.pending++;
         return acc;
@@ -194,6 +208,22 @@ function AllAssignments() {
           <div key={i} className="h-44 bg-gray-100 rounded-2xl animate-pulse" />
         ))}
       </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <ParentDataErrorState
+        title={t("parent.assignments.errorTitle", "Assignments unavailable")}
+        description={t(
+          "parent.assignments.errorDescription",
+          "Your children's assignment list could not be loaded right now.",
+        )}
+        retryLabel={t("common.retry", "Retry")}
+        isFetching={isFetching}
+        onRetry={() => void refetch()}
+        tone="sky"
+      />
     );
   }
 
@@ -299,12 +329,12 @@ function AllAssignments() {
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
             {filtered.map((a) => (
               <AssignmentCard
-                key={a.id}
+                key={`${a.id}-${a.student_id ?? "student"}`}
                 title={a.title}
                 courseName={a.course_name ?? null}
                 studentName={a.student_name ?? null}
                 dueDate={a.due_date ?? null}
-                status={a.status}
+                status={getParentAssignmentTaskStatus(a)}
                 maxScore={a.max_score ?? null}
               />
             ))}
@@ -315,16 +345,21 @@ function AllAssignments() {
   );
 }
 
-// ── PendingAssignments ────────────────────────────────────────────────────────
-
 function PendingAssignments() {
-  const { data: assignments = [], isLoading } = useParentAssignments();
+  const { t } = useTranslation();
+  const {
+    data: assignments = [],
+    isError,
+    isFetching,
+    isLoading,
+    refetch,
+  } = useParentAssignments();
   const navigate = useNavigate();
 
   const pending = useMemo(
     () =>
       assignments
-        .filter((a) => a.status !== "submitted" && a.status !== "graded")
+        .filter((a) => !isParentAssignmentCompleted(a))
         .sort((a, b) => {
           const da = a.due_date ? new Date(a.due_date).getTime() : Infinity;
           const db = b.due_date ? new Date(b.due_date).getTime() : Infinity;
@@ -350,6 +385,22 @@ function PendingAssignments() {
     );
   }
 
+  if (isError) {
+    return (
+      <ParentDataErrorState
+        title={t("parent.assignments.errorTitle", "Assignments unavailable")}
+        description={t(
+          "parent.assignments.errorDescription",
+          "Your children's assignment list could not be loaded right now.",
+        )}
+        retryLabel={t("common.retry", "Retry")}
+        isFetching={isFetching}
+        onRetry={() => void refetch()}
+        tone="sky"
+      />
+    );
+  }
+
   return (
     <div className="p-3 md:p-5 xl:p-6 overflow-y-auto h-full">
       <div className="max-w-5xl mx-auto space-y-5">
@@ -371,7 +422,7 @@ function PendingAssignments() {
             onClick={() => navigate("/p/assignments/all-assignments")}
             className="text-xs text-sky-600 font-semibold hover:underline cursor-pointer"
           >
-            View all →
+            View all -&gt;
           </button>
         </div>
 
@@ -398,12 +449,12 @@ function PendingAssignments() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   {overdue.map((a) => (
                     <AssignmentCard
-                      key={a.id}
+                      key={`${a.id}-${a.student_id ?? "student"}`}
                       title={a.title}
                       courseName={a.course_name ?? null}
                       studentName={a.student_name ?? null}
                       dueDate={a.due_date ?? null}
-                      status={a.status}
+                      status={getParentAssignmentTaskStatus(a)}
                       maxScore={a.max_score ?? null}
                     />
                   ))}
@@ -424,12 +475,12 @@ function PendingAssignments() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                   {upcoming.map((a) => (
                     <AssignmentCard
-                      key={a.id}
+                      key={`${a.id}-${a.student_id ?? "student"}`}
                       title={a.title}
                       courseName={a.course_name ?? null}
                       studentName={a.student_name ?? null}
                       dueDate={a.due_date ?? null}
-                      status={a.status}
+                      status={getParentAssignmentTaskStatus(a)}
                       maxScore={a.max_score ?? null}
                     />
                   ))}
@@ -442,8 +493,6 @@ function PendingAssignments() {
     </div>
   );
 }
-
-// ── router ────────────────────────────────────────────────────────────────────
 
 const componentMap: Record<string, ComponentType> = {
   "all-assignments": AllAssignments,

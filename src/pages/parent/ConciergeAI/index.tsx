@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import ReactMarkdown from "react-markdown";
+import { useSearchParams } from "react-router-dom";
 import { useParentChildren } from "../../../hooks/parent/useParentChildren";
 import { useConciergeStream } from "../../../hooks/useConciergeStream";
 
@@ -23,6 +24,7 @@ const WELCOME: ChatMessage = {
 export default function ParentConciergeAI() {
   const { data: children } = useParentChildren();
   const { isStreaming, stream, abort } = useConciergeStream();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME]);
   const [input, setInput] = useState("");
@@ -30,6 +32,7 @@ export default function ParentConciergeAI() {
   const userScrolledUp = useRef(false);
   const activeIdRef = useRef<string | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const handledPrefillRef = useRef(false);
 
   const childNames =
     children && children.length > 0
@@ -135,6 +138,24 @@ export default function ParentConciergeAI() {
       .catch(() => toast.error("Copy failed"));
   }
 
+  useEffect(() => {
+    const prompt = searchParams.get("prompt")?.trim();
+    const autoRun = searchParams.get("autorun") === "1";
+
+    if (!prompt || handledPrefillRef.current) {
+      return;
+    }
+
+    handledPrefillRef.current = true;
+    setInput(prompt);
+
+    if (autoRun) {
+      void send(prompt);
+    }
+
+    setSearchParams({}, { replace: true });
+  }, [isStreaming, searchParams, setSearchParams]);
+
   const showPrompts = messages.length === 1 && messages[0].id === "welcome";
 
   return (
@@ -215,7 +236,7 @@ export default function ParentConciergeAI() {
                       </>
                     )}
                   </div>
-                  {/* Action row — visible on hover */}
+                  {/* Action row - visible on hover */}
                   <div className="flex items-center gap-1.5 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
                       onClick={() => copyMessage(msg.content)}
@@ -278,7 +299,7 @@ export default function ParentConciergeAI() {
                 void send(input);
               }
             }}
-            placeholder="Ask about your child, fees, or school policies…"
+            placeholder="Ask about your child, fees, or school policies..."
             rows={1}
             className="flex-1 resize-none border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 leading-snug"
             style={{ maxHeight: 120, overflowY: "auto" }}
@@ -303,7 +324,7 @@ export default function ParentConciergeAI() {
           )}
         </div>
         <p className="text-[10px] text-gray-300 mt-1.5 text-center">
-          Enter to send · Shift+Enter for new line
+          Enter to send - Shift+Enter for new line
         </p>
       </div>
     </motion.div>

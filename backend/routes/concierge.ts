@@ -6,6 +6,7 @@ import config from "../config";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { uploadDocument } from "../middleware/upload";
+import * as conciergeProvider from "../services/concierge-provider";
 import { validate } from "../middleware/validate";
 import type { AvgRow, ConversationRow, CountCRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -38,6 +39,7 @@ const getConciergeScope = (req: AuthRequest) => {
   return {
     ownership,
     scopeId: ownership.scopeId,
+    schoolId: ownership.schoolId,
     scopeColumn: isIndividualRole(req.user.role)
       ? ("individual_account_id" as const)
       : ("school_id" as const),
@@ -52,9 +54,12 @@ function buildPrompt(
   historyContext: string,
   message: string,
   citations: Citation[],
+  audience: "school" | "individual",
 ): string {
   const parts: string[] = [
-    "You are a school assistant. Keep answers under 150 words. Be direct. Use markdown. Cite sources as [1]. If no context is provided, say you don't have that information and suggest asking an administrator.",
+    audience === "individual"
+      ? "You are a personal workspace assistant for one direct customer. Keep answers under 150 words. Be direct. Use markdown. Cite sources as [1]. If no context is provided, say you do not have that information in this workspace yet and suggest adding a note, file, or training source."
+      : "You are a school assistant. Keep answers under 150 words. Be direct. Use markdown. Cite sources as [1]. If no context is provided, say you don't have that information and suggest asking an administrator.",
   ];
 
   if (context) parts.push(`Context:\n${context}`);
@@ -226,7 +231,7 @@ router.get(
         .json({ status: "error", message: "Conversation not found" });
     const messages = db
       .prepare(
-        `SELECT id, role, content, confidence_json, citations_json, search_method, created_at
+        `SELECT id, role, content, confidence_json, citations_json, search_method, attachment_json, created_at
          FROM chat_messages
          WHERE conversation_id = ? AND ${scope.scopeColumn} = ?
          ORDER BY created_at ASC`,
@@ -250,7 +255,7 @@ router.post(
       id,
       req.user.id,
       req.body.title || "New Chat",
-      scope.scopeId,
+      scope.schoolId,
       scope.individualAccountId,
     );
     const conv = db
@@ -391,7 +396,7 @@ router.post(
       title,
       content,
       type || "general",
-      scope.scopeId,
+      scope.schoolId,
       scope.individualAccountId,
     );
 
@@ -448,7 +453,14 @@ router.post(
 
     db.prepare(
       "INSERT INTO documents (id, title, content, type, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(id, title, extraction.text, type, scope.scopeId, scope.individualAccountId);
+    ).run(
+      id,
+      title,
+      extraction.text,
+      type,
+      scope.schoolId,
+      scope.individualAccountId,
+    );
 
     const result = await ingestDocument(id, extraction.text, scope.scopeId);
 
@@ -472,27 +484,22 @@ router.get(
   "/provider",
   protect,
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const provider = config.aiProvider;
-    let status = "unknown";
-
-    if (provider === "ollama") {
-      try {
-        const check = await fetch(`${config.ollamaBaseUrl}/api/tags`);
-        status = check.ok ? "connected" : "error";
-      } catch {
-        status = "error";
-      }
-    } else {
-      status = config.geminiApiKey ? "configured" : "missing_key";
-    }
-
+    const data = await conciergeProvider.probeConciergeProvider();
     res.json({
       status: "success",
-      data: {
-        provider,
-        model: provider === "ollama" ? config.ollamaModel : "gemini-1.5-flash",
-        providerStatus: status,
-      },
+      data,
+    });
+  }),
+);
+
+router.post(
+  "/provider/start",
+  protect,
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const data = await conciergeProvider.startConciergeProvider();
+    res.json({
+      status: "success",
+      data,
     });
   }),
 );
@@ -525,7 +532,13 @@ async function prepareChatContext(
       message.length > 50 ? message.substring(0, 50) + "..." : message;
     db.prepare(
       "INSERT INTO conversations (id, user_id, title, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?)",
-    ).run(convId, req.user.id, title, scope.scopeId, scope.individualAccountId);
+    ).run(
+      convId,
+      req.user.id,
+      title,
+      scope.schoolId,
+      scope.individualAccountId,
+    );
   }
 
   const userMsgId = uuidv4();
@@ -536,7 +549,7 @@ async function prepareChatContext(
     convId,
     "user",
     message,
-    scope.scopeId,
+    scope.schoolId,
     scope.individualAccountId,
   );
 
@@ -556,15 +569,22 @@ async function prepareChatContext(
   // Fast hybrid search — skip query expansion and reranking for real-time chat
   // Skip entirely if no knowledge base has been indexed yet
   const { embeddedChunks } = getKnowledgeStats(scope.scopeId);
-  const searchResults: SearchResult[] =
-    embeddedChunks > 0
-      ? await semanticSearch(message, scope.scopeId, 3, {
-          useQueryExpansion: false,
-          useHybrid: true,
-          useReranking: false,
-          includeMetadata: false,
-        })
-      : [];
+  let searchResults: SearchResult[] = [];
+  if (embeddedChunks > 0) {
+    try {
+      searchResults = await semanticSearch(message, scope.scopeId, 3, {
+        useQueryExpansion: false,
+        useHybrid: true,
+        useReranking: false,
+        includeMetadata: false,
+      });
+    } catch (error) {
+      logger.warn("Semantic search failed during concierge chat", {
+        error: error instanceof Error ? error.message : String(error),
+        scopeId: scope.scopeId,
+      });
+    }
+  }
 
   // Build citations from search results
   const citations = buildCitations(searchResults);
@@ -579,7 +599,13 @@ async function prepareChatContext(
           .join("\n\n")
       : "";
 
-  const prompt = buildPrompt(context, historyContext, message, citations);
+  const prompt = buildPrompt(
+    context,
+    historyContext,
+    message,
+    citations,
+    isIndividualRole(req.user.role) ? "individual" : "school",
+  );
 
   return {
     convId,
@@ -597,6 +623,7 @@ router.post(
   protect,
   validate(chatSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    await conciergeProvider.assertConciergeChatReady();
     const scope = getConciergeScope(req);
     const { message, conversationId } = req.body;
     const { convId, context, prompt, searchResults, citations, confidence } =
@@ -632,7 +659,7 @@ router.post(
       convId,
       "assistant",
       reply,
-      scope.scopeId,
+      scope.schoolId,
       scope.individualAccountId,
       JSON.stringify(confidence),
       JSON.stringify(citations),
@@ -661,6 +688,7 @@ router.post(
   protect,
   validate(chatSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    await conciergeProvider.assertConciergeChatReady();
     const scope = getConciergeScope(req);
     const { message, conversationId } = req.body;
     const { convId, prompt, searchResults, citations, confidence } =
@@ -732,7 +760,7 @@ router.post(
         convId,
         "assistant",
         fullReply,
-        scope.scopeId,
+        scope.schoolId,
         scope.individualAccountId,
         JSON.stringify(confidence),
         JSON.stringify(citations),
@@ -774,6 +802,15 @@ router.post(
     const file = req.file;
     if (!file) throw new AppError("No file uploaded", 400);
 
+    try {
+      await conciergeProvider.assertConciergeChatReady();
+    } catch (error) {
+      if (fs.existsSync(file.path)) {
+        fs.unlinkSync(file.path);
+      }
+      throw error;
+    }
+
     // Build attachment meta
     const fileUrl = `/uploads/documents/${file.filename}`;
     const attachmentMeta: AttachmentMeta = {
@@ -813,23 +850,14 @@ router.post(
       : `Please analyze this file.\n\n${fileContext}`;
 
     // Use the normal chat context pipeline
-    const { convId, prompt, searchResults, citations, confidence } =
+    const { convId, prompt, searchResults, citations, confidence, userMsgId } =
       await prepareChatContext(req, fullMessage, rawConvId);
 
     // Update the user message with attachment metadata
-    const lastUserMsg = db
-      .prepare(
-        `SELECT id
-         FROM chat_messages
-         WHERE conversation_id = ? AND role = 'user' AND ${scope.scopeColumn} = ?
-         ORDER BY created_at DESC LIMIT 1`,
-      )
-      .get(convId, scope.scopeId) as { id: string } | undefined;
-    if (lastUserMsg) {
-      db.prepare(
-        "UPDATE chat_messages SET attachment_json = ? WHERE id = ?",
-      ).run(JSON.stringify(attachmentMeta), lastUserMsg.id);
-    }
+    db.prepare("UPDATE chat_messages SET attachment_json = ? WHERE id = ?").run(
+      JSON.stringify(attachmentMeta),
+      userMsgId,
+    );
 
     // SSE streaming (same as /chat/stream)
     const abortController = new AbortController();
@@ -894,7 +922,7 @@ router.post(
         convId,
         "assistant",
         fullReply,
-        scope.scopeId,
+        scope.schoolId,
         scope.individualAccountId,
         JSON.stringify(confidence),
         JSON.stringify(citations),
@@ -933,7 +961,7 @@ router.post(
       messageId,
       conversationId || null,
       req.user.id,
-      scope.scopeId,
+      scope.schoolId,
       scope.individualAccountId,
       rating,
       comment || null,
@@ -1019,7 +1047,7 @@ router.get(
            er.source_entity_id,
            er.target_entity_id,
            er.relation_type,
-           er.weight,
+           COALESCE(er.confidence, 1.0) as weight,
            er.school_id,
            er.individual_account_id,
            ke1.name as source_name,
@@ -1044,7 +1072,7 @@ router.get(
     const scope = getConciergeScope(req);
     const recent = db
       .prepare(
-        `SELECT id, query, response_time_ms, top_score, result_count, search_method, school_id, individual_account_id, created_at
+        `SELECT id, query, response_time_ms, top_score, results_count as result_count, search_method, school_id, individual_account_id, created_at
          FROM search_analytics
          WHERE ${scope.scopeColumn} = ?
          ORDER BY created_at DESC LIMIT 50`,

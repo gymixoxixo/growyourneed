@@ -12,6 +12,7 @@ import {
   UserPlus,
   Users,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
@@ -19,6 +20,7 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useCreateInvitation,
   useInvitations,
@@ -35,6 +37,15 @@ import CreateRoleModal from "./CreateRoleModal";
 import EditUserModal from "./EditUserModal";
 
 type SchoolManagedUserRole = Extract<UserRole, "teacher" | "parent" | "student">;
+type UsersSummaryItem = {
+  key: string;
+  label: string;
+  value: number;
+  icon: LucideIcon;
+  iconClassName: string;
+  ringClassName: string;
+  bgClassName: string;
+};
 
 const ROLES: SchoolManagedUserRole[] = [
   "teacher",
@@ -105,6 +116,48 @@ export default function UsersPage() {
     return { total, admins, teachers, pendingInvites };
   }, [users, pagination, invitations]);
 
+  const summaryItems = useMemo<UsersSummaryItem[]>(
+    () => [
+      {
+        key: "total",
+        label: t("admin_ops.total_users", "Total Users"),
+        value: userStats.total,
+        icon: Users,
+        iconClassName: "text-indigo-600",
+        ringClassName: "ring-indigo-100",
+        bgClassName: "bg-indigo-50",
+      },
+      {
+        key: "admins",
+        label: t("admin_ops.admins", "Admins"),
+        value: userStats.admins,
+        icon: Shield,
+        iconClassName: "text-violet-600",
+        ringClassName: "ring-violet-100",
+        bgClassName: "bg-violet-50",
+      },
+      {
+        key: "teachers",
+        label: t("admin_ops.teachers", "Teachers"),
+        value: userStats.teachers,
+        icon: UserPlus,
+        iconClassName: "text-sky-600",
+        ringClassName: "ring-sky-100",
+        bgClassName: "bg-sky-50",
+      },
+      {
+        key: "pending",
+        label: t("admin_ops.pending_invitations", "Pending Invites"),
+        value: userStats.pendingInvites,
+        icon: Send,
+        iconClassName: "text-amber-600",
+        ringClassName: "ring-amber-100",
+        bgClassName: "bg-amber-50",
+      },
+    ],
+    [t, userStats],
+  );
+
   const handleDeleteUser = async () => {
     if (!deleteTarget) return;
     try {
@@ -157,66 +210,28 @@ export default function UsersPage() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
     >
-      {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 shrink-0">
-        {[
-          {
-            label: "Total Users",
-            value: userStats.total,
-            icon: Users,
-            from: "from-indigo-500",
-            to: "to-indigo-700",
-            shadow: "shadow-indigo-500/20",
-          },
-          {
-            label: "Admins",
-            value: userStats.admins,
-            icon: Shield,
-            from: "from-purple-500",
-            to: "to-purple-700",
-            shadow: "shadow-purple-500/20",
-          },
-          {
-            label: "Teachers",
-            value: userStats.teachers,
-            icon: UserPlus,
-            from: "from-blue-500",
-            to: "to-blue-700",
-            shadow: "shadow-blue-500/20",
-          },
-          {
-            label: "Pending Invites",
-            value: userStats.pendingInvites,
-            icon: Send,
-            from: "from-amber-500",
-            to: "to-amber-700",
-            shadow: "shadow-amber-500/20",
-          },
-        ].map((s, i) => (
-          <div
-            key={i}
-            className={`bg-linear-to-br ${s.from} ${s.to} rounded-2xl p-5 text-white shadow-lg ${s.shadow} relative overflow-hidden`}
-          >
-            <div className="absolute -inset-e-4 -top-4 w-24 h-24 rounded-full bg-white/10 blur-2xl" />
-            <p className="text-sm font-medium text-white/80">{s.label}</p>
-            <p className="text-2xl font-bold mt-1">{s.value}</p>
-            <s.icon className="absolute bottom-3 inset-e-3 w-8 h-8 text-white/20" />
-          </div>
-        ))}
-      </div>
-
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2 shrink-0">
-        {TABS.map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${activeTab === tab.key ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25" : "bg-white text-gray-600 hover:bg-gray-100 border border-gray-200"}`}
-          >
-            <tab.icon className="w-4 h-4" />
-            {t(`admin_ops.tab_${tab.key}`, tab.label)}
-          </button>
-        ))}
+      <div className="flex shrink-0 flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <SummaryChipStrip
+          items={summaryItems.map((item) => ({
+            key: item.key,
+            label: item.label,
+            value: item.value,
+            icon: item.icon,
+            iconClassName: item.iconClassName,
+            iconContainerClassName: item.bgClassName,
+            surfaceClassName: item.ringClassName,
+          }))}
+          leading={TABS.map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium transition-all ${activeTab === tab.key ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25" : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"}`}
+            >
+              <tab.icon className="h-4 w-4" />
+              {t(`admin_ops.tab_${tab.key}`, tab.label)}
+            </button>
+          ))}
+        />
       </div>
 
       {/* Content Card */}

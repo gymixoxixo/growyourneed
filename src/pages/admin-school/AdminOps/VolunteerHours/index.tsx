@@ -14,6 +14,7 @@ import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
+import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useCreateServiceHour,
   useDeleteServiceHour,
@@ -134,6 +135,44 @@ export default function VolunteerHours() {
       topContributors: (leaderboard as LeaderboardEntry[]).length,
     };
   }, [hours, leaderboard]);
+  const summaryItems = [
+    {
+      key: "records",
+      label: t("volunteer.tab_records", "Records"),
+      value: stats.total,
+      icon: Award,
+      iconClassName: "text-indigo-600",
+      iconContainerClassName: "bg-indigo-50",
+      surfaceClassName: "ring-indigo-100",
+    },
+    {
+      key: "hours",
+      label: t("volunteer.total_hours", "Total Hours"),
+      value: `${stats.totalHours}h`,
+      icon: Clock,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "verified",
+      label: t("volunteer.verified", "Verified"),
+      value: stats.verified,
+      icon: CheckCircle,
+      iconClassName: "text-violet-600",
+      iconContainerClassName: "bg-violet-50",
+      surfaceClassName: "ring-violet-100",
+    },
+    {
+      key: "contributors",
+      label: t("volunteer.contributors", "Contributors"),
+      value: stats.topContributors,
+      icon: Trophy,
+      iconClassName: "text-amber-600",
+      iconContainerClassName: "bg-amber-50",
+      surfaceClassName: "ring-amber-100",
+    },
+  ] as const;
 
   return (
     <motion.div
@@ -141,62 +180,7 @@ export default function VolunteerHours() {
       animate={{ opacity: 1, y: 0 }}
       className="flex-1 flex flex-col min-h-0 gap-3 md:gap-4"
     >
-      {/* Gradient Stat Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4 shrink-0">
-        {[
-          {
-            label: t("volunteer.tab_records", "Records"),
-            value: stats.total,
-            icon: Award,
-            gradient: "from-indigo-500 to-indigo-600",
-            shadow: "shadow-indigo-500/20",
-          },
-          {
-            label: t("volunteer.total_hours", "Total Hours"),
-            value: `${stats.totalHours}h`,
-            icon: Clock,
-            gradient: "from-emerald-500 to-emerald-600",
-            shadow: "shadow-emerald-500/20",
-          },
-          {
-            label: t("volunteer.verified", "Verified"),
-            value: stats.verified,
-            icon: CheckCircle,
-            gradient: "from-violet-500 to-violet-600",
-            shadow: "shadow-violet-500/20",
-          },
-          {
-            label: t("volunteer.contributors", "Contributors"),
-            value: stats.topContributors,
-            icon: Trophy,
-            gradient: "from-amber-500 to-amber-600",
-            shadow: "shadow-amber-500/20",
-          },
-        ].map((card, i) => (
-          <motion.div
-            key={card.label}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: i * 0.05 }}
-            className={`relative overflow-hidden rounded-2xl bg-linear-to-br ${card.gradient} p-4 md:p-5 text-white shadow-lg ${card.shadow} hover:-translate-y-0.5 transition-transform`}
-          >
-            <div className="absolute -top-4 -inset-e-4 w-20 h-20 rounded-full bg-white/10 blur-2xl" />
-            <div className="relative flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-white/70 uppercase tracking-wider">
-                  {card.label}
-                </p>
-                <p className="text-2xl md:text-3xl font-bold mt-1">
-                  {card.value}
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center">
-                <card.icon className="w-5 h-5" />
-              </div>
-            </div>
-          </motion.div>
-        ))}
-      </div>
+      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
       {/* Inline Tab Pills + Action */}
       <div className="flex items-center justify-between shrink-0">

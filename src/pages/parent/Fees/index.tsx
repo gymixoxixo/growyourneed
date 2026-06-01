@@ -7,12 +7,24 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { ComponentType, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useParentFees } from "../../../hooks/parent/useParentFees";
+import {
+  useParentFeePayments,
+  useParentFees,
+  type ParentFee,
+  type ParentFeePayment,
+} from "../../../hooks/parent/useParentFees";
+import ParentDataErrorState from "../components/ParentDataErrorState";
 
-// ── helpers ───────────────────────────────────────────────────────────────────
-
-type FeeStatus = "paid" | "pending" | "overdue" | string;
+type FeeStatus =
+  | "paid"
+  | "pending"
+  | "overdue"
+  | "completed"
+  | "failed"
+  | "refunded"
+  | string;
 
 interface StatusStyle {
   bg: string;
@@ -20,7 +32,7 @@ interface StatusStyle {
   badge: string;
 }
 
-function statusStyle(s: FeeStatus): StatusStyle {
+function statusStyle(status: FeeStatus): StatusStyle {
   const map: Record<string, StatusStyle> = {
     paid: {
       bg: "bg-emerald-50",
@@ -37,14 +49,41 @@ function statusStyle(s: FeeStatus): StatusStyle {
       text: "text-red-600",
       badge: "bg-red-100 text-red-600",
     },
+    completed: {
+      bg: "bg-emerald-50",
+      text: "text-emerald-700",
+      badge: "bg-emerald-100 text-emerald-700",
+    },
+    failed: {
+      bg: "bg-red-50",
+      text: "text-red-600",
+      badge: "bg-red-100 text-red-600",
+    },
+    refunded: {
+      bg: "bg-slate-50",
+      text: "text-slate-600",
+      badge: "bg-slate-100 text-slate-600",
+    },
   };
+
   return (
-    map[s] ?? {
+    map[status] ?? {
       bg: "bg-gray-50",
       text: "text-gray-500",
       badge: "bg-gray-100 text-gray-500",
     }
   );
+}
+
+function formatMoney(amount: number, currency = "USD"): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+  }).format(amount);
+}
+
+function feeBalance(fee: ParentFee): number {
+  return Math.max(0, Number(fee.balance_due ?? fee.amount ?? 0));
 }
 
 function daysOverdue(dueDate: string | null): number {
@@ -53,28 +92,32 @@ function daysOverdue(dueDate: string | null): number {
   return Math.max(0, Math.ceil(diff / 86_400_000));
 }
 
-// ── Outstanding ───────────────────────────────────────────────────────────────
+function paymentDate(payment: ParentFeePayment): string {
+  return payment.processed_at ?? payment.created_at;
+}
 
 function Outstanding() {
-  const { data: fees = [], isLoading } = useParentFees();
+  const { t } = useTranslation();
+  const { data: fees = [], isError, isFetching, isLoading, refetch } =
+    useParentFees();
   const navigate = useNavigate();
 
   const pending = useMemo(
-    () => fees.filter((f) => f.status !== "paid"),
+    () => fees.filter((fee) => feeBalance(fee) > 0),
     [fees],
   );
 
   const totalOwed = useMemo(
-    () => pending.reduce((s, f) => s + Number(f.amount || 0), 0),
+    () => pending.reduce((sum, fee) => sum + feeBalance(fee), 0),
     [pending],
   );
 
   const overdue = useMemo(
     () =>
       pending.filter(
-        (f) =>
-          f.status === "overdue" ||
-          (f.due_date && new Date(f.due_date) < new Date()),
+        (fee) =>
+          fee.status === "overdue" ||
+          (fee.due_date && new Date(fee.due_date) < new Date()),
       ),
     [pending],
   );
@@ -83,15 +126,31 @@ function Outstanding() {
     return (
       <div className="p-4 space-y-4">
         <div className="grid grid-cols-3 gap-3">
-          {[1, 2, 3].map((i) => (
+          {[1, 2, 3].map((item) => (
             <div
-              key={i}
+              key={item}
               className="h-24 bg-gray-100 rounded-2xl animate-pulse"
             />
           ))}
         </div>
         <div className="h-64 bg-gray-100 rounded-2xl animate-pulse" />
       </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <ParentDataErrorState
+        title={t("parent.fees.errorTitle", "Fees unavailable")}
+        description={t(
+          "parent.fees.errorDescription",
+          "Your family's billing records could not be loaded right now.",
+        )}
+        retryLabel={t("common.retry", "Retry")}
+        isFetching={isFetching}
+        onRetry={() => void refetch()}
+        tone="rose"
+      />
     );
   }
 
@@ -115,12 +174,11 @@ function Outstanding() {
           </div>
         </div>
 
-        {/* Top KPIs */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
             {
               label: "Total Owed",
-              value: `$${totalOwed.toFixed(2)}`,
+              value: formatMoney(totalOwed),
               bg:
                 totalOwed > 0
                   ? "bg-linear-to-br from-red-50 to-white"
@@ -148,19 +206,19 @@ function Outstanding() {
               text: overdue.length > 0 ? "text-red-600" : "text-emerald-700",
               icon: <AlertCircle className="w-5 h-5" />,
             },
-          ].map((k) => (
+          ].map((kpi) => (
             <div
-              key={k.label}
-              className={`${k.bg} rounded-2xl border border-gray-100 p-4 flex items-center gap-3`}
+              key={kpi.label}
+              className={`${kpi.bg} rounded-2xl border border-gray-100 p-4 flex items-center gap-3`}
             >
               <div
-                className={`w-10 h-10 ${k.iconBg} rounded-xl flex items-center justify-center text-white shrink-0`}
+                className={`w-10 h-10 ${kpi.iconBg} rounded-xl flex items-center justify-center text-white shrink-0`}
               >
-                {k.icon}
+                {kpi.icon}
               </div>
               <div>
-                <p className={`text-xl font-black ${k.text}`}>{k.value}</p>
-                <p className="text-xs text-gray-400">{k.label}</p>
+                <p className={`text-xl font-black ${kpi.text}`}>{kpi.value}</p>
+                <p className="text-xs text-gray-400">{kpi.label}</p>
               </div>
             </div>
           ))}
@@ -174,10 +232,11 @@ function Outstanding() {
             <p className="text-emerald-700 font-bold text-lg">All fees paid!</p>
             <p className="text-emerald-500 text-sm">No outstanding balance</p>
             <button
+              type="button"
               onClick={() => navigate("/p/fees/history")}
               className="mt-4 text-xs text-emerald-600 font-semibold hover:underline cursor-pointer"
             >
-              View payment history →
+              View payment history -&gt;
             </button>
           </div>
         ) : (
@@ -187,10 +246,11 @@ function Outstanding() {
                 Unpaid Invoices
               </h2>
               <button
+                type="button"
                 onClick={() => navigate("/p/fees/history")}
                 className="text-xs text-emerald-600 font-semibold hover:underline cursor-pointer"
               >
-                View history →
+                View history -&gt;
               </button>
             </div>
 
@@ -220,15 +280,15 @@ function Outstanding() {
                           <p className="text-xs text-gray-400">
                             {fee.invoice_number}
                           </p>
-                          {fee.student_name && (
+                          {fee.student_name ? (
                             <p className="text-xs text-gray-400">
                               {fee.student_name}
                             </p>
-                          )}
+                          ) : null}
                         </div>
                         <div className="text-end shrink-0">
                           <p className="text-base font-black text-gray-900">
-                            ${Number(fee.amount || 0).toFixed(2)}
+                            {formatMoney(feeBalance(fee))}
                           </p>
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${sty.badge}`}
@@ -237,7 +297,7 @@ function Outstanding() {
                           </span>
                         </div>
                       </div>
-                      {fee.due_date && (
+                      {fee.due_date ? (
                         <p
                           className={`text-xs mt-1 ${isReallyOverdue ? "text-red-500 font-semibold" : "text-gray-400"}`}
                         >
@@ -245,7 +305,7 @@ function Outstanding() {
                             ? `${overdueDays} day${overdueDays !== 1 ? "s" : ""} overdue`
                             : `Due: ${new Date(fee.due_date).toLocaleDateString()}`}
                         </p>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 );
@@ -258,27 +318,52 @@ function Outstanding() {
   );
 }
 
-// ── History ───────────────────────────────────────────────────────────────────
-
 function FeeHistory() {
-  const { data: fees = [], isLoading } = useParentFees();
+  const { t } = useTranslation();
+  const {
+    data: payments = [],
+    isError,
+    isFetching,
+    isLoading,
+    refetch,
+  } = useParentFeePayments();
 
   const sorted = useMemo(
     () =>
-      [...fees].sort(
+      [...payments].sort(
         (a, b) =>
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+          new Date(paymentDate(b)).getTime() -
+          new Date(paymentDate(a)).getTime(),
       ),
-    [fees],
+    [payments],
   );
 
   const totalPaid = useMemo(
     () =>
-      fees
-        .filter((f) => f.status === "paid")
-        .reduce((s, f) => s + Number(f.amount || 0), 0),
-    [fees],
+      payments
+        .filter((payment) => payment.status === "completed")
+        .reduce((sum, payment) => sum + Number(payment.amount || 0), 0),
+    [payments],
   );
+  const totalCurrency =
+    payments.find((payment) => payment.status === "completed")?.currency ??
+    "USD";
+
+  if (isError) {
+    return (
+      <ParentDataErrorState
+        title={t("parent.fees.paymentsErrorTitle", "Payment history unavailable")}
+        description={t(
+          "parent.fees.paymentsErrorDescription",
+          "Your family's payment records could not be loaded right now.",
+        )}
+        retryLabel={t("common.retry", "Retry")}
+        isFetching={isFetching}
+        onRetry={() => void refetch()}
+        tone="rose"
+      />
+    );
+  }
 
   return (
     <div className="p-3 md:p-5 xl:p-6 overflow-y-auto h-full">
@@ -292,38 +377,38 @@ function FeeHistory() {
               <h1 className="text-lg font-black text-gray-900">
                 Payment History
               </h1>
-              <p className="text-xs text-gray-400">{fees.length} records</p>
+              <p className="text-xs text-gray-400">{payments.length} records</p>
             </div>
           </div>
-          {totalPaid > 0 && (
+          {totalPaid > 0 ? (
             <div className="bg-emerald-50 rounded-xl px-4 py-2 text-center">
               <p className="text-xs text-gray-400">Total paid</p>
               <p className="text-base font-black text-emerald-600">
-                ${totalPaid.toFixed(2)}
+                {formatMoney(totalPaid, totalCurrency)}
               </p>
             </div>
-          )}
+          ) : null}
         </div>
 
         {isLoading ? (
           <div className="space-y-2">
-            {[1, 2, 3, 4].map((i) => (
+            {[1, 2, 3, 4].map((item) => (
               <div
-                key={i}
+                key={item}
                 className="h-16 bg-gray-100 rounded-xl animate-pulse"
               />
             ))}
           </div>
-        ) : fees.length === 0 ? (
+        ) : payments.length === 0 ? (
           <div className="flex flex-col items-center py-16 gap-3 bg-linear-to-br from-gray-50 to-white rounded-2xl border border-gray-100">
             <div className="w-14 h-14 rounded-2xl bg-gray-100 flex items-center justify-center">
               <FileText className="w-7 h-7 text-gray-400" />
             </div>
             <p className="text-sm font-medium text-gray-500">
-              No fee records yet
+              No payment records yet
             </p>
             <p className="text-xs text-gray-400">
-              Payment history will appear here
+              Completed payments will appear here
             </p>
           </div>
         ) : (
@@ -335,7 +420,7 @@ function FeeHistory() {
                     Invoice
                   </th>
                   <th className="text-start px-3 py-3 text-xs font-semibold text-gray-400">
-                    Type
+                    Method
                   </th>
                   <th className="text-start px-3 py-3 text-xs font-semibold text-gray-400">
                     Student
@@ -344,7 +429,7 @@ function FeeHistory() {
                     Status
                   </th>
                   <th className="text-end px-3 py-3 text-xs font-semibold text-gray-400">
-                    Due
+                    Date
                   </th>
                   <th className="text-end px-5 py-3 text-xs font-semibold text-gray-400">
                     Amount
@@ -352,33 +437,31 @@ function FeeHistory() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {sorted.map((fee) => {
-                  const sty = statusStyle(fee.status);
+                {sorted.map((payment) => {
+                  const sty = statusStyle(payment.status);
                   return (
-                    <tr key={fee.id} className="hover:bg-gray-50/50">
+                    <tr key={payment.id} className="hover:bg-gray-50/50">
                       <td className="px-5 py-3 text-xs text-gray-400 font-mono">
-                        {fee.invoice_number}
+                        {payment.invoice_number ?? "Unlinked"}
                       </td>
                       <td className="px-3 py-3 font-medium text-gray-800">
-                        {fee.type}
+                        {payment.method}
                       </td>
                       <td className="px-3 py-3 text-gray-500">
-                        {fee.student_name ?? "—"}
+                        {payment.student_name ?? "N/A"}
                       </td>
                       <td className="px-3 py-3 text-center">
                         <span
                           className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${sty.badge}`}
                         >
-                          {fee.status}
+                          {payment.status}
                         </span>
                       </td>
                       <td className="px-3 py-3 text-end text-xs text-gray-400">
-                        {fee.due_date
-                          ? new Date(fee.due_date).toLocaleDateString()
-                          : "—"}
+                        {new Date(paymentDate(payment)).toLocaleDateString()}
                       </td>
                       <td className="px-5 py-3 text-end font-black text-gray-900">
-                        ${Number(fee.amount || 0).toFixed(2)}
+                        {formatMoney(Number(payment.amount || 0), payment.currency)}
                       </td>
                     </tr>
                   );
@@ -391,8 +474,6 @@ function FeeHistory() {
     </div>
   );
 }
-
-// ── router ────────────────────────────────────────────────────────────────────
 
 const componentMap: Record<string, ComponentType> = {
   outstanding: Outstanding,

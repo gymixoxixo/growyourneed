@@ -3,7 +3,10 @@
  * Tests all parent backend APIs directly
  */
 
-const BASE_URL = "http://localhost:5000";
+import { getDemoLoginCredentials } from "./demo-auth-fixture";
+
+const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
+const PARENT_DEMO = getDemoLoginCredentials("parent");
 
 interface ApiResult {
   endpoint: string;
@@ -17,12 +20,18 @@ interface ApiResult {
 const parentEndpoints = [
   // Children
   { method: "GET", path: "/api/parent/children" },
+  { method: "GET", path: "/api/parent/health" },
+  { method: "GET", path: "/api/parent/schedule" },
+  { method: "GET", path: "/api/parent/achievements" },
 
   // Grades
   { method: "GET", path: "/api/parent/grades" },
 
   // Attendance
   { method: "GET", path: "/api/parent/attendance" },
+
+  // Behavior
+  { method: "GET", path: "/api/parent/behavior" },
 
   // Assignments
   { method: "GET", path: "/api/parent/assignments" },
@@ -39,6 +48,7 @@ const parentEndpoints = [
 
   // Announcements
   { method: "GET", path: "/api/parent/announcements" },
+  { method: "GET", path: "/api/parent/events" },
 
   // Profile
   { method: "GET", path: "/api/parent/profile" },
@@ -68,10 +78,7 @@ async function login(): Promise<string> {
   const response = await fetch(`${BASE_URL}/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: "parent@school.edu",
-      password: "parent123",
-    }),
+    body: JSON.stringify(PARENT_DEMO),
   });
 
   if (!response.ok) {

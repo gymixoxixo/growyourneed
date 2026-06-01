@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
+import { emitToSchool } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import { examResultSchema, examSchema } from "../../validations";
 
@@ -221,6 +222,12 @@ router.post(
          WHERE e.id = ? AND e.school_id = ?`,
       )
       .get(id, req.user.school_id) as ExamRow;
+    emitToSchool(req.user.school_id, "exam:created", {
+      id: created.id,
+      course_id: created.course_id,
+      date: created.date,
+      action: "created",
+    });
     res.status(201).json({ status: "success", data: created });
   }),
 );
@@ -297,6 +304,12 @@ router.put(
          WHERE e.id = ? AND e.school_id = ?`,
       )
       .get(req.params.id, req.user.school_id) as ExamRow;
+    emitToSchool(req.user.school_id, "exam:updated", {
+      id: updated.id,
+      course_id: updated.course_id,
+      date: updated.date,
+      action: "updated",
+    });
     res.json({ status: "success", data: updated });
   }),
 );
@@ -322,6 +335,10 @@ router.delete(
       req.params.id,
       req.user.school_id,
     );
+    emitToSchool(req.user.school_id, "exam:deleted", {
+      id: existing.id,
+      action: "deleted",
+    });
     res.status(204).send();
   }),
 );
@@ -374,6 +391,12 @@ router.post(
          WHERE r.id = ? AND r.school_id = ?`,
       )
       .get(id, req.user.school_id) as ExamResultRow;
+    emitToSchool(req.user.school_id, "exam-result:created", {
+      id: result.id,
+      exam_id: result.exam_id,
+      student_id: result.student_id,
+      action: "created",
+    });
     res.status(201).json({ status: "success", data: result });
   }),
 );
@@ -428,6 +451,11 @@ router.post(
     });
 
     const ids = insertMany(results);
+    emitToSchool(req.user.school_id, "exam-result:created", {
+      exam_id: req.params.id,
+      count: ids.length,
+      action: "bulk-created",
+    });
     res
       .status(201)
       .json({ status: "success", created: ids.length, data: { ids } });
@@ -478,6 +506,12 @@ router.put(
          WHERE r.id = ? AND r.school_id = ?`,
       )
       .get(req.params.resultId, req.user.school_id) as ExamResultRow;
+    emitToSchool(req.user.school_id, "exam-result:updated", {
+      id: updated.id,
+      exam_id: updated.exam_id,
+      student_id: updated.student_id,
+      action: "updated",
+    });
     res.json({ status: "success", data: updated });
   }),
 );

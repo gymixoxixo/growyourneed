@@ -77,7 +77,7 @@ function GlassCard({
 }: {
   children: React.ReactNode;
   tilt: ReturnType<typeof useTilt>;
-  refObj: React.RefObject<HTMLDivElement | null>;
+  refObj: React.Ref<HTMLDivElement>;
   delay?: string;
   borderColor?: string;
 }) {
@@ -1527,6 +1527,11 @@ export default function AuthPage() {
                   icon={Zap}
                 />
               </form>
+
+              <div className="mt-3 rounded-2xl border border-white/6 bg-white/3 px-3 py-2 text-[0.6rem] sm:text-[0.63rem] text-gray-400">
+                <p>School admin demo: admin@school.edu / admin123</p>
+                <p>Provider demo: super@eduflow.dev / SuperAdmin@2024!</p>
+              </div>
 
               {/* SSO — Google + Microsoft */}
               <div className="mt-5 sm:mt-6">

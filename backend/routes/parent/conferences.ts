@@ -4,6 +4,7 @@ import { z } from "zod";
 import db from "../../db";
 import { AuthRequest, protect } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
+import { emitToSchool } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 const router = Router();
@@ -77,10 +78,13 @@ interface ConferenceBookingRow {
   updated_at: string;
 }
 
-const bookSlotSchema = z.object({
+const bookSlotBodySchema = z.object({
   slot_id: z.string().min(1),
   student_id: z.string().optional(),
   notes: z.string().max(500).optional(),
+});
+const bookSlotSchema = z.object({
+  body: bookSlotBodySchema,
 });
 
 // GET /api/parent/conferences/slots — all available slots
@@ -128,7 +132,7 @@ router.post(
   validate(bookSlotSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const { slot_id, student_id, notes } = req.body as z.infer<
-      typeof bookSlotSchema
+      typeof bookSlotBodySchema
     >;
 
     const slot = db
@@ -163,6 +167,14 @@ router.post(
       `UPDATE conference_slots SET status = 'booked', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?`,
     ).run(slot_id, req.user.school_id);
 
+    emitToSchool(req.user.school_id, "conference-booking:updated", {
+      id,
+      slot_id,
+      parent_id: req.user.id,
+      student_id: student_id ?? null,
+      action: "booked",
+    });
+
     res.status(201).json({ status: "success", data: { id } });
   }),
 );
@@ -192,6 +204,14 @@ router.delete(
     db.prepare(
       `UPDATE conference_slots SET status = 'available', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?`,
     ).run(booking.slot_id, req.user.school_id);
+
+    emitToSchool(req.user.school_id, "conference-booking:updated", {
+      id: booking.id,
+      slot_id: booking.slot_id,
+      parent_id: booking.parent_id,
+      student_id: booking.student_id,
+      action: "cancelled",
+    });
 
     res.json({ status: "success", data: null });
   }),

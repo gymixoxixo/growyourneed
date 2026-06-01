@@ -1,25 +1,30 @@
 import { Router, type Request, type Response } from "express";
 import { protect, restrictToProvider } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import {
   getProviderMarketplaceOverview,
   updateProviderModuleCatalog,
 } from "../../services/provider-console";
+import {
+  providerStatsQuerySchema,
+  providerUpdateMarketplaceModuleSchema,
+} from "../../validations/provider";
 
 const router = Router();
 
 router.use(protect as never);
 router.use(restrictToProvider as never);
 
-router.get("/overview", (_req: Request, res: Response) => {
+router.get("/overview", validate(providerStatsQuerySchema), (_req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: getProviderMarketplaceOverview(),
   });
 });
 
-router.patch("/modules/:key", (req: Request, res: Response) => {
+router.patch("/modules/:key", validate(providerUpdateMarketplaceModuleSchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: updateProviderModuleCatalog(req.params.key, req.body ?? {}),
   });
 });

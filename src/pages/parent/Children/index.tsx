@@ -10,9 +10,16 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { ComponentType, useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
-import { useParentAssignments } from "../../../hooks/parent/useParentAssignments";
-import { useParentAttendance } from "../../../hooks/parent/useParentAttendance";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  getParentAssignmentTaskStatus,
+  isParentAssignmentCompleted,
+  useParentAssignments,
+} from "../../../hooks/parent/useParentAssignments";
+import {
+  useParentAttendance,
+  type ParentChildAttendance,
+} from "../../../hooks/parent/useParentAttendance";
 import { useParentChildren } from "../../../hooks/parent/useParentChildren";
 import { useParentGrades } from "../../../hooks/parent/useParentGrades";
 
@@ -28,7 +35,7 @@ function initials(name: string): string {
 }
 
 function age(dob: string | null): string {
-  if (!dob) return "—";
+  if (!dob) return "-";
   const diff = Date.now() - new Date(dob).getTime();
   return `${Math.floor(diff / 31_557_600_000)} yrs`;
 }
@@ -93,6 +100,16 @@ function getPalette(id: string): PaletteEntry {
   return CHILD_PALETTE[n % CHILD_PALETTE.length];
 }
 
+function attendanceSummaryForChild(records: ParentChildAttendance[], childId: string) {
+  const childRecords = records.filter((record) => record.student_id === childId);
+  const total = childRecords.length;
+  const present = childRecords.filter((record) => record.status === "present").length;
+  const absent = childRecords.filter((record) => record.status === "absent").length;
+  const late = childRecords.filter((record) => record.status === "late").length;
+  const rate = total > 0 ? Math.round((present / total) * 100) : 0;
+  return { total, present, absent, late, rate };
+}
+
 // ── ChildrenList ──────────────────────────────────────────────────────────────
 
 function ChildrenList() {
@@ -153,7 +170,8 @@ function ChildrenList() {
                     childGrades.length
                   ).toFixed(0)
                 : null;
-            const attRate = attendance?.summary?.rate ?? null;
+            const childAttendance = attendanceSummaryForChild(attendance?.data ?? [], child.id);
+            const attRate = childAttendance.total > 0 ? childAttendance.rate : null;
 
             return (
               <div
@@ -170,7 +188,15 @@ function ChildrenList() {
                   <div
                     className={`w-16 h-16 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center text-xl font-black ${pal.text} ring-2 ring-white/40`}
                   >
-                    {initials(child.name)}
+                    {child.photo_url ? (
+                      <img
+                        src={child.photo_url}
+                        alt={child.name}
+                        className="h-full w-full rounded-2xl object-cover"
+                      />
+                    ) : (
+                      initials(child.name)
+                    )}
                   </div>
                   <div className="mt-3">
                     <h2 className="text-lg font-black text-white">
@@ -197,11 +223,11 @@ function ChildrenList() {
                     { label: "Age", value: age(child.date_of_birth) },
                     {
                       label: "Avg Grade",
-                      value: avgScore ? `${avgScore}%` : "—",
+                      value: avgScore ? `${avgScore}%` : "-",
                     },
                     {
                       label: "Attendance",
-                      value: attRate != null ? `${attRate}%` : "—",
+                      value: attRate != null ? `${attRate}%` : "-",
                     },
                   ].map((s) => (
                     <div key={s.label} className="px-3 py-2.5 text-center">
@@ -234,7 +260,13 @@ function ChildrenList() {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-2 gap-2 mt-3">
+                  <div className="grid grid-cols-3 gap-2 mt-3">
+                    <button
+                      onClick={() => navigate(`/p/my-children/child-detail?student=${encodeURIComponent(child.id)}`)}
+                      className="flex items-center justify-center gap-1.5 rounded-xl bg-gray-900 py-2 text-xs font-bold text-white transition-opacity hover:opacity-85 cursor-pointer"
+                    >
+                      <User className="w-3.5 h-3.5" /> Profile
+                    </button>
                     <button
                       onClick={() => navigate("/p/grades/all-grades")}
                       className={`flex items-center justify-center gap-1.5 text-xs font-bold py-2 rounded-xl ${pal.light} ${pal.textDark} hover:opacity-80 transition-opacity cursor-pointer`}
@@ -266,8 +298,15 @@ function ChildDetail() {
   const { data: attendance } = useParentAttendance();
   const { data: assignments = [] } = useParentAssignments();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
-  const child = children[0] ?? null;
+  const selectedStudentId = searchParams.get("student");
+  const child =
+    (selectedStudentId
+      ? children.find((item) => item.id === selectedStudentId)
+      : null) ??
+    children[0] ??
+    null;
 
   if (isLoading) {
     return (
@@ -289,7 +328,7 @@ function ChildDetail() {
             onClick={() => navigate("/p/my-children/children")}
             className="mt-3 text-sm text-emerald-600 font-semibold hover:underline cursor-pointer"
           >
-            ← Back to children list
+            {"<-"} Back to children list
           </button>
         </div>
       </div>
@@ -303,7 +342,7 @@ function ChildDetail() {
   const childAssignments = assignments
     .filter((a) => a.student_id === child.id)
     .slice(0, 5);
-  const attSummary = attendance?.summary;
+  const attSummary = attendanceSummaryForChild(attendance?.data ?? [], child.id);
 
   return (
     <div className="p-3 md:p-5 overflow-y-auto h-full">
@@ -312,7 +351,7 @@ function ChildDetail() {
           onClick={() => navigate("/p/my-children/children")}
           className="text-xs text-gray-400 hover:text-emerald-600 font-semibold transition-colors cursor-pointer"
         >
-          ← Back to children
+          {"<-"} Back to children
         </button>
 
         {/* Hero card */}
@@ -324,13 +363,23 @@ function ChildDetail() {
           </div>
           <div className="flex items-center gap-4">
             <div className="w-20 h-20 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center text-2xl font-black ring-2 ring-white/30">
-              {initials(child.name)}
+              {child.photo_url ? (
+                <img
+                  src={child.photo_url}
+                  alt={child.name}
+                  className="h-full w-full rounded-2xl object-cover"
+                />
+              ) : (
+                initials(child.name)
+              )}
             </div>
             <div>
               <h1 className="text-2xl font-black">{child.name}</h1>
               <p className="text-white/70">
-                {child.grade ?? "Grade not assigned"} ·{" "}
-                {child.email ?? "No email"}
+                {child.grade ?? "Grade not assigned"} / {child.class_name ?? "Class not recorded"}
+              </p>
+              <p className="mt-1 text-xs font-semibold text-white/60">
+                Student ID: {child.card_number ?? child.id}
               </p>
               <span
                 className={`mt-1.5 inline-block text-xs font-bold px-2.5 py-0.5 rounded-full bg-white/20`}
@@ -344,10 +393,10 @@ function ChildDetail() {
           <div className="grid grid-cols-3 gap-3 mt-5">
             {[
               { l: "Age", v: age(child.date_of_birth) },
-              { l: "Attendance", v: attSummary ? `${attSummary.rate}%` : "—" },
+              { l: "Attendance", v: attSummary.total > 0 ? `${attSummary.rate}%` : "-" },
               {
                 l: "Absences",
-                v: attSummary ? String(attSummary.absent) : "—",
+                v: attSummary.total > 0 ? String(attSummary.absent) : "-",
               },
             ].map((s) => (
               <div
@@ -400,7 +449,7 @@ function ChildDetail() {
               onClick={() => navigate("/p/grades/all-grades")}
               className="text-xs text-emerald-600 font-semibold hover:underline cursor-pointer"
             >
-              View all →
+              View all -&gt;
             </button>
           </div>
           {childGrades.length === 0 ? (
@@ -415,7 +464,7 @@ function ChildDetail() {
                     <p className="text-sm font-medium text-gray-900 truncate">
                       {g.course_name ?? "Unknown course"}
                     </p>
-                    <p className="text-xs text-gray-400">{g.semester ?? "—"}</p>
+                    <p className="text-xs text-gray-400">{g.semester ?? "-"}</p>
                   </div>
                   <div className="text-end shrink-0">
                     <p className="text-sm font-black text-indigo-600">
@@ -442,7 +491,7 @@ function ChildDetail() {
               onClick={() => navigate("/p/assignments/all-assignments")}
               className="text-xs text-emerald-600 font-semibold hover:underline cursor-pointer"
             >
-              View all →
+              View all -&gt;
             </button>
           </div>
           {childAssignments.length === 0 ? (
@@ -454,15 +503,19 @@ function ChildDetail() {
               {childAssignments.map((a) => {
                 const due = a.due_date ? new Date(a.due_date) : null;
                 const isOverdue =
-                  due && due < new Date() && a.status === "pending";
+                  due && due < new Date() && !isParentAssignmentCompleted(a);
+                const taskStatus = getParentAssignmentTaskStatus(a);
                 return (
-                  <div key={a.id} className="px-5 py-3 flex items-center gap-3">
+                  <div
+                    key={`${a.id}-${a.student_id ?? "student"}`}
+                    className="px-5 py-3 flex items-center gap-3"
+                  >
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-gray-900 truncate">
                         {a.title}
                       </p>
                       <p className="text-xs text-gray-400">
-                        {a.course_name ?? "—"}
+                        {a.course_name ?? "-"}
                       </p>
                     </div>
                     <div className="text-end shrink-0">
@@ -470,12 +523,12 @@ function ChildDetail() {
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                           isOverdue
                             ? "bg-red-100 text-red-600"
-                            : a.status === "submitted"
+                            : isParentAssignmentCompleted(a)
                               ? "bg-emerald-100 text-emerald-700"
                               : "bg-amber-50 text-amber-700"
                         }`}
                       >
-                        {isOverdue ? "OVERDUE" : a.status}
+                        {isOverdue ? "OVERDUE" : taskStatus}
                       </span>
                       {due && (
                         <p className="text-[10px] text-gray-400 mt-0.5">

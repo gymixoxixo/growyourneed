@@ -1,31 +1,39 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Megaphone, Send } from "lucide-react";
-import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
-import { providerGet, providerPost } from "../api";
+import { z } from "zod";
+import { getProviderErrorMessage, providerGet, providerPost } from "../api";
+import { useProviderSubroute } from "../routing";
+import { useProviderRealtime } from "../useProviderRealtime";
 import {
   EmptyState,
+  PageErrorState,
   PageLoader,
   SectionCard,
   StatusBadge,
   formatDateTime,
   formatNumber,
 } from "../ui";
+import type {
+  ProviderBroadcastRow,
+  ProviderCreateBroadcastRequest,
+} from "../../../types/provider";
 
-interface BroadcastRow {
-  id: string;
-  title: string;
-  message: string;
-  type: string;
-  audience: string;
-  target_count: number;
-  delivered_count: number;
-  failed_count: number;
-  created_at: string;
-  created_by_name?: string | null;
-}
+const broadcastViews = ["composer", "history"] as const;
 
-const initialComposer = {
+const composerSchema = z.object({
+  title: z.string().min(3),
+  message: z.string().min(5),
+  audience: z.enum(["all", "schools", "individuals"]),
+  type: z.enum(["info", "success", "warning", "error"]),
+});
+
+type BroadcastComposerValues = z.infer<typeof composerSchema>;
+
+const initialComposer: BroadcastComposerValues = {
   title: "",
   message: "",
   audience: "all",
@@ -33,145 +41,204 @@ const initialComposer = {
 };
 
 export default function ProviderBroadcasts() {
+  const { t } = useTranslation();
+  const activeView = useProviderSubroute(broadcastViews, "composer");
+  useProviderRealtime();
   const queryClient = useQueryClient();
-  const [composer, setComposer] = useState(initialComposer);
+  const composerForm = useForm<BroadcastComposerValues>({
+    resolver: zodResolver(composerSchema),
+    defaultValues: initialComposer,
+  });
 
-  const { data, isLoading } = useQuery({
+  const broadcastsQuery = useQuery({
     queryKey: ["provider", "broadcasts"],
-    queryFn: () => providerGet<BroadcastRow[]>("/provider/broadcasts"),
+    queryFn: () => providerGet<ProviderBroadcastRow[]>("/provider/broadcasts"),
   });
 
   const createBroadcast = useMutation({
-    mutationFn: () => providerPost<BroadcastRow>("/provider/broadcasts", composer),
+    mutationFn: (values: BroadcastComposerValues) =>
+      providerPost<ProviderBroadcastRow, ProviderCreateBroadcastRequest>(
+        "/provider/broadcasts",
+        values,
+      ),
     onSuccess: async () => {
-      toast.success("Broadcast sent");
-      setComposer(initialComposer);
+      toast.success(t("provider.broadcasts.sentToast"));
+      composerForm.reset(initialComposer);
       await queryClient.invalidateQueries({ queryKey: ["provider", "broadcasts"] });
     },
-    onError: () => toast.error("Unable to send broadcast"),
+    onError: (error) =>
+      toast.error(
+        getProviderErrorMessage(error, t("provider.broadcasts.sendError")),
+      ),
   });
 
-  if (isLoading) {
+  if (broadcastsQuery.isLoading) {
     return <PageLoader />;
   }
 
-  const history = data ?? [];
+  if (broadcastsQuery.isError) {
+    return (
+      <PageErrorState
+        title={t("provider.common.unavailableTitle")}
+        description={t("provider.common.unavailableDescription")}
+        onRetry={() => void broadcastsQuery.refetch()}
+      />
+    );
+  }
+
+  const history = broadcastsQuery.data ?? [];
 
   return (
-    <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4 md:px-5 md:py-5">
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[0.95fr,1.25fr]">
-        <SectionCard
-          title="Compose Broadcast"
-          subtitle="One canonical campaign record with recipient fan-out behind it."
-        >
-          <div className="space-y-3">
-            <input
-              value={composer.title}
-              onChange={(event) =>
-                setComposer((current) => ({ ...current, title: event.target.value }))
-              }
-              placeholder="Campaign title"
-              className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
-            />
-            <textarea
-              rows={8}
-              value={composer.message}
-              onChange={(event) =>
-                setComposer((current) => ({ ...current, message: event.target.value }))
-              }
-              placeholder="Message"
-              className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <select
-                value={composer.audience}
-                onChange={(event) =>
-                  setComposer((current) => ({
-                    ...current,
-                    audience: event.target.value,
-                  }))
-                }
-                className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
-              >
-                <option value="all">All audiences</option>
-                <option value="schools">Schools only</option>
-                <option value="individuals">Individuals only</option>
-              </select>
-              <select
-                value={composer.type}
-                onChange={(event) =>
-                  setComposer((current) => ({ ...current, type: event.target.value }))
-                }
-                className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
-              >
-                <option value="info">Info</option>
-                <option value="success">Success</option>
-                <option value="warning">Warning</option>
-                <option value="error">Error</option>
-              </select>
-            </div>
-          </div>
-          <div className="mt-4 flex items-center justify-between gap-4 rounded-[1.5rem] border border-white/6 bg-black/10 px-4 py-4">
-            <div>
-              <div className="text-sm font-medium text-[var(--app-text)]">
-                Platform campaign composer
-              </div>
-              <div className="mt-1 text-sm text-[var(--app-text-muted)]">
-                Delivery counts will be tracked against a single campaign row.
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => createBroadcast.mutate()}
-              disabled={createBroadcast.isPending}
-              className="inline-flex items-center gap-2 rounded-2xl bg-[var(--app-primary)] px-5 py-3 text-sm font-medium text-slate-950 transition hover:brightness-110 disabled:opacity-60"
+    <div
+      className="flex flex-1 flex-col gap-5 overflow-y-auto px-3 py-4 md:px-5 md:py-5"
+      data-provider-view={`broadcasts-${activeView}`}
+    >
+      {activeView === "composer" ? (
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[0.95fr,1.25fr]">
+          <SectionCard
+            title={t("provider.broadcasts.composerTitle")}
+            subtitle={t("provider.broadcasts.composerSubtitle")}
+          >
+            <form
+              className="space-y-3"
+              onSubmit={composerForm.handleSubmit((values) => {
+                createBroadcast.mutate(values);
+              })}
             >
-              <Send className="h-4 w-4" />
-              Send
-            </button>
-          </div>
-        </SectionCard>
+              <div>
+                <input
+                  {...composerForm.register("title")}
+                  placeholder={t("provider.broadcasts.titlePlaceholder")}
+                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                />
+                {composerForm.formState.errors.title?.message ? (
+                  <p className="mt-2 text-xs text-rose-500">
+                    {composerForm.formState.errors.title.message}
+                  </p>
+                ) : null}
+              </div>
 
+              <div>
+                <textarea
+                  rows={8}
+                  {...composerForm.register("message")}
+                  placeholder={t("provider.broadcasts.messagePlaceholder")}
+                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                />
+                {composerForm.formState.errors.message?.message ? (
+                  <p className="mt-2 text-xs text-rose-500">
+                    {composerForm.formState.errors.message.message}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  {...composerForm.register("audience")}
+                  className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                >
+                  <option value="all">{t("provider.broadcasts.allAudiences")}</option>
+                  <option value="schools">{t("provider.broadcasts.schoolsOnly")}</option>
+                  <option value="individuals">
+                    {t("provider.broadcasts.individualsOnly")}
+                  </option>
+                </select>
+                <select
+                  {...composerForm.register("type")}
+                  className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                >
+                  <option value="info">{t("provider.broadcasts.info")}</option>
+                  <option value="success">{t("provider.broadcasts.success")}</option>
+                  <option value="warning">{t("provider.broadcasts.warning")}</option>
+                  <option value="error">{t("provider.broadcasts.error")}</option>
+                </select>
+              </div>
+
+              <div className="rounded-[1.5rem] border border-white/6 bg-black/10 px-4 py-4">
+                <div className="text-sm font-medium text-[var(--app-text)]">
+                  {t("provider.broadcasts.composerPanelTitle")}
+                </div>
+                <div className="mt-1 text-sm text-[var(--app-text-muted)]">
+                  {t("provider.broadcasts.composerPanelDescription")}
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={createBroadcast.isPending}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-[var(--app-primary)] px-5 py-3 text-sm font-medium text-slate-950 transition hover:brightness-110 disabled:opacity-60"
+                >
+                  <Send className="h-4 w-4" />
+                  {t("provider.common.send")}
+                </button>
+              </div>
+            </form>
+          </SectionCard>
+
+          <SectionCard
+            title={t("provider.broadcasts.recentTitle")}
+            subtitle={t("provider.broadcasts.recentSubtitle")}
+          >
+            <CampaignHistory rows={history.slice(0, 6)} />
+          </SectionCard>
+        </div>
+      ) : null}
+
+      {activeView === "history" ? (
         <SectionCard
-          title="Campaign History"
-          subtitle="Canonical platform broadcasts with delivery counts."
+          title={t("provider.broadcasts.historyTitle")}
+          subtitle={t("provider.broadcasts.historySubtitle")}
         >
           {history.length === 0 ? (
             <EmptyState
               icon={Megaphone}
-              title="No broadcasts yet"
-              description="Once the provider sends platform campaigns, the history stream will appear here."
+              title={t("provider.broadcasts.emptyTitle")}
+              description={t("provider.broadcasts.emptyDescription")}
             />
           ) : (
-            <div className="space-y-3">
-              {history.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-medium text-[var(--app-text)]">
-                        {item.title}
-                      </div>
-                      <div className="mt-1 text-sm text-[var(--app-text-muted)]">
-                        {item.message}
-                      </div>
-                    </div>
-                    <StatusBadge status={item.type} />
-                  </div>
-                  <div className="mt-3 grid grid-cols-2 gap-3 text-xs text-[var(--app-text-muted)] md:grid-cols-4">
-                    <div>{item.audience}</div>
-                    <div>{formatNumber(item.target_count)} targets</div>
-                    <div>{formatNumber(item.delivered_count)} delivered</div>
-                    <div>{formatDateTime(item.created_at)}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
+            <CampaignHistory rows={history} />
           )}
         </SectionCard>
-      </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CampaignHistory({ rows }: { rows: ProviderBroadcastRow[] }) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="space-y-3">
+      {rows.map((item) => (
+        <div
+          key={item.id}
+          className="rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <div className="text-sm font-medium text-[var(--app-text)]">
+                {item.title}
+              </div>
+              <div className="mt-1 text-sm text-[var(--app-text-muted)]">
+                {item.message}
+              </div>
+            </div>
+            <StatusBadge status={item.type} />
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-3 text-xs text-[var(--app-text-muted)] md:grid-cols-4">
+            <div>{item.audience}</div>
+            <div>
+              {formatNumber(item.target_count)} {t("provider.broadcasts.targets")}
+            </div>
+            <div>
+              {formatNumber(item.delivered_count)}{" "}
+              {t("provider.broadcasts.delivered")}
+            </div>
+            <div>{formatDateTime(item.created_at)}</div>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import {
   restrictToProvider,
   type AuthRequest,
 } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import {
   changeProviderIndividualPlan,
   createProviderIndividual,
@@ -15,15 +16,25 @@ import {
   setProviderIndividualLifecycle,
   updateProviderIndividual,
 } from "../../services/provider-console";
+import { catchAsync } from "../../utils/error-handler";
+import {
+  providerChangePlanSchema,
+  providerCreateIndividualSchema,
+  providerLifecycleActionSchema,
+  providerListIndividualsQuerySchema,
+  providerRecordBillingEventSchema,
+  providerSchoolParamsSchema,
+  providerUpdateIndividualSchema,
+} from "../../validations/provider";
 
 const router = Router();
 
 router.use(protect as never);
 router.use(restrictToProvider as never);
 
-router.get("/", (req: Request, res: Response) => {
+router.get("/", validate(providerListIndividualsQuerySchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: listProviderIndividuals({
       q: typeof req.query.q === "string" ? req.query.q : undefined,
       plan: typeof req.query.plan === "string" ? req.query.plan : undefined,
@@ -33,23 +44,23 @@ router.get("/", (req: Request, res: Response) => {
   });
 });
 
-router.get("/:id/billing", (req: Request, res: Response) => {
+router.get("/:id/billing", validate(providerSchoolParamsSchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: getProviderIndividualBilling(req.params.id),
   });
 });
 
-router.get("/:id/support", (req: Request, res: Response) => {
+router.get("/:id/support", validate(providerSchoolParamsSchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: getProviderIndividualSupport(req.params.id),
   });
 });
 
-router.post("/:id/activate", (req: AuthRequest, res: Response) => {
+router.post("/:id/activate", validate(providerLifecycleActionSchema), (req: AuthRequest, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: setProviderIndividualLifecycle(
       req.params.id,
       "active",
@@ -59,9 +70,9 @@ router.post("/:id/activate", (req: AuthRequest, res: Response) => {
   });
 });
 
-router.post("/:id/suspend", (req: AuthRequest, res: Response) => {
+router.post("/:id/suspend", validate(providerLifecycleActionSchema), (req: AuthRequest, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: setProviderIndividualLifecycle(
       req.params.id,
       "suspended",
@@ -71,9 +82,9 @@ router.post("/:id/suspend", (req: AuthRequest, res: Response) => {
   });
 });
 
-router.post("/:id/cancel", (req: AuthRequest, res: Response) => {
+router.post("/:id/cancel", validate(providerLifecycleActionSchema), (req: AuthRequest, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: setProviderIndividualLifecycle(
       req.params.id,
       "cancelled",
@@ -83,9 +94,9 @@ router.post("/:id/cancel", (req: AuthRequest, res: Response) => {
   });
 });
 
-router.post("/:id/plan", (req: AuthRequest, res: Response) => {
+router.post("/:id/plan", validate(providerChangePlanSchema), (req: AuthRequest, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: changeProviderIndividualPlan(
       req.params.id,
       req.body ?? {},
@@ -94,9 +105,9 @@ router.post("/:id/plan", (req: AuthRequest, res: Response) => {
   });
 });
 
-router.post("/:id/billing-events", (req: AuthRequest, res: Response) => {
+router.post("/:id/billing-events", validate(providerRecordBillingEventSchema), (req: AuthRequest, res: Response) => {
   res.status(201).json({
-    status: "ok",
+    status: "success",
     data: recordProviderIndividualBillingEvent(
       req.params.id,
       req.body ?? {},
@@ -105,21 +116,21 @@ router.post("/:id/billing-events", (req: AuthRequest, res: Response) => {
   });
 });
 
-router.get("/:id", (req: Request, res: Response) => {
+router.get("/:id", validate(providerSchoolParamsSchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: getProviderIndividualDetail(req.params.id),
   });
 });
 
-router.post("/", async (req: AuthRequest, res: Response) => {
+router.post("/", validate(providerCreateIndividualSchema), catchAsync<AuthRequest>(async (req, res) => {
   const account = await createProviderIndividual(req.body ?? {}, req.user.id);
-  res.status(201).json({ status: "ok", data: account });
-});
+  res.status(201).json({ status: "success", data: account });
+}));
 
-router.patch("/:id", (req: Request, res: Response) => {
+router.patch("/:id", validate(providerUpdateIndividualSchema), (req: Request, res: Response) => {
   res.json({
-    status: "ok",
+    status: "success",
     data: updateProviderIndividual(req.params.id, req.body ?? {}),
   });
 });
