@@ -864,6 +864,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_announcements_school ON announcements(school_id);
   CREATE INDEX IF NOT EXISTS idx_schedule_school ON schedule(school_id);
   CREATE INDEX IF NOT EXISTS idx_schedule_course ON schedule(course_id);
+  CREATE INDEX IF NOT EXISTS idx_schedule_teacher_day ON schedule(school_id, teacher_id, day_of_week);
+  CREATE INDEX IF NOT EXISTS idx_schedule_room_day ON schedule(school_id, room, day_of_week);
   CREATE INDEX IF NOT EXISTS idx_audit_logs_school ON audit_logs(school_id);
   CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs(user_id);
   CREATE INDEX IF NOT EXISTS idx_budget_school ON budget(school_id);
@@ -1664,6 +1666,9 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_timetable_school ON timetable_slots(school_id);
   CREATE INDEX IF NOT EXISTS idx_timetable_day ON timetable_slots(day_of_week);
+  CREATE INDEX IF NOT EXISTS idx_timetable_teacher_day ON timetable_slots(school_id, teacher_id, day_of_week);
+  CREATE INDEX IF NOT EXISTS idx_timetable_room_day ON timetable_slots(school_id, room, day_of_week);
+  CREATE INDEX IF NOT EXISTS idx_timetable_course_day ON timetable_slots(school_id, course_id, day_of_week);
 
   -- Bulk Notifications
   CREATE TABLE IF NOT EXISTS bulk_notifications (

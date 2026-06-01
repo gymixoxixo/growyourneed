@@ -1,6 +1,10 @@
 import { Response, Router } from "express";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import {
+  normalizeDayOfWeek,
+  requireTimetableSchoolId,
+} from "../../services/timetable-conflicts";
 import { catchAsync } from "../../utils/error-handler";
 
 interface TimetableSlotRow {
@@ -29,21 +33,23 @@ const COLS = `ts.id, ts.course_id,
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("teacher"));
 
 // GET /api/teacher/schedule — all timetable slots for this teacher
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireTimetableSchoolId(req.user);
     const day =
       typeof req.query.day_of_week === "string"
-        ? req.query.day_of_week
+        ? normalizeDayOfWeek(req.query.day_of_week)
         : undefined;
 
     let query = `SELECT ${COLS}
       FROM timetable_slots ts
-      LEFT JOIN courses c ON ts.course_id = c.id
+      LEFT JOIN courses c ON ts.course_id = c.id AND ts.school_id = c.school_id
       WHERE ts.school_id = ? AND ts.teacher_id = ?`;
-    const params: (string | number)[] = [req.user.school_id, req.user.id];
+    const params: (string | number)[] = [schoolId, req.user.id];
 
     if (day) {
       query += " AND ts.day_of_week = ?";
@@ -64,11 +70,11 @@ router.get(
       .prepare(
         `SELECT ${COLS}
          FROM timetable_slots ts
-         LEFT JOIN courses c ON ts.course_id = c.id
+         LEFT JOIN courses c ON ts.course_id = c.id AND ts.school_id = c.school_id
          WHERE ts.school_id = ? AND ts.teacher_id = ?
          ORDER BY ts.day_of_week, ts.period`,
       )
-      .all(req.user.school_id, req.user.id) as TimetableSlotRow[];
+      .all(requireTimetableSchoolId(req.user), req.user.id) as TimetableSlotRow[];
 
     const week = slots.reduce<WeekSchedule>((acc, slot) => {
       const day = slot.day_of_week;

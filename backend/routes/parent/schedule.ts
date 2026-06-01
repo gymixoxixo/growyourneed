@@ -1,7 +1,8 @@
 import { Response, Router } from "express";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { listGuardianChildIds } from "../../services/guardian-access";
+import { requireTimetableSchoolId } from "../../services/timetable-conflicts";
 import { catchAsync } from "../../utils/error-handler";
 
 export interface ParentScheduleRow {
@@ -23,11 +24,13 @@ export interface ParentScheduleRow {
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("parent"));
 
 // GET /api/parent/schedule - timetable slots for linked children by enrollment.
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireTimetableSchoolId(req.user);
     const ids = listGuardianChildIds(req.user, "schedule");
 
     if (ids.length === 0) {
@@ -60,7 +63,7 @@ router.get(
            AND tt.school_id = ?
          ORDER BY s.name ASC, tt.day_of_week ASC, tt.period ASC`,
       )
-      .all(...ids, req.user.school_id) as ParentScheduleRow[];
+      .all(...ids, schoolId) as ParentScheduleRow[];
 
     res.json({ status: "success", data: rows });
   }),

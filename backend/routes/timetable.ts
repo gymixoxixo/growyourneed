@@ -3,6 +3,15 @@ import { v4 as uuidv4 } from "uuid";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import {
+  assertCanManageTimetableSlot,
+  assertNoTimetableConflicts,
+  assertTimetableReferences,
+  normalizeDayOfWeek,
+  normalizeRoom,
+  normalizeTimetableSlotPayload,
+  requireTimetableSchoolId,
+} from "../services/timetable-conflicts";
 import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { timetableSchema } from "../validations";
@@ -10,9 +19,9 @@ import { timetableSchema } from "../validations";
 interface TimetableSlotRow {
   id: string;
   course_id: string | null;
-  teacher_id: string;
+  teacher_id: string | null;
   room: string | null;
-  day_of_week: number;
+  day_of_week: string;
   period: number;
   start_time: string;
   end_time: string;
@@ -26,23 +35,29 @@ const COLS =
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("admin", "teacher"));
 
 // GET timetable (all slots)
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireTimetableSchoolId(req.user);
     const day_of_week =
       typeof req.query.day_of_week === "string"
-        ? req.query.day_of_week
+        ? normalizeDayOfWeek(req.query.day_of_week)
         : undefined;
     const teacher_id =
       typeof req.query.teacher_id === "string"
         ? req.query.teacher_id
         : undefined;
     const room =
-      typeof req.query.room === "string" ? req.query.room : undefined;
+      typeof req.query.room === "string" ? normalizeRoom(req.query.room) : undefined;
     let query = `SELECT ${COLS} FROM timetable_slots WHERE school_id = ?`;
-    const params: (string | number)[] = [req.user.school_id];
+    const params: (string | number)[] = [schoolId];
+    if (req.user.role === "teacher") {
+      query += " AND teacher_id = ?";
+      params.push(req.user.id);
+    }
     if (day_of_week) {
       query += " AND day_of_week = ?";
       params.push(day_of_week);
@@ -52,7 +67,7 @@ router.get(
       params.push(teacher_id);
     }
     if (room) {
-      query += " AND room = ?";
+      query += " AND LOWER(TRIM(room)) = LOWER(?)";
       params.push(room);
     }
     query += " ORDER BY day_of_week ASC, period ASC";
@@ -65,11 +80,20 @@ router.get(
 router.get(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const schoolId = requireTimetableSchoolId(req.user);
+    const where =
+      req.user.role === "teacher"
+        ? "WHERE id = ? AND school_id = ? AND teacher_id = ?"
+        : "WHERE id = ? AND school_id = ?";
+    const params =
+      req.user.role === "teacher"
+        ? [req.params.id, schoolId, req.user.id]
+        : [req.params.id, schoolId];
     const data = db
       .prepare(
-        `SELECT ${COLS} FROM timetable_slots WHERE id = ? AND school_id = ?`,
+        `SELECT ${COLS} FROM timetable_slots ${where}`,
       )
-      .get(req.params.id, req.user.school_id);
+      .get(...params);
     if (!data) return next(new AppError("Timetable slot not found", 404));
     res.json({ status: "success", data });
   }),
@@ -81,53 +105,31 @@ router.post(
   restrictTo("admin", "teacher"),
   validate(timetableSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const {
-      course_id,
-      teacher_id,
-      room,
-      day_of_week,
-      period,
-      start_time,
-      end_time,
-    } = req.body;
-    // Check teacher conflict
-    const teacherConflict = db
-      .prepare(
-        "SELECT id FROM timetable_slots WHERE school_id = ? AND teacher_id = ? AND day_of_week = ? AND period = ?",
-      )
-      .get(req.user.school_id, teacher_id, day_of_week, period);
-    if (teacherConflict)
-      return next(
-        new AppError("Teacher already has a class in this period", 409),
-      );
-    // Check room conflict
-    if (room) {
-      const roomConflict = db
-        .prepare(
-          "SELECT id FROM timetable_slots WHERE school_id = ? AND room = ? AND day_of_week = ? AND period = ?",
-        )
-        .get(req.user.school_id, room, day_of_week, period);
-      if (roomConflict)
-        return next(new AppError("Room already booked for this period", 409));
-    }
+    const schoolId = requireTimetableSchoolId(req.user);
+    const slot = normalizeTimetableSlotPayload(req.user, req.body, {
+      requirePeriod: true,
+    });
+    assertTimetableReferences(req.user, slot);
+    assertNoTimetableConflicts("timetable_slots", schoolId, slot);
+
     const id = uuidv4();
     db.prepare(
       `INSERT INTO timetable_slots (id, course_id, teacher_id, room, day_of_week, period, start_time, end_time, school_id) VALUES (?,?,?,?,?,?,?,?,?)`,
     ).run(
       id,
-      course_id,
-      teacher_id,
-      room || null,
-      day_of_week,
-      period,
-      start_time,
-      end_time,
-      req.user.school_id,
+      slot.course_id,
+      slot.teacher_id,
+      slot.room,
+      slot.day_of_week,
+      slot.period,
+      slot.start_time,
+      slot.end_time,
+      schoolId,
     );
     const data = db
       .prepare(`SELECT ${COLS} FROM timetable_slots WHERE id = ? AND school_id = ?`)
-      .get(id, req.user.school_id) as TimetableSlotRow;
-    emitToSchool(req.user.school_id, "timetable:updated", {
+      .get(id, schoolId) as TimetableSlotRow;
+    emitToSchool(schoolId, "timetable:updated", {
       id: data.id,
       course_id: data.course_id,
       teacher_id: data.teacher_id,
@@ -145,55 +147,43 @@ router.put(
   restrictTo("admin", "teacher"),
   validate(timetableSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare("SELECT id FROM timetable_slots WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id);
-    if (!existing) return next(new AppError("Timetable slot not found", 404));
-    const {
-      course_id,
-      teacher_id,
-      room,
-      day_of_week,
-      period,
-      start_time,
-      end_time,
-    } = req.body;
-    // Check teacher conflict (exclude self)
-    const teacherConflict = db
-      .prepare(
-        "SELECT id FROM timetable_slots WHERE school_id = ? AND teacher_id = ? AND day_of_week = ? AND period = ? AND id != ?",
-      )
-      .get(req.user.school_id, teacher_id, day_of_week, period, req.params.id);
-    if (teacherConflict)
-      return next(
-        new AppError("Teacher already has a class in this period", 409),
-      );
-    if (room) {
-      const roomConflict = db
-        .prepare(
-          "SELECT id FROM timetable_slots WHERE school_id = ? AND room = ? AND day_of_week = ? AND period = ? AND id != ?",
-        )
-        .get(req.user.school_id, room, day_of_week, period, req.params.id);
-      if (roomConflict)
-        return next(new AppError("Room already booked for this period", 409));
-    }
+    const schoolId = requireTimetableSchoolId(req.user);
+    const existing = assertCanManageTimetableSlot(
+      req.user,
+      "timetable_slots",
+      req.params.id,
+    );
+    const slot = normalizeTimetableSlotPayload(req.user, {
+      course_id: req.body.course_id ?? existing.course_id,
+      teacher_id: req.body.teacher_id ?? existing.teacher_id,
+      room: req.body.room ?? existing.room,
+      day_of_week: req.body.day_of_week ?? existing.day_of_week,
+      period: req.body.period ?? existing.period,
+      start_time: req.body.start_time ?? existing.start_time,
+      end_time: req.body.end_time ?? existing.end_time,
+    }, {
+      requirePeriod: true,
+    });
+    assertTimetableReferences(req.user, slot);
+    assertNoTimetableConflicts("timetable_slots", schoolId, slot, req.params.id);
+
     db.prepare(
       `UPDATE timetable_slots SET course_id=?, teacher_id=?, room=?, day_of_week=?, period=?, start_time=?, end_time=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?`,
     ).run(
-      course_id,
-      teacher_id,
-      room || null,
-      day_of_week,
-      period,
-      start_time,
-      end_time,
+      slot.course_id,
+      slot.teacher_id,
+      slot.room,
+      slot.day_of_week,
+      slot.period,
+      slot.start_time,
+      slot.end_time,
       req.params.id,
-      req.user.school_id,
+      schoolId,
     );
     const data = db
       .prepare(`SELECT ${COLS} FROM timetable_slots WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, req.user.school_id) as TimetableSlotRow;
-    emitToSchool(req.user.school_id, "timetable:updated", {
+      .get(req.params.id, schoolId) as TimetableSlotRow;
+    emitToSchool(schoolId, "timetable:updated", {
       id: data.id,
       course_id: data.course_id,
       teacher_id: data.teacher_id,
@@ -210,14 +200,12 @@ router.delete(
   "/:id",
   restrictTo("admin", "teacher"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare("SELECT id FROM timetable_slots WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id);
-    if (!existing) return next(new AppError("Timetable slot not found", 404));
+    const schoolId = requireTimetableSchoolId(req.user);
+    assertCanManageTimetableSlot(req.user, "timetable_slots", req.params.id);
     db.prepare(
       "DELETE FROM timetable_slots WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, req.user.school_id);
-    emitToSchool(req.user.school_id, "timetable:updated", {
+    ).run(req.params.id, schoolId);
+    emitToSchool(schoolId, "timetable:updated", {
       id: req.params.id,
       action: "deleted",
     });
@@ -229,13 +217,21 @@ router.delete(
 router.get(
   "/grid/view",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireTimetableSchoolId(req.user);
     const slots = db
       .prepare(
         `SELECT ${COLS} FROM timetable_slots WHERE school_id = ? ORDER BY day_of_week ASC, period ASC`,
       )
-      .all(req.user.school_id) as TimetableSlotRow[];
-    const grid: Record<number, TimetableSlotRow[]> = {};
-    for (let day = 0; day <= 6; day++) grid[day] = [];
+      .all(schoolId) as TimetableSlotRow[];
+    const grid: Record<string, TimetableSlotRow[]> = {
+      monday: [],
+      tuesday: [],
+      wednesday: [],
+      thursday: [],
+      friday: [],
+      saturday: [],
+      sunday: [],
+    };
     slots.forEach((s) => {
       grid[s.day_of_week] = grid[s.day_of_week] || [];
       grid[s.day_of_week].push(s);

@@ -1022,13 +1022,16 @@ export const feeStructureSchema = z.object({
 // ── Timetable ───────────────────────────────────────
 export const timetableSchema = z.object({
   body: z.object({
-    course_id: z.string().min(1, "Course ID is required"),
-    teacher_id: z.string().uuid("Invalid teacher ID"),
+    course_id: z.string().uuid("Invalid course ID").optional(),
+    teacher_id: z.string().uuid("Invalid teacher ID").optional(),
     room: z.string().optional(),
-    day_of_week: z.number().int().min(0).max(6),
+    day_of_week: z.union([
+      z.number().int().min(0).max(6),
+      z.string().min(1, "Day of week is required"),
+    ]),
     period: z.number().int().min(1),
-    start_time: z.string().min(1, "Start time is required"),
-    end_time: z.string().min(1, "End time is required"),
+    start_time: z.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM format"),
+    end_time: z.string().regex(/^\d{2}:\d{2}$/, "Use HH:MM format"),
   }),
 });
 

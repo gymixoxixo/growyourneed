@@ -25,7 +25,7 @@ export interface CreateTimetableSlotPayload {
   end_time: string;
 }
 
-export function useTimetable(filters?: { day_of_week?: number; teacher_id?: string; room?: string }) {
+export function useTimetable(filters?: { day_of_week?: string | number; teacher_id?: string; room?: string }) {
   return useQuery({
     queryKey: ['timetable', filters],
     queryFn: async () => {
@@ -45,7 +45,7 @@ export function useTimetableGrid() {
     queryKey: ['timetable-grid'],
     queryFn: async () => {
       const { data } = await apiClient.get('/timetable/grid/view');
-      return data.data as Record<number, TimetableSlot[]>;
+      return data.data as Record<string, TimetableSlot[]>;
     },
   });
 }
