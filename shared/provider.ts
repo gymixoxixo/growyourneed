@@ -325,6 +325,8 @@ export interface ProviderCreatedSchool extends ProviderSchoolDetail {
 export interface ProviderBillingTimelineEvent {
   id: string;
   event_type: string;
+  amount?: number | null;
+  currency?: string | null;
   notes?: string | null;
   old_value?: string | null;
   new_value?: string | null;

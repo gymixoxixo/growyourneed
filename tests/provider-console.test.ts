@@ -21,6 +21,7 @@ import {
   cleanupUser,
   createTestUser,
 } from "./helpers";
+import type { ProviderBillingTimelineEvent } from "../shared/provider";
 
 let app: ReturnType<typeof buildApp>;
 const createdWorkspaceIds = new Set<string>();
@@ -487,21 +488,58 @@ describe("Provider console", () => {
     expect(activateRes.body.data.status).toBe("active");
     expect(activateRes.body.data.is_active).toBe(1);
 
+    const paymentEventRes = await request(app)
+      .post(`/api/provider/schools/${school.id}/billing-events`)
+      .set(authHeader(provider.token))
+      .send({
+        event_type: "payment",
+        amount: 149.5,
+        currency: "USD",
+        old_value: "open",
+        new_value: "paid",
+        notes: "Provider owner recorded a manual payment",
+      });
+    expect(paymentEventRes.status).toBe(201);
+    expect(paymentEventRes.body.data.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          event_type: "payment",
+          amount: 149.5,
+          currency: "USD",
+          old_value: "open",
+          new_value: "paid",
+          notes: "Provider owner recorded a manual payment",
+        }),
+      ]),
+    );
+
     const billingRes = await request(app)
       .get(`/api/provider/schools/${school.id}/billing`)
       .set(authHeader(provider.token));
     expect(billingRes.status).toBe(200);
+    const billingEvents = billingRes.body.data
+      .events as ProviderBillingTimelineEvent[];
     expect(
-      billingRes.body.data.events.map(
-        (event: { event_type: string }) => event.event_type,
-      ),
+      billingEvents.map((event) => event.event_type),
     ).toEqual(
       expect.arrayContaining([
+        "payment",
         "note",
         "plan_change",
         "trial_extension",
         "suspension",
         "reactivation",
+      ]),
+    );
+    expect(billingEvents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          event_type: "payment",
+          amount: 149.5,
+          currency: "USD",
+          old_value: "open",
+          new_value: "paid",
+        }),
       ]),
     );
   });

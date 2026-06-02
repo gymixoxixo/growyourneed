@@ -39,6 +39,7 @@ export type {
   ProviderOwnerCommandCenter,
   ProviderOverviewStats,
   ProviderReadinessReport,
+  ProviderRecordBillingEventRequest,
   ProviderSchoolBilling,
   ProviderSchoolClinicVisit,
   ProviderSchoolDetail,
