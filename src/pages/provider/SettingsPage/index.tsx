@@ -34,47 +34,17 @@ import type {
 
 const settingsViews = ["profile", "theme", "integrations"] as const;
 
-const profileSchema = z.object({
-  display_name: z
-    .string()
-    .trim()
-    .max(120)
-    .refine((value) => value.length === 0 || value.length >= 2, {
-      message: "Display name must be at least 2 characters",
-    }),
-  company_name: z
-    .string()
-    .trim()
-    .max(120)
-    .refine((value) => value.length === 0 || value.length >= 2, {
-      message: "Company name must be at least 2 characters",
-    }),
-  support_email: z
-    .string()
-    .trim()
-    .max(320)
-    .refine(
-      (value) =>
-        value.length === 0 ||
-        z.string().email().safeParse(value).success,
-      {
-        message: "Enter a valid support email",
-      },
-    ),
-});
+interface ProfileFormValues {
+  display_name: string;
+  company_name: string;
+  support_email: string;
+}
 
-const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, {
-  message: "Choose a valid color",
-});
-
-const themeSchema = z.object({
-  primary: colorSchema,
-  pageBg: colorSchema,
-  accent: colorSchema,
-});
-
-type ProfileFormValues = z.infer<typeof profileSchema>;
-type ThemeFormValues = z.infer<typeof themeSchema>;
+interface ThemeFormValues {
+  primary: string;
+  pageBg: string;
+  accent: string;
+}
 
 function toOptionalValue(value: string): string | undefined {
   const trimmed = value.trim();
@@ -95,6 +65,49 @@ export default function ProviderSettings() {
   const { t } = useTranslation();
   const activeView = useProviderSubroute(settingsViews, "profile");
   const queryClient = useQueryClient();
+  const profileSchema = useMemo(
+    () =>
+      z.object({
+        display_name: z
+          .string()
+          .trim()
+          .max(120, t("provider.settings.displayNameMaxError"))
+          .refine((value) => value.length === 0 || value.length >= 2, {
+            message: t("provider.settings.displayNameMinError"),
+          }),
+        company_name: z
+          .string()
+          .trim()
+          .max(120, t("provider.settings.companyNameMaxError"))
+          .refine((value) => value.length === 0 || value.length >= 2, {
+            message: t("provider.settings.companyNameMinError"),
+          }),
+        support_email: z
+          .string()
+          .trim()
+          .max(320, t("provider.settings.supportEmailMaxError"))
+          .refine(
+            (value) =>
+              value.length === 0 ||
+              z.string().email().safeParse(value).success,
+            {
+              message: t("provider.settings.supportEmailInvalidError"),
+            },
+          ),
+      }),
+    [t],
+  );
+  const themeSchema = useMemo(() => {
+    const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, {
+      message: t("provider.settings.colorInvalidError"),
+    });
+
+    return z.object({
+      primary: colorSchema,
+      pageBg: colorSchema,
+      accent: colorSchema,
+    });
+  }, [t]);
   const settingsQuery = useQuery({
     queryKey: providerSettingsOverviewQueryKey,
     queryFn: getProviderSettingsOverview,
@@ -270,8 +283,9 @@ export default function ProviderSettings() {
               <div>
                 <input
                   {...profileForm.register("display_name")}
+                  disabled={saveProfile.isPending}
                   placeholder={t("provider.settings.displayName")}
-                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 {profileForm.formState.errors.display_name?.message ? (
                   <p className="mt-2 text-xs text-rose-500">
@@ -282,8 +296,9 @@ export default function ProviderSettings() {
               <div>
                 <input
                   {...profileForm.register("company_name")}
+                  disabled={saveProfile.isPending}
                   placeholder={t("provider.settings.companyName")}
-                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 {profileForm.formState.errors.company_name?.message ? (
                   <p className="mt-2 text-xs text-rose-500">
@@ -294,8 +309,9 @@ export default function ProviderSettings() {
               <div>
                 <input
                   {...profileForm.register("support_email")}
+                  disabled={saveProfile.isPending}
                   placeholder={t("provider.settings.supportEmail")}
-                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 {profileForm.formState.errors.support_email?.message ? (
                   <p className="mt-2 text-xs text-rose-500">
@@ -312,6 +328,7 @@ export default function ProviderSettings() {
               <button
                 type="submit"
                 disabled={saveProfile.isPending}
+                aria-busy={saveProfile.isPending}
                 className="rounded-2xl bg-[var(--app-primary)] px-5 py-3 text-sm font-medium text-slate-950 transition hover:brightness-110 disabled:opacity-60"
               >
                 {t("provider.settings.saveProfile")}
@@ -337,18 +354,21 @@ export default function ProviderSettings() {
                 label={t("provider.settings.primary")}
                 value={themeForm.watch("primary")}
                 error={themeForm.formState.errors.primary?.message}
+                disabled={saveTheme.isPending}
                 onChange={(value) => themeForm.setValue("primary", value, { shouldValidate: true })}
               />
               <ColorInput
                 label={t("provider.settings.canvas")}
                 value={themeForm.watch("pageBg")}
                 error={themeForm.formState.errors.pageBg?.message}
+                disabled={saveTheme.isPending}
                 onChange={(value) => themeForm.setValue("pageBg", value, { shouldValidate: true })}
               />
               <ColorInput
                 label={t("provider.settings.accent")}
                 value={themeForm.watch("accent")}
                 error={themeForm.formState.errors.accent?.message}
+                disabled={saveTheme.isPending}
                 onChange={(value) => themeForm.setValue("accent", value, { shouldValidate: true })}
               />
             </div>
@@ -356,6 +376,7 @@ export default function ProviderSettings() {
               <button
                 type="submit"
                 disabled={saveTheme.isPending}
+                aria-busy={saveTheme.isPending}
                 className="rounded-2xl border border-white/10 bg-white/6 px-5 py-3 text-sm text-[var(--app-text)] transition hover:bg-white/10 disabled:opacity-60"
               >
                 {t("provider.settings.applyTheme")}
@@ -402,17 +423,15 @@ export default function ProviderSettings() {
                           {formatDateTime(integration.tested_at)}
                         </div>
                       </div>
-                      <div className="flex flex-col items-end gap-2">
-                        <StatusBadge status={integration.state} />
-                        <button
-                          type="button"
-                          onClick={() => testIntegration.mutate(integration.key)}
-                          disabled={testIntegration.isPending}
-                          className="rounded-2xl border border-white/10 bg-white/6 px-3 py-2 text-xs text-[var(--app-text)] transition hover:bg-white/10 disabled:opacity-60"
-                        >
-                          {t("provider.settings.runTest")}
-                        </button>
-                      </div>
+                      <IntegrationAction
+                        state={integration.state}
+                        isPending={
+                          testIntegration.isPending &&
+                          testIntegration.variables === integration.key
+                        }
+                        isAnyPending={testIntegration.isPending}
+                        onRun={() => testIntegration.mutate(integration.key)}
+                      />
                     </div>
                   </div>
                 ))}
@@ -515,15 +534,46 @@ function MetricBlock({
   );
 }
 
+function IntegrationAction({
+  state,
+  isPending,
+  isAnyPending,
+  onRun,
+}: {
+  state: ProviderIntegrationHealthResult["state"];
+  isPending: boolean;
+  isAnyPending: boolean;
+  onRun: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <StatusBadge status={state} />
+      <button
+        type="button"
+        onClick={onRun}
+        disabled={isAnyPending}
+        aria-busy={isPending}
+        className="rounded-2xl border border-white/10 bg-white/6 px-3 py-2 text-xs text-[var(--app-text)] transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        {t("provider.settings.runTest")}
+      </button>
+    </div>
+  );
+}
+
 function ColorInput({
   label,
   value,
   error,
+  disabled = false,
   onChange,
 }: {
   label: string;
   value: string;
   error?: string;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
@@ -532,8 +582,9 @@ function ColorInput({
       <input
         type="color"
         value={value}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
-        className="mt-3 h-10 w-full rounded-xl border border-white/10 bg-transparent"
+        className="mt-3 h-10 w-full rounded-xl border border-white/10 bg-transparent disabled:cursor-not-allowed disabled:opacity-60"
       />
       {error ? <p className="mt-2 text-xs text-rose-500">{error}</p> : null}
     </label>
