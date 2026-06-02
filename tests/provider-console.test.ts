@@ -760,6 +760,7 @@ describe("Provider console", () => {
         onboarding_mode: "temp_password",
       });
     const individual = individualRes.body.data as { id: string; user_id: string };
+    const expectedIndividualAccountName = "Support's Account";
     trackWorkspace(individual.id);
 
     const schoolTicketId = uuidv4();
@@ -854,6 +855,10 @@ describe("Provider console", () => {
     expect(updateRes.status).toBe(200);
     expect(updateRes.body.data.status).toBe("resolved");
     expect(updateRes.body.data.priority).toBe("Urgent");
+    expect(updateRes.body.data.audience).toBe("individual");
+    expect(updateRes.body.data.individual_account_name).toBe(
+      expectedIndividualAccountName,
+    );
     expect(updateRes.body.data.assigned_provider_id).toBe(provider.id);
     expect(updateRes.body.data.resolution_notes).toBe(
       "Resolved directly from the provider console.",
@@ -870,6 +875,10 @@ describe("Provider console", () => {
       });
     expect(clearRes.status).toBe(200);
     expect(clearRes.body.data.status).toBe("in-progress");
+    expect(clearRes.body.data.audience).toBe("individual");
+    expect(clearRes.body.data.individual_account_name).toBe(
+      expectedIndividualAccountName,
+    );
     expect(clearRes.body.data.assigned_provider_id).toBeNull();
     expect(clearRes.body.data.assigned_provider_name).toBeNull();
     expect(clearRes.body.data.resolution_notes).toBeNull();

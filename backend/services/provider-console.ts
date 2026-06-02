@@ -3667,9 +3667,14 @@ export const updateProviderSupportTicket = (
          st.resolved_at,
          u.name as user_name,
          u.email as user_email,
-         assignee.name as assigned_provider_name
+         s.name as school_name,
+         ia.display_name as individual_account_name,
+         assignee.name as assigned_provider_name,
+         CASE WHEN st.individual_account_id IS NOT NULL THEN 'individual' ELSE 'school' END as audience
        FROM support_tickets st
        LEFT JOIN users u ON st.user_id = u.id
+       LEFT JOIN schools s ON st.school_id = s.id AND s.tenant_type = 'school'
+       LEFT JOIN individual_accounts ia ON st.individual_account_id = ia.id
        LEFT JOIN users assignee ON assignee.id = st.assigned_provider_id
        WHERE st.id = ?`,
     )
