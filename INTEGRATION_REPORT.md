@@ -129,6 +129,7 @@ No remaining approval packages are queued in this integration sequence.
 
 Passed:
 
+- `pnpm run verify:all`
 - `pnpm test tests/parent-guardian-access.test.ts`
 - `pnpm test tests/attendance-authorization-reporting.test.ts`
 - `pnpm test tests/attendance.test.ts`
