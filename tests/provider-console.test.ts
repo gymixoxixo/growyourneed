@@ -1425,6 +1425,12 @@ describe("Provider console", () => {
       .query({ page: 0, limit: 999 });
     expect(invalidActivityQueryRes.status).toBe(400);
 
+    const invalidActivityEntityRes = await request(app)
+      .get("/api/provider/activity")
+      .set(authHeader(provider.token))
+      .query({ entity_type: "NOT_A_PROVIDER_ENTITY" });
+    expect(invalidActivityEntityRes.status).toBe(400);
+
     const invalidIndividualRes = await request(app)
       .post("/api/provider/individuals")
       .set(authHeader(provider.token))

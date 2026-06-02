@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PROVIDER_ACTIVITY_ENTITY_FILTERS } from "../../shared/provider";
 
 const providerPlanSchema = z.enum(["starter", "professional", "enterprise"]);
 const providerLifecycleSchema = z.enum([
@@ -71,7 +72,7 @@ export const providerAlertsQuerySchema = z.object({
 export const providerActivityQuerySchema = z.object({
   query: z.object({
     q: z.string().trim().max(120).optional(),
-    entity_type: z.string().trim().max(80).optional(),
+    entity_type: z.enum(PROVIDER_ACTIVITY_ENTITY_FILTERS).optional(),
     page: z.coerce.number().int().min(1).optional().default(1),
     limit: z.coerce.number().int().min(1).max(100).optional().default(25),
   }),

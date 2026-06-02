@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from "express";
+import { isProviderActivityEntityFilter } from "../../../shared/provider";
 import {
   protect,
   restrictToSuperAdmin,
@@ -43,7 +44,8 @@ router.get(
       data: listProviderActivity({
         q: typeof req.query.q === "string" ? req.query.q : undefined,
         entity_type:
-          typeof req.query.entity_type === "string"
+          typeof req.query.entity_type === "string" &&
+          isProviderActivityEntityFilter(req.query.entity_type)
             ? req.query.entity_type
             : undefined,
         page:

@@ -1,4 +1,5 @@
 export type {
+  ProviderActivityEntityFilter,
   ProviderActivityFilters,
   ProviderActivityItem,
   ProviderActivityPage,
@@ -59,4 +60,9 @@ export type {
   ProviderUpdateSchoolRequest,
   ProviderUpdateSupportTicketRequest,
   ProviderUpdateTransportLocationRequest,
+} from "../../shared/provider";
+
+export {
+  PROVIDER_ACTIVITY_ENTITY_FILTERS,
+  isProviderActivityEntityFilter,
 } from "../../shared/provider";

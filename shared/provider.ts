@@ -34,6 +34,24 @@ export type ProviderIntegrationState =
   | "error"
   | "unsupported";
 export type ProviderIntegrationCheckMode = "live" | "configuration";
+export const PROVIDER_ACTIVITY_ENTITY_FILTERS = [
+  "SCHOOL",
+  "INDIVIDUAL_ACCOUNT",
+  "USER",
+  "SUPPORT_TICKET",
+  "PROVIDER_BROADCAST",
+  "PROVIDER_MARKETPLACE_MODULE",
+  "PROVIDER_SETTINGS",
+  "TRANSPORTATION",
+] as const;
+export type ProviderActivityEntityFilter =
+  (typeof PROVIDER_ACTIVITY_ENTITY_FILTERS)[number];
+
+export function isProviderActivityEntityFilter(
+  value: string,
+): value is ProviderActivityEntityFilter {
+  return PROVIDER_ACTIVITY_ENTITY_FILTERS.some((item) => item === value);
+}
 
 export interface ProviderTheme {
   primary: string;
@@ -204,7 +222,7 @@ export interface ProviderAlert {
 
 export interface ProviderActivityFilters {
   q?: string;
-  entity_type?: string;
+  entity_type?: ProviderActivityEntityFilter;
   limit?: number;
   page?: number;
 }
@@ -230,7 +248,7 @@ export interface ProviderActivityPage {
   total_pages: number;
   filters: {
     q?: string;
-    entity_type?: string;
+    entity_type?: ProviderActivityEntityFilter;
   };
 }
 

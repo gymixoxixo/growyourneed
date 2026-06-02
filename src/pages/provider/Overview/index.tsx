@@ -28,7 +28,12 @@ import {
   formatDateTime,
   formatNumber,
 } from "../ui";
+import {
+  PROVIDER_ACTIVITY_ENTITY_FILTERS,
+  isProviderActivityEntityFilter,
+} from "../../../types/provider";
 import type {
+  ProviderActivityEntityFilter,
   ProviderActivityPage,
   ProviderAlert,
   ProviderAnalyticsOverview,
@@ -39,56 +44,57 @@ import type {
 } from "../../../types/provider";
 
 const overviewViews = ["dashboard", "alerts", "activity"] as const;
-const activityEntityFilterOptions = [
-  {
-    value: "all",
+type ProviderActivityEntityOptionValue = ProviderActivityEntityFilter | "all";
+
+const activityEntityFilterLabels: Record<
+  ProviderActivityEntityOptionValue,
+  { labelKey: string; defaultValue: string }
+> = {
+  all: {
     labelKey: "provider.overview.allEntities",
     defaultValue: "All entities",
   },
-  {
-    value: "SCHOOL",
+  SCHOOL: {
     labelKey: "provider.overview.schoolEvents",
     defaultValue: "School events",
   },
-  {
-    value: "INDIVIDUAL_ACCOUNT",
+  INDIVIDUAL_ACCOUNT: {
     labelKey: "provider.overview.individualEvents",
     defaultValue: "Individual events",
   },
-  {
-    value: "USER",
+  USER: {
     labelKey: "provider.overview.identityEvents",
     defaultValue: "Identity events",
   },
-  {
-    value: "SUPPORT_TICKET",
+  SUPPORT_TICKET: {
     labelKey: "provider.overview.supportEvents",
     defaultValue: "Support events",
   },
-  {
-    value: "PROVIDER_BROADCAST",
+  PROVIDER_BROADCAST: {
     labelKey: "provider.overview.broadcastEvents",
     defaultValue: "Broadcast events",
   },
-  {
-    value: "PROVIDER_MARKETPLACE_MODULE",
+  PROVIDER_MARKETPLACE_MODULE: {
     labelKey: "provider.overview.marketplaceEvents",
     defaultValue: "Marketplace events",
   },
-  {
-    value: "PROVIDER_SETTINGS",
+  PROVIDER_SETTINGS: {
     labelKey: "provider.overview.settingsEvents",
     defaultValue: "Settings events",
   },
-  {
-    value: "TRANSPORTATION",
+  TRANSPORTATION: {
     labelKey: "provider.overview.transportEvents",
     defaultValue: "Transport events",
   },
-] as const;
+};
 
-type ProviderActivityEntityFilter =
-  (typeof activityEntityFilterOptions)[number]["value"];
+const activityEntityFilterOptions = ([
+  "all",
+  ...PROVIDER_ACTIVITY_ENTITY_FILTERS,
+] as const).map((value) => ({
+  value,
+  ...activityEntityFilterLabels[value],
+}));
 
 interface ProviderOverviewQueryData {
   stats: ProviderOverviewStats;
@@ -100,12 +106,6 @@ interface ProviderDashboardQueryData {
   analytics: ProviderAnalyticsOverview;
   growth: ProviderGrowthOverview;
   invoices: ProviderBillingInvoiceRow[];
-}
-
-function isProviderActivityEntityFilter(
-  value: string,
-): value is ProviderActivityEntityFilter {
-  return activityEntityFilterOptions.some((option) => option.value === value);
 }
 
 function getProviderActivityRoute(
@@ -148,7 +148,7 @@ export default function ProviderOverview() {
   useProviderRealtime();
   const [activitySearch, setActivitySearch] = useState("");
   const [entityType, setEntityType] =
-    useState<ProviderActivityEntityFilter>("all");
+    useState<ProviderActivityEntityOptionValue>("all");
   const [activityPage, setActivityPage] = useState(1);
 
   const overviewQuery = useQuery<ProviderOverviewQueryData>({
