@@ -155,6 +155,8 @@ export const PROVIDER_THEME_FALLBACK = {
   chrome: "#e7edf5",
 };
 
+type ProviderThemeSettingKey = keyof typeof PROVIDER_THEME_FALLBACK;
+
 const PROVIDER_ADMIN_CHROME = {
   headerBg: "rgba(255, 255, 255, 0.55)",
   sidebarBg: "rgba(255, 255, 255, 0.5)",
@@ -4257,6 +4259,50 @@ export const updateProviderProfileSettings = (
     }
   })();
 
+  const updatedFields = [
+    input.display_name?.trim() ? "display_name" : null,
+    input.company_name?.trim() ? "company_name" : null,
+    input.support_email?.trim() ? "support_email" : null,
+  ].filter((field): field is string => field !== null);
+  const details =
+    updatedFields.length > 0
+      ? `Provider profile settings updated: ${updatedFields.join(", ")}.`
+      : "Provider profile settings saved.";
+
+  db.prepare(
+    `INSERT INTO audit_logs (
+       id,
+       user_id,
+       action,
+       entity_type,
+       entity_id,
+       details,
+       school_id
+     ) VALUES (?, ?, 'PROVIDER_SETTINGS_PROFILE_UPDATED', 'PROVIDER_SETTINGS', ?, ?, 'platform')`,
+  ).run(uuidv4(), userId, userId, details);
+
+  emitProviderActivityUpdated({
+    entity_type: "PROVIDER_SETTINGS",
+    entity_id: userId,
+    action: "PROVIDER_SETTINGS_PROFILE_UPDATED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "settings.profile_updated",
+    event_source: "server",
+    user_id: userId,
+    route: "/provider/settings/profile",
+    entity_type: "provider_settings",
+    entity_id: userId,
+    metadata: {
+      display_name_updated: updatedFields.includes("display_name"),
+      company_name_updated: updatedFields.includes("company_name"),
+      support_email_updated: updatedFields.includes("support_email"),
+      updated_field_count: updatedFields.length,
+    },
+  });
+
   return getProviderSettingsOverview(userId).profile;
 };
 
@@ -4273,5 +4319,48 @@ export const updateProviderThemeSettings = (
     ...input,
   });
   writePlatformSetting("provider_theme", next, userId);
+
+  const updatedFields = (Object.keys(input) as ProviderThemeSettingKey[]).filter(
+    (field) => input[field] !== undefined,
+  );
+  const details =
+    updatedFields.length > 0
+      ? `Provider theme settings updated: ${updatedFields.join(", ")}.`
+      : "Provider theme settings saved.";
+
+  db.prepare(
+    `INSERT INTO audit_logs (
+       id,
+       user_id,
+       action,
+       entity_type,
+       entity_id,
+       details,
+       school_id
+     ) VALUES (?, ?, 'PROVIDER_SETTINGS_THEME_UPDATED', 'PROVIDER_SETTINGS', ?, ?, 'platform')`,
+  ).run(uuidv4(), userId, "provider_theme", details);
+
+  emitProviderActivityUpdated({
+    entity_type: "PROVIDER_SETTINGS",
+    entity_id: "provider_theme",
+    action: "PROVIDER_SETTINGS_THEME_UPDATED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "settings.theme_updated",
+    event_source: "server",
+    user_id: userId,
+    route: "/provider/settings/theme",
+    entity_type: "provider_settings",
+    entity_id: "provider_theme",
+    metadata: {
+      primary_updated: input.primary !== undefined,
+      page_bg_updated: input.pageBg !== undefined,
+      accent_updated: input.accent !== undefined,
+      updated_field_count: updatedFields.length,
+    },
+  });
+
   return next;
 };

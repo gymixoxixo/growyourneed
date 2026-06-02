@@ -1289,6 +1289,48 @@ describe("Provider console", () => {
     expect(saveThemeRes.body.data.primary).toBe("#123456");
     expect(saveThemeRes.body.data.accent).toBe("#fedcba");
 
+    const profileSettingsAudit = db
+      .prepare(
+        `SELECT id
+         FROM audit_logs
+         WHERE action = 'PROVIDER_SETTINGS_PROFILE_UPDATED'
+           AND entity_id = ?
+           AND school_id = 'platform'`,
+      )
+      .get(provider.id) as { id: string } | undefined;
+    expect(profileSettingsAudit?.id).toEqual(expect.any(String));
+
+    const profileSettingsAnalytics = db
+      .prepare(
+        `SELECT id
+         FROM analytics_events
+         WHERE event_name = 'settings.profile_updated'
+           AND entity_id = ?`,
+      )
+      .get(provider.id) as { id: string } | undefined;
+    expect(profileSettingsAnalytics?.id).toEqual(expect.any(String));
+
+    const themeSettingsAudit = db
+      .prepare(
+        `SELECT id
+         FROM audit_logs
+         WHERE action = 'PROVIDER_SETTINGS_THEME_UPDATED'
+           AND entity_id = 'provider_theme'
+           AND school_id = 'platform'`,
+      )
+      .get() as { id: string } | undefined;
+    expect(themeSettingsAudit?.id).toEqual(expect.any(String));
+
+    const themeSettingsAnalytics = db
+      .prepare(
+        `SELECT id
+         FROM analytics_events
+         WHERE event_name = 'settings.theme_updated'
+           AND entity_id = 'provider_theme'`,
+      )
+      .get() as { id: string } | undefined;
+    expect(themeSettingsAnalytics?.id).toEqual(expect.any(String));
+
     const refreshedSettingsRes = await request(app)
       .get("/api/provider/settings/overview")
       .set(authHeader(provider.token));
