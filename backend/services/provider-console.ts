@@ -2031,7 +2031,48 @@ export const setProviderSchoolLifecycle = (
       notes: notes?.trim() || null,
       createdBy: actorId,
     });
+
+    db.prepare(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id
+       ) VALUES (?, ?, 'PROVIDER_SCHOOL_LIFECYCLE_UPDATED', 'SCHOOL', ?, ?, ?)`,
+    ).run(
+      uuidv4(),
+      actorId,
+      schoolId,
+      `Provider school lifecycle changed from ${existing.status} to ${nextStatus}.`,
+      schoolId,
+    );
   })();
+
+  emitProviderActivityUpdated({
+    entity_type: "SCHOOL",
+    entity_id: schoolId,
+    action: "PROVIDER_SCHOOL_LIFECYCLE_UPDATED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "school.lifecycle_updated",
+    event_source: "server",
+    user_id: actorId,
+    school_id: schoolId,
+    route: "/provider/schools",
+    entity_type: "school",
+    entity_id: schoolId,
+    metadata: {
+      previous_status: existing.status,
+      status: nextStatus,
+      event_type: eventType,
+      has_notes: Boolean(notes?.trim()),
+    },
+  });
 
   return getProviderSchoolDetail(schoolId);
 };
@@ -2056,22 +2097,66 @@ export const changeProviderSchoolPlan = (
   const maxStudents = input.max_students ?? defaults.max_students;
   const maxTeachers = input.max_teachers ?? defaults.max_teachers;
 
-  db.prepare(
-    `UPDATE schools
-     SET plan = ?,
-         max_students = ?,
-         max_teachers = ?,
-         updated_at = CURRENT_TIMESTAMP
-     WHERE id = ? AND tenant_type = 'school'`,
-  ).run(plan, maxStudents, maxTeachers, schoolId);
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE schools
+       SET plan = ?,
+           max_students = ?,
+           max_teachers = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND tenant_type = 'school'`,
+    ).run(plan, maxStudents, maxTeachers, schoolId);
 
-  appendSchoolBillingEvent({
-    schoolId,
-    eventType: "plan_change",
-    oldValue: existing.plan,
-    newValue: plan,
-    notes: input.notes?.trim() || null,
-    createdBy: actorId,
+    appendSchoolBillingEvent({
+      schoolId,
+      eventType: "plan_change",
+      oldValue: existing.plan,
+      newValue: plan,
+      notes: input.notes?.trim() || null,
+      createdBy: actorId,
+    });
+
+    db.prepare(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id
+       ) VALUES (?, ?, 'PROVIDER_SCHOOL_PLAN_CHANGED', 'SCHOOL', ?, ?, ?)`,
+    ).run(
+      uuidv4(),
+      actorId,
+      schoolId,
+      `Provider school plan changed from ${existing.plan} to ${plan}.`,
+      schoolId,
+    );
+  })();
+
+  emitProviderActivityUpdated({
+    entity_type: "SCHOOL",
+    entity_id: schoolId,
+    action: "PROVIDER_SCHOOL_PLAN_CHANGED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "school.plan_changed",
+    event_source: "server",
+    user_id: actorId,
+    school_id: schoolId,
+    route: "/provider/schools",
+    entity_type: "school",
+    entity_id: schoolId,
+    metadata: {
+      previous_plan: existing.plan,
+      plan,
+      max_students: maxStudents,
+      max_teachers: maxTeachers,
+      has_notes: Boolean(input.notes?.trim()),
+    },
   });
 
   return getProviderSchoolDetail(schoolId);
@@ -2091,22 +2176,69 @@ export const extendProviderSchoolTrial = (
     throw new AppError("trial_ends_at is required.", 400);
   }
 
-  db.prepare(
-    `UPDATE schools
-     SET trial_ends_at = ?,
-         status = 'trial',
-         is_active = 1,
-         updated_at = CURRENT_TIMESTAMP
-     WHERE id = ? AND tenant_type = 'school'`,
-  ).run(input.trial_ends_at, schoolId);
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE schools
+       SET trial_ends_at = ?,
+           status = 'trial',
+           is_active = 1,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND tenant_type = 'school'`,
+    ).run(input.trial_ends_at, schoolId);
 
-  appendSchoolBillingEvent({
-    schoolId,
-    eventType: "trial_extension",
-    oldValue: existing.trial_ends_at,
-    newValue: input.trial_ends_at,
-    notes: input.notes?.trim() || null,
-    createdBy: actorId,
+    db.prepare("UPDATE users SET is_active = 1 WHERE school_id = ?").run(
+      schoolId,
+    );
+
+    appendSchoolBillingEvent({
+      schoolId,
+      eventType: "trial_extension",
+      oldValue: existing.trial_ends_at,
+      newValue: input.trial_ends_at,
+      notes: input.notes?.trim() || null,
+      createdBy: actorId,
+    });
+
+    db.prepare(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id
+       ) VALUES (?, ?, 'PROVIDER_SCHOOL_TRIAL_EXTENDED', 'SCHOOL', ?, ?, ?)`,
+    ).run(
+      uuidv4(),
+      actorId,
+      schoolId,
+      `Provider school trial extended from ${existing.trial_ends_at ?? "unset"} to ${input.trial_ends_at}.`,
+      schoolId,
+    );
+  })();
+
+  emitProviderActivityUpdated({
+    entity_type: "SCHOOL",
+    entity_id: schoolId,
+    action: "PROVIDER_SCHOOL_TRIAL_EXTENDED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "school.trial_extended",
+    event_source: "server",
+    user_id: actorId,
+    school_id: schoolId,
+    route: "/provider/schools",
+    entity_type: "school",
+    entity_id: schoolId,
+    metadata: {
+      previous_trial_ends_at: existing.trial_ends_at ?? null,
+      trial_ends_at: input.trial_ends_at,
+      previous_status: existing.status,
+      has_notes: Boolean(input.notes?.trim()),
+    },
   });
 
   return getProviderSchoolDetail(schoolId);
@@ -2734,7 +2866,49 @@ export const setProviderIndividualLifecycle = (
       notes: notes?.trim() || null,
       createdBy: actorId,
     });
+
+    db.prepare(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id,
+         individual_account_id
+       ) VALUES (?, ?, 'PROVIDER_INDIVIDUAL_LIFECYCLE_UPDATED', 'INDIVIDUAL_ACCOUNT', ?, ?, 'platform', ?)`,
+    ).run(
+      uuidv4(),
+      actorId,
+      accountId,
+      `Provider individual lifecycle changed from ${existing.status} to ${nextStatus}.`,
+      accountId,
+    );
   })();
+
+  emitProviderActivityUpdated({
+    entity_type: "INDIVIDUAL_ACCOUNT",
+    entity_id: accountId,
+    action: "PROVIDER_INDIVIDUAL_LIFECYCLE_UPDATED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "individual.lifecycle_updated",
+    event_source: "server",
+    user_id: actorId,
+    individual_account_id: accountId,
+    route: "/provider/clients",
+    entity_type: "individual_account",
+    entity_id: accountId,
+    metadata: {
+      previous_status: existing.status,
+      status: nextStatus,
+      event_type: eventType,
+      has_notes: Boolean(notes?.trim()),
+    },
+  });
 
   return getProviderIndividualDetail(accountId);
 };
@@ -2750,20 +2924,63 @@ export const changeProviderIndividualPlan = (
   }
 
   const plan = normalizePlan(input.plan);
-  db.prepare(
-    `UPDATE individual_accounts
-     SET plan = ?,
-         updated_at = CURRENT_TIMESTAMP
-     WHERE id = ?`,
-  ).run(plan, accountId);
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE individual_accounts
+       SET plan = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+    ).run(plan, accountId);
 
-  appendAccountBillingEvent({
-    individualAccountId: accountId,
-    eventType: "plan_change",
-    oldValue: existing.plan,
-    newValue: plan,
-    notes: input.notes?.trim() || null,
-    createdBy: actorId,
+    appendAccountBillingEvent({
+      individualAccountId: accountId,
+      eventType: "plan_change",
+      oldValue: existing.plan,
+      newValue: plan,
+      notes: input.notes?.trim() || null,
+      createdBy: actorId,
+    });
+
+    db.prepare(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id,
+         individual_account_id
+       ) VALUES (?, ?, 'PROVIDER_INDIVIDUAL_PLAN_CHANGED', 'INDIVIDUAL_ACCOUNT', ?, ?, 'platform', ?)`,
+    ).run(
+      uuidv4(),
+      actorId,
+      accountId,
+      `Provider individual plan changed from ${existing.plan} to ${plan}.`,
+      accountId,
+    );
+  })();
+
+  emitProviderActivityUpdated({
+    entity_type: "INDIVIDUAL_ACCOUNT",
+    entity_id: accountId,
+    action: "PROVIDER_INDIVIDUAL_PLAN_CHANGED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "individual.plan_changed",
+    event_source: "server",
+    user_id: actorId,
+    individual_account_id: accountId,
+    route: "/provider/clients",
+    entity_type: "individual_account",
+    entity_id: accountId,
+    metadata: {
+      previous_plan: existing.plan,
+      plan,
+      has_notes: Boolean(input.notes?.trim()),
+    },
   });
 
   return getProviderIndividualDetail(accountId);

@@ -491,6 +491,79 @@ describe("Provider console", () => {
     expect(activateRes.body.data.status).toBe("active");
     expect(activateRes.body.data.is_active).toBe(1);
 
+    const schoolOperationAuditRows = db
+      .prepare(
+        `SELECT action, school_id
+         FROM audit_logs
+         WHERE entity_id = ?
+           AND school_id = ?
+           AND action IN (
+             'PROVIDER_SCHOOL_PLAN_CHANGED',
+             'PROVIDER_SCHOOL_TRIAL_EXTENDED',
+             'PROVIDER_SCHOOL_LIFECYCLE_UPDATED'
+           )`,
+      )
+      .all(school.id, school.id) as Array<{
+      action: string;
+      school_id: string | null;
+    }>;
+    const schoolOperationAuditActions = schoolOperationAuditRows.map(
+      (row) => row.action,
+    );
+    expect(schoolOperationAuditActions).toEqual(
+      expect.arrayContaining([
+        "PROVIDER_SCHOOL_PLAN_CHANGED",
+        "PROVIDER_SCHOOL_TRIAL_EXTENDED",
+        "PROVIDER_SCHOOL_LIFECYCLE_UPDATED",
+      ]),
+    );
+    expect(
+      schoolOperationAuditActions.filter(
+        (action) => action === "PROVIDER_SCHOOL_LIFECYCLE_UPDATED",
+      ),
+    ).toHaveLength(2);
+    expect(
+      schoolOperationAuditRows.every((row) => row.school_id === school.id),
+    ).toBe(true);
+
+    const schoolOperationAnalyticsRows = db
+      .prepare(
+        `SELECT event_name, school_id, entity_id
+         FROM analytics_events
+         WHERE entity_id = ?
+           AND school_id = ?
+           AND event_name IN (
+             'school.plan_changed',
+             'school.trial_extended',
+             'school.lifecycle_updated'
+           )`,
+      )
+      .all(school.id, school.id) as Array<{
+      event_name: string;
+      school_id: string | null;
+      entity_id: string | null;
+    }>;
+    const schoolOperationAnalyticsNames = schoolOperationAnalyticsRows.map(
+      (row) => row.event_name,
+    );
+    expect(schoolOperationAnalyticsNames).toEqual(
+      expect.arrayContaining([
+        "school.plan_changed",
+        "school.trial_extended",
+        "school.lifecycle_updated",
+      ]),
+    );
+    expect(
+      schoolOperationAnalyticsNames.filter(
+        (eventName) => eventName === "school.lifecycle_updated",
+      ),
+    ).toHaveLength(2);
+    expect(
+      schoolOperationAnalyticsRows.every(
+        (row) => row.school_id === school.id && row.entity_id === school.id,
+      ),
+    ).toBe(true);
+
     const paymentEventRes = await request(app)
       .post(`/api/provider/schools/${school.id}/billing-events`)
       .set(authHeader(provider.token))
@@ -707,6 +780,81 @@ describe("Provider console", () => {
     expect(activateRes.status).toBe(200);
     expect(activateRes.body.data.status).toBe("active");
     expect(activateRes.body.data.is_active).toBe(1);
+
+    const individualOperationAuditRows = db
+      .prepare(
+        `SELECT action, school_id, individual_account_id
+         FROM audit_logs
+         WHERE entity_id = ?
+           AND individual_account_id = ?
+           AND action IN (
+             'PROVIDER_INDIVIDUAL_PLAN_CHANGED',
+             'PROVIDER_INDIVIDUAL_LIFECYCLE_UPDATED'
+           )`,
+      )
+      .all(tempPasswordAccount.id, tempPasswordAccount.id) as Array<{
+      action: string;
+      school_id: string | null;
+      individual_account_id: string | null;
+    }>;
+    const individualOperationAuditActions = individualOperationAuditRows.map(
+      (row) => row.action,
+    );
+    expect(individualOperationAuditActions).toEqual(
+      expect.arrayContaining([
+        "PROVIDER_INDIVIDUAL_PLAN_CHANGED",
+        "PROVIDER_INDIVIDUAL_LIFECYCLE_UPDATED",
+      ]),
+    );
+    expect(
+      individualOperationAuditActions.filter(
+        (action) => action === "PROVIDER_INDIVIDUAL_LIFECYCLE_UPDATED",
+      ),
+    ).toHaveLength(2);
+    expect(
+      individualOperationAuditRows.every(
+        (row) =>
+          row.school_id === "platform" &&
+          row.individual_account_id === tempPasswordAccount.id,
+      ),
+    ).toBe(true);
+
+    const individualOperationAnalyticsRows = db
+      .prepare(
+        `SELECT event_name, individual_account_id, entity_id
+         FROM analytics_events
+         WHERE entity_id = ?
+           AND individual_account_id = ?
+           AND event_name IN (
+             'individual.plan_changed',
+             'individual.lifecycle_updated'
+           )`,
+      )
+      .all(tempPasswordAccount.id, tempPasswordAccount.id) as Array<{
+      event_name: string;
+      individual_account_id: string | null;
+      entity_id: string | null;
+    }>;
+    const individualOperationAnalyticsNames =
+      individualOperationAnalyticsRows.map((row) => row.event_name);
+    expect(individualOperationAnalyticsNames).toEqual(
+      expect.arrayContaining([
+        "individual.plan_changed",
+        "individual.lifecycle_updated",
+      ]),
+    );
+    expect(
+      individualOperationAnalyticsNames.filter(
+        (eventName) => eventName === "individual.lifecycle_updated",
+      ),
+    ).toHaveLength(2);
+    expect(
+      individualOperationAnalyticsRows.every(
+        (row) =>
+          row.individual_account_id === tempPasswordAccount.id &&
+          row.entity_id === tempPasswordAccount.id,
+      ),
+    ).toBe(true);
 
     const billingEventRes = await request(app)
       .post(`/api/provider/individuals/${tempPasswordAccount.id}/billing-events`)
