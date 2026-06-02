@@ -4,6 +4,8 @@ import { AuthRequest, protect } from "../middleware/auth";
 import type {
   ProviderSearchResultRow,
   ProviderSearchResultType,
+  SchoolSearchResultRow,
+  SchoolSearchResultType,
   SearchResultRow,
 } from "../types/db-rows";
 import { catchAsync } from "../utils/error-handler";
@@ -16,6 +18,14 @@ const providerSearchPathByType: Record<ProviderSearchResultType, string> = {
   school: "/pv/schools/all",
   individual: "/pv/clients/individuals",
   user: "/pv/clients/directory",
+};
+
+const schoolAdminSearchPathByType: Record<SchoolSearchResultType, string> = {
+  student: "/student/academics",
+  user: "/platform/profiles",
+  course: "/student/courses",
+  document: "/admissions/documents",
+  event: "/school-life/calendar",
 };
 
 router.get(
@@ -93,48 +103,31 @@ router.get(
       .prepare(
         "SELECT id, name, email, 'student' as type FROM students WHERE school_id = ? AND (name LIKE ? OR email LIKE ?) LIMIT ?",
       )
-      .all(sid, pattern, pattern, limit) as SearchResultRow[];
+      .all(sid, pattern, pattern, limit) as SchoolSearchResultRow[];
 
     const users = db
       .prepare(
         "SELECT id, name, email, 'user' as type FROM users WHERE school_id = ? AND (name LIKE ? OR email LIKE ?) LIMIT ?",
       )
-      .all(sid, pattern, pattern, limit) as SearchResultRow[];
+      .all(sid, pattern, pattern, limit) as SchoolSearchResultRow[];
 
     const courses = db
       .prepare(
         "SELECT id, name, NULL as email, 'course' as type FROM courses WHERE school_id = ? AND name LIKE ? LIMIT ?",
       )
-      .all(sid, pattern, limit) as SearchResultRow[];
+      .all(sid, pattern, limit) as SchoolSearchResultRow[];
 
     const documents = db
       .prepare(
         "SELECT id, title as name, NULL as email, 'document' as type FROM documents WHERE school_id = ? AND title LIKE ? LIMIT ?",
       )
-      .all(sid, pattern, limit) as SearchResultRow[];
+      .all(sid, pattern, limit) as SchoolSearchResultRow[];
 
     const events = db
       .prepare(
-        "SELECT id, title as name, NULL as email, 'event' as type FROM events WHERE school_id = ? AND title LIKE ? LIMIT ?",
+        "SELECT id, title as name, NULL as email, 'event' as type FROM school_events WHERE school_id = ? AND title LIKE ? LIMIT ?",
       )
-      .all(sid, pattern, limit) as SearchResultRow[];
-
-    const typePathMap: Record<string, string> =
-      req.user.role === "individual"
-        ? {
-            student: "/i/home/overview",
-            user: "/i/account/profile",
-            course: "/i/home/overview",
-            document: "/i/documents/library",
-            event: "/i/home/activity",
-          }
-        : {
-            student: "/student/academics",
-            user: "/platform/profiles",
-            course: "/student/courses",
-            document: "/admissions/documents",
-            event: "/school-life/calendar",
-          };
+      .all(sid, pattern, limit) as SchoolSearchResultRow[];
 
     const data = [
       ...students,
@@ -144,7 +137,7 @@ router.get(
       ...events,
     ].map((r) => ({
       ...r,
-      path: typePathMap[r.type] || "/",
+      path: schoolAdminSearchPathByType[r.type],
     }));
 
     res.json({ status: "success", data });

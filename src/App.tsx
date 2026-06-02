@@ -33,6 +33,7 @@ import {
   Inbox,
   LayoutDashboard,
   List,
+  Loader2,
   LogOut,
   MessageSquare,
   MonitorPlay,
@@ -85,6 +86,7 @@ import {
   resolveActiveFooterAppTab,
   type FooterAppShellRole,
 } from "./footer-apps/platform";
+import { useAdminSearch } from "./hooks/admin-school/useAdminSearch";
 import { useUpdateAnyFooterAppPreference } from "./hooks/footer-apps/useFooterApps";
 import apiClient from "./lib/api-client";
 import { usePageAnalytics } from "./lib/analytics";
@@ -500,13 +502,18 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const profileDropdownRef = useRef<HTMLDivElement>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const footerAppRole: FooterAppShellRole =
     user.role === "provider" ? "provider" : "admin";
   const updateFooterAppPreference = useUpdateAnyFooterAppPreference(footerAppRole);
   const searchRef = useRef<HTMLDivElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const adminSearch = useAdminSearch(debouncedSearchQuery);
+  const searchResults = adminSearch.data ?? [];
+  const showSearchLoading =
+    adminSearch.isFetching && debouncedSearchQuery.length >= 2;
+  const showSearchError = adminSearch.isError && debouncedSearchQuery.length >= 2;
   const { appConfigs, footerApps } = useMemo(
     () => createFooterAppPlatform(footerAppRole),
     [footerAppRole],
@@ -540,22 +547,30 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
   const handleSearchChange = (value: string) => {
     setSearchQuery(value);
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
-    if (value.trim().length < 2) {
-      setSearchResults([]);
+
+    const normalizedValue = value.trim();
+
+    if (normalizedValue.length < 2) {
+      setDebouncedSearchQuery("");
       setSearchOpen(false);
       return;
     }
+
     searchTimerRef.current = setTimeout(() => {
-      apiClient
-        .get("/search", { params: { q: value.trim() } })
-        .then((res) => {
-          setSearchResults(res.data?.data || []);
-          setSearchOpen(true);
-        })
-        .catch(() => {
-          setSearchResults([]);
-        });
+      setDebouncedSearchQuery(normalizedValue);
+      setSearchOpen(true);
     }, 300);
+  };
+
+  const handleSearchResultSelect = (result: SearchResultItem) => {
+    if (!result.path) {
+      return;
+    }
+
+    setSearchOpen(false);
+    setSearchQuery("");
+    setDebouncedSearchQuery("");
+    navigate(result.path);
   };
 
   const userName = user.name || user.email || "User";
@@ -812,42 +827,63 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
                 onChange={(e) => handleSearchChange(e.target.value)}
                 className="ps-6 sm:ps-8 xl:ps-10 pe-2 sm:pe-3 py-1 sm:py-1.5 xl:py-2 rounded-full border border-gray-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 w-20 sm:w-28 lg:w-36 xl:w-56 text-[10px] sm:text-xs xl:text-sm shadow-sm transition-all"
               />
-              {searchOpen && searchResults.length > 0 && (
+              {searchOpen && (
                 <div className="absolute inset-s-0 top-full mt-1 w-72 bg-white rounded-xl shadow-lg border border-gray-100 py-1 z-50 max-h-80 overflow-y-auto">
-                  {searchResults.map((r) => (
-                    <button
-                      key={`${r.type}-${r.id}`}
-                      className="w-full text-start px-4 py-2.5 hover:bg-gray-50 flex items-center gap-3 cursor-pointer"
-                      onClick={() => {
-                        setSearchOpen(false);
-                        setSearchQuery("");
-                        if (r.path) navigate(r.path);
-                      }}
-                    >
-                      <span className="text-[10px] font-semibold uppercase text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">
-                        {r.type}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-gray-900 truncate">
-                          {r.name}
-                        </p>
-                        {r.email && (
-                          <p className="text-xs text-gray-500 truncate">
-                            {r.email}
-                          </p>
-                        )}
-                      </div>
-                    </button>
-                  ))}
+                  {showSearchLoading ? (
+                    <div className="flex items-center gap-3 px-4 py-4 text-sm text-gray-500">
+                      <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                      {t("common.loading", "Loading...")}
+                    </div>
+                  ) : showSearchError ? (
+                    <div className="space-y-3 px-4 py-4 text-sm text-gray-500">
+                      <p>{t("common.error_loading", "Failed to load data")}</p>
+                      <button
+                        type="button"
+                        onClick={() => void adminSearch.refetch()}
+                        className="rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50"
+                      >
+                        {t("common.retry", "Retry")}
+                      </button>
+                    </div>
+                  ) : searchResults.length > 0 ? (
+                    searchResults.map((r) => {
+                      const resultPath = r.path;
+
+                      return (
+                        <button
+                          key={`${r.type}-${r.id}`}
+                          type="button"
+                          disabled={!resultPath}
+                          className={`w-full text-start px-4 py-2.5 flex items-center gap-3 ${
+                            resultPath
+                              ? "cursor-pointer hover:bg-gray-50"
+                              : "cursor-not-allowed opacity-60"
+                          }`}
+                          onClick={() => handleSearchResultSelect(r)}
+                        >
+                          <span className="text-[10px] font-semibold uppercase text-indigo-600 bg-indigo-50 px-1.5 py-0.5 rounded">
+                            {r.type}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-gray-900 truncate">
+                              {r.name}
+                            </p>
+                            {r.email && (
+                              <p className="text-xs text-gray-500 truncate">
+                                {r.email}
+                              </p>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  ) : (
+                    <div className="px-4 py-4 text-center text-sm text-gray-500">
+                      {t("common.no_results")}
+                    </div>
+                  )}
                 </div>
               )}
-              {searchOpen &&
-                searchResults.length === 0 &&
-                searchQuery.length >= 2 && (
-                  <div className="absolute inset-s-0 top-full mt-1 w-72 bg-white rounded-xl shadow-lg border border-gray-100 py-4 z-50 text-center text-sm text-gray-500">
-                    {t("common.no_results")}
-                  </div>
-                )}
             </div>
             {/* Bell */}
             <button

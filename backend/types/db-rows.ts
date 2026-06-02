@@ -59,6 +59,17 @@ export interface ProviderSearchResultRow extends SearchResultRow {
   type: ProviderSearchResultType;
 }
 
+export type SchoolSearchResultType =
+  | "student"
+  | "user"
+  | "course"
+  | "document"
+  | "event";
+
+export interface SchoolSearchResultRow extends SearchResultRow {
+  type: SchoolSearchResultType;
+}
+
 /** Conversation row from the conversations table */
 export interface ConversationRow {
   id: string;
