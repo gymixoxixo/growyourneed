@@ -1289,11 +1289,49 @@ describe("Provider console", () => {
       .send({
         featured: true,
         badge: "Provider Pick",
+        tagline: "Launch-ready school operations",
+        marketing_copy:
+          "Promote the module for schools that need a complete operations surface.",
+        accent: "#2f9fb4",
+        plan_availability: ["professional", "enterprise"],
+        sort_order: 2,
       });
     expect(marketplacePatchRes.status).toBe(200);
     expect(marketplacePatchRes.body.data.key).toBe(firstModule.key);
     expect(marketplacePatchRes.body.data.featured).toBe(true);
     expect(marketplacePatchRes.body.data.badge).toBe("Provider Pick");
+    expect(marketplacePatchRes.body.data.tagline).toBe(
+      "Launch-ready school operations",
+    );
+    expect(marketplacePatchRes.body.data.marketing_copy).toBe(
+      "Promote the module for schools that need a complete operations surface.",
+    );
+    expect(marketplacePatchRes.body.data.accent).toBe("#2f9fb4");
+    expect(marketplacePatchRes.body.data.plan_availability).toEqual([
+      "professional",
+      "enterprise",
+    ]);
+    expect(marketplacePatchRes.body.data.sort_order).toBe(2);
+
+    const marketplaceAudit = db
+      .prepare(
+        `SELECT id
+         FROM audit_logs
+         WHERE action = 'MARKETPLACE_MODULE_UPDATED'
+           AND entity_id = ?`,
+      )
+      .get(firstModule.key) as { id: string } | undefined;
+    expect(marketplaceAudit?.id).toEqual(expect.any(String));
+
+    const marketplaceAnalytics = db
+      .prepare(
+        `SELECT id
+         FROM analytics_events
+         WHERE event_name = 'marketplace.module_updated'
+           AND entity_id = ?`,
+      )
+      .get(firstModule.key) as { id: string } | undefined;
+    expect(marketplaceAnalytics?.id).toEqual(expect.any(String));
 
     const statsRes = await request(app)
       .get("/api/provider/stats")

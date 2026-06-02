@@ -3373,6 +3373,7 @@ export const updateProviderModuleCatalog = (
     plan_availability?: BillingPlan[];
     sort_order?: number;
   },
+  actorId: string,
 ) => {
   ensureProviderModuleCatalogSeeded();
   const exists = PLATFORM_MODULE_CATALOG.some(
@@ -3407,6 +3408,48 @@ export const updateProviderModuleCatalog = (
     input.sort_order ?? null,
     moduleKey,
   );
+
+  db.prepare(
+    `INSERT INTO audit_logs (
+       id,
+       user_id,
+       action,
+       entity_type,
+       entity_id,
+       details,
+       school_id
+     ) VALUES (?, ?, 'MARKETPLACE_MODULE_UPDATED', 'PROVIDER_MARKETPLACE_MODULE', ?, ?, 'platform')`,
+  ).run(
+    uuidv4(),
+    actorId,
+    moduleKey,
+    `Provider marketplace module "${moduleKey}" was updated.`,
+  );
+
+  emitProviderActivityUpdated({
+    entity_type: "PROVIDER_MARKETPLACE_MODULE",
+    entity_id: moduleKey,
+    action: "MARKETPLACE_MODULE_UPDATED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "marketplace.module_updated",
+    event_source: "server",
+    user_id: actorId,
+    route: "/provider/marketplace/modules",
+    entity_type: "provider_marketplace_module",
+    entity_id: moduleKey,
+    metadata: {
+      featured: input.featured ?? null,
+      badge_updated: input.badge !== undefined,
+      tagline_updated: input.tagline !== undefined,
+      marketing_copy_updated: input.marketing_copy !== undefined,
+      accent_updated: input.accent !== undefined,
+      plan_availability_updated: input.plan_availability !== undefined,
+      sort_order_updated: input.sort_order !== undefined,
+    },
+  });
 
   return getProviderMarketplaceOverview().modules.find(
     (module) => module.key === moduleKey,

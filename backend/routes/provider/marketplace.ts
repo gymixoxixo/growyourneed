@@ -1,5 +1,9 @@
 import { Router, type Request, type Response } from "express";
-import { protect, restrictToSuperAdmin } from "../../middleware/auth";
+import {
+  protect,
+  restrictToSuperAdmin,
+  type AuthRequest,
+} from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
   getProviderMarketplaceOverview,
@@ -30,10 +34,14 @@ router.get(
 router.patch(
   "/modules/:key",
   validate(providerUpdateMarketplaceModuleSchema),
-  catchAsync(async (req: Request, res: Response) => {
+  catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: updateProviderModuleCatalog(req.params.key, req.body ?? {}),
+      data: updateProviderModuleCatalog(
+        req.params.key,
+        req.body ?? {},
+        req.user.id,
+      ),
     });
   }),
 );
