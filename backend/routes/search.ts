@@ -1,12 +1,22 @@
 import { Response, Router } from "express";
 import db from "../db";
 import { AuthRequest, protect } from "../middleware/auth";
-import type { SearchResultRow } from "../types/db-rows";
+import type {
+  ProviderSearchResultRow,
+  ProviderSearchResultType,
+  SearchResultRow,
+} from "../types/db-rows";
 import { catchAsync } from "../utils/error-handler";
 import { getOwnershipScope, isIndividualRole, isProviderRole } from "../utils/ownership";
 
 const router = Router();
 router.use(protect);
+
+const providerSearchPathByType: Record<ProviderSearchResultType, string> = {
+  school: "/pv/schools/all",
+  individual: "/pv/clients/individuals",
+  user: "/pv/clients/directory",
+};
 
 router.get(
   "/",
@@ -24,26 +34,21 @@ router.get(
         .prepare(
           "SELECT id, name, admin_email as email, 'school' as type FROM schools WHERE tenant_type = 'school' AND (name LIKE ? OR admin_email LIKE ?) LIMIT ?",
         )
-        .all(pattern, pattern, limit) as SearchResultRow[];
+        .all(pattern, pattern, limit) as ProviderSearchResultRow[];
       const individuals = db
         .prepare(
           "SELECT id, display_name as name, billing_email as email, 'individual' as type FROM individual_accounts WHERE display_name LIKE ? OR billing_email LIKE ? LIMIT ?",
         )
-        .all(pattern, pattern, limit) as SearchResultRow[];
+        .all(pattern, pattern, limit) as ProviderSearchResultRow[];
       const users = db
         .prepare(
           "SELECT id, name, email, 'user' as type FROM users WHERE name LIKE ? OR email LIKE ? LIMIT ?",
         )
-        .all(pattern, pattern, limit) as SearchResultRow[];
+        .all(pattern, pattern, limit) as ProviderSearchResultRow[];
 
       const data = [...schools, ...individuals, ...users].map((r) => ({
         ...r,
-        path:
-          r.type === "school"
-            ? "/pv/schools"
-            : r.type === "individual"
-              ? "/pv/clients"
-              : "/pv/clients",
+        path: providerSearchPathByType[r.type],
       }));
 
       return res.json({ status: "success", data });

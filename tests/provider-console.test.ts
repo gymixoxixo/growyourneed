@@ -15,6 +15,7 @@ import providerSchoolsRouter from "../backend/routes/provider/schools";
 import providerSettingsRouter from "../backend/routes/provider/settings";
 import providerSupportRouter from "../backend/routes/provider/support";
 import healthRouter from "../backend/routes/health";
+import searchRouter from "../backend/routes/search";
 import {
   buildApp,
   cleanupSchoolWorkspace,
@@ -35,6 +36,14 @@ const providerSecurityFixtureUserIds = new Set<string>();
 const authHeader = (token: string) => ({
   Authorization: `Bearer ${token}`,
 });
+
+interface ProviderSearchResult {
+  id: string;
+  type: "school" | "individual" | "user";
+  name: string;
+  email: string | null;
+  path: string;
+}
 
 const trackUser = <User extends { id: string }>(user: User): User => {
   createdUserIds.add(user.id);
@@ -102,6 +111,7 @@ describe("Provider console", () => {
       { path: "/api/provider/settings", router: providerSettingsRouter },
       { path: "/api/provider", router: providerRouter },
       { path: "/api/health", router: healthRouter },
+      { path: "/api/search", router: searchRouter },
     );
   });
 
@@ -150,6 +160,87 @@ describe("Provider console", () => {
       .set(authHeader(provider.token));
     expect(schoolsRes.status).toBe(403);
     expect(schoolsRes.body.status).toBe("fail");
+  });
+
+  it("returns provider global search results with concrete owner routes", async () => {
+    const provider = createProviderUser("search");
+    const schoolName = `Search Route School ${uuidv4()}`;
+    const schoolRes = await request(app)
+      .post("/api/provider/schools")
+      .set(authHeader(provider.token))
+      .send({
+        name: schoolName,
+        email: `search-school-${uuidv4()}@example.com`,
+        admin_name: "Search School Admin",
+        admin_email: `search-admin-${uuidv4()}@example.com`,
+        plan: "starter",
+      });
+    expect(schoolRes.status).toBe(201);
+    const school = schoolRes.body.data as { id: string };
+    trackWorkspace(school.id);
+
+    const individualBillingEmail = `search-individual-billing-${uuidv4()}@example.com`;
+    const individualRes = await request(app)
+      .post("/api/provider/individuals")
+      .set(authHeader(provider.token))
+      .send({
+        name: "Search Route Individual",
+        email: `search-individual-${uuidv4()}@example.com`,
+        billing_email: individualBillingEmail,
+        onboarding_mode: "temp_password",
+      });
+    expect(individualRes.status).toBe(201);
+    const individual = individualRes.body.data as { id: string };
+    trackWorkspace(individual.id);
+
+    const schoolSearchRes = await request(app)
+      .get("/api/search")
+      .set(authHeader(provider.token))
+      .query({ q: schoolName });
+    expect(schoolSearchRes.status).toBe(200);
+    const schoolSearchResults = schoolSearchRes.body.data as ProviderSearchResult[];
+    expect(schoolSearchResults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: school.id,
+          type: "school",
+          path: "/pv/schools/all",
+        }),
+      ]),
+    );
+
+    const individualSearchRes = await request(app)
+      .get("/api/search")
+      .set(authHeader(provider.token))
+      .query({ q: individualBillingEmail });
+    expect(individualSearchRes.status).toBe(200);
+    const individualSearchResults = individualSearchRes.body
+      .data as ProviderSearchResult[];
+    expect(individualSearchResults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: individual.id,
+          type: "individual",
+          path: "/pv/clients/individuals",
+        }),
+      ]),
+    );
+
+    const userSearchRes = await request(app)
+      .get("/api/search")
+      .set(authHeader(provider.token))
+      .query({ q: provider.email });
+    expect(userSearchRes.status).toBe(200);
+    const userSearchResults = userSearchRes.body.data as ProviderSearchResult[];
+    expect(userSearchResults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: provider.id,
+          type: "user",
+          path: "/pv/clients/directory",
+        }),
+      ]),
+    );
   });
 
   it("creates schools and manages provider-side lifecycle, plan, and billing timelines", async () => {

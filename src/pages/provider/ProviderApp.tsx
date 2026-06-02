@@ -6,6 +6,7 @@ import {
   CreditCard,
   Globe2,
   LifeBuoy,
+  Loader2,
   LogOut,
   Megaphone,
   Search,
@@ -53,7 +54,6 @@ import {
   resolveActiveFooterAppTab,
 } from "../../footer-apps/platform";
 import { useUpdateAnyFooterAppPreference } from "../../hooks/footer-apps/useFooterApps";
-import apiClient from "../../lib/api-client";
 import { logoutAuthSession, useAuthSession } from "../../lib/auth-session";
 import type { FooterAppId } from "../../types/footer-apps";
 import type { SearchResultItem } from "../../types";
@@ -62,6 +62,7 @@ import {
   providerSettingsOverviewQueryKey,
 } from "./api";
 import { PageLoader, PROVIDER_THEME_PRESET } from "./ui";
+import { useProviderSearch } from "./useProviderSearch";
 
 const PROVIDER_ADMIN_CHROME = {
   headerBg: "rgba(255, 255, 255, 0.55)",
@@ -287,13 +288,19 @@ export default function ProviderApp() {
     useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const updateFooterAppPreference = useUpdateAnyFooterAppPreference("provider");
 
   const profileDropdownRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const providerSearch = useProviderSearch(debouncedSearchQuery);
+  const searchResults = providerSearch.data ?? [];
+  const showSearchLoading =
+    providerSearch.isFetching && debouncedSearchQuery.length >= 2;
+  const showSearchError =
+    providerSearch.isError && debouncedSearchQuery.length >= 2;
 
   const activePage = useMemo(() => {
     const segment = location.pathname.split("/").filter(Boolean)[1];
@@ -345,24 +352,29 @@ export default function ProviderApp() {
     setSearchQuery(value);
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
 
-    if (value.trim().length < 2) {
-      setSearchResults([]);
+    const normalizedValue = value.trim();
+
+    if (normalizedValue.length < 2) {
+      setDebouncedSearchQuery("");
       setSearchOpen(false);
       return;
     }
 
     searchTimerRef.current = setTimeout(() => {
-      apiClient
-        .get("/search", { params: { q: value.trim() } })
-        .then((response) => {
-          setSearchResults(response.data?.data || []);
-          setSearchOpen(true);
-        })
-        .catch(() => {
-          setSearchResults([]);
-          setSearchOpen(true);
-        });
+      setDebouncedSearchQuery(normalizedValue);
+      setSearchOpen(true);
     }, 250);
+  };
+
+  const handleSearchResultSelect = (result: SearchResultItem) => {
+    if (!result.path) {
+      return;
+    }
+
+    setSearchOpen(false);
+    setSearchQuery("");
+    setDebouncedSearchQuery("");
+    navigate(result.path);
   };
 
   const userName = user.name || user.email || t("provider.app.operatorFallback");
@@ -540,32 +552,54 @@ export default function ProviderApp() {
             />
             {searchOpen ? (
               <div className="absolute inset-s-0 top-full z-50 mt-2 w-72 rounded-2xl border border-slate-200/80 bg-white/98 py-2 shadow-[0_20px_60px_rgba(15,23,42,0.14)] backdrop-blur-xl">
-                {searchResults.length > 0 ? (
-                  searchResults.map((result) => (
+                {showSearchLoading ? (
+                  <div className="flex items-center gap-3 px-4 py-4 text-sm text-[var(--app-text-muted)]">
+                    <Loader2 className="h-4 w-4 animate-spin text-cyan-600" />
+                    {t("common.loading", "Loading...")}
+                  </div>
+                ) : showSearchError ? (
+                  <div className="space-y-3 px-4 py-4 text-sm text-[var(--app-text-muted)]">
+                    <p>{t("common.error_loading", "Failed to load data")}</p>
                     <button
-                      key={`${result.type}-${result.id}`}
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-start transition-colors hover:bg-slate-50"
-                      onClick={() => {
-                        setSearchOpen(false);
-                        setSearchQuery("");
-                        if (result.path) navigate(result.path);
-                      }}
+                      type="button"
+                      onClick={() => void providerSearch.refetch()}
+                      className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
                     >
-                      <span className="rounded-full bg-cyan-500/10 px-2 py-1 text-[10px] font-semibold tracking-[0.18em] text-cyan-700 uppercase">
-                        {result.type}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-[var(--app-text)]">
-                          {result.name}
-                        </p>
-                        {result.email ? (
-                          <p className="truncate text-xs text-[var(--app-text-muted)]">
-                            {result.email}
-                          </p>
-                        ) : null}
-                      </div>
+                      {t("common.retry", "Retry")}
                     </button>
-                  ))
+                  </div>
+                ) : searchResults.length > 0 ? (
+                  searchResults.map((result) => {
+                    const resultPath = result.path;
+
+                    return (
+                      <button
+                        key={`${result.type}-${result.id}`}
+                        type="button"
+                        disabled={!resultPath}
+                        className={`flex w-full items-center gap-3 px-4 py-2.5 text-start transition-colors ${
+                          resultPath
+                            ? "hover:bg-slate-50"
+                            : "cursor-not-allowed opacity-60"
+                        }`}
+                        onClick={() => handleSearchResultSelect(result)}
+                      >
+                        <span className="rounded-full bg-cyan-500/10 px-2 py-1 text-[10px] font-semibold tracking-[0.18em] text-cyan-700 uppercase">
+                          {result.type}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-[var(--app-text)]">
+                            {result.name}
+                          </p>
+                          {result.email ? (
+                            <p className="truncate text-xs text-[var(--app-text-muted)]">
+                              {result.email}
+                            </p>
+                          ) : null}
+                        </div>
+                      </button>
+                    );
+                  })
                 ) : (
                   <div className="px-4 py-4 text-center text-sm text-[var(--app-text-muted)]">
                     {t("common.no_results")}
