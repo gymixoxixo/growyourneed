@@ -918,7 +918,7 @@ export const examSchema = z.object({
     title: z.string().min(2, "Title is too short"),
     course_id: z.string().optional(),
     exam_type: z
-      .enum(["midterm", "final", "quiz", "practical", "assignment"])
+      .enum(["midterm", "final", "quiz", "practical", "mock"])
       .optional(),
     date: z.string().refine((val) => !isNaN(Date.parse(val)), {
       message: "Invalid date format",
@@ -931,7 +931,7 @@ export const examSchema = z.object({
     instructions: z.string().optional(),
     invigilator_id: z.string().optional(),
     status: z
-      .enum(["scheduled", "in-progress", "completed", "cancelled"])
+      .enum(["scheduled", "ongoing", "completed", "cancelled", "postponed"])
       .optional(),
   }),
 });
@@ -942,7 +942,8 @@ export const examResultSchema = z.object({
     marks_obtained: z.number().min(0, "Marks must be non-negative"),
     grade: z.string().optional(),
     remarks: z.string().optional(),
-    status: z.enum(["graded", "absent", "withheld"]).optional(),
+    status: z.enum(["pending", "graded", "absent", "disqualified"]).optional(),
+    publish_status: z.enum(["draft", "published", "withheld"]).optional(),
   }),
 });
 

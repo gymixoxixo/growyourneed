@@ -20,9 +20,11 @@ export interface ExamResult {
   exam_id: string;
   exam_title: string | null;
   student_id: string;
-  marks_obtained: number;
+  marks_obtained: number | null;
   grade: string | null;
   status: string;
+  publish_status: "published";
+  published_at: string | null;
   school_id: string;
   created_at: string;
 }

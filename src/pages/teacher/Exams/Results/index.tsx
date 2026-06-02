@@ -1,6 +1,8 @@
 import { BarChart2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
+import toast from "react-hot-toast";
+import { useTranslation } from "react-i18next";
 import {
   Bar,
   BarChart,
@@ -15,41 +17,53 @@ import type {
   ExamResult,
 } from "../../../../hooks/teacher/useTeacherExams";
 import {
+  usePublishTeacherExamResult,
   useTeacherExamResults,
   useTeacherExams,
+  useWithholdTeacherExamResult,
 } from "../../../../hooks/teacher/useTeacherExams";
 
 export default function ExamResults() {
+  const { t } = useTranslation();
   const { data: exams } = useTeacherExams();
   const [examId, setExamId] = useState("");
 
   const examList = (exams as Exam[] | undefined) ?? [];
   const selectedExam = examList.find((e) => e.id === examId);
   const { data: results } = useTeacherExamResults(examId);
+  const publishResult = usePublishTeacherExamResult();
+  const withholdResult = useWithholdTeacherExamResult();
   const resultList = (results as ExamResult[] | undefined) ?? [];
+
+  const isPassingResult = (result: ExamResult) =>
+    result.status !== "absent" &&
+    result.status !== "disqualified" &&
+    result.marks_obtained !== null &&
+    result.marks_obtained >= (selectedExam?.passing_marks ?? 50);
 
   const avg = resultList.length
     ? Math.round(
-        resultList.reduce((s, r) => s + r.marks_obtained, 0) /
+        resultList.reduce((s, r) => s + (r.marks_obtained ?? 0), 0) /
           resultList.length,
       )
     : 0;
-  const passCount = resultList.filter((r) => r.status === "pass").length;
+  const passCount = resultList.filter(isPassingResult).length;
   const passRate = resultList.length
     ? Math.round((passCount / resultList.length) * 100)
     : 0;
 
   const gradeBuckets: Record<string, number> = { A: 0, B: 0, C: 0, D: 0, F: 0 };
   resultList.forEach((r) => {
+    const marksObtained = r.marks_obtained ?? 0;
     const g =
       r.grade ??
-      (r.marks_obtained >= 90
+      (marksObtained >= 90
         ? "A"
-        : r.marks_obtained >= 80
+        : marksObtained >= 80
           ? "B"
-          : r.marks_obtained >= 70
+          : marksObtained >= 70
             ? "C"
-            : r.marks_obtained >= 60
+            : marksObtained >= 60
               ? "D"
               : "F");
     gradeBuckets[g] = (gradeBuckets[g] ?? 0) + 1;
@@ -150,6 +164,94 @@ export default function ExamResults() {
                     <Bar dataKey="count" fill="#EF4444" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
+              )}
+            </div>
+
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+              <div className="px-5 py-4 border-b border-gray-100">
+                <h2 className="text-sm font-semibold text-gray-700">
+                  {t("teacher.exams.result_publishing", "Result Publishing")}
+                </h2>
+              </div>
+              {resultList.length === 0 ? (
+                <p className="text-sm text-gray-400 text-center py-6">
+                  {t(
+                    "teacher.exams.no_publishable_results",
+                    "No result rows to publish.",
+                  )}
+                </p>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {resultList.map((result) => (
+                    <div
+                      key={result.id}
+                      className="flex items-center justify-between gap-3 px-5 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-gray-900">
+                          {result.student_name ?? result.student_id.slice(0, 8)}
+                        </p>
+                        <p className="text-xs text-gray-400">
+                          {result.marks_obtained ?? "-"} marks -{" "}
+                          {result.publish_status}
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => {
+                          if (result.publish_status === "published") {
+                            withholdResult.mutate(
+                              { id: result.id, examId },
+                              {
+                                onSuccess: () =>
+                                  toast.success(
+                                    t(
+                                      "teacher.exams.result_withheld",
+                                      "Result withheld",
+                                    ),
+                                  ),
+                                onError: () =>
+                                  toast.error(
+                                    t(
+                                      "teacher.exams.result_withhold_error",
+                                      "Failed to withhold result",
+                                    ),
+                                  ),
+                              },
+                            );
+                          } else {
+                            publishResult.mutate(
+                              { id: result.id, examId },
+                              {
+                                onSuccess: () =>
+                                  toast.success(
+                                    t(
+                                      "teacher.exams.result_published",
+                                      "Result published",
+                                    ),
+                                  ),
+                                onError: () =>
+                                  toast.error(
+                                    t(
+                                      "teacher.exams.result_publish_error",
+                                      "Failed to publish result",
+                                    ),
+                                  ),
+                              },
+                            );
+                          }
+                        }}
+                        disabled={
+                          publishResult.isPending || withholdResult.isPending
+                        }
+                        className="shrink-0 rounded-xl border border-indigo-100 px-3 py-1.5 text-xs font-bold text-indigo-600 transition hover:bg-indigo-50 disabled:opacity-50"
+                      >
+                        {result.publish_status === "published"
+                          ? t("teacher.exams.withhold_result", "Withhold")
+                          : t("teacher.exams.publish_result", "Publish")}
+                      </button>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </>

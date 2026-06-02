@@ -62,6 +62,7 @@ function cleanParentDashboardTables() {
   cleanTable("transportation", SCHOOL);
   cleanTable("timetable_slots", SCHOOL);
   cleanTable("exam_results", SCHOOL);
+  cleanTable("exam_attendees", SCHOOL);
   cleanTable("exams", SCHOOL);
   cleanTable("payment_transactions", SCHOOL);
   cleanTable("invoices", SCHOOL);

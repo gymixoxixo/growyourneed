@@ -19,7 +19,9 @@ import {
   useCreateExamResult,
   useExamResults,
   useExams,
+  usePublishExamResult,
   useUpdateExamResult,
+  useWithholdExamResult,
   type Exam,
   type ExamResult,
 } from "../../../hooks/admin-school/useExams";
@@ -41,6 +43,8 @@ export default function ExamResults() {
     useExamResults(selectedExamId);
   const createResult = useCreateExamResult(selectedExamId);
   const updateResult = useUpdateExamResult();
+  const publishResult = usePublishExamResult();
+  const withholdResult = useWithholdExamResult();
   const [showModal, setShowModal] = useState(false);
   const [search, setSearch] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -195,16 +199,18 @@ export default function ExamResults() {
             </thead>
             <tbody className="divide-y divide-gray-100">
               {filtered.map((r) => {
+                const marksObtained = r.marks_obtained ?? 0;
                 const passed =
                   selectedExam &&
-                  r.marks_obtained >= selectedExam.passing_marks;
+                  r.marks_obtained !== null &&
+                    marksObtained >= selectedExam.passing_marks;
                 return (
                   <tr key={r.id} className="hover:bg-gray-50/50">
                     <td className="py-3 px-6 text-sm font-medium text-gray-900">
                       {r.student_id.slice(0, 8)}...
                     </td>
                     <td className="py-3 px-6 text-sm font-semibold">
-                      {r.marks_obtained}
+                      {r.marks_obtained ?? "-"}
                       {selectedExam && ` / ${selectedExam.max_marks}`}
                     </td>
                     <td className="py-3 px-6">
@@ -216,7 +222,10 @@ export default function ExamResults() {
                       </span>
                     </td>
                     <td className="py-3 px-6 text-sm text-gray-500 capitalize">
-                      {r.status}
+                      <div>{r.status}</div>
+                      <div className="text-[11px] font-semibold text-gray-400">
+                        {r.publish_status}
+                      </div>
                     </td>
                     <td className="py-3 px-6 text-sm text-gray-400">
                       {r.remarks || "–"}
@@ -267,17 +276,67 @@ export default function ExamResults() {
                           </button>
                         </div>
                       ) : (
-                        <button
-                          onClick={() => {
-                            setEditingId(r.id);
-                            setEditMarks(r.marks_obtained.toString());
-                            setEditGrade(r.grade || "");
-                            setEditRemarks(r.remarks || "");
-                          }}
-                          className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
-                        >
-                          <Edit2 className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={() => {
+                              if (r.publish_status === "published") {
+                                withholdResult.mutate(
+                                  { id: r.id, examId: selectedExamId },
+                                  {
+                                    onSuccess: () =>
+                                      toast.success(
+                                        t("exams.result_withheld", "Result withheld"),
+                                      ),
+                                    onError: () =>
+                                      toast.error(
+                                        t(
+                                          "exams.result_withhold_error",
+                                          "Failed to withhold result",
+                                        ),
+                                      ),
+                                  },
+                                );
+                              } else {
+                                publishResult.mutate(
+                                  { id: r.id, examId: selectedExamId },
+                                  {
+                                    onSuccess: () =>
+                                      toast.success(
+                                        t("exams.result_published", "Result published"),
+                                      ),
+                                    onError: () =>
+                                      toast.error(
+                                        t(
+                                          "exams.result_publish_error",
+                                          "Failed to publish result",
+                                        ),
+                                      ),
+                                  },
+                                );
+                              }
+                            }}
+                            disabled={
+                              publishResult.isPending ||
+                              withholdResult.isPending
+                            }
+                            className="text-xs font-medium text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
+                          >
+                            {r.publish_status === "published"
+                              ? t("exams.withhold_result", "Withhold")
+                              : t("exams.publish_result", "Publish")}
+                          </button>
+                          <button
+                            onClick={() => {
+                              setEditingId(r.id);
+                              setEditMarks(r.marks_obtained?.toString() ?? "");
+                              setEditGrade(r.grade || "");
+                              setEditRemarks(r.remarks || "");
+                            }}
+                            className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                          >
+                            <Edit2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>

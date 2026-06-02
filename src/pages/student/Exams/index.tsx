@@ -45,17 +45,15 @@ function examColor(id: string) {
 function ScoreRing({
   obtained,
   max,
-  status,
 }: {
   obtained: number;
   max: number;
-  status: string;
 }) {
   const pct = max > 0 ? Math.round((obtained / max) * 100) : 0;
   const r = 28;
   const circ = 2 * Math.PI * r;
   const fill = (Math.min(pct, 100) / 100) * circ;
-  const color = status === "pass" ? "#10b981" : "#ef4444";
+  const color = pct >= 50 ? "#10b981" : "#ef4444";
 
   return (
     <div className="relative w-16 h-16">
@@ -170,7 +168,11 @@ function ExamCard({ exam }: { exam: StudentExam }) {
 // â”€â”€ result card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function ResultCard({ result }: { result: ExamResult }) {
-  const isPassed = result.status === "pass";
+  const marksObtained = result.marks_obtained ?? 0;
+  const isPassed =
+    result.status !== "absent" &&
+    result.status !== "disqualified" &&
+    marksObtained >= 50;
   const isAbsent = result.status === "absent";
 
   return (
@@ -187,9 +189,8 @@ function ResultCard({ result }: { result: ExamResult }) {
         {/* Score ring */}
         {!isAbsent && (
           <ScoreRing
-            obtained={result.marks_obtained}
+            obtained={marksObtained}
             max={100}
-            status={result.status}
           />
         )}
         {isAbsent && (
@@ -243,7 +244,7 @@ function ResultCard({ result }: { result: ExamResult }) {
               <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all duration-700 ${isPassed ? "bg-emerald-500" : "bg-red-500"}`}
-                  style={{ width: `${Math.min(result.marks_obtained, 100)}%` }}
+                  style={{ width: `${Math.min(marksObtained, 100)}%` }}
                 />
               </div>
             </div>
@@ -395,9 +396,16 @@ function Results() {
   const list = results ?? [];
 
   const stats = useMemo(() => {
-    const passed = list.filter((r) => r.status === "pass").length;
+    const passed = list.filter(
+      (r) =>
+        r.status !== "absent" &&
+        r.status !== "disqualified" &&
+        (r.marks_obtained ?? 0) >= 50,
+    ).length;
     const avg = list.length
-      ? Math.round(list.reduce((s, r) => s + r.marks_obtained, 0) / list.length)
+      ? Math.round(
+          list.reduce((s, r) => s + (r.marks_obtained ?? 0), 0) / list.length,
+        )
       : 0;
     return { passed, failed: list.length - passed, avg };
   }, [list]);

@@ -1461,6 +1461,8 @@ db.exec(`
     grade TEXT,
     remarks TEXT,
     status TEXT DEFAULT 'pending' CHECK(status IN ('pending','graded','absent','disqualified')),
+    publish_status TEXT CHECK(publish_status IN ('draft','published','withheld')),
+    published_at DATETIME,
     school_id TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -1470,6 +1472,25 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_exam_results_exam ON exam_results(exam_id);
   CREATE INDEX IF NOT EXISTS idx_exam_results_student ON exam_results(student_id);
   CREATE INDEX IF NOT EXISTS idx_exam_results_school ON exam_results(school_id);
+
+  CREATE TABLE IF NOT EXISTS exam_attendees (
+    id TEXT PRIMARY KEY,
+    exam_id TEXT NOT NULL,
+    student_id TEXT NOT NULL,
+    attendance_status TEXT DEFAULT 'registered' CHECK(attendance_status IN ('registered','checked_in','absent','excused')),
+    seat_number TEXT,
+    room TEXT,
+    notes TEXT,
+    school_id TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE,
+    FOREIGN KEY (student_id) REFERENCES students(id),
+    UNIQUE(exam_id, student_id, school_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_exam_attendees_exam ON exam_attendees(exam_id, school_id);
+  CREATE INDEX IF NOT EXISTS idx_exam_attendees_student ON exam_attendees(student_id, school_id);
+  CREATE INDEX IF NOT EXISTS idx_exam_attendees_school ON exam_attendees(school_id);
 
   CREATE TABLE IF NOT EXISTS exam_sessions (
     id TEXT PRIMARY KEY,
@@ -1956,6 +1977,15 @@ db.exec(`
     UNIQUE(user_id, category, school_id)
   );
   CREATE INDEX IF NOT EXISTS idx_user_prefs_user ON user_preferences(user_id, school_id);
+`);
+
+addColumn("exam_results", "publish_status", "TEXT");
+addColumn("exam_results", "published_at", "DATETIME");
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_exam_results_publish_status
+    ON exam_results(school_id, publish_status);
+  CREATE INDEX IF NOT EXISTS idx_exam_results_student_publish
+    ON exam_results(student_id, school_id, publish_status);
 `);
 
 // Add score column to grades table for existing databases

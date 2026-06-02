@@ -53,6 +53,8 @@ export interface ParentExamResult {
   marks_obtained: number | null;
   grade: string | null;
   status: string;
+  publish_status: "published";
+  published_at: string | null;
   school_id: string;
   created_at: string;
 }
@@ -67,6 +69,8 @@ const PARENT_EXAM_LIVE_EVENTS = [
 const PARENT_EXAM_RESULT_LIVE_EVENTS = [
   "exam-result:created",
   "exam-result:updated",
+  "exam-result:published",
+  "exam-result:withheld",
 ] as const;
 const PARENT_EXAM_LIVE_QUERY_KEYS = [PARENT_EXAMS_QUERY_KEY] as const;
 const PARENT_EXAM_RESULT_LIVE_QUERY_KEYS = [

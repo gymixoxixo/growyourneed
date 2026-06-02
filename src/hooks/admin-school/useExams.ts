@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '../../lib/api-client';
 
+export type ExamResultPublishStatus = 'draft' | 'published' | 'withheld';
+
 export interface Exam {
   id: string;
   title: string;
@@ -24,10 +26,30 @@ export interface ExamResult {
   id: string;
   exam_id: string;
   student_id: string;
-  marks_obtained: number;
+  marks_obtained: number | null;
   grade: string | null;
   remarks: string | null;
   status: string;
+  publish_status: ExamResultPublishStatus;
+  published_at: string | null;
+  school_id: string;
+  student_name: string | null;
+  exam_title: string | null;
+  course_id: string | null;
+  course_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExamAttendee {
+  id: string;
+  exam_id: string;
+  student_id: string;
+  student_name: string | null;
+  attendance_status: 'registered' | 'checked_in' | 'absent' | 'excused';
+  seat_number: string | null;
+  room: string | null;
+  notes: string | null;
   school_id: string;
   created_at: string;
   updated_at: string;
@@ -53,6 +75,7 @@ export interface CreateExamResultPayload {
   grade?: string;
   remarks?: string;
   status?: string;
+  publish_status?: ExamResultPublishStatus;
 }
 
 export function useExams(filters?: { course_id?: string; status?: string; exam_type?: string }) {
@@ -124,6 +147,17 @@ export function useExamResults(examId: string) {
   });
 }
 
+export function useExamAttendees(examId: string) {
+  return useQuery({
+    queryKey: ['exam-attendees', examId],
+    queryFn: async () => {
+      const { data } = await apiClient.get(`/exams/${examId}/attendees`);
+      return data.data as ExamAttendee[];
+    },
+    enabled: !!examId,
+  });
+}
+
 export function useCreateExamResult(examId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -143,5 +177,31 @@ export function useUpdateExamResult() {
       return data.data as ExamResult;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['exam-results'] }),
+  });
+}
+
+export function usePublishExamResult() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id }: { id: string; examId: string }) => {
+      const { data } = await apiClient.patch(`/exams/results/${id}/publish`);
+      return data.data as ExamResult;
+    },
+    onSuccess: (_data, variables) => {
+      qc.invalidateQueries({ queryKey: ['exam-results', variables.examId] });
+    },
+  });
+}
+
+export function useWithholdExamResult() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id }: { id: string; examId: string }) => {
+      const { data } = await apiClient.patch(`/exams/results/${id}/withhold`);
+      return data.data as ExamResult;
+    },
+    onSuccess: (_data, variables) => {
+      qc.invalidateQueries({ queryKey: ['exam-results', variables.examId] });
+    },
   });
 }

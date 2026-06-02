@@ -1234,27 +1234,36 @@ export interface Visitor extends BaseEntity {
 // ── Exams ───────────────────────────────────────────
 export type ExamStatus =
   | "scheduled"
-  | "in-progress"
+  | "ongoing"
   | "completed"
-  | "cancelled";
+  | "cancelled"
+  | "postponed";
+export type ExamResultPublishStatus = "draft" | "published" | "withheld";
 
 export interface Exam extends BaseEntity {
-  name: string;
+  title: string;
   course_id: string | null;
+  exam_type: "midterm" | "final" | "quiz" | "practical" | "mock";
   date: string;
-  start_time: string | null;
-  end_time: string | null;
+  start_time: string;
+  end_time: string;
   room: string | null;
-  max_score: number | null;
+  max_marks: number | null;
+  passing_marks: number | null;
+  instructions: string | null;
+  invigilator_id: string | null;
   status: ExamStatus;
 }
 
 export interface ExamResult extends BaseEntity {
   exam_id: string;
   student_id: string;
-  score: number | null;
+  marks_obtained: number | null;
   grade: string | null;
   remarks: string | null;
+  status: "pending" | "graded" | "absent" | "disqualified";
+  publish_status: ExamResultPublishStatus;
+  published_at: string | null;
 }
 
 // ── Activity ────────────────────────────────────────

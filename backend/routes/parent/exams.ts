@@ -1,6 +1,10 @@
 import { Response, Router } from "express";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import {
+  VISIBLE_EXAM_RESULT_SQL,
+  requireExamSchoolId,
+} from "../../services/exam-access";
 import { listGuardianChildIds } from "../../services/guardian-access";
 import { catchAsync } from "../../utils/error-handler";
 
@@ -31,6 +35,8 @@ interface ExamResultRow {
   marks_obtained: number | null;
   grade: string | null;
   status: string;
+  publish_status: "published";
+  published_at: string | null;
   school_id: string;
   created_at: string;
 }
@@ -40,15 +46,18 @@ const EXAM_COLS = `e.id, e.title, e.course_id, c.name AS course_name, e.exam_typ
 
 const RESULT_COLS = `er.id, er.exam_id, e.title AS exam_title,
   er.student_id, s.name AS student_name, er.marks_obtained,
-  er.grade, er.status, er.school_id, er.created_at`;
+  er.grade, er.status, COALESCE(er.publish_status, 'published') AS publish_status,
+  er.published_at, er.school_id, er.created_at`;
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("parent"));
 
 // GET /api/parent/exams — upcoming exams for children's school
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireExamSchoolId(req.user);
     const ids = listGuardianChildIds(req.user, "exams");
 
     if (ids.length === 0) {
@@ -72,13 +81,47 @@ router.get(
          LEFT JOIN courses c
            ON e.course_id = c.id
           AND e.school_id = c.school_id
+         LEFT JOIN exam_attendees ea
+           ON ea.exam_id = e.id
+          AND ea.student_id = en.student_id
+          AND ea.school_id = e.school_id
+          AND ea.attendance_status != 'excused'
          WHERE en.student_id IN (${placeholders})
            AND e.school_id = ?
-           AND e.course_id IS NOT NULL`,
+           AND e.course_id IS NOT NULL
+           AND (
+             ea.id IS NOT NULL
+             OR NOT EXISTS (
+               SELECT 1
+               FROM exam_attendees existing
+               WHERE existing.exam_id = e.id
+                 AND existing.school_id = e.school_id
+             )
+           )`,
       )
-      .all(...ids, req.user.school_id) as ExamRow[];
+      .all(...ids, schoolId) as ExamRow[];
 
-    const schoolwideExams = db
+    const explicitSchoolwideExams = db
+      .prepare(
+        `SELECT ${EXAM_COLS}, ea.student_id, s.name AS student_name
+         FROM exams e
+         INNER JOIN exam_attendees ea
+           ON ea.exam_id = e.id
+          AND ea.school_id = e.school_id
+          AND ea.attendance_status != 'excused'
+         INNER JOIN students s
+           ON s.id = ea.student_id
+          AND s.school_id = ea.school_id
+         LEFT JOIN courses c
+           ON e.course_id = c.id
+          AND e.school_id = c.school_id
+         WHERE ea.student_id IN (${placeholders})
+           AND e.school_id = ?
+           AND e.course_id IS NULL`,
+      )
+      .all(...ids, schoolId) as ExamRow[];
+
+    const legacySchoolwideExams = db
       .prepare(
         `SELECT ${EXAM_COLS}, NULL AS student_id, NULL AS student_name
          FROM exams e
@@ -86,11 +129,21 @@ router.get(
            ON e.course_id = c.id
           AND e.school_id = c.school_id
          WHERE e.school_id = ?
-           AND e.course_id IS NULL`,
+           AND e.course_id IS NULL
+           AND NOT EXISTS (
+             SELECT 1
+             FROM exam_attendees existing
+             WHERE existing.exam_id = e.id
+               AND existing.school_id = e.school_id
+           )`,
       )
-      .all(req.user.school_id) as ExamRow[];
+      .all(schoolId) as ExamRow[];
 
-    const exams = [...courseExams, ...schoolwideExams].sort((a, b) => {
+    const exams = [
+      ...courseExams,
+      ...explicitSchoolwideExams,
+      ...legacySchoolwideExams,
+    ].sort((a, b) => {
       const dateCompare = a.date.localeCompare(b.date);
       if (dateCompare !== 0) return dateCompare;
       return a.start_time.localeCompare(b.start_time);
@@ -104,6 +157,7 @@ router.get(
 router.get(
   "/results",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireExamSchoolId(req.user);
     const ids = listGuardianChildIds(req.user, "exams");
 
     if (ids.length === 0) {
@@ -124,9 +178,10 @@ router.get(
            ON er.student_id = s.id
           AND er.school_id = s.school_id
          WHERE er.student_id IN (${placeholders}) AND er.school_id = ?
+           AND ${VISIBLE_EXAM_RESULT_SQL}
          ORDER BY s.name ASC, er.created_at DESC`,
       )
-      .all(...ids, req.user.school_id) as ExamResultRow[];
+      .all(...ids, schoolId) as ExamResultRow[];
 
     res.json({ status: "success", data: results });
   }),

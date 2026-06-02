@@ -50,16 +50,12 @@ export default function MarksEntry() {
                   : marksObtained >= 60
                     ? "D"
                     : "F";
-          const status =
-            selectedExam && marksObtained >= selectedExam.passing_marks
-              ? "pass"
-              : "fail";
           return createResult.mutateAsync({
             examId,
             student_id: studentId,
             marks_obtained: marksObtained,
             grade,
-            status,
+            status: "graded",
           });
         }),
       );
