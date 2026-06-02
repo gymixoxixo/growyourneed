@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LifeBuoy, Search } from "lucide-react";
+import { CheckCircle2, Clock3, LifeBuoy, Search, UserCheck } from "lucide-react";
 import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
@@ -23,12 +23,33 @@ import {
   translateProviderToken,
 } from "../ui";
 import type {
+  ProviderTicketStatus,
   ProviderSupportSummary,
   ProviderSupportTicketRow,
   ProviderUpdateSupportTicketRequest,
 } from "../../../types/provider";
 
 const supportViews = ["tickets", "resolution"] as const;
+const supportStatusFilters = [
+  "all",
+  "open",
+  "in-progress",
+  "resolved",
+  "closed",
+] as const satisfies readonly ("all" | ProviderTicketStatus)[];
+const supportAudienceFilters = ["all", "school", "individual"] as const;
+
+type SupportStatusFilter = (typeof supportStatusFilters)[number];
+type SupportAudienceFilter = (typeof supportAudienceFilters)[number];
+
+const isSupportStatusFilter = (value: string): value is SupportStatusFilter =>
+  supportStatusFilters.some((item) => item === value);
+
+const isSupportAudienceFilter = (value: string): value is SupportAudienceFilter =>
+  supportAudienceFilters.some((item) => item === value);
+
+const actionButtonClass =
+  "inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs transition disabled:cursor-not-allowed disabled:opacity-50";
 
 export default function ProviderSupport() {
   const { t } = useTranslation();
@@ -37,11 +58,15 @@ export default function ProviderSupport() {
   const { user } = useAuthSession();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
-  const [audience, setAudience] = useState("all");
+  const [status, setStatus] = useState<SupportStatusFilter>("all");
+  const [audience, setAudience] = useState<SupportAudienceFilter>("all");
   const [resolutionDrafts, setResolutionDrafts] = useState<
     Record<string, string>
   >({});
+  const providerUserId =
+    typeof user.id === "string" && user.id.trim().length > 0
+      ? user.id.trim()
+      : null;
 
   const summaryQuery = useQuery({
     queryKey: ["provider", "support", "summary"],
@@ -80,6 +105,9 @@ export default function ProviderSupport() {
 
   const summary = summaryQuery.data;
   const tickets = ticketsQuery.data ?? [];
+  const pendingTicketId = updateTicket.isPending
+    ? updateTicket.variables?.id
+    : null;
 
   const metricCards = useMemo(
     () =>
@@ -227,7 +255,11 @@ export default function ProviderSupport() {
           </div>
           <select
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
+            onChange={(event) => {
+              if (isSupportStatusFilter(event.target.value)) {
+                setStatus(event.target.value);
+              }
+            }}
             className="rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-sm text-[var(--app-text)] focus:outline-none"
           >
             <option value="all">{t("provider.support.allStatuses")}</option>
@@ -238,7 +270,11 @@ export default function ProviderSupport() {
           </select>
           <select
             value={audience}
-            onChange={(event) => setAudience(event.target.value)}
+            onChange={(event) => {
+              if (isSupportAudienceFilter(event.target.value)) {
+                setAudience(event.target.value);
+              }
+            }}
             className="rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-sm text-[var(--app-text)] focus:outline-none"
           >
             <option value="all">{t("provider.support.allAudiences")}</option>
@@ -261,6 +297,20 @@ export default function ProviderSupport() {
           <div className="space-y-3">
             {displayedTickets.map((ticket) => {
               const resolutionDraft = getResolutionDraft(ticket);
+              const trimmedResolutionDraft = resolutionDraft.trim();
+              const currentResolutionNote = (
+                ticket.resolution_notes ?? ""
+              ).trim();
+              const hasResolutionChange =
+                trimmedResolutionDraft !== currentResolutionNote;
+              const isTicketPending = pendingTicketId === ticket.id;
+              const isAssignedToCurrentUser =
+                providerUserId !== null &&
+                ticket.assigned_provider_id === providerUserId;
+              const canResolve =
+                ticket.status !== "closed" &&
+                !isTicketPending &&
+                (ticket.status !== "resolved" || hasResolutionChange);
               return (
                 <div
                   key={ticket.id}
@@ -315,45 +365,57 @@ export default function ProviderSupport() {
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                      {providerUserId ? (
+                        <button
+                          type="button"
+                          disabled={isAssignedToCurrentUser || isTicketPending}
+                          aria-busy={isTicketPending}
+                          onClick={() =>
+                            updateTicket.mutate({
+                              id: ticket.id,
+                              body: { assigned_provider_id: providerUserId },
+                            })
+                          }
+                          className={`${actionButtonClass} border-white/10 bg-white/6 text-[var(--app-text)] hover:bg-white/10`}
+                        >
+                          <UserCheck className="h-3.5 w-3.5" />
+                          {t("provider.support.assignToMe")}
+                        </button>
+                      ) : null}
                       <button
                         type="button"
-                        onClick={() =>
-                          updateTicket.mutate({
-                            id: ticket.id,
-                            body: { assigned_provider_id: user.id },
-                          })
-                        }
-                        className="rounded-2xl border border-white/10 bg-white/6 px-3 py-2 text-xs text-[var(--app-text)] transition hover:bg-white/10"
-                      >
-                        {t("provider.support.assignToMe")}
-                      </button>
-                      <button
-                        type="button"
+                        disabled={ticket.status === "in-progress" || isTicketPending}
+                        aria-busy={isTicketPending}
                         onClick={() =>
                           updateTicket.mutate({
                             id: ticket.id,
                             body: { status: "in-progress" },
                           })
                         }
-                        className="rounded-2xl border border-cyan-300/20 bg-cyan-400/10 px-3 py-2 text-xs text-cyan-100"
+                        className={`${actionButtonClass} border-cyan-300/20 bg-cyan-400/10 text-cyan-100 hover:bg-cyan-400/15`}
                       >
+                        <Clock3 className="h-3.5 w-3.5" />
                         {t("provider.support.markInProgress")}
                       </button>
                       <button
                         type="button"
+                        disabled={!canResolve}
+                        aria-busy={isTicketPending}
                         onClick={() =>
                           updateTicket.mutate({
                             id: ticket.id,
                             body: {
                               status: "resolved",
                               resolution_notes:
-                                resolutionDraft.trim() ||
-                                t("provider.support.defaultResolutionNote"),
+                                trimmedResolutionDraft.length > 0
+                                  ? trimmedResolutionDraft
+                                  : null,
                             },
                           })
                         }
-                        className="rounded-2xl border border-emerald-300/20 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-100"
+                        className={`${actionButtonClass} border-emerald-300/20 bg-emerald-400/10 text-emerald-100 hover:bg-emerald-400/15`}
                       >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
                         {t("provider.support.resolve")}
                       </button>
                     </div>

@@ -45,6 +45,7 @@ export type {
   ProviderSettingsThemeRequest,
   ProviderSupportSummary,
   ProviderSupportTicketRow,
+  ProviderTicketStatus,
   ProviderUpdateIndividualRequest,
   ProviderUpdateMarketplaceModuleRequest,
   ProviderUpdateSchoolRequest,

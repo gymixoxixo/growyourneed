@@ -465,7 +465,6 @@ export const providerTranslations = {
       assignToMe: "Assign to me",
       markInProgress: "Mark in progress",
       resolve: "Resolve",
-      defaultResolutionNote: "Resolved from the provider console.",
     },
     compliance: {
       loadError: "We couldn't load provider compliance right now.",
@@ -989,7 +988,6 @@ export const providerTranslations = {
       assignToMe: "تعيين إليّ",
       markInProgress: "وضعها قيد المعالجة",
       resolve: "حل",
-      defaultResolutionNote: "تم الحل من لوحة المزود.",
     },
     compliance: {
       loadError: "تعذر تحميل امتثال المزود الآن.",
