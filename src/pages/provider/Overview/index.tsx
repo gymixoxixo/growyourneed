@@ -39,6 +39,56 @@ import type {
 } from "../../../types/provider";
 
 const overviewViews = ["dashboard", "alerts", "activity"] as const;
+const activityEntityFilterOptions = [
+  {
+    value: "all",
+    labelKey: "provider.overview.allEntities",
+    defaultValue: "All entities",
+  },
+  {
+    value: "SCHOOL",
+    labelKey: "provider.overview.schoolEvents",
+    defaultValue: "School events",
+  },
+  {
+    value: "INDIVIDUAL_ACCOUNT",
+    labelKey: "provider.overview.individualEvents",
+    defaultValue: "Individual events",
+  },
+  {
+    value: "USER",
+    labelKey: "provider.overview.identityEvents",
+    defaultValue: "Identity events",
+  },
+  {
+    value: "SUPPORT_TICKET",
+    labelKey: "provider.overview.supportEvents",
+    defaultValue: "Support events",
+  },
+  {
+    value: "PROVIDER_BROADCAST",
+    labelKey: "provider.overview.broadcastEvents",
+    defaultValue: "Broadcast events",
+  },
+  {
+    value: "PROVIDER_MARKETPLACE_MODULE",
+    labelKey: "provider.overview.marketplaceEvents",
+    defaultValue: "Marketplace events",
+  },
+  {
+    value: "PROVIDER_SETTINGS",
+    labelKey: "provider.overview.settingsEvents",
+    defaultValue: "Settings events",
+  },
+  {
+    value: "TRANSPORTATION",
+    labelKey: "provider.overview.transportEvents",
+    defaultValue: "Transport events",
+  },
+] as const;
+
+type ProviderActivityEntityFilter =
+  (typeof activityEntityFilterOptions)[number]["value"];
 
 interface ProviderOverviewQueryData {
   stats: ProviderOverviewStats;
@@ -52,13 +102,53 @@ interface ProviderDashboardQueryData {
   invoices: ProviderBillingInvoiceRow[];
 }
 
+function isProviderActivityEntityFilter(
+  value: string,
+): value is ProviderActivityEntityFilter {
+  return activityEntityFilterOptions.some((option) => option.value === value);
+}
+
+function getProviderActivityRoute(
+  item: ProviderActivityPage["items"][number],
+): string {
+  switch (item.entity_type) {
+    case "SCHOOL":
+      return "/pv/schools/all";
+    case "INDIVIDUAL_ACCOUNT":
+      return "/pv/clients/individuals";
+    case "USER":
+      return "/pv/clients/identity";
+    case "SUPPORT_TICKET":
+      return "/pv/support/tickets";
+    case "PROVIDER_BROADCAST":
+      return "/pv/broadcasts/history";
+    case "PROVIDER_MARKETPLACE_MODULE":
+      return "/pv/marketplace/modules";
+    case "PROVIDER_SETTINGS":
+      return item.entity_id === "provider_theme"
+        ? "/pv/settings/theme"
+        : "/pv/settings/profile";
+    case "TRANSPORTATION":
+      return "/pv/schools/usage";
+    default:
+      if (item.school_name) {
+        return "/pv/schools/all";
+      }
+      if (item.individual_account_name) {
+        return "/pv/clients/individuals";
+      }
+      return "/pv/overview/activity";
+  }
+}
+
 export default function ProviderOverview() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const activeView = useProviderSubroute(overviewViews, "dashboard");
   useProviderRealtime();
   const [activitySearch, setActivitySearch] = useState("");
-  const [entityType, setEntityType] = useState("all");
+  const [entityType, setEntityType] =
+    useState<ProviderActivityEntityFilter>("all");
   const [activityPage, setActivityPage] = useState(1);
 
   const overviewQuery = useQuery<ProviderOverviewQueryData>({
@@ -279,13 +369,7 @@ export default function ProviderOverview() {
           <button
             key={item.id}
             type="button"
-            onClick={() =>
-              item.school_name
-                ? navigate("/pv/schools/all")
-                : item.individual_account_name
-                  ? navigate("/pv/clients/individuals")
-                  : undefined
-            }
+            onClick={() => navigate(getProviderActivityRoute(item))}
             className="flex w-full items-start gap-3 rounded-[1.5rem] border border-white/6 bg-white/[0.03] p-4 text-start transition hover:bg-white/[0.06]"
           >
             <div className="mt-0.5 rounded-2xl bg-white/6 p-2">
@@ -438,19 +522,20 @@ export default function ProviderOverview() {
               <select
                 value={entityType}
                 onChange={(event) => {
-                  setEntityType(event.target.value);
+                  setEntityType(
+                    isProviderActivityEntityFilter(event.target.value)
+                      ? event.target.value
+                      : "all",
+                  );
                   setActivityPage(1);
                 }}
                 className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
               >
-                <option value="all">{t("provider.overview.allEntities")}</option>
-                <option value="SCHOOL">
-                  {t("provider.overview.schoolEvents")}
-                </option>
-                <option value="INDIVIDUAL_ACCOUNT">
-                  {t("provider.overview.individualEvents")}
-                </option>
-                <option value="USER">{t("provider.overview.identityEvents")}</option>
+                {activityEntityFilterOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {t(option.labelKey, { defaultValue: option.defaultValue })}
+                  </option>
+                ))}
               </select>
               <button
                 type="button"
