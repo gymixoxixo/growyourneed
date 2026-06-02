@@ -237,11 +237,16 @@ export interface ProviderActivityPage {
 export interface ProviderSchoolRow {
   id: string;
   name: string;
-  email?: string | null;
+  slug: string;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
   admin_email: string;
   plan: ProviderBillingPlan;
   status: ProviderLifecycleStatus;
   is_active: number;
+  timezone: string;
+  country: string | null;
   student_count: number;
   user_count: number;
   revenue_total: number;

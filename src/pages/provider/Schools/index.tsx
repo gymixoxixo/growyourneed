@@ -20,7 +20,13 @@ import toast from "react-hot-toast";
 import type { TFunction } from "i18next";
 import { z } from "zod";
 import { TRANSPORT_LIVE_REFETCH_INTERVAL_MS } from "../../../hooks/transport-live";
-import { getProviderErrorMessage, providerGet, providerPost, providerPut } from "../api";
+import {
+  getProviderErrorMessage,
+  providerGet,
+  providerPatch,
+  providerPost,
+  providerPut,
+} from "../api";
 import { useProviderSubroute } from "../routing";
 import { useProviderRealtime } from "../useProviderRealtime";
 import {
@@ -44,6 +50,7 @@ import type {
   ProviderSchoolDetail,
   ProviderSchoolRow,
   ProviderSchoolTransportRoute,
+  ProviderUpdateSchoolRequest,
   ProviderUpdateTransportLocationRequest,
 } from "../../../types/provider";
 
@@ -103,6 +110,127 @@ const createSchoolSchema = (t: TFunction) => z.object({
     ),
   plan: z.enum(providerBillingPlans),
 });
+
+const positiveIntegerInputSchema = (t: TFunction, label: string) =>
+  z
+    .string()
+    .trim()
+    .min(
+      1,
+      t("provider.schools.validation.positiveIntegerRequired", {
+        defaultValue: "{{label}} is required",
+        label,
+      }),
+    )
+    .refine((value) => Number.isInteger(Number(value)) && Number(value) > 0, {
+      message: t("provider.schools.validation.positiveInteger", {
+        defaultValue: "{{label}} must be a positive whole number",
+        label,
+      }),
+    });
+
+const updateSchoolProfileSchema = (t: TFunction) =>
+  z.object({
+    name: z
+      .string()
+      .trim()
+      .min(
+        2,
+        t(
+          "provider.schools.validation.schoolNameMin",
+          "School name must be at least 2 characters",
+        ),
+      )
+      .max(
+        160,
+        t(
+          "provider.schools.validation.schoolNameMax",
+          "School name must be 160 characters or fewer",
+        ),
+      ),
+    email: z
+      .string()
+      .trim()
+      .refine(
+        (value) =>
+          value.length === 0 || z.string().email().safeParse(value).success,
+        {
+          message: t(
+            "provider.schools.validation.validBillingEmail",
+            "Enter a valid billing email",
+          ),
+        },
+      ),
+    phone: z
+      .string()
+      .trim()
+      .max(
+        40,
+        t(
+          "provider.schools.validation.phoneMax",
+          "Phone must be 40 characters or fewer",
+        ),
+      ),
+    address: z
+      .string()
+      .trim()
+      .max(
+        255,
+        t(
+          "provider.schools.validation.addressMax",
+          "Address must be 255 characters or fewer",
+        ),
+      ),
+    admin_email: z
+      .string()
+      .trim()
+      .email(
+        t(
+          "provider.schools.validation.validAdminEmail",
+          "Enter a valid admin email",
+        ),
+      ),
+    timezone: z
+      .string()
+      .trim()
+      .min(
+        1,
+        t(
+          "provider.schools.validation.timezoneRequired",
+          "Timezone is required",
+        ),
+      )
+      .max(
+        80,
+        t(
+          "provider.schools.validation.timezoneMax",
+          "Timezone must be 80 characters or fewer",
+        ),
+      ),
+    country: z
+      .string()
+      .trim()
+      .refine((value) => value.length === 0 || value.length >= 2, {
+        message: t(
+          "provider.schools.validation.countryMin",
+          "Country must be at least 2 characters",
+        ),
+      })
+      .refine((value) => value.length <= 80, {
+        message: t(
+          "provider.schools.validation.countryMax",
+          "Country must be 80 characters or fewer",
+        ),
+      }),
+    max_students: positiveIntegerInputSchema(
+      t,
+      t("provider.schools.maxStudents", "Max students"),
+    ),
+    max_teachers: positiveIntegerInputSchema(
+      t,
+      t("provider.schools.maxTeachers", "Max teachers"),
+    ),
+  });
 
 const extendTrialSchema = (t: TFunction) =>
   z.object({
@@ -197,6 +325,9 @@ const updateTransportLocationSchema = (t: TFunction) =>
   });
 
 type SchoolFormValues = z.infer<ReturnType<typeof createSchoolSchema>>;
+type SchoolProfileFormValues = z.infer<
+  ReturnType<typeof updateSchoolProfileSchema>
+>;
 type TrialFormValues = z.infer<ReturnType<typeof extendTrialSchema>>;
 type TransportLocationFormValues = z.infer<
   ReturnType<typeof updateTransportLocationSchema>
@@ -208,6 +339,18 @@ const initialSchoolValues: SchoolFormValues = {
   admin_name: "",
   admin_email: "",
   plan: "starter",
+};
+
+const initialSchoolProfileValues: SchoolProfileFormValues = {
+  name: "",
+  email: "",
+  phone: "",
+  address: "",
+  admin_email: "",
+  timezone: "UTC",
+  country: "",
+  max_students: "1",
+  max_teachers: "1",
 };
 
 const initialTrialValues: TrialFormValues = {
@@ -253,6 +396,43 @@ function toTransportLocationPayload(
   };
 }
 
+function optionalTrimmed(value: string): string | undefined {
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function schoolToProfileValues(
+  school: ProviderSchoolDetail,
+): SchoolProfileFormValues {
+  return {
+    name: school.name,
+    email: school.email ?? "",
+    phone: school.phone ?? "",
+    address: school.address ?? "",
+    admin_email: school.admin_email,
+    timezone: school.timezone || "UTC",
+    country: school.country ?? "",
+    max_students: String(school.max_students),
+    max_teachers: String(school.max_teachers),
+  };
+}
+
+function toSchoolProfilePayload(
+  values: SchoolProfileFormValues,
+): ProviderUpdateSchoolRequest {
+  return {
+    name: values.name.trim(),
+    email: optionalTrimmed(values.email),
+    phone: optionalTrimmed(values.phone),
+    address: optionalTrimmed(values.address),
+    admin_email: values.admin_email.trim().toLowerCase(),
+    timezone: values.timezone.trim(),
+    country: optionalTrimmed(values.country),
+    max_students: Number(values.max_students),
+    max_teachers: Number(values.max_teachers),
+  };
+}
+
 function formatCoordinatePair(
   latitude: number | null,
   longitude: number | null,
@@ -281,6 +461,10 @@ export default function ProviderSchools() {
     useState<ProviderCreatedSchool | null>(null);
   const selectedId = params.get("school");
   const schoolValidationSchema = useMemo(() => createSchoolSchema(t), [t]);
+  const schoolProfileValidationSchema = useMemo(
+    () => updateSchoolProfileSchema(t),
+    [t],
+  );
   const trialValidationSchema = useMemo(() => extendTrialSchema(t), [t]);
   const transportLocationValidationSchema = useMemo(
     () => updateTransportLocationSchema(t),
@@ -289,6 +473,10 @@ export default function ProviderSchools() {
   const schoolForm = useForm<SchoolFormValues>({
     resolver: zodResolver(schoolValidationSchema),
     defaultValues: initialSchoolValues,
+  });
+  const schoolProfileForm = useForm<SchoolProfileFormValues>({
+    resolver: zodResolver(schoolProfileValidationSchema),
+    defaultValues: initialSchoolProfileValues,
   });
   const trialForm = useForm<TrialFormValues>({
     resolver: zodResolver(trialValidationSchema),
@@ -374,6 +562,39 @@ export default function ProviderSchools() {
         getProviderErrorMessage(
           error,
           t("provider.schools.createError", "Unable to create school"),
+        ),
+      ),
+  });
+
+  const updateSchoolProfile = useMutation({
+    mutationFn: (values: SchoolProfileFormValues) => {
+      if (!selectedId) {
+        throw new Error(
+          t(
+            "provider.schools.selectSchoolBeforeProfileUpdate",
+            "Select a school before updating its profile",
+          ),
+        );
+      }
+
+      return providerPatch<ProviderSchoolDetail, ProviderUpdateSchoolRequest>(
+        `/provider/schools/${selectedId}`,
+        toSchoolProfilePayload(values),
+      );
+    },
+    onSuccess: async (updated) => {
+      schoolProfileForm.reset(schoolToProfileValues(updated));
+      toast.success(t("provider.schools.profileUpdated", "School profile updated"));
+      await refresh();
+    },
+    onError: (error) =>
+      toast.error(
+        getProviderErrorMessage(
+          error,
+          t(
+            "provider.schools.profileUpdateError",
+            "Unable to update school profile",
+          ),
         ),
       ),
   });
@@ -491,6 +712,18 @@ export default function ProviderSchools() {
   const schools = schoolsQuery.data ?? [];
   const selectedSchool = detailQuery.data;
   const schoolBilling = billingQuery.data;
+
+  useEffect(() => {
+    if (!selectedSchool) {
+      schoolProfileForm.reset(initialSchoolProfileValues);
+      return;
+    }
+
+    if (!schoolProfileForm.formState.isDirty) {
+      schoolProfileForm.reset(schoolToProfileValues(selectedSchool));
+    }
+  }, [schoolProfileForm, selectedSchool]);
+
   const selectedTransportRoutes = useMemo(
     () => selectedSchool?.operations.transport_routes ?? [],
     [selectedSchool],
@@ -1100,6 +1333,184 @@ export default function ProviderSchools() {
                     </div>
                   </div>
                 </div>
+
+                <form
+                  className="mt-4 rounded-[1.35rem] border border-cyan-300/15 bg-cyan-400/[0.04] p-3.5"
+                  onSubmit={schoolProfileForm.handleSubmit((values) => {
+                    updateSchoolProfile.mutate(values);
+                  })}
+                >
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--app-text)]">
+                        <Building2 className="h-3.5 w-3.5 text-[var(--app-primary)]" />
+                        {t("provider.schools.profileEditor", "School profile")}
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--app-text-muted)]">
+                        {t(
+                          "provider.schools.profileEditorSubtitle",
+                          "Contact, admin, timezone, and capacity controls.",
+                        )}
+                      </p>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={
+                        updateSchoolProfile.isPending ||
+                        !schoolProfileForm.formState.isDirty
+                      }
+                      className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--app-primary)] px-4 py-2 text-[12px] font-semibold text-slate-950 transition hover:brightness-110 disabled:opacity-60"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {updateSchoolProfile.isPending
+                        ? t("provider.schools.savingProfile", "Saving profile")
+                        : t("provider.schools.saveProfile", "Save profile")}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+                    <label className="space-y-1.5">
+                      <span className="text-[10px] font-semibold tracking-[0.14em] text-[var(--app-text-muted)] uppercase">
+                        {t("provider.schools.schoolName", "School name")}
+                      </span>
+                      <input
+                        {...schoolProfileForm.register("name")}
+                        className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-300/20"
+                      />
+                      {schoolProfileForm.formState.errors.name?.message ? (
+                        <p className="text-[11px] text-rose-400">
+                          {schoolProfileForm.formState.errors.name.message}
+                        </p>
+                      ) : null}
+                    </label>
+
+                    <label className="space-y-1.5">
+                      <span className="text-[10px] font-semibold tracking-[0.14em] text-[var(--app-text-muted)] uppercase">
+                        {t(
+                          "provider.schools.schoolBillingEmail",
+                          "School billing email",
+                        )}
+                      </span>
+                      <input
+                        {...schoolProfileForm.register("email")}
+                        className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-300/20"
+                      />
+                      {schoolProfileForm.formState.errors.email?.message ? (
+                        <p className="text-[11px] text-rose-400">
+                          {schoolProfileForm.formState.errors.email.message}
+                        </p>
+                      ) : null}
+                    </label>
+
+                    <label className="space-y-1.5">
+                      <span className="text-[10px] font-semibold tracking-[0.14em] text-[var(--app-text-muted)] uppercase">
+                        {t("provider.schools.adminEmail", "Admin email")}
+                      </span>
+                      <input
+                        {...schoolProfileForm.register("admin_email")}
+                        className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-300/20"
+                      />
+                      {schoolProfileForm.formState.errors.admin_email?.message ? (
+                        <p className="text-[11px] text-rose-400">
+                          {schoolProfileForm.formState.errors.admin_email.message}
+                        </p>
+                      ) : null}
+                    </label>
+
+                    <label className="space-y-1.5">
+                      <span className="text-[10px] font-semibold tracking-[0.14em] text-[var(--app-text-muted)] uppercase">
+                        {t("provider.schools.phone", "Phone")}
+                      </span>
+                      <input
+                        {...schoolProfileForm.register("phone")}
+                        className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-300/20"
+                      />
+                      {schoolProfileForm.formState.errors.phone?.message ? (
+                        <p className="text-[11px] text-rose-400">
+                          {schoolProfileForm.formState.errors.phone.message}
+                        </p>
+                      ) : null}
+                    </label>
+
+                    <label className="space-y-1.5 md:col-span-2">
+                      <span className="text-[10px] font-semibold tracking-[0.14em] text-[var(--app-text-muted)] uppercase">
+                        {t("provider.schools.address", "Address")}
+                      </span>
+                      <textarea
+                        {...schoolProfileForm.register("address")}
+                        rows={2}
+                        className="min-h-20 w-full resize-y rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-300/20"
+                      />
+                      {schoolProfileForm.formState.errors.address?.message ? (
+                        <p className="text-[11px] text-rose-400">
+                          {schoolProfileForm.formState.errors.address.message}
+                        </p>
+                      ) : null}
+                    </label>
+
+                    <label className="space-y-1.5">
+                      <span className="text-[10px] font-semibold tracking-[0.14em] text-[var(--app-text-muted)] uppercase">
+                        {t("provider.schools.timezone", "Timezone")}
+                      </span>
+                      <input
+                        {...schoolProfileForm.register("timezone")}
+                        className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-300/20"
+                      />
+                      {schoolProfileForm.formState.errors.timezone?.message ? (
+                        <p className="text-[11px] text-rose-400">
+                          {schoolProfileForm.formState.errors.timezone.message}
+                        </p>
+                      ) : null}
+                    </label>
+
+                    <label className="space-y-1.5">
+                      <span className="text-[10px] font-semibold tracking-[0.14em] text-[var(--app-text-muted)] uppercase">
+                        {t("provider.schools.country", "Country")}
+                      </span>
+                      <input
+                        {...schoolProfileForm.register("country")}
+                        className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-300/20"
+                      />
+                      {schoolProfileForm.formState.errors.country?.message ? (
+                        <p className="text-[11px] text-rose-400">
+                          {schoolProfileForm.formState.errors.country.message}
+                        </p>
+                      ) : null}
+                    </label>
+
+                    <label className="space-y-1.5">
+                      <span className="text-[10px] font-semibold tracking-[0.14em] text-[var(--app-text-muted)] uppercase">
+                        {t("provider.schools.maxStudents", "Max students")}
+                      </span>
+                      <input
+                        {...schoolProfileForm.register("max_students")}
+                        inputMode="numeric"
+                        className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-300/20"
+                      />
+                      {schoolProfileForm.formState.errors.max_students?.message ? (
+                        <p className="text-[11px] text-rose-400">
+                          {schoolProfileForm.formState.errors.max_students.message}
+                        </p>
+                      ) : null}
+                    </label>
+
+                    <label className="space-y-1.5">
+                      <span className="text-[10px] font-semibold tracking-[0.14em] text-[var(--app-text-muted)] uppercase">
+                        {t("provider.schools.maxTeachers", "Max teachers")}
+                      </span>
+                      <input
+                        {...schoolProfileForm.register("max_teachers")}
+                        inputMode="numeric"
+                        className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-300/20"
+                      />
+                      {schoolProfileForm.formState.errors.max_teachers?.message ? (
+                        <p className="text-[11px] text-rose-400">
+                          {schoolProfileForm.formState.errors.max_teachers.message}
+                        </p>
+                      ) : null}
+                    </label>
+                  </div>
+                </form>
 
                 <div className="mt-4 grid grid-cols-1 gap-3 xl:grid-cols-2">
                   <div className="rounded-[1.35rem] border border-white/6 bg-black/10 p-3.5">
