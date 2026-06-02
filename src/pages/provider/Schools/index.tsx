@@ -48,6 +48,15 @@ import type {
 } from "../../../types/provider";
 
 const schoolViews = ["all", "lifecycle", "usage"] as const;
+const providerBillingPlans = [
+  "starter",
+  "professional",
+  "enterprise",
+] as const satisfies readonly ProviderBillingPlan[];
+
+function isProviderBillingPlan(value: string): value is ProviderBillingPlan {
+  return providerBillingPlans.some((plan) => plan === value);
+}
 
 const createSchoolSchema = (t: TFunction) => z.object({
   name: z
@@ -92,7 +101,7 @@ const createSchoolSchema = (t: TFunction) => z.object({
         "Enter a valid admin email",
       ),
     ),
-  plan: z.enum(["starter", "professional", "enterprise"]),
+  plan: z.enum(providerBillingPlans),
 });
 
 const extendTrialSchema = (t: TFunction) =>
@@ -517,11 +526,11 @@ export default function ProviderSchools() {
   ]);
 
   const planOptions = useMemo(
-    () => [
-      { id: "starter", label: t("provider.plan.starter") },
-      { id: "professional", label: t("provider.plan.professional") },
-      { id: "enterprise", label: t("provider.plan.enterprise") },
-    ],
+    () =>
+      providerBillingPlans.map((plan) => ({
+        id: plan,
+        label: t(`provider.plan.${plan}`),
+      })),
     [t],
   );
 
@@ -1466,9 +1475,19 @@ export default function ProviderSchools() {
                 <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-8">
                   <select
                     value={selectedSchool.plan}
-                    onChange={(event) =>
-                      planMutation.mutate(event.target.value as ProviderBillingPlan)
-                    }
+                    onChange={(event) => {
+                      const nextPlan = event.target.value;
+                      if (!isProviderBillingPlan(nextPlan)) {
+                        toast.error(
+                          t(
+                            "provider.schools.invalidPlan",
+                            "Choose a valid plan.",
+                          ),
+                        );
+                        return;
+                      }
+                      planMutation.mutate(nextPlan);
+                    }}
                     className="rounded-2xl border border-white/10 bg-black/20 px-4 py-2 text-[13px] text-[var(--app-text)] focus:outline-none xl:col-span-2"
                   >
                     {planOptions.map((plan) => (

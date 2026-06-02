@@ -41,6 +41,15 @@ import type {
 } from "../../../types/provider";
 
 const clientViews = ["directory", "individuals", "identity"] as const;
+const providerBillingPlans = [
+  "starter",
+  "professional",
+  "enterprise",
+] as const satisfies readonly ProviderBillingPlan[];
+
+function isProviderBillingPlan(value: string): value is ProviderBillingPlan {
+  return providerBillingPlans.some((plan) => plan === value);
+}
 
 const createIndividualSchema = (t: TFunction) => z.object({
   name: z
@@ -75,7 +84,7 @@ const createIndividualSchema = (t: TFunction) => z.object({
         ),
       },
     ),
-  plan: z.enum(["starter", "professional", "enterprise"]),
+  plan: z.enum(providerBillingPlans),
   onboarding_mode: z.enum(["invite", "temp_password"]),
 });
 
@@ -345,11 +354,11 @@ export default function ProviderClients() {
   const summary = summaryQuery.data;
   const selected = detailQuery.data;
   const planOptions = useMemo(
-    () => [
-      { id: "starter", label: t("provider.plan.starter") },
-      { id: "professional", label: t("provider.plan.professional") },
-      { id: "enterprise", label: t("provider.plan.enterprise") },
-    ],
+    () =>
+      providerBillingPlans.map((plan) => ({
+        id: plan,
+        label: t(`provider.plan.${plan}`),
+      })),
     [t],
   );
   const onboardingOptions = useMemo(
@@ -849,9 +858,19 @@ export default function ProviderClients() {
                     <div className="mt-3 flex items-center gap-2">
                       <select
                         value={selectedPlan}
-                        onChange={(event) =>
-                          setSelectedPlan(event.target.value as ProviderBillingPlan)
-                        }
+                        onChange={(event) => {
+                          const nextPlan = event.target.value;
+                          if (!isProviderBillingPlan(nextPlan)) {
+                            toast.error(
+                              t(
+                                "provider.clients.invalidPlan",
+                                "Choose a valid plan.",
+                              ),
+                            );
+                            return;
+                          }
+                          setSelectedPlan(nextPlan);
+                        }}
                         className="rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-sm text-[var(--app-text)] focus:outline-none"
                       >
                         {planOptions.map((plan) => (
