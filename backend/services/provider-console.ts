@@ -2128,15 +2128,60 @@ export const recordProviderSchoolBillingEvent = (
     throw new AppError("School not found.", 404);
   }
 
+  const eventType = normalizeBillingEventType(input.event_type);
+  const currency = input.currency ?? "USD";
+
   appendSchoolBillingEvent({
     schoolId,
-    eventType: normalizeBillingEventType(input.event_type),
+    eventType,
     oldValue: input.old_value ?? null,
     newValue: input.new_value ?? null,
     amount: input.amount ?? null,
-    currency: input.currency ?? "USD",
+    currency,
     notes: input.notes?.trim() || null,
     createdBy: actorId,
+  });
+
+  db.prepare(
+    `INSERT INTO audit_logs (
+       id,
+       user_id,
+       action,
+       entity_type,
+       entity_id,
+       details,
+       school_id
+     ) VALUES (?, ?, 'PROVIDER_BILLING_EVENT_RECORDED', 'SCHOOL', ?, ?, ?)`,
+  ).run(
+    uuidv4(),
+    actorId,
+    schoolId,
+    `Provider billing event recorded for school: ${eventType}.`,
+    schoolId,
+  );
+
+  emitProviderActivityUpdated({
+    entity_type: "SCHOOL",
+    entity_id: schoolId,
+    action: "PROVIDER_BILLING_EVENT_RECORDED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "billing.event_recorded",
+    event_source: "server",
+    user_id: actorId,
+    school_id: schoolId,
+    route: "/provider/billing/revenue",
+    entity_type: "school",
+    entity_id: schoolId,
+    metadata: {
+      owner_type: "school",
+      event_type: eventType,
+      amount: input.amount ?? null,
+      currency,
+      has_notes: Boolean(input.notes?.trim()),
+    },
   });
 
   return getProviderSchoolBilling(schoolId);
@@ -2740,15 +2785,61 @@ export const recordProviderIndividualBillingEvent = (
     throw new AppError("Individual account not found.", 404);
   }
 
+  const eventType = normalizeBillingEventType(input.event_type);
+  const currency = input.currency ?? "USD";
+
   appendAccountBillingEvent({
     individualAccountId: accountId,
-    eventType: normalizeBillingEventType(input.event_type),
+    eventType,
     oldValue: input.old_value ?? null,
     newValue: input.new_value ?? null,
     amount: input.amount ?? null,
-    currency: input.currency ?? "USD",
+    currency,
     notes: input.notes?.trim() || null,
     createdBy: actorId,
+  });
+
+  db.prepare(
+    `INSERT INTO audit_logs (
+       id,
+       user_id,
+       action,
+       entity_type,
+       entity_id,
+       details,
+       school_id,
+       individual_account_id
+     ) VALUES (?, ?, 'PROVIDER_BILLING_EVENT_RECORDED', 'INDIVIDUAL_ACCOUNT', ?, ?, 'platform', ?)`,
+  ).run(
+    uuidv4(),
+    actorId,
+    accountId,
+    `Provider billing event recorded for individual account: ${eventType}.`,
+    accountId,
+  );
+
+  emitProviderActivityUpdated({
+    entity_type: "INDIVIDUAL_ACCOUNT",
+    entity_id: accountId,
+    action: "PROVIDER_BILLING_EVENT_RECORDED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "billing.event_recorded",
+    event_source: "server",
+    user_id: actorId,
+    individual_account_id: accountId,
+    route: "/provider/billing/revenue",
+    entity_type: "individual_account",
+    entity_id: accountId,
+    metadata: {
+      owner_type: "individual",
+      event_type: eventType,
+      amount: input.amount ?? null,
+      currency,
+      has_notes: Boolean(input.notes?.trim()),
+    },
   });
 
   return getProviderIndividualBilling(accountId);

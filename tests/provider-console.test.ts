@@ -515,6 +515,26 @@ describe("Provider console", () => {
         }),
       ]),
     );
+    const schoolBillingAudit = db
+      .prepare(
+        `SELECT id
+         FROM audit_logs
+         WHERE action = 'PROVIDER_BILLING_EVENT_RECORDED'
+           AND entity_id = ?
+           AND school_id = ?`,
+      )
+      .get(school.id, school.id) as { id: string } | undefined;
+    expect(schoolBillingAudit?.id).toEqual(expect.any(String));
+    const schoolBillingAnalytics = db
+      .prepare(
+        `SELECT id
+         FROM analytics_events
+         WHERE event_name = 'billing.event_recorded'
+           AND entity_id = ?
+           AND school_id = ?`,
+      )
+      .get(school.id, school.id) as { id: string } | undefined;
+    expect(schoolBillingAnalytics?.id).toEqual(expect.any(String));
 
     const billingRes = await request(app)
       .get(`/api/provider/schools/${school.id}/billing`)
@@ -702,6 +722,30 @@ describe("Provider console", () => {
           event.notes === "Manual provider note",
       ),
     ).toBe(true);
+    const individualBillingAudit = db
+      .prepare(
+        `SELECT id
+         FROM audit_logs
+         WHERE action = 'PROVIDER_BILLING_EVENT_RECORDED'
+           AND entity_id = ?
+           AND individual_account_id = ?`,
+      )
+      .get(tempPasswordAccount.id, tempPasswordAccount.id) as
+      | { id: string }
+      | undefined;
+    expect(individualBillingAudit?.id).toEqual(expect.any(String));
+    const individualBillingAnalytics = db
+      .prepare(
+        `SELECT id
+         FROM analytics_events
+         WHERE event_name = 'billing.event_recorded'
+           AND entity_id = ?
+           AND individual_account_id = ?`,
+      )
+      .get(tempPasswordAccount.id, tempPasswordAccount.id) as
+      | { id: string }
+      | undefined;
+    expect(individualBillingAnalytics?.id).toEqual(expect.any(String));
 
     const supportRes = await request(app)
       .get(`/api/provider/individuals/${tempPasswordAccount.id}/support`)

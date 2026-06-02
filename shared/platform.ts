@@ -21,6 +21,7 @@ export type AnalyticsEventName =
   | "message.read"
   | "notification.opened"
   | "broadcast.sent"
+  | "billing.event_recorded"
   | "support.ticket_created"
   | "support.ticket_updated"
   | "marketplace.module_updated"
