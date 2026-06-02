@@ -2,7 +2,7 @@ import { protect, restrictToSuperAdmin, type AuthRequest } from "../../middlewar
 import { createFooterAppsRouter } from "../footer-apps/create-router";
 
 export default createFooterAppsRouter({
-  middleware: [protect as never, restrictToSuperAdmin as never],
+  middleware: [protect, restrictToSuperAdmin],
   resolveContext: (req: AuthRequest) => ({
     workspace_role: "provider",
     actor_role: req.user.role,

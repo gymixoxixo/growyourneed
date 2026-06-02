@@ -16,8 +16,8 @@ import {
 
 const router = Router();
 
-router.use(protect as never);
-router.use(restrictToSuperAdmin as never);
+router.use(protect);
+router.use(restrictToSuperAdmin);
 
 router.get("/", validate(providerBroadcastsQuerySchema), (req: Request, res: Response) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 300);

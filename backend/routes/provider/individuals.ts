@@ -29,8 +29,8 @@ import {
 
 const router = Router();
 
-router.use(protect as never);
-router.use(restrictToSuperAdmin as never);
+router.use(protect);
+router.use(restrictToSuperAdmin);
 
 router.get("/", validate(providerListIndividualsQuerySchema), (req: Request, res: Response) => {
   res.json({
