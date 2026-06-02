@@ -741,11 +741,51 @@ export interface ProviderBroadcastRow {
   created_by_name?: string | null;
 }
 
+export type ProviderBroadcastTargetMode = "all" | "selected";
+export type ProviderBroadcastTargetAudience = "school" | "individual";
+
+export interface ProviderBroadcastTargetOption {
+  id: string;
+  audience: ProviderBroadcastTargetAudience;
+  label: string;
+  secondary?: string | null;
+  plan: ProviderBillingPlan;
+  status: ProviderLifecycleStatus;
+}
+
+export interface ProviderBroadcastTargetsResponse {
+  schools: ProviderBroadcastTargetOption[];
+  individuals: ProviderBroadcastTargetOption[];
+  school_count: number;
+  individual_count: number;
+  generated_at: string;
+}
+
+export interface ProviderBroadcastPreviewRequest {
+  audience?: ProviderBroadcastAudience;
+  target_mode?: ProviderBroadcastTargetMode;
+  school_ids?: string[];
+  individual_account_ids?: string[];
+}
+
+export interface ProviderBroadcastPreview {
+  audience: ProviderBroadcastAudience;
+  target_mode: ProviderBroadcastTargetMode;
+  filters: {
+    school_ids: string[];
+    individual_account_ids: string[];
+  };
+  school_count: number;
+  individual_count: number;
+  target_count: number;
+}
+
 export interface ProviderCreateBroadcastRequest {
   title: string;
   message: string;
   type?: ProviderBroadcastType;
   audience?: ProviderBroadcastAudience;
+  target_mode?: ProviderBroadcastTargetMode;
   school_ids?: string[];
   individual_account_ids?: string[];
 }

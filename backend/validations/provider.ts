@@ -24,6 +24,7 @@ const providerBroadcastAudienceSchema = z.enum([
   "individuals",
   "all",
 ]);
+const providerBroadcastTargetModeSchema = z.enum(["all", "selected"]);
 const providerBroadcastTypeSchema = z.enum([
   "info",
   "warning",
@@ -55,6 +56,9 @@ const providerSchoolTransportParams = z.object({
   id: z.string().trim().min(1, "A school id is required"),
   routeId: z.string().trim().min(1, "A route id is required"),
 });
+const providerBroadcastTargetIdsSchema = z
+  .array(z.string().trim().min(1).max(120))
+  .max(500);
 
 export const providerStatsQuerySchema = z.object({
   query: z.object({}).optional().default({}),
@@ -253,14 +257,31 @@ export const providerBroadcastsQuerySchema = z.object({
   }),
 });
 
+export const providerBroadcastTargetsQuerySchema = z.object({
+  query: z.object({
+    q: z.string().trim().max(120).optional(),
+    limit: z.coerce.number().int().min(1).max(500).optional().default(200),
+  }),
+});
+
+export const providerBroadcastPreviewSchema = z.object({
+  body: z.object({
+    audience: providerBroadcastAudienceSchema.optional(),
+    target_mode: providerBroadcastTargetModeSchema.optional(),
+    school_ids: providerBroadcastTargetIdsSchema.optional(),
+    individual_account_ids: providerBroadcastTargetIdsSchema.optional(),
+  }),
+});
+
 export const providerCreateBroadcastSchema = z.object({
   body: z.object({
     title: z.string().trim().min(3).max(160),
     message: z.string().trim().min(5).max(2000),
     type: providerBroadcastTypeSchema.optional(),
     audience: providerBroadcastAudienceSchema.optional(),
-    school_ids: z.array(z.string().min(1)).optional(),
-    individual_account_ids: z.array(z.string().min(1)).optional(),
+    target_mode: providerBroadcastTargetModeSchema.optional(),
+    school_ids: providerBroadcastTargetIdsSchema.optional(),
+    individual_account_ids: providerBroadcastTargetIdsSchema.optional(),
   }),
 });
 

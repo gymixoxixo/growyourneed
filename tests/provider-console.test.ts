@@ -697,6 +697,35 @@ describe("Provider console", () => {
     const individual = individualRes.body.data as { id: string };
     trackWorkspace(individual.id);
 
+    const targetsRes = await request(app)
+      .get("/api/provider/broadcasts/targets")
+      .set(authHeader(provider.token));
+    expect(targetsRes.status).toBe(200);
+    expect(
+      targetsRes.body.data.schools.some(
+        (target: { id: string }) => target.id === school.id,
+      ),
+    ).toBe(true);
+    expect(
+      targetsRes.body.data.individuals.some(
+        (target: { id: string }) => target.id === individual.id,
+      ),
+    ).toBe(true);
+
+    const previewRes = await request(app)
+      .post("/api/provider/broadcasts/preview")
+      .set(authHeader(provider.token))
+      .send({
+        audience: "all",
+        target_mode: "selected",
+        school_ids: [school.id],
+        individual_account_ids: [individual.id],
+      });
+    expect(previewRes.status).toBe(200);
+    expect(previewRes.body.data.school_count).toBe(1);
+    expect(previewRes.body.data.individual_count).toBe(1);
+    expect(previewRes.body.data.target_count).toBe(2);
+
     const broadcastRes = await request(app)
       .post("/api/provider/broadcasts")
       .set(authHeader(provider.token))
@@ -705,6 +734,7 @@ describe("Provider console", () => {
         message: "Lifecycle and billing updates are now live.",
         type: "warning",
         audience: "all",
+        target_mode: "selected",
         school_ids: [school.id],
         individual_account_ids: [individual.id],
       });
@@ -758,6 +788,16 @@ describe("Provider console", () => {
     expect(
       historyRes.body.data.some((row: { id: string }) => row.id === broadcastId),
     ).toBe(true);
+
+    const emptySelectionRes = await request(app)
+      .post("/api/provider/broadcasts/preview")
+      .set(authHeader(provider.token))
+      .send({
+        audience: "schools",
+        target_mode: "selected",
+        school_ids: [],
+      });
+    expect(emptySelectionRes.status).toBe(400);
   });
 
   it("updates provider support tickets and exposes queue summary deltas for school and individual audiences", async () => {

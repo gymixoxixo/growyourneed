@@ -7,11 +7,15 @@ import {
 import { validate } from "../../middleware/validate";
 import {
   createProviderBroadcast,
+  listProviderBroadcastTargets,
   listProviderBroadcasts,
+  previewProviderBroadcast,
 } from "../../services/provider-console";
 import { catchAsync } from "../../utils/error-handler";
 import {
   providerBroadcastsQuerySchema,
+  providerBroadcastPreviewSchema,
+  providerBroadcastTargetsQuerySchema,
   providerCreateBroadcastSchema,
 } from "../../validations/provider";
 
@@ -19,6 +23,31 @@ const router = Router();
 
 router.use(protect);
 router.use(restrictToSuperAdmin);
+
+router.get(
+  "/targets",
+  validate(providerBroadcastTargetsQuerySchema),
+  catchAsync(async (req: Request, res: Response) => {
+    res.json({
+      status: "success",
+      data: listProviderBroadcastTargets({
+        q: typeof req.query.q === "string" ? req.query.q : undefined,
+        limit: Number(req.query.limit) || 200,
+      }),
+    });
+  }),
+);
+
+router.post(
+  "/preview",
+  validate(providerBroadcastPreviewSchema),
+  catchAsync(async (req: Request, res: Response) => {
+    res.json({
+      status: "success",
+      data: previewProviderBroadcast(req.body ?? {}),
+    });
+  }),
+);
 
 router.get(
   "/",

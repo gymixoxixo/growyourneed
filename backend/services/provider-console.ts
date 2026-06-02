@@ -7,13 +7,19 @@ import type {
   ProviderActivityPage,
   ProviderAlert,
   ProviderAnalyticsOverview,
+  ProviderBillingPlan,
   ProviderBillingInvoiceRow,
   ProviderBillingPlanSummary,
   ProviderBillingSummary,
+  ProviderBroadcastPreview,
+  ProviderBroadcastPreviewRequest,
   ProviderBroadcastRow,
+  ProviderBroadcastTargetMode,
+  ProviderBroadcastTargetsResponse,
   ProviderClientSummary,
   ProviderComplianceOverview,
   ProviderComplianceReport,
+  ProviderCreateBroadcastRequest,
   ProviderCreatedIndividual,
   ProviderCreatedSchool,
   ProviderDirectoryUser,
@@ -22,6 +28,7 @@ import type {
   ProviderIndividualDetail,
   ProviderIndividualSummary,
   ProviderMarketplaceOverview,
+  ProviderLifecycleStatus,
   ProviderOwnerActionItem,
   ProviderOwnerCommandCenter,
   ProviderOverviewStats,
@@ -266,6 +273,34 @@ interface ProviderWebhookDeliveryRow {
   webhook_name?: string | null;
 }
 
+interface ProviderBroadcastFilters {
+  school_ids: string[];
+  individual_account_ids: string[];
+}
+
+interface SchoolBroadcastTargetRow {
+  id: string;
+  name: string;
+  admin_email: string | null;
+  plan: ProviderBillingPlan;
+  status: ProviderLifecycleStatus;
+}
+
+interface IndividualBroadcastTargetRow {
+  id: string;
+  user_id: string;
+  display_name: string;
+  email: string | null;
+  plan: ProviderBillingPlan;
+  status: ProviderLifecycleStatus;
+}
+
+interface ResolvedBroadcastTargeting {
+  preview: ProviderBroadcastPreview;
+  schoolTargets: SchoolBroadcastTargetRow[];
+  individualTargets: IndividualBroadcastTargetRow[];
+}
+
 const parseJson = <T>(value: string | null | undefined, fallback: T): T => {
   if (!value) return fallback;
   try {
@@ -358,6 +393,165 @@ const normalizeBroadcastAudience = (
   value: string | null | undefined,
 ): (typeof VALID_BROADCAST_AUDIENCES)[number] => {
   return isOneOf(VALID_BROADCAST_AUDIENCES, value) ? value : "all";
+};
+
+const normalizeBroadcastTargetIds = (
+  values: string[] | undefined,
+): string[] => {
+  if (!Array.isArray(values)) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const value of values) {
+    const id = value.trim();
+    if (!id || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    ids.push(id);
+  }
+
+  return ids.slice(0, 500);
+};
+
+const normalizeBroadcastFilters = (
+  input: {
+    school_ids?: string[];
+    individual_account_ids?: string[];
+  },
+): ProviderBroadcastFilters => ({
+  school_ids: normalizeBroadcastTargetIds(input.school_ids),
+  individual_account_ids: normalizeBroadcastTargetIds(
+    input.individual_account_ids,
+  ),
+});
+
+const filterBroadcastTargetsForAudience = (
+  audience: (typeof VALID_BROADCAST_AUDIENCES)[number],
+  filters: ProviderBroadcastFilters,
+): ProviderBroadcastFilters => ({
+  school_ids:
+    audience === "schools" || audience === "all" ? filters.school_ids : [],
+  individual_account_ids:
+    audience === "individuals" || audience === "all"
+      ? filters.individual_account_ids
+      : [],
+});
+
+const hasSelectedBroadcastTargets = (filters: ProviderBroadcastFilters) =>
+  filters.school_ids.length + filters.individual_account_ids.length > 0;
+
+const normalizeBroadcastTargetMode = (
+  value: string | null | undefined,
+  filters: ProviderBroadcastFilters,
+): ProviderBroadcastTargetMode => {
+  if (value === "all") {
+    return "all";
+  }
+  if (value === "selected") {
+    return "selected";
+  }
+  return hasSelectedBroadcastTargets(filters) ? "selected" : "all";
+};
+
+const schoolBroadcastTargetSelect = `
+  SELECT id, name, admin_email, plan, status
+  FROM schools
+  WHERE tenant_type = 'school'
+    AND status IN ('trial','active')`;
+
+const individualBroadcastTargetSelect = `
+  SELECT
+    ia.id,
+    ia.user_id,
+    ia.display_name,
+    u.email,
+    ia.plan,
+    ia.status
+  FROM individual_accounts ia
+  LEFT JOIN users u ON u.id = ia.user_id
+  WHERE ia.status IN ('trial','active')`;
+
+const listSchoolBroadcastTargets = (
+  ids?: string[],
+): SchoolBroadcastTargetRow[] => {
+  const hasIdFilter = Array.isArray(ids) && ids.length > 0;
+  const idClause = hasIdFilter
+    ? ` AND id IN (${ids.map(() => "?").join(", ")})`
+    : "";
+
+  return db
+    .prepare(`${schoolBroadcastTargetSelect}${idClause} ORDER BY name COLLATE NOCASE ASC`)
+    .all(...(ids ?? [])) as SchoolBroadcastTargetRow[];
+};
+
+const listIndividualBroadcastTargets = (
+  ids?: string[],
+): IndividualBroadcastTargetRow[] => {
+  const hasIdFilter = Array.isArray(ids) && ids.length > 0;
+  const idClause = hasIdFilter
+    ? ` AND ia.id IN (${ids.map(() => "?").join(", ")})`
+    : "";
+
+  return db
+    .prepare(
+      `${individualBroadcastTargetSelect}${idClause} ORDER BY ia.display_name COLLATE NOCASE ASC`,
+    )
+    .all(...(ids ?? [])) as IndividualBroadcastTargetRow[];
+};
+
+const resolveProviderBroadcastTargeting = (
+  input: ProviderBroadcastPreviewRequest,
+): ResolvedBroadcastTargeting => {
+  const audience = normalizeBroadcastAudience(input.audience);
+  const audienceFilters = filterBroadcastTargetsForAudience(
+    audience,
+    normalizeBroadcastFilters(input),
+  );
+  const targetMode = normalizeBroadcastTargetMode(
+    input.target_mode,
+    audienceFilters,
+  );
+  const filters =
+    targetMode === "selected"
+      ? audienceFilters
+      : { school_ids: [], individual_account_ids: [] };
+
+  if (targetMode === "selected" && !hasSelectedBroadcastTargets(filters)) {
+    throw new AppError("Select at least one broadcast target.", 400);
+  }
+
+  const schoolTargets =
+    audience === "all" || audience === "schools"
+      ? listSchoolBroadcastTargets(
+          targetMode === "selected" ? filters.school_ids : undefined,
+        )
+      : [];
+  const individualTargets =
+    audience === "all" || audience === "individuals"
+      ? listIndividualBroadcastTargets(
+          targetMode === "selected"
+            ? filters.individual_account_ids
+            : undefined,
+        )
+      : [];
+  const schoolCount = schoolTargets.length;
+  const individualCount = individualTargets.length;
+
+  return {
+    preview: {
+      audience,
+      target_mode: targetMode,
+      filters,
+      school_count: schoolCount,
+      individual_count: individualCount,
+      target_count: schoolCount + individualCount,
+    },
+    schoolTargets,
+    individualTargets,
+  };
 };
 
 const normalizeBillingEventType = (
@@ -3218,6 +3412,92 @@ export const updateProviderModuleCatalog = (
   );
 };
 
+export const listProviderBroadcastTargets = (filters?: {
+  q?: string;
+  limit?: number;
+}): ProviderBroadcastTargetsResponse => {
+  const limit = Math.min(Math.max(Number(filters?.limit ?? 200), 1), 500);
+  const searchTerm = filters?.q?.trim();
+  const schoolParams: Array<string | number> = [];
+  const individualParams: Array<string | number> = [];
+  const schoolCountParams: string[] = [];
+  const individualCountParams: string[] = [];
+  let schoolSearchClause = "";
+  let individualSearchClause = "";
+
+  if (searchTerm) {
+    const likeTerm = `%${searchTerm}%`;
+    schoolSearchClause = " AND (name LIKE ? OR admin_email LIKE ?)";
+    schoolParams.push(likeTerm, likeTerm);
+    schoolCountParams.push(likeTerm, likeTerm);
+    individualSearchClause = " AND (ia.display_name LIKE ? OR u.email LIKE ?)";
+    individualParams.push(likeTerm, likeTerm);
+    individualCountParams.push(likeTerm, likeTerm);
+  }
+
+  schoolParams.push(limit);
+  individualParams.push(limit);
+
+  const schools = db
+    .prepare(
+      `${schoolBroadcastTargetSelect}${schoolSearchClause}
+       ORDER BY name COLLATE NOCASE ASC
+       LIMIT ?`,
+    )
+    .all(...schoolParams) as SchoolBroadcastTargetRow[];
+  const individuals = db
+    .prepare(
+      `${individualBroadcastTargetSelect}${individualSearchClause}
+       ORDER BY ia.display_name COLLATE NOCASE ASC
+       LIMIT ?`,
+    )
+    .all(...individualParams) as IndividualBroadcastTargetRow[];
+  const schoolCountRow = db
+    .prepare(
+      `SELECT COUNT(*) as count
+       FROM schools
+       WHERE tenant_type = 'school'
+         AND status IN ('trial','active')${schoolSearchClause}`,
+    )
+    .get(...schoolCountParams) as { count: number } | undefined;
+  const individualCountRow = db
+    .prepare(
+      `SELECT COUNT(*) as count
+       FROM individual_accounts ia
+       LEFT JOIN users u ON u.id = ia.user_id
+       WHERE ia.status IN ('trial','active')${individualSearchClause}`,
+    )
+    .get(...individualCountParams) as { count: number } | undefined;
+
+  return {
+    schools: schools.map((school) => ({
+      id: school.id,
+      audience: "school",
+      label: school.name,
+      secondary: school.admin_email,
+      plan: school.plan,
+      status: school.status,
+    })),
+    individuals: individuals.map((account) => ({
+      id: account.id,
+      audience: "individual",
+      label: account.display_name,
+      secondary: account.email,
+      plan: account.plan,
+      status: account.status,
+    })),
+    school_count: Number(schoolCountRow?.count ?? 0),
+    individual_count: Number(individualCountRow?.count ?? 0),
+    generated_at: new Date().toISOString(),
+  };
+};
+
+export const previewProviderBroadcast = (
+  input: ProviderBroadcastPreviewRequest,
+): ProviderBroadcastPreview => {
+  return resolveProviderBroadcastTargeting(input).preview;
+};
+
 export const listProviderBroadcasts = (limit = 100): ProviderBroadcastRow[] => {
   return db
     .prepare(
@@ -3275,14 +3555,7 @@ export const listProviderBroadcasts = (limit = 100): ProviderBroadcastRow[] => {
 };
 
 export const createProviderBroadcast = (
-  input: {
-    title?: string;
-    message?: string;
-    type?: string;
-    audience?: "schools" | "individuals" | "all";
-    school_ids?: string[];
-    individual_account_ids?: string[];
-  },
+  input: Partial<ProviderCreateBroadcastRequest>,
   actorId: string,
 ): ProviderBroadcastRow => {
   const title = input.title?.trim();
@@ -3293,57 +3566,21 @@ export const createProviderBroadcast = (
 
   const audience = normalizeBroadcastAudience(input.audience);
   const type = normalizeBroadcastType(input.type);
-  const filters = {
-    school_ids: Array.isArray(input.school_ids) ? input.school_ids : [],
-    individual_account_ids: Array.isArray(input.individual_account_ids)
-      ? input.individual_account_ids
-      : [],
-  };
-
-  const schoolTargets =
-    audience === "all" || audience === "schools"
-      ? (db
-          .prepare(
-            filters.school_ids.length > 0
-              ? `SELECT id, name, admin_email FROM schools
-                 WHERE tenant_type = 'school'
-                   AND status IN ('trial','active')
-                   AND id IN (${filters.school_ids.map(() => "?").join(", ")})`
-              : `SELECT id, name, admin_email FROM schools
-                 WHERE tenant_type = 'school'
-                   AND status IN ('trial','active')`,
-          )
-          .all(...filters.school_ids) as Array<{
-          id: string;
-          name: string;
-          admin_email: string | null;
-        }>)
-      : [];
-
-  const individualTargets =
-    audience === "all" || audience === "individuals"
-      ? (db
-          .prepare(
-            filters.individual_account_ids.length > 0
-              ? `SELECT ia.id, ia.user_id, u.email
-                 FROM individual_accounts ia
-                 LEFT JOIN users u ON u.id = ia.user_id
-                 WHERE ia.status IN ('trial','active')
-                   AND ia.id IN (${filters.individual_account_ids.map(() => "?").join(", ")})`
-              : `SELECT ia.id, ia.user_id, u.email
-                 FROM individual_accounts ia
-                 LEFT JOIN users u ON u.id = ia.user_id
-                 WHERE ia.status IN ('trial','active')`,
-          )
-          .all(...filters.individual_account_ids) as Array<{
-          id: string;
-          user_id: string;
-          email: string | null;
-        }>)
-      : [];
-
+  const targeting = resolveProviderBroadcastTargeting({
+    audience,
+    target_mode: input.target_mode,
+    school_ids: input.school_ids,
+    individual_account_ids: input.individual_account_ids,
+  });
+  const filters = targeting.preview.filters;
+  const schoolTargets = targeting.schoolTargets;
+  const individualTargets = targeting.individualTargets;
   const broadcastId = uuidv4();
-  const targetCount = schoolTargets.length + individualTargets.length;
+  const targetCount = targeting.preview.target_count;
+
+  if (targetCount < 1) {
+    throw new AppError("No active broadcast targets matched this audience.", 400);
+  }
 
   db.transaction(() => {
     db.prepare(
@@ -3452,6 +3689,7 @@ export const createProviderBroadcast = (
     entity_id: broadcastId,
     metadata: {
       audience,
+      target_mode: targeting.preview.target_mode,
       target_count: targetCount,
     },
   });
