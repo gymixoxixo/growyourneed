@@ -283,6 +283,13 @@ const slugify = (value: string) =>
     .replace(/-{2,}/g, "-")
     .slice(0, 48);
 
+const isOneOf = <Value extends string>(
+  values: readonly Value[],
+  value: string | null | undefined,
+): value is Value => {
+  return typeof value === "string" && values.some((item) => item === value);
+};
+
 const ensureUniqueSchoolSlug = (baseLabel: string) => {
   const baseSlug = slugify(baseLabel) || "school";
   let slug = baseSlug;
@@ -297,48 +304,36 @@ const ensureUniqueSchoolSlug = (baseLabel: string) => {
 };
 
 const normalizePlan = (value: string | null | undefined): BillingPlan => {
-  return VALID_PLANS.includes(value as BillingPlan)
-    ? (value as BillingPlan)
-    : "starter";
+  return isOneOf(VALID_PLANS, value) ? value : "starter";
 };
 
 const normalizeTicketStatus = (value: string | null | undefined) => {
-  if (!value) return undefined;
-  return VALID_TICKET_STATUSES.includes(value as never)
-    ? (value as (typeof VALID_TICKET_STATUSES)[number])
-    : undefined;
+  return isOneOf(VALID_TICKET_STATUSES, value) ? value : undefined;
 };
 
 const normalizeTicketPriority = (value: string | null | undefined) => {
-  if (!value) return undefined;
-  return VALID_TICKET_PRIORITIES.includes(value as never)
-    ? (value as (typeof VALID_TICKET_PRIORITIES)[number])
-    : undefined;
+  return isOneOf(VALID_TICKET_PRIORITIES, value) ? value : undefined;
 };
 
 const normalizeBroadcastType = (
   value: string | null | undefined,
 ): (typeof VALID_BROADCAST_TYPES)[number] => {
-  return VALID_BROADCAST_TYPES.includes(value as never)
-    ? (value as (typeof VALID_BROADCAST_TYPES)[number])
-    : "info";
+  return isOneOf(VALID_BROADCAST_TYPES, value) ? value : "info";
 };
 
 const normalizeBroadcastAudience = (
   value: string | null | undefined,
 ): (typeof VALID_BROADCAST_AUDIENCES)[number] => {
-  return VALID_BROADCAST_AUDIENCES.includes(value as never)
-    ? (value as (typeof VALID_BROADCAST_AUDIENCES)[number])
-    : "all";
+  return isOneOf(VALID_BROADCAST_AUDIENCES, value) ? value : "all";
 };
 
 const normalizeBillingEventType = (
   value: string | null | undefined,
 ): (typeof VALID_BILLING_EVENTS)[number] => {
-  if (!VALID_BILLING_EVENTS.includes(value as never)) {
+  if (!isOneOf(VALID_BILLING_EVENTS, value)) {
     throw new AppError("Invalid billing event type.", 400);
   }
-  return value as (typeof VALID_BILLING_EVENTS)[number];
+  return value;
 };
 
 const getMonthKeys = (count = 12) => {
@@ -1338,15 +1333,12 @@ export const listProviderSchools = (filters?: {
     params.push(term, term, term);
   }
 
-  if (filters?.plan && VALID_PLANS.includes(filters.plan as BillingPlan)) {
+  if (isOneOf(VALID_PLANS, filters?.plan)) {
     sql += " AND s.plan = ?";
     params.push(filters.plan);
   }
 
-  if (
-    filters?.status &&
-    VALID_SCHOOL_STATUSES.includes(filters.status as never)
-  ) {
+  if (isOneOf(VALID_SCHOOL_STATUSES, filters?.status)) {
     sql += " AND s.status = ?";
     params.push(filters.status);
   }
@@ -2124,15 +2116,12 @@ export const listProviderIndividuals = (filters?: {
     params.push(term, term, term, term);
   }
 
-  if (filters?.plan && VALID_PLANS.includes(filters.plan as BillingPlan)) {
+  if (isOneOf(VALID_PLANS, filters?.plan)) {
     sql += " AND ia.plan = ?";
     params.push(filters.plan);
   }
 
-  if (
-    filters?.status &&
-    VALID_ACCOUNT_STATUSES.includes(filters.status as never)
-  ) {
+  if (isOneOf(VALID_ACCOUNT_STATUSES, filters?.status)) {
     sql += " AND ia.status = ?";
     params.push(filters.status);
   }
@@ -3048,10 +3037,7 @@ export const listProviderComplianceReports = (filters?: {
     LEFT JOIN users u ON ce.generated_by = u.id
     WHERE 1 = 1`;
 
-  if (
-    filters?.report_type &&
-    COMPLIANCE_REPORT_TYPES.includes(filters.report_type as never)
-  ) {
+  if (isOneOf(COMPLIANCE_REPORT_TYPES, filters?.report_type)) {
     sql += " AND ce.report_type = ?";
     params.push(filters.report_type);
   }
