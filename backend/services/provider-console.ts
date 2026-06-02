@@ -1951,6 +1951,30 @@ export const createProviderSchool = async (
 
   transaction();
 
+  emitProviderActivityUpdated({
+    entity_type: "SCHOOL",
+    entity_id: schoolId,
+    action: "CREATE_SCHOOL",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "school.created",
+    event_source: "server",
+    user_id: providerUserId,
+    school_id: schoolId,
+    route: "/provider/schools",
+    entity_type: "school",
+    entity_id: schoolId,
+    metadata: {
+      plan,
+      timezone: input.timezone?.trim() || "UTC",
+      country: input.country?.trim() || null,
+      custom_trial_supplied: input.trial_ends_at !== undefined,
+      admin_password_supplied: Boolean(input.admin_password?.trim()),
+    },
+  });
+
   return {
     ...getProviderSchoolDetail(schoolId),
     temporary_admin_password: temporaryPassword,
@@ -2822,6 +2846,31 @@ export const createProviderIndividual = async (
     null,
     user.individual_account_id,
   );
+
+  emitProviderActivityUpdated({
+    entity_type: "INDIVIDUAL_ACCOUNT",
+    entity_id: user.individual_account_id,
+    action: "CREATE_INDIVIDUAL",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "individual.created",
+    event_source: "server",
+    user_id: actorId,
+    individual_account_id: user.individual_account_id,
+    route: "/provider/clients",
+    entity_type: "individual_account",
+    entity_id: user.individual_account_id,
+    metadata: {
+      plan,
+      onboarding_mode: onboardingMode,
+      activation_sent: activation.activation_sent,
+      timezone: input.timezone?.trim() || "UTC",
+      country: input.country?.trim() || "US",
+      temporary_password_supplied: Boolean(input.temporary_password?.trim()),
+    },
+  });
 
   return {
     ...getProviderIndividualDetail(user.individual_account_id),

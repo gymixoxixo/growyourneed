@@ -185,6 +185,18 @@ describe("Provider console", () => {
 
     operationalFixtureSchoolIds.add(school.id);
 
+    const schoolCreateAnalytics = db
+      .prepare(
+        `SELECT id
+         FROM analytics_events
+         WHERE event_name = 'school.created'
+           AND entity_id = ?
+           AND school_id = ?
+           AND user_id = ?`,
+      )
+      .get(school.id, school.id, provider.id) as { id: string } | undefined;
+    expect(schoolCreateAnalytics?.id).toEqual(expect.any(String));
+
     const schoolProfileRes = await request(app)
       .patch(`/api/provider/schools/${school.id}`)
       .set(authHeader(provider.token))
@@ -749,6 +761,19 @@ describe("Provider console", () => {
     expect(tempPasswordAccount.onboarding_mode).toBe("temp_password");
     expect(tempPasswordAccount.activation_sent).toBe(false);
     expect(tempPasswordAccount.temporary_password).toEqual(expect.any(String));
+    const individualCreateAnalytics = db
+      .prepare(
+        `SELECT id
+         FROM analytics_events
+         WHERE event_name = 'individual.created'
+           AND entity_id = ?
+           AND individual_account_id = ?
+           AND user_id = ?`,
+      )
+      .get(tempPasswordAccount.id, tempPasswordAccount.id, provider.id) as
+      | { id: string }
+      | undefined;
+    expect(individualCreateAnalytics?.id).toEqual(expect.any(String));
 
     const directUserRow = db
       .prepare(
