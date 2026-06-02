@@ -1,6 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Megaphone, Send } from "lucide-react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
@@ -16,6 +17,7 @@ import {
   StatusBadge,
   formatDateTime,
   formatNumber,
+  translateProviderToken,
 } from "../ui";
 import type {
   ProviderBroadcastRow,
@@ -23,15 +25,18 @@ import type {
 } from "../../../types/provider";
 
 const broadcastViews = ["composer", "history"] as const;
+const broadcastAudiences = ["all", "schools", "individuals"] as const;
+const broadcastTypes = ["info", "success", "warning", "error"] as const;
 
-const composerSchema = z.object({
-  title: z.string().min(3),
-  message: z.string().min(5),
-  audience: z.enum(["all", "schools", "individuals"]),
-  type: z.enum(["info", "success", "warning", "error"]),
-});
+type BroadcastAudience = (typeof broadcastAudiences)[number];
+type BroadcastType = (typeof broadcastTypes)[number];
 
-type BroadcastComposerValues = z.infer<typeof composerSchema>;
+interface BroadcastComposerValues {
+  title: string;
+  message: string;
+  audience: BroadcastAudience;
+  type: BroadcastType;
+}
 
 const initialComposer: BroadcastComposerValues = {
   title: "",
@@ -45,6 +50,24 @@ export default function ProviderBroadcasts() {
   const activeView = useProviderSubroute(broadcastViews, "composer");
   useProviderRealtime();
   const queryClient = useQueryClient();
+  const composerSchema = useMemo(
+    () =>
+      z.object({
+        title: z
+          .string()
+          .trim()
+          .min(3, t("provider.broadcasts.titleMinError"))
+          .max(160, t("provider.broadcasts.titleMaxError")),
+        message: z
+          .string()
+          .trim()
+          .min(5, t("provider.broadcasts.messageMinError"))
+          .max(2000, t("provider.broadcasts.messageMaxError")),
+        audience: z.enum(broadcastAudiences),
+        type: z.enum(broadcastTypes),
+      }),
+    [t],
+  );
   const composerForm = useForm<BroadcastComposerValues>({
     resolver: zodResolver(composerSchema),
     defaultValues: initialComposer,
@@ -108,8 +131,9 @@ export default function ProviderBroadcasts() {
               <div>
                 <input
                   {...composerForm.register("title")}
+                  disabled={createBroadcast.isPending}
                   placeholder={t("provider.broadcasts.titlePlaceholder")}
-                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 {composerForm.formState.errors.title?.message ? (
                   <p className="mt-2 text-xs text-rose-500">
@@ -122,8 +146,9 @@ export default function ProviderBroadcasts() {
                 <textarea
                   rows={8}
                   {...composerForm.register("message")}
+                  disabled={createBroadcast.isPending}
                   placeholder={t("provider.broadcasts.messagePlaceholder")}
-                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                  className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20 disabled:cursor-not-allowed disabled:opacity-60"
                 />
                 {composerForm.formState.errors.message?.message ? (
                   <p className="mt-2 text-xs text-rose-500">
@@ -135,7 +160,8 @@ export default function ProviderBroadcasts() {
               <div className="grid grid-cols-2 gap-3">
                 <select
                   {...composerForm.register("audience")}
-                  className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                  disabled={createBroadcast.isPending}
+                  className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <option value="all">{t("provider.broadcasts.allAudiences")}</option>
                   <option value="schools">{t("provider.broadcasts.schoolsOnly")}</option>
@@ -145,7 +171,8 @@ export default function ProviderBroadcasts() {
                 </select>
                 <select
                   {...composerForm.register("type")}
-                  className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none"
+                  disabled={createBroadcast.isPending}
+                  className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[var(--app-text)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <option value="info">{t("provider.broadcasts.info")}</option>
                   <option value="success">{t("provider.broadcasts.success")}</option>
@@ -167,6 +194,7 @@ export default function ProviderBroadcasts() {
                 <button
                   type="submit"
                   disabled={createBroadcast.isPending}
+                  aria-busy={createBroadcast.isPending}
                   className="inline-flex items-center gap-2 rounded-2xl bg-[var(--app-primary)] px-5 py-3 text-sm font-medium text-slate-950 transition hover:brightness-110 disabled:opacity-60"
                 >
                   <Send className="h-4 w-4" />
@@ -180,7 +208,15 @@ export default function ProviderBroadcasts() {
             title={t("provider.broadcasts.recentTitle")}
             subtitle={t("provider.broadcasts.recentSubtitle")}
           >
-            <CampaignHistory rows={history.slice(0, 6)} />
+            {history.length === 0 ? (
+              <EmptyState
+                icon={Megaphone}
+                title={t("provider.broadcasts.emptyTitle")}
+                description={t("provider.broadcasts.emptyDescription")}
+              />
+            ) : (
+              <CampaignHistory rows={history.slice(0, 6)} />
+            )}
           </SectionCard>
         </div>
       ) : null}
@@ -227,7 +263,7 @@ function CampaignHistory({ rows }: { rows: ProviderBroadcastRow[] }) {
             <StatusBadge status={item.type} />
           </div>
           <div className="mt-3 grid grid-cols-2 gap-3 text-xs text-[var(--app-text-muted)] md:grid-cols-4">
-            <div>{item.audience}</div>
+            <div>{translateProviderToken("audience", item.audience)}</div>
             <div>
               {formatNumber(item.target_count)} {t("provider.broadcasts.targets")}
             </div>
