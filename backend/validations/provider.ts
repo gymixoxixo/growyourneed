@@ -279,7 +279,7 @@ export const providerUpdateSupportTicketSchema = z.object({
   body: z.object({
     status: providerTicketStatusSchema.optional(),
     priority: providerTicketPrioritySchema.optional(),
-    assigned_provider_id: z.string().min(1).nullable().optional(),
+    assigned_provider_id: z.string().trim().min(1).nullable().optional(),
     resolution_notes: z.string().max(1000).nullable().optional(),
   }),
 });

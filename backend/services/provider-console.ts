@@ -315,6 +315,39 @@ const normalizeTicketPriority = (value: string | null | undefined) => {
   return isOneOf(VALID_TICKET_PRIORITIES, value) ? value : undefined;
 };
 
+const normalizeAssignableProviderOwnerId = (
+  value: string | null | undefined,
+) => {
+  if (value === undefined || value === null) {
+    return value;
+  }
+
+  const providerId = value.trim();
+  if (!providerId) {
+    throw new AppError("Assigned provider is required.", 400);
+  }
+
+  const provider = db
+    .prepare(
+      `SELECT id
+       FROM users
+       WHERE id = ?
+         AND role = 'provider'
+         AND COALESCE(is_super_admin, 0) = 1
+         AND COALESCE(is_active, 1) = 1`,
+    )
+    .get(providerId) as { id: string } | undefined;
+
+  if (!provider) {
+    throw new AppError(
+      "Assigned provider must be an active provider owner.",
+      400,
+    );
+  }
+
+  return provider.id;
+};
+
 const normalizeBroadcastType = (
   value: string | null | undefined,
 ): (typeof VALID_BROADCAST_TYPES)[number] => {
@@ -3619,6 +3652,9 @@ export const updateProviderSupportTicket = (
 
   const status = normalizeTicketStatus(input.status);
   const priority = normalizeTicketPriority(input.priority);
+  const assignedProviderId = normalizeAssignableProviderOwnerId(
+    input.assigned_provider_id,
+  );
   const resolvedAt =
     status === "resolved"
       ? new Date().toISOString()
@@ -3626,7 +3662,7 @@ export const updateProviderSupportTicket = (
         ? null
         : undefined;
   const hasAssignedProviderUpdate =
-    input.assigned_provider_id !== undefined ? 1 : 0;
+    assignedProviderId !== undefined ? 1 : 0;
   const hasResolutionNotesUpdate = input.resolution_notes !== undefined ? 1 : 0;
   const hasResolvedAtUpdate = resolvedAt !== undefined ? 1 : 0;
 
@@ -3643,7 +3679,7 @@ export const updateProviderSupportTicket = (
     status ?? null,
     priority ?? null,
     hasAssignedProviderUpdate,
-    input.assigned_provider_id ?? null,
+    assignedProviderId ?? null,
     hasResolutionNotesUpdate,
     input.resolution_notes ?? null,
     hasResolvedAtUpdate,

@@ -15,10 +15,16 @@ import providerSchoolsRouter from "../backend/routes/provider/schools";
 import providerSettingsRouter from "../backend/routes/provider/settings";
 import providerSupportRouter from "../backend/routes/provider/support";
 import healthRouter from "../backend/routes/health";
-import { buildApp, cleanupSchoolWorkspace, createTestUser } from "./helpers";
+import {
+  buildApp,
+  cleanupSchoolWorkspace,
+  cleanupUser,
+  createTestUser,
+} from "./helpers";
 
 let app: ReturnType<typeof buildApp>;
 const createdWorkspaceIds = new Set<string>();
+const createdUserIds = new Set<string>();
 const operationalFixtureSchoolIds = new Set<string>();
 const providerSecurityFixtureUserIds = new Set<string>();
 
@@ -26,14 +32,21 @@ const authHeader = (token: string) => ({
   Authorization: `Bearer ${token}`,
 });
 
+const trackUser = <User extends { id: string }>(user: User): User => {
+  createdUserIds.add(user.id);
+  return user;
+};
+
 const createProviderUser = (label: string) =>
-  createTestUser({
-    role: "provider",
-    school_id: null,
-    is_super_admin: 1,
-    email: `provider-${label}-${uuidv4()}@example.com`,
-    name: "Provider Operator",
-  });
+  trackUser(
+    createTestUser({
+      role: "provider",
+      school_id: null,
+      is_super_admin: 1,
+      email: `provider-${label}-${uuidv4()}@example.com`,
+      name: "Provider Operator",
+    }),
+  );
 
 const trackWorkspace = (workspaceId: string) => {
   createdWorkspaceIds.add(workspaceId);
@@ -57,6 +70,16 @@ const cleanupProviderSecurityFixtures = (userId: string) => {
        AND action IN ('LOGIN', 'LOGIN_FAILED')
        AND school_id = 'platform'`,
   ).run(userId);
+};
+
+const cleanupTrackedUser = (userId: string) => {
+  db.prepare("DELETE FROM session_registry WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM audit_logs WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM analytics_events WHERE user_id = ?").run(userId);
+  db.prepare(
+    "UPDATE support_tickets SET assigned_provider_id = NULL WHERE assigned_provider_id = ?",
+  ).run(userId);
+  cleanupUser(userId);
 };
 
 describe("Provider console", () => {
@@ -95,16 +118,22 @@ describe("Provider console", () => {
     db.prepare("DELETE FROM provider_broadcasts").run();
     db.prepare("DELETE FROM provider_module_catalog").run();
     db.prepare("DELETE FROM platform_settings").run();
+    for (const userId of createdUserIds) {
+      cleanupTrackedUser(userId);
+    }
+    createdUserIds.clear();
   });
 
   it("rejects regular provider users from the owner console", async () => {
-    const provider = createTestUser({
-      role: "provider",
-      school_id: null,
-      is_super_admin: 0,
-      email: `provider-regular-${uuidv4()}@example.com`,
-      name: "Provider Operator",
-    });
+    const provider = trackUser(
+      createTestUser({
+        role: "provider",
+        school_id: null,
+        is_super_admin: 0,
+        email: `provider-regular-${uuidv4()}@example.com`,
+        name: "Provider Operator",
+      }),
+    );
 
     const overviewRes = await request(app)
       .get("/api/provider/command-center")
@@ -865,6 +894,58 @@ describe("Provider console", () => {
     );
     expect(updateRes.body.data.resolved_at).toEqual(expect.any(String));
 
+    const schoolAdminAssignee = createTestUser({
+      role: "admin",
+      school_id: school.id,
+      email: `support-school-assignee-${uuidv4()}@example.com`,
+      name: "School Support Assignee",
+    });
+    const invalidSchoolAdminAssigneeRes = await request(app)
+      .patch(`/api/provider/support/tickets/${individualTicketId}`)
+      .set(authHeader(provider.token))
+      .send({ assigned_provider_id: schoolAdminAssignee.id });
+    expect(invalidSchoolAdminAssigneeRes.status).toBe(400);
+    expect(invalidSchoolAdminAssigneeRes.body.message).toBe(
+      "Assigned provider must be an active provider owner.",
+    );
+
+    const regularProviderAssignee = trackUser(
+      createTestUser({
+        role: "provider",
+        school_id: null,
+        is_super_admin: 0,
+        email: `support-regular-provider-${uuidv4()}@example.com`,
+        name: "Regular Provider",
+      }),
+    );
+    const invalidRegularProviderAssigneeRes = await request(app)
+      .patch(`/api/provider/support/tickets/${individualTicketId}`)
+      .set(authHeader(provider.token))
+      .send({ assigned_provider_id: regularProviderAssignee.id });
+    expect(invalidRegularProviderAssigneeRes.status).toBe(400);
+    expect(invalidRegularProviderAssigneeRes.body.message).toBe(
+      "Assigned provider must be an active provider owner.",
+    );
+
+    const inactiveOwnerAssignee = trackUser(
+      createTestUser({
+        role: "provider",
+        school_id: null,
+        is_super_admin: 1,
+        is_active: 0,
+        email: `support-inactive-provider-${uuidv4()}@example.com`,
+        name: "Inactive Provider Owner",
+      }),
+    );
+    const invalidInactiveOwnerAssigneeRes = await request(app)
+      .patch(`/api/provider/support/tickets/${individualTicketId}`)
+      .set(authHeader(provider.token))
+      .send({ assigned_provider_id: inactiveOwnerAssignee.id });
+    expect(invalidInactiveOwnerAssigneeRes.status).toBe(400);
+    expect(invalidInactiveOwnerAssigneeRes.body.message).toBe(
+      "Assigned provider must be an active provider owner.",
+    );
+
     const clearRes = await request(app)
       .patch(`/api/provider/support/tickets/${individualTicketId}`)
       .set(authHeader(provider.token))
@@ -924,6 +1005,12 @@ describe("Provider console", () => {
       .post("/api/provider/settings/integrations/not-real/test")
       .set(authHeader(provider.token));
     expect(invalidIntegrationKeyRes.status).toBe(400);
+
+    const invalidAssigneeIdRes = await request(app)
+      .patch("/api/provider/support/tickets/not-real")
+      .set(authHeader(provider.token))
+      .send({ assigned_provider_id: "   " });
+    expect(invalidAssigneeIdRes.status).toBe(400);
   });
 
   it("returns provider settings, marketplace, billing, analytics, growth, compliance, and overview data", async () => {
