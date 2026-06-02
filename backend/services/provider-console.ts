@@ -39,6 +39,7 @@ import type {
   ProviderSchoolRow,
   ProviderSchoolTransportRoute,
   ProviderSettingsOverview,
+  ProviderSupportAssigneeOption,
   ProviderSupportSummary,
   ProviderSupportTicketRow,
   ProviderUpdateTransportLocationRequest,
@@ -3796,6 +3797,20 @@ export const getProviderSupportSummary = (): ProviderSupportSummary => {
   };
 };
 
+export const listProviderSupportAssignees =
+  (): ProviderSupportAssigneeOption[] => {
+    return db
+      .prepare(
+        `SELECT id, COALESCE(NULLIF(TRIM(name), ''), email) as name, email
+         FROM users
+         WHERE role = 'provider'
+           AND COALESCE(is_super_admin, 0) = 1
+           AND COALESCE(is_active, 1) = 1
+         ORDER BY COALESCE(NULLIF(TRIM(name), ''), email) COLLATE NOCASE ASC`,
+      )
+      .all() as ProviderSupportAssigneeOption[];
+  };
+
 export const listProviderSupportTickets = (filters?: {
   q?: string;
   audience?: string;
@@ -3880,10 +3895,22 @@ export const updateProviderSupportTicket = (
     assigned_provider_id?: string | null;
     resolution_notes?: string | null;
   },
+  actorId: string,
 ): ProviderSupportTicketRow | undefined => {
   const existing = db
-    .prepare("SELECT id, status FROM support_tickets WHERE id = ?")
-    .get(ticketId) as { id: string; status: string } | undefined;
+    .prepare(
+      `SELECT id, status, school_id, individual_account_id
+       FROM support_tickets
+       WHERE id = ?`,
+    )
+    .get(ticketId) as
+    | {
+        id: string;
+        status: string;
+        school_id: string | null;
+        individual_account_id: string | null;
+      }
+    | undefined;
   if (!existing) {
     throw new AppError("Ticket not found.", 404);
   }
@@ -3894,9 +3921,10 @@ export const updateProviderSupportTicket = (
     input.assigned_provider_id,
   );
   const resolvedAt =
-    status === "resolved"
+    status === "resolved" || status === "closed"
       ? new Date().toISOString()
-      : status && existing.status === "resolved"
+      : status &&
+          (existing.status === "resolved" || existing.status === "closed")
         ? null
         : undefined;
   const hasAssignedProviderUpdate =
@@ -3924,6 +3952,58 @@ export const updateProviderSupportTicket = (
     resolvedAt ?? null,
     ticketId,
   );
+
+  const actionDetails = [
+    status ? `status=${status}` : null,
+    priority ? `priority=${priority}` : null,
+    assignedProviderId !== undefined ? "assignee_updated=true" : null,
+    input.resolution_notes !== undefined ? "resolution_notes_updated=true" : null,
+  ]
+    .filter((detail): detail is string => detail !== null)
+    .join(", ");
+
+  db.prepare(
+    `INSERT INTO audit_logs (
+       id,
+       user_id,
+       action,
+       entity_type,
+       entity_id,
+       details,
+       school_id,
+       individual_account_id
+     ) VALUES (?, ?, 'SUPPORT_TICKET_UPDATED', 'SUPPORT_TICKET', ?, ?, ?, ?)`,
+  ).run(
+    uuidv4(),
+    actorId,
+    ticketId,
+    actionDetails || "Provider support ticket updated.",
+    existing.school_id ?? "platform",
+    existing.individual_account_id ?? null,
+  );
+
+  emitProviderActivityUpdated({
+    entity_type: "SUPPORT_TICKET",
+    entity_id: ticketId,
+    action: "SUPPORT_TICKET_UPDATED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "support.ticket_updated",
+    event_source: "server",
+    user_id: actorId,
+    route: "/provider/support/tickets",
+    entity_type: "support_ticket",
+    entity_id: ticketId,
+    metadata: {
+      status: status ?? existing.status,
+      priority: priority ?? null,
+      assignee_updated: assignedProviderId !== undefined,
+      resolution_notes_updated: input.resolution_notes !== undefined,
+      audience: existing.individual_account_id ? "individual" : "school",
+    },
+  });
 
   return db
     .prepare(

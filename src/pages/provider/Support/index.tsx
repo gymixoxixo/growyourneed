@@ -1,5 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock3, LifeBuoy, Search, UserCheck } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock3,
+  LifeBuoy,
+  Save,
+  Search,
+  UserCheck,
+  UserMinus,
+  XCircle,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
@@ -23,7 +32,9 @@ import {
   translateProviderToken,
 } from "../ui";
 import type {
+  ProviderTicketPriority,
   ProviderTicketStatus,
+  ProviderSupportAssigneeOption,
   ProviderSupportSummary,
   ProviderSupportTicketRow,
   ProviderUpdateSupportTicketRequest,
@@ -38,15 +49,26 @@ const supportStatusFilters = [
   "closed",
 ] as const satisfies readonly ("all" | ProviderTicketStatus)[];
 const supportAudienceFilters = ["all", "school", "individual"] as const;
+const supportPriorityFilters = [
+  "all",
+  "Low",
+  "Medium",
+  "High",
+  "Urgent",
+] as const satisfies readonly ("all" | ProviderTicketPriority)[];
 
 type SupportStatusFilter = (typeof supportStatusFilters)[number];
 type SupportAudienceFilter = (typeof supportAudienceFilters)[number];
+type SupportPriorityFilter = (typeof supportPriorityFilters)[number];
 
 const isSupportStatusFilter = (value: string): value is SupportStatusFilter =>
   supportStatusFilters.some((item) => item === value);
 
 const isSupportAudienceFilter = (value: string): value is SupportAudienceFilter =>
   supportAudienceFilters.some((item) => item === value);
+
+const isSupportPriorityFilter = (value: string): value is SupportPriorityFilter =>
+  supportPriorityFilters.some((item) => item === value);
 
 const actionButtonClass =
   "inline-flex items-center gap-1.5 rounded-2xl border px-3 py-2 text-xs transition disabled:cursor-not-allowed disabled:opacity-50";
@@ -60,6 +82,7 @@ export default function ProviderSupport() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<SupportStatusFilter>("all");
   const [audience, setAudience] = useState<SupportAudienceFilter>("all");
+  const [priority, setPriority] = useState<SupportPriorityFilter>("all");
   const [resolutionDrafts, setResolutionDrafts] = useState<
     Record<string, string>
   >({});
@@ -76,13 +99,24 @@ export default function ProviderSupport() {
   });
 
   const ticketsQuery = useQuery({
-    queryKey: ["provider", "support", search, status, audience],
+    queryKey: ["provider", "support", search, status, audience, priority],
     queryFn: () =>
       providerGet<ProviderSupportTicketRow[]>("/provider/support/tickets", {
         q: search || undefined,
         status: status === "all" ? undefined : status,
         audience: audience === "all" ? undefined : audience,
+        priority: priority === "all" ? undefined : priority,
       }),
+    refetchOnMount: "always",
+    retry: false,
+  });
+
+  const assigneesQuery = useQuery({
+    queryKey: ["provider", "support", "assignees"],
+    queryFn: () =>
+      providerGet<ProviderSupportAssigneeOption[]>(
+        "/provider/support/assignees",
+      ),
     refetchOnMount: "always",
     retry: false,
   });
@@ -143,7 +177,7 @@ export default function ProviderSupport() {
       ? tickets.filter((ticket) => ticket.status !== "open")
       : tickets;
 
-  if (summaryQuery.isLoading || ticketsQuery.isLoading) {
+  if (summaryQuery.isLoading || ticketsQuery.isLoading || assigneesQuery.isLoading) {
     return <PageLoader />;
   }
 
@@ -151,7 +185,9 @@ export default function ProviderSupport() {
     summaryQuery.isError ||
     summaryQuery.isRefetchError ||
     ticketsQuery.isError ||
-    ticketsQuery.isRefetchError
+    ticketsQuery.isRefetchError ||
+    assigneesQuery.isError ||
+    assigneesQuery.isRefetchError
   ) {
     return (
       <PageErrorState
@@ -160,6 +196,7 @@ export default function ProviderSupport() {
         onRetry={() => {
           void summaryQuery.refetch();
           void ticketsQuery.refetch();
+          void assigneesQuery.refetch();
         }}
       />
     );
@@ -174,6 +211,7 @@ export default function ProviderSupport() {
 
   const getResolutionDraft = (ticket: ProviderSupportTicketRow) =>
     resolutionDrafts[ticket.id] ?? ticket.resolution_notes ?? "";
+  const assignees = assigneesQuery.data ?? [];
 
   return (
     <div
@@ -269,6 +307,25 @@ export default function ProviderSupport() {
             <option value="closed">{t("provider.status.closed")}</option>
           </select>
           <select
+            value={priority}
+            onChange={(event) => {
+              if (isSupportPriorityFilter(event.target.value)) {
+                setPriority(event.target.value);
+              }
+            }}
+            className="rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-sm text-[var(--app-text)] focus:outline-none"
+          >
+            <option value="all">{t("provider.support.allPriorities")}</option>
+            <option value="Low">{translateProviderToken("status", "Low")}</option>
+            <option value="Medium">
+              {translateProviderToken("status", "Medium")}
+            </option>
+            <option value="High">{translateProviderToken("status", "High")}</option>
+            <option value="Urgent">
+              {translateProviderToken("status", "Urgent")}
+            </option>
+          </select>
+          <select
             value={audience}
             onChange={(event) => {
               if (isSupportAudienceFilter(event.target.value)) {
@@ -307,10 +364,16 @@ export default function ProviderSupport() {
               const isAssignedToCurrentUser =
                 providerUserId !== null &&
                 ticket.assigned_provider_id === providerUserId;
+              const hasAssignedProvider =
+                typeof ticket.assigned_provider_id === "string" &&
+                ticket.assigned_provider_id.trim().length > 0;
               const canResolve =
                 ticket.status !== "closed" &&
                 !isTicketPending &&
                 (ticket.status !== "resolved" || hasResolutionChange);
+              const canClose = ticket.status !== "closed" && !isTicketPending;
+              const canSaveResolution =
+                hasResolutionChange && !isTicketPending;
               return (
                 <div
                   key={ticket.id}
@@ -364,7 +427,111 @@ export default function ProviderSupport() {
                       ) : null}
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex w-full flex-col gap-3 lg:w-72">
+                      <label className="space-y-1">
+                        <span className="text-xs tracking-[0.18em] text-[var(--app-text-muted)] uppercase">
+                          {t("provider.support.statusLabel")}
+                        </span>
+                        <select
+                          value={ticket.status}
+                          disabled={isTicketPending}
+                          onChange={(event) => {
+                            const nextStatus = event.target.value;
+                            if (
+                              isSupportStatusFilter(nextStatus) &&
+                              nextStatus !== "all"
+                            ) {
+                              updateTicket.mutate({
+                                id: ticket.id,
+                                body: {
+                                  status: nextStatus,
+                                },
+                              });
+                            }
+                          }}
+                          className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-sm text-[var(--app-text)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <option value="open">{t("provider.status.open")}</option>
+                          <option value="in-progress">
+                            {t("provider.status.in_progress")}
+                          </option>
+                          <option value="resolved">
+                            {t("provider.status.resolved")}
+                          </option>
+                          <option value="closed">
+                            {t("provider.status.closed")}
+                          </option>
+                        </select>
+                      </label>
+
+                      <label className="space-y-1">
+                        <span className="text-xs tracking-[0.18em] text-[var(--app-text-muted)] uppercase">
+                          {t("provider.support.priorityLabel")}
+                        </span>
+                        <select
+                          value={ticket.priority}
+                          disabled={isTicketPending}
+                          onChange={(event) => {
+                            const nextPriority = event.target.value;
+                            if (
+                              isSupportPriorityFilter(nextPriority) &&
+                              nextPriority !== "all"
+                            ) {
+                              updateTicket.mutate({
+                                id: ticket.id,
+                                body: {
+                                  priority: nextPriority,
+                                },
+                              });
+                            }
+                          }}
+                          className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-sm text-[var(--app-text)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <option value="Low">
+                            {translateProviderToken("status", "Low")}
+                          </option>
+                          <option value="Medium">
+                            {translateProviderToken("status", "Medium")}
+                          </option>
+                          <option value="High">
+                            {translateProviderToken("status", "High")}
+                          </option>
+                          <option value="Urgent">
+                            {translateProviderToken("status", "Urgent")}
+                          </option>
+                        </select>
+                      </label>
+
+                      <label className="space-y-1">
+                        <span className="text-xs tracking-[0.18em] text-[var(--app-text-muted)] uppercase">
+                          {t("provider.support.assigneeLabel")}
+                        </span>
+                        <select
+                          value={ticket.assigned_provider_id ?? ""}
+                          disabled={isTicketPending}
+                          onChange={(event) =>
+                            updateTicket.mutate({
+                              id: ticket.id,
+                              body: {
+                                assigned_provider_id:
+                                  event.target.value.trim().length > 0
+                                    ? event.target.value
+                                    : null,
+                              },
+                            })
+                          }
+                          className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-sm text-[var(--app-text)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          <option value="">{t("provider.support.unassigned")}</option>
+                          {assignees.map((assignee) => (
+                            <option key={assignee.id} value={assignee.id}>
+                              {assignee.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <div className="flex flex-wrap gap-2">
                       {providerUserId ? (
                         <button
                           type="button"
@@ -382,6 +549,21 @@ export default function ProviderSupport() {
                           {t("provider.support.assignToMe")}
                         </button>
                       ) : null}
+                      <button
+                        type="button"
+                        disabled={!hasAssignedProvider || isTicketPending}
+                        aria-busy={isTicketPending}
+                        onClick={() =>
+                          updateTicket.mutate({
+                            id: ticket.id,
+                            body: { assigned_provider_id: null },
+                          })
+                        }
+                        className={`${actionButtonClass} border-white/10 bg-white/6 text-[var(--app-text)] hover:bg-white/10`}
+                      >
+                        <UserMinus className="h-3.5 w-3.5" />
+                        {t("provider.support.unassign")}
+                      </button>
                       <button
                         type="button"
                         disabled={ticket.status === "in-progress" || isTicketPending}
@@ -418,6 +600,50 @@ export default function ProviderSupport() {
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         {t("provider.support.resolve")}
                       </button>
+                      <button
+                        type="button"
+                        disabled={!canClose}
+                        aria-busy={isTicketPending}
+                        onClick={() =>
+                          updateTicket.mutate({
+                            id: ticket.id,
+                            body: {
+                              status: "closed",
+                              resolution_notes:
+                                trimmedResolutionDraft.length > 0
+                                  ? trimmedResolutionDraft
+                                  : null,
+                            },
+                          })
+                        }
+                        className={`${actionButtonClass} border-rose-300/20 bg-rose-400/10 text-rose-100 hover:bg-rose-400/15`}
+                      >
+                        <XCircle className="h-3.5 w-3.5" />
+                        {t("provider.support.close")}
+                      </button>
+                      {activeView === "resolution" || ticket.resolution_notes ? (
+                        <button
+                          type="button"
+                          disabled={!canSaveResolution}
+                          aria-busy={isTicketPending}
+                          onClick={() =>
+                            updateTicket.mutate({
+                              id: ticket.id,
+                              body: {
+                                resolution_notes:
+                                  trimmedResolutionDraft.length > 0
+                                    ? trimmedResolutionDraft
+                                    : null,
+                              },
+                            })
+                          }
+                          className={`${actionButtonClass} border-white/10 bg-white/6 text-[var(--app-text)] hover:bg-white/10`}
+                        >
+                          <Save className="h-3.5 w-3.5" />
+                          {t("provider.support.saveNotes")}
+                        </button>
+                      ) : null}
+                      </div>
                     </div>
                   </div>
                 </div>

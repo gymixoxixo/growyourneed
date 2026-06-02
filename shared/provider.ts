@@ -804,6 +804,12 @@ export interface ProviderSupportSummary {
   averageResolutionHours: number;
 }
 
+export interface ProviderSupportAssigneeOption {
+  id: string;
+  name: string;
+  email: string;
+}
+
 export interface ProviderUpdateSupportTicketRequest {
   status?: ProviderTicketStatus;
   priority?: ProviderTicketPriority;

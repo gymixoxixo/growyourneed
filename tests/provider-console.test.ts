@@ -802,6 +802,7 @@ describe("Provider console", () => {
 
   it("updates provider support tickets and exposes queue summary deltas for school and individual audiences", async () => {
     const provider = createProviderUser("support");
+    const secondaryProviderOwner = createProviderUser("support-secondary");
     const baselineSummaryRes = await request(app)
       .get("/api/provider/support/summary")
       .set(authHeader(provider.token));
@@ -906,10 +907,27 @@ describe("Provider console", () => {
         q: "Provider console test",
         audience: "individual",
         status: "open",
+        priority: "High",
       });
     expect(listRes.status).toBe(200);
     expect(
       listRes.body.data.some((ticket: { id: string }) => ticket.id === individualTicketId),
+    ).toBe(true);
+
+    const assigneesRes = await request(app)
+      .get("/api/provider/support/assignees")
+      .set(authHeader(provider.token));
+    expect(assigneesRes.status).toBe(200);
+    expect(
+      assigneesRes.body.data.some(
+        (assignee: { id: string }) => assignee.id === provider.id,
+      ),
+    ).toBe(true);
+    expect(
+      assigneesRes.body.data.some(
+        (assignee: { id: string }) =>
+          assignee.id === secondaryProviderOwner.id,
+      ),
     ).toBe(true);
 
     const updateRes = await request(app)
@@ -1004,6 +1022,46 @@ describe("Provider console", () => {
     expect(clearRes.body.data.assigned_provider_name).toBeNull();
     expect(clearRes.body.data.resolution_notes).toBeNull();
     expect(clearRes.body.data.resolved_at).toBeNull();
+
+    const closeRes = await request(app)
+      .patch(`/api/provider/support/tickets/${individualTicketId}`)
+      .set(authHeader(provider.token))
+      .send({
+        status: "closed",
+        priority: "Low",
+        assigned_provider_id: secondaryProviderOwner.id,
+        resolution_notes: "Closed after provider follow-up.",
+      });
+    expect(closeRes.status).toBe(200);
+    expect(closeRes.body.data.status).toBe("closed");
+    expect(closeRes.body.data.priority).toBe("Low");
+    expect(closeRes.body.data.assigned_provider_id).toBe(
+      secondaryProviderOwner.id,
+    );
+    expect(closeRes.body.data.resolution_notes).toBe(
+      "Closed after provider follow-up.",
+    );
+    expect(closeRes.body.data.resolved_at).toEqual(expect.any(String));
+
+    const supportAudit = db
+      .prepare(
+        `SELECT id
+         FROM audit_logs
+         WHERE action = 'SUPPORT_TICKET_UPDATED'
+           AND entity_id = ?`,
+      )
+      .get(individualTicketId) as { id: string } | undefined;
+    expect(supportAudit?.id).toEqual(expect.any(String));
+
+    const supportAnalytics = db
+      .prepare(
+        `SELECT id
+         FROM analytics_events
+         WHERE event_name = 'support.ticket_updated'
+           AND entity_id = ?`,
+      )
+      .get(individualTicketId) as { id: string } | undefined;
+    expect(supportAnalytics?.id).toEqual(expect.any(String));
   });
 
   it("rejects invalid provider payloads and query params with validation errors", async () => {

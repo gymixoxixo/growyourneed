@@ -1,8 +1,13 @@
 import { Router, type Request, type Response } from "express";
-import { protect, restrictToSuperAdmin } from "../../middleware/auth";
+import {
+  protect,
+  restrictToSuperAdmin,
+  type AuthRequest,
+} from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
   getProviderSupportSummary,
+  listProviderSupportAssignees,
   listProviderSupportTickets,
   updateProviderSupportTicket,
 } from "../../services/provider-console";
@@ -17,6 +22,17 @@ const router = Router();
 
 router.use(protect);
 router.use(restrictToSuperAdmin);
+
+router.get(
+  "/assignees",
+  validate(providerStatsQuerySchema),
+  catchAsync(async (_req: Request, res: Response) => {
+    res.json({
+      status: "success",
+      data: listProviderSupportAssignees(),
+    });
+  }),
+);
 
 router.get(
   "/tickets",
@@ -42,10 +58,14 @@ router.get(
 router.patch(
   "/tickets/:id",
   validate(providerUpdateSupportTicketSchema),
-  catchAsync(async (req: Request, res: Response) => {
+  catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: updateProviderSupportTicket(req.params.id, req.body ?? {}),
+      data: updateProviderSupportTicket(
+        req.params.id,
+        req.body ?? {},
+        req.user.id,
+      ),
     });
   }),
 );
