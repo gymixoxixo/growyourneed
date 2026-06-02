@@ -171,10 +171,10 @@ router.post(
 router.patch(
   "/:id",
   validate(providerUpdateIndividualSchema),
-  catchAsync(async (req: Request, res: Response) => {
+  catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: updateProviderIndividual(req.params.id, req.body ?? {}),
+      data: updateProviderIndividual(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );

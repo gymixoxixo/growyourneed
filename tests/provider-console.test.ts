@@ -184,6 +184,43 @@ describe("Provider console", () => {
     expect(school.temporary_admin_password).toEqual(expect.any(String));
 
     operationalFixtureSchoolIds.add(school.id);
+
+    const schoolProfileRes = await request(app)
+      .patch(`/api/provider/schools/${school.id}`)
+      .set(authHeader(provider.token))
+      .send({
+        phone: "555-0111",
+        address: "1 Provider Way",
+        country: "CA",
+      });
+    expect(schoolProfileRes.status).toBe(200);
+    expect(schoolProfileRes.body.data.phone).toBe("555-0111");
+    expect(schoolProfileRes.body.data.address).toBe("1 Provider Way");
+    expect(schoolProfileRes.body.data.country).toBe("CA");
+
+    const schoolProfileAudit = db
+      .prepare(
+        `SELECT id
+         FROM audit_logs
+         WHERE action = 'PROVIDER_SCHOOL_PROFILE_UPDATED'
+           AND entity_id = ?
+           AND school_id = ?
+           AND user_id = ?`,
+      )
+      .get(school.id, school.id, provider.id) as { id: string } | undefined;
+    expect(schoolProfileAudit?.id).toEqual(expect.any(String));
+    const schoolProfileAnalytics = db
+      .prepare(
+        `SELECT id
+         FROM analytics_events
+         WHERE event_name = 'school.profile_updated'
+           AND entity_id = ?
+           AND school_id = ?
+           AND user_id = ?`,
+      )
+      .get(school.id, school.id, provider.id) as { id: string } | undefined;
+    expect(schoolProfileAnalytics?.id).toEqual(expect.any(String));
+
     const studentId = uuidv4();
     const routeId = uuidv4();
     const offlineRouteId = uuidv4();
@@ -757,6 +794,32 @@ describe("Provider console", () => {
     expect(patchRes.body.data.display_name).toBe(
       "Temp Password Customer Prime",
     );
+    const individualProfileAudit = db
+      .prepare(
+        `SELECT id
+         FROM audit_logs
+         WHERE action = 'PROVIDER_INDIVIDUAL_PROFILE_UPDATED'
+           AND entity_id = ?
+           AND individual_account_id = ?
+           AND user_id = ?`,
+      )
+      .get(tempPasswordAccount.id, tempPasswordAccount.id, provider.id) as
+      | { id: string }
+      | undefined;
+    expect(individualProfileAudit?.id).toEqual(expect.any(String));
+    const individualProfileAnalytics = db
+      .prepare(
+        `SELECT id
+         FROM analytics_events
+         WHERE event_name = 'individual.profile_updated'
+           AND entity_id = ?
+           AND individual_account_id = ?
+           AND user_id = ?`,
+      )
+      .get(tempPasswordAccount.id, tempPasswordAccount.id, provider.id) as
+      | { id: string }
+      | undefined;
+    expect(individualProfileAnalytics?.id).toEqual(expect.any(String));
 
     const planRes = await request(app)
       .post(`/api/provider/individuals/${tempPasswordAccount.id}/plan`)

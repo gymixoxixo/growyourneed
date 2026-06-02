@@ -1953,40 +1953,101 @@ export const updateProviderSchool = (
     max_teachers?: number;
     trial_ends_at?: string | null;
   },
+  actorId: string,
 ): ProviderSchoolDetail => {
   const existing = getSchoolRow(schoolId);
   if (!existing) {
     throw new AppError("School not found.", 404);
   }
 
-  db.prepare(
-    `UPDATE schools
-     SET name = COALESCE(?, name),
-         email = COALESCE(?, email),
-         phone = COALESCE(?, phone),
-         address = COALESCE(?, address),
-         admin_email = COALESCE(?, admin_email),
-         timezone = COALESCE(?, timezone),
-         country = COALESCE(?, country),
-         max_students = COALESCE(?, max_students),
-         max_teachers = COALESCE(?, max_teachers),
-         trial_ends_at = CASE WHEN ? IS NULL THEN trial_ends_at ELSE ? END,
-         updated_at = CURRENT_TIMESTAMP
-     WHERE id = ? AND tenant_type = 'school'`,
-  ).run(
-    input.name?.trim() || null,
-    input.email?.trim() || null,
-    input.phone?.trim() || null,
-    input.address?.trim() || null,
-    input.admin_email?.trim().toLowerCase() || null,
-    input.timezone?.trim() || null,
-    input.country?.trim() || null,
-    input.max_students ?? null,
-    input.max_teachers ?? null,
-    input.trial_ends_at === undefined ? null : input.trial_ends_at,
-    input.trial_ends_at ?? null,
-    schoolId,
-  );
+  const updatedFields = [
+    input.name?.trim() ? "name" : null,
+    input.email?.trim() ? "email" : null,
+    input.phone?.trim() ? "phone" : null,
+    input.address?.trim() ? "address" : null,
+    input.admin_email?.trim() ? "admin_email" : null,
+    input.timezone?.trim() ? "timezone" : null,
+    input.country?.trim() ? "country" : null,
+    input.max_students !== undefined ? "max_students" : null,
+    input.max_teachers !== undefined ? "max_teachers" : null,
+    typeof input.trial_ends_at === "string" && input.trial_ends_at.trim()
+      ? "trial_ends_at"
+      : null,
+  ].filter((field): field is string => field !== null);
+  const details =
+    updatedFields.length > 0
+      ? `Provider school profile updated: ${updatedFields.join(", ")}.`
+      : "Provider school profile saved.";
+
+  db.transaction(() => {
+    db.prepare(
+      `UPDATE schools
+       SET name = COALESCE(?, name),
+           email = COALESCE(?, email),
+           phone = COALESCE(?, phone),
+           address = COALESCE(?, address),
+           admin_email = COALESCE(?, admin_email),
+           timezone = COALESCE(?, timezone),
+           country = COALESCE(?, country),
+           max_students = COALESCE(?, max_students),
+           max_teachers = COALESCE(?, max_teachers),
+           trial_ends_at = CASE WHEN ? IS NULL THEN trial_ends_at ELSE ? END,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND tenant_type = 'school'`,
+    ).run(
+      input.name?.trim() || null,
+      input.email?.trim() || null,
+      input.phone?.trim() || null,
+      input.address?.trim() || null,
+      input.admin_email?.trim().toLowerCase() || null,
+      input.timezone?.trim() || null,
+      input.country?.trim() || null,
+      input.max_students ?? null,
+      input.max_teachers ?? null,
+      input.trial_ends_at === undefined ? null : input.trial_ends_at,
+      input.trial_ends_at ?? null,
+      schoolId,
+    );
+
+    db.prepare(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id
+       ) VALUES (?, ?, 'PROVIDER_SCHOOL_PROFILE_UPDATED', 'SCHOOL', ?, ?, ?)`,
+    ).run(uuidv4(), actorId, schoolId, details, schoolId);
+  })();
+
+  emitProviderActivityUpdated({
+    entity_type: "SCHOOL",
+    entity_id: schoolId,
+    action: "PROVIDER_SCHOOL_PROFILE_UPDATED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "school.profile_updated",
+    event_source: "server",
+    user_id: actorId,
+    school_id: schoolId,
+    route: "/provider/schools",
+    entity_type: "school",
+    entity_id: schoolId,
+    metadata: {
+      name_updated: updatedFields.includes("name"),
+      email_updated: updatedFields.includes("email"),
+      admin_email_updated: updatedFields.includes("admin_email"),
+      capacity_updated:
+        updatedFields.includes("max_students") ||
+        updatedFields.includes("max_teachers"),
+      trial_updated: updatedFields.includes("trial_ends_at"),
+      updated_field_count: updatedFields.length,
+    },
+  });
 
   return getProviderSchoolDetail(schoolId);
 };
@@ -2765,6 +2826,7 @@ export const updateProviderIndividual = (
     country?: string;
     marketing_opt_in?: boolean;
   },
+  actorId: string,
 ): ProviderIndividualDetail => {
   const existing = getIndividualRow(accountId);
   if (!existing) {
@@ -2780,6 +2842,21 @@ export const updateProviderIndividual = (
       throw new AppError("That email is already in use.", 409);
     }
   }
+
+  const updatedFields = [
+    input.name?.trim() ? "name" : null,
+    input.email?.trim() ? "email" : null,
+    input.phone?.trim() ? "phone" : null,
+    input.display_name?.trim() ? "display_name" : null,
+    input.billing_email?.trim() ? "billing_email" : null,
+    input.timezone?.trim() ? "timezone" : null,
+    input.country?.trim() ? "country" : null,
+    input.marketing_opt_in !== undefined ? "marketing_opt_in" : null,
+  ].filter((field): field is string => field !== null);
+  const details =
+    updatedFields.length > 0
+      ? `Provider individual profile updated: ${updatedFields.join(", ")}.`
+      : "Provider individual profile saved.";
 
   db.transaction(() => {
     db.prepare(
@@ -2820,7 +2897,45 @@ export const updateProviderIndividual = (
          WHERE individual_account_id = ?`,
       ).run(input.marketing_opt_in ? 1 : 0, accountId);
     }
+
+    db.prepare(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id,
+         individual_account_id
+       ) VALUES (?, ?, 'PROVIDER_INDIVIDUAL_PROFILE_UPDATED', 'INDIVIDUAL_ACCOUNT', ?, ?, 'platform', ?)`,
+    ).run(uuidv4(), actorId, accountId, details, accountId);
   })();
+
+  emitProviderActivityUpdated({
+    entity_type: "INDIVIDUAL_ACCOUNT",
+    entity_id: accountId,
+    action: "PROVIDER_INDIVIDUAL_PROFILE_UPDATED",
+    created_at: new Date().toISOString(),
+  });
+
+  trackAnalyticsEvent({
+    event_name: "individual.profile_updated",
+    event_source: "server",
+    user_id: actorId,
+    individual_account_id: accountId,
+    route: "/provider/clients",
+    entity_type: "individual_account",
+    entity_id: accountId,
+    metadata: {
+      name_updated: updatedFields.includes("name"),
+      email_updated: updatedFields.includes("email"),
+      display_name_updated: updatedFields.includes("display_name"),
+      billing_email_updated: updatedFields.includes("billing_email"),
+      marketing_opt_in_updated: updatedFields.includes("marketing_opt_in"),
+      updated_field_count: updatedFields.length,
+    },
+  });
 
   return getProviderIndividualDetail(accountId);
 };

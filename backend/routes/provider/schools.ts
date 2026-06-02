@@ -198,10 +198,10 @@ router.post(
 router.patch(
   "/:id",
   validate(providerUpdateSchoolSchema),
-  catchAsync(async (req: Request, res: Response) => {
+  catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: updateProviderSchool(req.params.id, req.body ?? {}),
+      data: updateProviderSchool(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );
