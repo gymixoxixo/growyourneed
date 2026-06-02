@@ -48,6 +48,7 @@ describe("Multi-role footer apps", () => {
         user: createTestUser({
           role: "provider",
           school_id: null,
+          is_super_admin: 1,
           email: `provider-footer-${Date.now()}@example.com`,
         }),
       },

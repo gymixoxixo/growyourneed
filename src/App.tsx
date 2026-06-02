@@ -324,6 +324,44 @@ function PublicAppRoutes() {
   );
 }
 
+function ProviderOwnerAccessDenied() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
+      <div className="w-full max-w-md rounded-2xl border border-white/10 bg-white/5 p-6 text-center shadow-2xl backdrop-blur">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/15 text-amber-300">
+          <ShieldCheck className="h-6 w-6" />
+        </div>
+        <h1 className="mt-4 text-xl font-bold">
+          {t("provider.accessDenied.title", {
+            defaultValue: "Owner access required",
+          })}
+        </h1>
+        <p className="mt-2 text-sm leading-6 text-slate-300">
+          {t("provider.accessDenied.description", {
+            defaultValue:
+              "This provider console is reserved for super-admin owner accounts.",
+          })}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            void logoutAuthSession().finally(() =>
+              navigate("/login", { replace: true }),
+            );
+          }}
+          className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-slate-200"
+        >
+          <LogOut className="h-4 w-4" />
+          {t("provider.accessDenied.signOut", { defaultValue: "Sign out" })}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 interface AuthenticatedRoleRouterProps {
   token: string | null;
   user: StoredAuthUser;
@@ -341,12 +379,18 @@ function AuthenticatedRoleRouter({
     pathname === "/login" ||
     pathname === "/auth/callback" ||
     pathname === "/reset-password";
+  const isProviderOwner =
+    user.role === "provider" && Boolean(user.is_super_admin);
   const needsScopedRoute =
     user.role === "teacher" ||
     user.role === "student" ||
     user.role === "parent" ||
     user.role === "provider" ||
     user.role === "individual";
+
+  if (user.role === "provider" && !isProviderOwner) {
+    return <ProviderOwnerAccessDenied />;
+  }
 
   if (segment === "t") {
     if (user.role !== "teacher" && user.role !== "admin") {
@@ -382,7 +426,7 @@ function AuthenticatedRoleRouter({
   }
 
   if (segment === "pv") {
-    if (user.role !== "provider") {
+    if (!isProviderOwner) {
       return <Navigate to={defaultRoute} replace />;
     }
     return (
@@ -404,7 +448,7 @@ function AuthenticatedRoleRouter({
   }
 
   if (segment === "saas") {
-    if (user.role !== "provider" || !user.is_super_admin) {
+    if (!isProviderOwner) {
       return <Navigate to={defaultRoute} replace />;
     }
     return <AdminShellApp token={token} user={user} />;

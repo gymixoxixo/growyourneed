@@ -30,6 +30,7 @@ const createProviderUser = (label: string) =>
   createTestUser({
     role: "provider",
     school_id: null,
+    is_super_admin: 1,
     email: `provider-${label}-${uuidv4()}@example.com`,
     name: "Provider Operator",
   });
@@ -94,6 +95,28 @@ describe("Provider console", () => {
     db.prepare("DELETE FROM provider_broadcasts").run();
     db.prepare("DELETE FROM provider_module_catalog").run();
     db.prepare("DELETE FROM platform_settings").run();
+  });
+
+  it("rejects regular provider users from the owner console", async () => {
+    const provider = createTestUser({
+      role: "provider",
+      school_id: null,
+      is_super_admin: 0,
+      email: `provider-regular-${uuidv4()}@example.com`,
+      name: "Provider Operator",
+    });
+
+    const overviewRes = await request(app)
+      .get("/api/provider/command-center")
+      .set(authHeader(provider.token));
+    expect(overviewRes.status).toBe(403);
+    expect(overviewRes.body.status).toBe("fail");
+
+    const schoolsRes = await request(app)
+      .get("/api/provider/schools")
+      .set(authHeader(provider.token));
+    expect(schoolsRes.status).toBe(403);
+    expect(schoolsRes.body.status).toBe("fail");
   });
 
   it("creates schools and manages provider-side lifecycle, plan, and billing timelines", async () => {

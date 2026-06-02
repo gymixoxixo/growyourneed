@@ -23,7 +23,7 @@ export function getDefaultRouteForUser(
 ): string {
   switch (user?.role) {
     case "provider":
-      return "/pv/overview/dashboard";
+      return user.is_super_admin ? "/pv/overview/dashboard" : "/login";
     case "individual":
       return "/i/home/overview";
     case "teacher":

@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import {
   protect,
-  restrictToProvider,
+  restrictToSuperAdmin,
   type AuthRequest,
 } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
@@ -21,7 +21,7 @@ import {
 const router = Router();
 
 router.use(protect as never);
-router.use(restrictToProvider as never);
+router.use(restrictToSuperAdmin as never);
 
 router.get(
   "/stats",
