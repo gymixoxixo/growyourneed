@@ -859,6 +859,21 @@ describe("Provider console", () => {
       "Resolved directly from the provider console.",
     );
     expect(updateRes.body.data.resolved_at).toEqual(expect.any(String));
+
+    const clearRes = await request(app)
+      .patch(`/api/provider/support/tickets/${individualTicketId}`)
+      .set(authHeader(provider.token))
+      .send({
+        status: "in-progress",
+        assigned_provider_id: null,
+        resolution_notes: null,
+      });
+    expect(clearRes.status).toBe(200);
+    expect(clearRes.body.data.status).toBe("in-progress");
+    expect(clearRes.body.data.assigned_provider_id).toBeNull();
+    expect(clearRes.body.data.assigned_provider_name).toBeNull();
+    expect(clearRes.body.data.resolution_notes).toBeNull();
+    expect(clearRes.body.data.resolved_at).toBeNull();
   });
 
   it("rejects invalid provider payloads and query params with validation errors", async () => {

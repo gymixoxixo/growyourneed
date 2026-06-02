@@ -3625,26 +3625,28 @@ export const updateProviderSupportTicket = (
       : status && existing.status === "resolved"
         ? null
         : undefined;
+  const hasAssignedProviderUpdate =
+    input.assigned_provider_id !== undefined ? 1 : 0;
+  const hasResolutionNotesUpdate = input.resolution_notes !== undefined ? 1 : 0;
+  const hasResolvedAtUpdate = resolvedAt !== undefined ? 1 : 0;
 
   db.prepare(
     `UPDATE support_tickets
      SET status = COALESCE(?, status),
          priority = COALESCE(?, priority),
-         assigned_provider_id = CASE WHEN ? IS NULL THEN assigned_provider_id ELSE ? END,
-         resolution_notes = CASE WHEN ? IS NULL THEN resolution_notes ELSE ? END,
-         resolved_at = CASE WHEN ? IS NULL THEN resolved_at ELSE ? END,
+         assigned_provider_id = CASE WHEN ? = 1 THEN ? ELSE assigned_provider_id END,
+         resolution_notes = CASE WHEN ? = 1 THEN ? ELSE resolution_notes END,
+         resolved_at = CASE WHEN ? = 1 THEN ? ELSE resolved_at END,
          updated_at = CURRENT_TIMESTAMP
      WHERE id = ?`,
   ).run(
     status ?? null,
     priority ?? null,
-    input.assigned_provider_id === undefined
-      ? null
-      : input.assigned_provider_id,
+    hasAssignedProviderUpdate,
     input.assigned_provider_id ?? null,
-    input.resolution_notes === undefined ? null : input.resolution_notes,
+    hasResolutionNotesUpdate,
     input.resolution_notes ?? null,
-    resolvedAt === undefined ? null : resolvedAt,
+    hasResolvedAtUpdate,
     resolvedAt ?? null,
     ticketId,
   );
