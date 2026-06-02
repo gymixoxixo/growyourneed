@@ -17,6 +17,7 @@ import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
+import type { TFunction } from "i18next";
 import { z } from "zod";
 import { TRANSPORT_LIVE_REFETCH_INTERVAL_MS } from "../../../hooks/transport-live";
 import { getProviderErrorMessage, providerGet, providerPost, providerPut } from "../api";
@@ -48,8 +49,17 @@ import type {
 
 const schoolViews = ["all", "lifecycle", "usage"] as const;
 
-const createSchoolSchema = z.object({
-  name: z.string().trim().min(2, "School name must be at least 2 characters"),
+const createSchoolSchema = (t: TFunction) => z.object({
+  name: z
+    .string()
+    .trim()
+    .min(
+      2,
+      t(
+        "provider.schools.validation.schoolNameMin",
+        "School name must be at least 2 characters",
+      ),
+    ),
   email: z
     .string()
     .trim()
@@ -57,19 +67,49 @@ const createSchoolSchema = z.object({
       (value) =>
         value.length === 0 || z.string().email().safeParse(value).success,
       {
-        message: "Enter a valid billing email",
+        message: t(
+          "provider.schools.validation.validBillingEmail",
+          "Enter a valid billing email",
+        ),
       },
     ),
-  admin_name: z.string().trim().min(2, "Admin name must be at least 2 characters"),
-  admin_email: z.string().trim().email("Enter a valid admin email"),
+  admin_name: z
+    .string()
+    .trim()
+    .min(
+      2,
+      t(
+        "provider.schools.validation.adminNameMin",
+        "Admin name must be at least 2 characters",
+      ),
+    ),
+  admin_email: z
+    .string()
+    .trim()
+    .email(
+      t(
+        "provider.schools.validation.validAdminEmail",
+        "Enter a valid admin email",
+      ),
+    ),
   plan: z.enum(["starter", "professional", "enterprise"]),
 });
 
-const extendTrialSchema = z.object({
-  trial_ends_at: z.string().min(1, "Choose a trial end date"),
-});
+const extendTrialSchema = (t: TFunction) =>
+  z.object({
+    trial_ends_at: z
+      .string()
+      .min(
+        1,
+        t(
+          "provider.schools.validation.trialEndDateRequired",
+          "Choose a trial end date",
+        ),
+      ),
+  });
 
 const coordinateSchema = (
+  t: TFunction,
   label: string,
   minimum: number,
   maximum: number,
@@ -77,9 +117,18 @@ const coordinateSchema = (
   z
     .string()
     .trim()
-    .min(1, `${label} is required`)
+    .min(
+      1,
+      t("provider.schools.validation.coordinateRequired", {
+        defaultValue: "{{label}} is required",
+        label,
+      }),
+    )
     .refine((value) => Number.isFinite(Number(value)), {
-      message: `${label} must be a valid number`,
+      message: t("provider.schools.validation.coordinateNumber", {
+        defaultValue: "{{label}} must be a valid number",
+        label,
+      }),
     })
     .refine(
       (value) => {
@@ -87,29 +136,62 @@ const coordinateSchema = (
         return coordinate >= minimum && coordinate <= maximum;
       },
       {
-        message: `${label} must be between ${minimum} and ${maximum}`,
+        message: t("provider.schools.validation.coordinateRange", {
+          defaultValue: "{{label}} must be between {{minimum}} and {{maximum}}",
+          label,
+          maximum,
+          minimum,
+        }),
       },
     );
 
-const updateTransportLocationSchema = z.object({
-  current_latitude: coordinateSchema("Latitude", -90, 90),
-  current_longitude: coordinateSchema("Longitude", -180, 180),
-  location_accuracy_meters: z
-    .string()
-    .trim()
-    .refine((value) => value.length === 0 || Number.isFinite(Number(value)), {
-      message: "Accuracy must be a valid number",
-    })
-    .refine(
-      (value) => value.length === 0 || Number(value) >= 0,
-      "Accuracy cannot be negative",
+const updateTransportLocationSchema = (t: TFunction) =>
+  z.object({
+    current_latitude: coordinateSchema(
+      t,
+      t("provider.schools.latitude", "Latitude"),
+      -90,
+      90,
     ),
-  location_source: z.string().trim().max(80, "Source must be 80 characters or fewer"),
-});
+    current_longitude: coordinateSchema(
+      t,
+      t("provider.schools.longitude", "Longitude"),
+      -180,
+      180,
+    ),
+    location_accuracy_meters: z
+      .string()
+      .trim()
+      .refine((value) => value.length === 0 || Number.isFinite(Number(value)), {
+        message: t(
+          "provider.schools.validation.accuracyNumber",
+          "Accuracy must be a valid number",
+        ),
+      })
+      .refine(
+        (value) => value.length === 0 || Number(value) >= 0,
+        t(
+          "provider.schools.validation.accuracyNonNegative",
+          "Accuracy cannot be negative",
+        ),
+      ),
+    location_source: z
+      .string()
+      .trim()
+      .max(
+        80,
+        t(
+          "provider.schools.validation.sourceMax",
+          "Source must be 80 characters or fewer",
+        ),
+      ),
+  });
 
-type SchoolFormValues = z.infer<typeof createSchoolSchema>;
-type TrialFormValues = z.infer<typeof extendTrialSchema>;
-type TransportLocationFormValues = z.infer<typeof updateTransportLocationSchema>;
+type SchoolFormValues = z.infer<ReturnType<typeof createSchoolSchema>>;
+type TrialFormValues = z.infer<ReturnType<typeof extendTrialSchema>>;
+type TransportLocationFormValues = z.infer<
+  ReturnType<typeof updateTransportLocationSchema>
+>;
 
 const initialSchoolValues: SchoolFormValues = {
   name: "",
@@ -189,17 +271,23 @@ export default function ProviderSchools() {
   const [lastCreatedSchool, setLastCreatedSchool] =
     useState<ProviderCreatedSchool | null>(null);
   const selectedId = params.get("school");
+  const schoolValidationSchema = useMemo(() => createSchoolSchema(t), [t]);
+  const trialValidationSchema = useMemo(() => extendTrialSchema(t), [t]);
+  const transportLocationValidationSchema = useMemo(
+    () => updateTransportLocationSchema(t),
+    [t],
+  );
   const schoolForm = useForm<SchoolFormValues>({
-    resolver: zodResolver(createSchoolSchema),
+    resolver: zodResolver(schoolValidationSchema),
     defaultValues: initialSchoolValues,
   });
   const trialForm = useForm<TrialFormValues>({
-    resolver: zodResolver(extendTrialSchema),
+    resolver: zodResolver(trialValidationSchema),
     defaultValues: initialTrialValues,
   });
   const [locationRouteId, setLocationRouteId] = useState("");
   const transportLocationForm = useForm<TransportLocationFormValues>({
-    resolver: zodResolver(updateTransportLocationSchema),
+    resolver: zodResolver(transportLocationValidationSchema),
     defaultValues: initialTransportLocationValues,
   });
 
@@ -262,7 +350,7 @@ export default function ProviderSchools() {
         },
       ),
     onSuccess: async (created) => {
-      toast.success("School created");
+      toast.success(t("provider.schools.schoolCreated", "School created"));
       schoolForm.reset(initialSchoolValues);
       setLastCreatedSchool(created);
       setParams((current) => {
@@ -273,7 +361,12 @@ export default function ProviderSchools() {
       await refresh();
     },
     onError: (error) =>
-      toast.error(getProviderErrorMessage(error, "Unable to create school")),
+      toast.error(
+        getProviderErrorMessage(
+          error,
+          t("provider.schools.createError", "Unable to create school"),
+        ),
+      ),
   });
 
   const lifecycleMutation = useMutation({
@@ -283,11 +376,18 @@ export default function ProviderSchools() {
         {},
       ),
     onSuccess: async () => {
-      toast.success("School lifecycle updated");
+      toast.success(
+        t("provider.schools.lifecycleUpdated", "School lifecycle updated"),
+      );
       await refresh();
     },
     onError: (error) =>
-      toast.error(getProviderErrorMessage(error, "Unable to update lifecycle")),
+      toast.error(
+        getProviderErrorMessage(
+          error,
+          t("provider.schools.lifecycleUpdateError", "Unable to update lifecycle"),
+        ),
+      ),
   });
 
   const planMutation = useMutation({
@@ -297,11 +397,16 @@ export default function ProviderSchools() {
         { plan },
       ),
     onSuccess: async () => {
-      toast.success("Plan updated");
+      toast.success(t("provider.schools.planUpdated", "Plan updated"));
       await refresh();
     },
     onError: (error) =>
-      toast.error(getProviderErrorMessage(error, "Unable to update plan")),
+      toast.error(
+        getProviderErrorMessage(
+          error,
+          t("provider.schools.planUpdateError", "Unable to update plan"),
+        ),
+      ),
   });
 
   const trialMutation = useMutation({
@@ -313,11 +418,16 @@ export default function ProviderSchools() {
         },
       ),
     onSuccess: async () => {
-      toast.success("Trial extended");
+      toast.success(t("provider.schools.trialExtended", "Trial extended"));
       await refresh();
     },
     onError: (error) =>
-      toast.error(getProviderErrorMessage(error, "Unable to extend trial")),
+      toast.error(
+        getProviderErrorMessage(
+          error,
+          t("provider.schools.trialExtendError", "Unable to extend trial"),
+        ),
+      ),
   });
 
   const updateTransportLocation = useMutation({
@@ -329,7 +439,12 @@ export default function ProviderSchools() {
       values: TransportLocationFormValues;
     }) => {
       if (!selectedId) {
-        throw new Error("Select a school before updating transport location");
+        throw new Error(
+          t(
+            "provider.schools.selectSchoolBeforeTransportUpdate",
+            "Select a school before updating transport location",
+          ),
+        );
       }
 
       return providerPut<
@@ -341,14 +456,27 @@ export default function ProviderSchools() {
       );
     },
     onSuccess: async (route) => {
-      toast.success(`GPS updated for ${route.route_name}`);
+      toast.success(
+        t("provider.schools.gpsUpdatedForRoute", {
+          defaultValue: "GPS updated for {{route}}",
+          route: route.route_name,
+        }),
+      );
       await queryClient.invalidateQueries({
         queryKey: ["provider", "school", selectedId],
       });
       await queryClient.invalidateQueries({ queryKey: ["provider", "schools"] });
     },
     onError: (error) =>
-      toast.error(getProviderErrorMessage(error, "Unable to update GPS location")),
+      toast.error(
+        getProviderErrorMessage(
+          error,
+          t(
+            "provider.schools.gpsUpdateError",
+            "Unable to update GPS location",
+          ),
+        ),
+      ),
   });
 
   const schools = schoolsQuery.data ?? [];
@@ -390,11 +518,11 @@ export default function ProviderSchools() {
 
   const planOptions = useMemo(
     () => [
-      { id: "starter", label: "Starter" },
-      { id: "professional", label: "Professional" },
-      { id: "enterprise", label: "Enterprise" },
+      { id: "starter", label: t("provider.plan.starter") },
+      { id: "professional", label: t("provider.plan.professional") },
+      { id: "enterprise", label: t("provider.plan.enterprise") },
     ],
-    [],
+    [t],
   );
 
   const lifecycleCounts = useMemo(
@@ -409,24 +537,24 @@ export default function ProviderSchools() {
   const portfolioMetrics = useMemo(
     () => [
       {
-        label: "Total schools",
+        label: t("provider.schools.metricTotalSchools", "Total schools"),
         value: formatNumber(schools.length),
-        meta: "Portfolio footprint",
+        meta: t("provider.schools.metricPortfolioFootprint", "Portfolio footprint"),
       },
       {
-        label: "Active",
+        label: t("provider.status.active", "Active"),
         value: formatNumber(lifecycleCounts.active ?? 0),
-        meta: "Live service",
+        meta: t("provider.schools.metricLiveService", "Live service"),
       },
       {
-        label: "Trial",
+        label: t("provider.status.trial", "Trial"),
         value: formatNumber(lifecycleCounts.trial ?? 0),
-        meta: "Conversion",
+        meta: t("provider.schools.metricConversion", "Conversion"),
       },
       {
-        label: "Suspended",
+        label: t("provider.status.suspended", "Suspended"),
         value: formatNumber(lifecycleCounts.suspended ?? 0),
-        meta: "Needs review",
+        meta: t("provider.schools.metricNeedsReview", "Needs review"),
       },
     ],
     [
@@ -434,6 +562,7 @@ export default function ProviderSchools() {
       lifecycleCounts.suspended,
       lifecycleCounts.trial,
       schools.length,
+      t,
     ],
   );
 
@@ -464,17 +593,26 @@ export default function ProviderSchools() {
         actionClassName="w-full lg:w-auto lg:max-w-[62%]"
         title={
           activeView === "all"
-            ? "School Portfolio"
+            ? t("provider.schools.titlePortfolio", "School Portfolio")
             : activeView === "lifecycle"
-              ? "Lifecycle Control"
-              : "Usage Utilization"
+              ? t("provider.schools.titleLifecycle", "Lifecycle Control")
+              : t("provider.schools.titleUsage", "Usage Utilization")
         }
         subtitle={
           activeView === "all"
-            ? "Create, select, and manage every school tenant in the provider portfolio."
+            ? t(
+                "provider.schools.subtitlePortfolio",
+                "Create, select, and manage every school tenant in the provider portfolio.",
+              )
             : activeView === "lifecycle"
-              ? "Monitor trial, active, suspended, and cancelled tenants with direct lifecycle actions."
-            : "Compare capacity, utilization, and billing posture for the currently selected tenant."
+              ? t(
+                  "provider.schools.subtitleLifecycle",
+                  "Monitor trial, active, suspended, and cancelled tenants with direct lifecycle actions.",
+                )
+              : t(
+                  "provider.schools.subtitleUsage",
+                  "Compare capacity, utilization, and billing posture for the currently selected tenant.",
+                )
         }
         action={
           <div className="flex w-full flex-wrap items-stretch justify-start gap-1.5 lg:justify-end">
@@ -510,17 +648,26 @@ export default function ProviderSchools() {
             subtitleClassName="mt-0.5 text-xs leading-5"
             title={
               activeView === "lifecycle"
-                ? "Lifecycle Board"
+                ? t("provider.schools.lifecycleBoard", "Lifecycle Board")
                 : activeView === "usage"
-                  ? "Tenant Selection"
-                  : "School Portfolio"
+                  ? t("provider.schools.tenantSelection", "Tenant Selection")
+                  : t("provider.schools.titlePortfolio", "School Portfolio")
             }
             subtitle={
               activeView === "lifecycle"
-                ? "Pick a tenant, then activate, suspend, cancel, or extend trial directly from the provider console."
+                ? t(
+                    "provider.schools.lifecycleBoardSubtitle",
+                    "Pick a tenant, then activate, suspend, cancel, or extend trial directly from the provider console.",
+                  )
                 : activeView === "usage"
-                  ? "Choose the tenant whose utilization and billing posture you want to inspect."
-                : "Create, select, and monitor school tenants."
+                  ? t(
+                      "provider.schools.tenantSelectionSubtitle",
+                      "Choose the tenant whose utilization and billing posture you want to inspect.",
+                    )
+                  : t(
+                      "provider.schools.portfolioListSubtitle",
+                      "Create, select, and monitor school tenants.",
+                    )
             }
           >
             <div className="mb-3 flex items-center gap-2.5">
@@ -529,7 +676,10 @@ export default function ProviderSchools() {
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search schools"
+                  placeholder={t(
+                    "provider.schools.searchPlaceholder",
+                    "Search schools",
+                  )}
                   className="w-full rounded-2xl border border-white/10 bg-black/20 py-2 pe-3 ps-9 text-[13px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
                 />
               </div>
@@ -540,7 +690,7 @@ export default function ProviderSchools() {
                 }
                 className="rounded-2xl border border-white/10 bg-white/6 px-3.5 py-2 text-[13px] text-[var(--app-text)] transition hover:bg-white/10"
               >
-                Refresh
+                {t("provider.common.refresh", "Refresh")}
               </button>
             </div>
 
@@ -580,10 +730,30 @@ export default function ProviderSchools() {
                     />
                   </div>
                   <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-[var(--app-text-muted)]">
-                    <div>{formatNumber(school.student_count)} students</div>
-                    <div>{formatCurrency(school.revenue_total)} revenue</div>
-                    <div>{formatNumber(school.user_count)} members</div>
-                    <div>{formatCurrency(school.outstanding_amount)} due</div>
+                    <div>
+                      {t("provider.schools.studentCount", {
+                        defaultValue: "{{value}} students",
+                        value: formatNumber(school.student_count),
+                      })}
+                    </div>
+                    <div>
+                      {t("provider.schools.revenueAmount", {
+                        amount: formatCurrency(school.revenue_total),
+                        defaultValue: "{{amount}} revenue",
+                      })}
+                    </div>
+                    <div>
+                      {t("provider.schools.memberCount", {
+                        defaultValue: "{{value}} members",
+                        value: formatNumber(school.user_count),
+                      })}
+                    </div>
+                    <div>
+                      {t("provider.schools.dueAmount", {
+                        amount: formatCurrency(school.outstanding_amount),
+                        defaultValue: "{{amount}} due",
+                      })}
+                    </div>
                   </div>
                 </button>
               ))}
@@ -593,8 +763,11 @@ export default function ProviderSchools() {
               <div className="mt-4">
                 <EmptyState
                   icon={Building2}
-                  title="No schools yet"
-                  description="Create the first school tenant from the form below."
+                  title={t("provider.schools.emptyTitle", "No schools yet")}
+                  description={t(
+                    "provider.schools.emptyDescription",
+                    "Create the first school tenant from the form below.",
+                  )}
                 />
               </div>
             ) : null}
@@ -604,8 +777,11 @@ export default function ProviderSchools() {
             className="px-4 py-3.5 xl:self-end xl:overflow-hidden"
             titleClassName="text-[11px] tracking-[0.18em]"
             subtitleClassName="mt-0.5 text-xs leading-5"
-            title="Create School"
-            subtitle="Provision a school and the first school-admin credential."
+            title={t("provider.schools.createTitle", "Create School")}
+            subtitle={t(
+              "provider.schools.createSubtitle",
+              "Provision a school and the first school-admin credential.",
+            )}
           >
             <form
               className="space-y-3"
@@ -617,7 +793,7 @@ export default function ProviderSchools() {
                 <div>
                   <input
                     {...schoolForm.register("name")}
-                    placeholder="School name"
+                    placeholder={t("provider.schools.schoolName", "School name")}
                     className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-[13px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
                   />
                   {schoolForm.formState.errors.name?.message ? (
@@ -629,7 +805,10 @@ export default function ProviderSchools() {
                 <div>
                   <input
                     {...schoolForm.register("email")}
-                    placeholder="School billing email"
+                    placeholder={t(
+                      "provider.schools.schoolBillingEmail",
+                      "School billing email",
+                    )}
                     className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-[13px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
                   />
                   {schoolForm.formState.errors.email?.message ? (
@@ -641,7 +820,7 @@ export default function ProviderSchools() {
                 <div>
                   <input
                     {...schoolForm.register("admin_name")}
-                    placeholder="Admin name"
+                    placeholder={t("provider.schools.adminName", "Admin name")}
                     className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-[13px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
                   />
                   {schoolForm.formState.errors.admin_name?.message ? (
@@ -653,7 +832,7 @@ export default function ProviderSchools() {
                 <div>
                   <input
                     {...schoolForm.register("admin_email")}
-                    placeholder="Admin email"
+                    placeholder={t("provider.schools.adminEmail", "Admin email")}
                     className="w-full rounded-2xl border border-white/10 bg-black/20 px-4 py-2.5 text-[13px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
                   />
                   {schoolForm.formState.errors.admin_email?.message ? (
@@ -681,7 +860,7 @@ export default function ProviderSchools() {
                   className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--app-primary)] px-5 py-2.5 text-[13px] font-medium text-slate-950 transition hover:brightness-110 disabled:opacity-60"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Create school
+                  {t("provider.schools.createSubmit", "Create school")}
                 </button>
               </div>
             </form>
@@ -689,22 +868,32 @@ export default function ProviderSchools() {
             {lastCreatedSchool ? (
               <div className="mt-4 rounded-[1.25rem] border border-emerald-300/20 bg-emerald-400/10 p-3.5">
                 <div className="text-xs tracking-[0.18em] text-emerald-100 uppercase">
-                  School Provisioned
+                  {t("provider.schools.schoolProvisioned", "School Provisioned")}
                 </div>
                 <div className="mt-2 text-sm font-medium text-[var(--app-text)]">
                   {lastCreatedSchool.name}
                 </div>
                 <div className="mt-1 text-sm text-[var(--app-text-muted)]">
-                  Admin login: {lastCreatedSchool.admin_email}
+                  {t("provider.schools.adminLogin", {
+                    defaultValue: "Admin login: {{email}}",
+                    email: lastCreatedSchool.admin_email,
+                  })}
                 </div>
                 <div className="mt-3 text-xs tracking-[0.18em] text-[var(--app-text-muted)] uppercase">
-                  One-time admin password
+                  {t(
+                    "provider.schools.oneTimeAdminPassword",
+                    "One-time admin password",
+                  )}
                 </div>
                 <div className="mt-2 rounded-2xl border border-white/10 bg-black/20 px-4 py-3 font-mono text-sm text-[var(--app-text)]">
-                  {lastCreatedSchool.temporary_admin_password || "Unavailable"}
+                  {lastCreatedSchool.temporary_admin_password ||
+                    t("provider.common.notAvailable", "Unavailable")}
                 </div>
                 <div className="mt-2 text-xs text-[var(--app-text-muted)]">
-                  Share it now. This create response is the only place the temporary credential is exposed.
+                  {t(
+                    "provider.schools.temporaryPasswordWarning",
+                    "Share it now. This create response is the only place the temporary credential is exposed.",
+                  )}
                 </div>
               </div>
             ) : null}
@@ -716,8 +905,11 @@ export default function ProviderSchools() {
             <InlineLoadingState label={t("provider.common.loading")} />
           ) : detailQuery.isError && selectedId ? (
             <SectionCard
-              title="School Detail"
-              subtitle="The selected school couldn't be loaded right now."
+              title={t("provider.schools.detailTitle", "School Detail")}
+              subtitle={t(
+                "provider.schools.detailLoadErrorSubtitle",
+                "The selected school couldn't be loaded right now.",
+              )}
             >
               <InlineErrorState
                 title={t("provider.common.unavailableTitle")}
@@ -734,8 +926,20 @@ export default function ProviderSchools() {
                 title={selectedSchool.name}
                 subtitle={
                   activeView === "usage"
-                    ? `${selectedSchool.plan} plan · utilization and billing posture`
-                    : `${selectedSchool.plan} plan · created ${formatDate(selectedSchool.created_at)}`
+                    ? t("provider.schools.usageDetailSubtitle", {
+                        defaultValue:
+                          "{{plan}} plan - utilization and billing posture",
+                        plan: t(`provider.plan.${selectedSchool.plan}`, {
+                          defaultValue: selectedSchool.plan,
+                        }),
+                      })
+                    : t("provider.schools.createdDetailSubtitle", {
+                        createdAt: formatDate(selectedSchool.created_at),
+                        defaultValue: "{{plan}} plan - created {{createdAt}}",
+                        plan: t(`provider.plan.${selectedSchool.plan}`, {
+                          defaultValue: selectedSchool.plan,
+                        }),
+                      })
                 }
                 action={<StatusBadge status={selectedSchool.status} />}
               >
@@ -743,12 +947,12 @@ export default function ProviderSchools() {
                   <div className="rounded-[1.35rem] border border-white/6 bg-black/10 p-3.5 xl:col-span-4">
                     <div className="mb-2 flex items-center gap-2 text-[13px] font-medium text-[var(--app-text)]">
                       <TrendingUp className="h-3.5 w-3.5 text-[var(--app-primary)]" />
-                      Capacity
+                      {t("provider.schools.capacity", "Capacity")}
                     </div>
                     <div className="space-y-3">
                       <div>
                         <div className="mb-1 flex items-center justify-between text-xs text-[var(--app-text-muted)]">
-                          <span>Students</span>
+                          <span>{t("provider.schools.students", "Students")}</span>
                           <span>
                             {formatNumber(selectedSchool.usage.student_count)} /{" "}
                             {formatNumber(selectedSchool.max_students)}
@@ -765,7 +969,7 @@ export default function ProviderSchools() {
                       </div>
                       <div>
                         <div className="mb-1 flex items-center justify-between text-xs text-[var(--app-text-muted)]">
-                          <span>Faculty</span>
+                          <span>{t("provider.schools.faculty", "Faculty")}</span>
                           <span>
                             {formatNumber(selectedSchool.usage.teacher_count)} /{" "}
                             {formatNumber(selectedSchool.max_teachers)}
@@ -786,38 +990,49 @@ export default function ProviderSchools() {
                   <div className="rounded-[1.35rem] border border-white/6 bg-black/10 p-3.5 xl:col-span-4">
                     <div className="mb-2.5 flex items-center gap-2 text-[13px] font-medium text-[var(--app-text)]">
                       <CreditCard className="h-3.5 w-3.5 text-[var(--app-primary)]" />
-                      Billing posture
+                      {t("provider.schools.billingPosture", "Billing posture")}
                     </div>
                     {billingQuery.isLoading ? (
                       <InlineLoadingState label={t("provider.common.loading")} />
                     ) : billingQuery.isError || !schoolBilling ? (
                       <InlineErrorState
                         title={t("provider.common.unavailableTitle")}
-                        description="Billing posture for this school couldn't be loaded."
+                        description={t(
+                          "provider.schools.billingPostureLoadError",
+                          "Billing posture for this school couldn't be loaded.",
+                        )}
                         onRetry={() => void billingQuery.refetch()}
                       />
                     ) : (
                       <div className="grid grid-cols-2 gap-3 text-[13px]">
                         <div>
-                          <div className="text-[var(--app-text-muted)]">Paid</div>
+                          <div className="text-[var(--app-text-muted)]">
+                            {t("provider.schools.paid", "Paid")}
+                          </div>
                           <div className="mt-1 text-base font-semibold text-[var(--app-text)]">
                             {formatCurrency(schoolBilling.summary.amount_paid)}
                           </div>
                         </div>
                         <div>
-                          <div className="text-[var(--app-text-muted)]">Outstanding</div>
+                          <div className="text-[var(--app-text-muted)]">
+                            {t("provider.schools.outstanding", "Outstanding")}
+                          </div>
                           <div className="mt-1 text-base font-semibold text-[var(--app-text)]">
                             {formatCurrency(schoolBilling.summary.amount_remaining)}
                           </div>
                         </div>
                         <div>
-                          <div className="text-[var(--app-text-muted)]">Invoices</div>
+                          <div className="text-[var(--app-text-muted)]">
+                            {t("provider.schools.invoices", "Invoices")}
+                          </div>
                           <div className="mt-1 text-base font-semibold text-[var(--app-text)]">
                             {formatNumber(schoolBilling.summary.invoice_count)}
                           </div>
                         </div>
                         <div>
-                          <div className="text-[var(--app-text-muted)]">Overdue</div>
+                          <div className="text-[var(--app-text-muted)]">
+                            {t("provider.schools.overdue", "Overdue")}
+                          </div>
                           <div className="mt-1 text-base font-semibold text-[var(--app-text)]">
                             {formatNumber(schoolBilling.summary.overdue_count)}
                           </div>
@@ -1054,7 +1269,10 @@ export default function ProviderSchools() {
                       <div className="mb-3 flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <p className="text-[12px] font-semibold tracking-[0.14em] text-emerald-100 uppercase">
-                            Provider GPS Update
+                            {t(
+                              "provider.schools.providerGpsUpdate",
+                              "Provider GPS Update",
+                            )}
                           </p>
                           <p className="mt-0.5 truncate text-xs text-[var(--app-text-muted)]">
                             {selectedTransportRoute
@@ -1077,7 +1295,12 @@ export default function ProviderSchools() {
                           className="space-y-2.5"
                           onSubmit={transportLocationForm.handleSubmit((values) => {
                             if (!locationRouteId) {
-                              toast.error("Choose a transport route");
+                              toast.error(
+                                t(
+                                  "provider.schools.chooseTransportRoute",
+                                  "Choose a transport route",
+                                ),
+                              );
                               return;
                             }
 
@@ -1091,7 +1314,10 @@ export default function ProviderSchools() {
                             value={locationRouteId}
                             onChange={(event) => setLocationRouteId(event.target.value)}
                             className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] focus:outline-none focus:ring-2 focus:ring-emerald-300/20"
-                            aria-label="Transport route"
+                            aria-label={t(
+                              "provider.schools.transportRoute",
+                              "Transport route",
+                            )}
                           >
                             {selectedTransportRoutes.map((route) => (
                               <option key={route.id} value={route.id}>
@@ -1108,7 +1334,7 @@ export default function ProviderSchools() {
                               <input
                                 {...transportLocationForm.register("current_latitude")}
                                 inputMode="decimal"
-                                placeholder="Latitude"
+                                placeholder={t("provider.schools.latitude", "Latitude")}
                                 className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-300/20"
                               />
                               {transportLocationForm.formState.errors.current_latitude
@@ -1125,7 +1351,10 @@ export default function ProviderSchools() {
                               <input
                                 {...transportLocationForm.register("current_longitude")}
                                 inputMode="decimal"
-                                placeholder="Longitude"
+                                placeholder={t(
+                                  "provider.schools.longitude",
+                                  "Longitude",
+                                )}
                                 className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-300/20"
                               />
                               {transportLocationForm.formState.errors.current_longitude
@@ -1147,7 +1376,10 @@ export default function ProviderSchools() {
                                   "location_accuracy_meters",
                                 )}
                                 inputMode="decimal"
-                                placeholder="Accuracy meters"
+                                placeholder={t(
+                                  "provider.schools.accuracyMeters",
+                                  "Accuracy meters",
+                                )}
                                 className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-300/20"
                               />
                               {transportLocationForm.formState.errors
@@ -1163,7 +1395,7 @@ export default function ProviderSchools() {
                             <div>
                               <input
                                 {...transportLocationForm.register("location_source")}
-                                placeholder="Source"
+                                placeholder={t("provider.schools.source", "Source")}
                                 className="w-full rounded-2xl border border-white/10 bg-black/20 px-3 py-2 text-[12px] text-[var(--app-text)] placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-300/20"
                               />
                               {transportLocationForm.formState.errors.location_source
@@ -1207,8 +1439,11 @@ export default function ProviderSchools() {
                           >
                             <MapPin className="h-3.5 w-3.5" />
                             {updateTransportLocation.isPending
-                              ? "Updating GPS"
-                              : "Update live GPS"}
+                              ? t("provider.schools.updatingGps", "Updating GPS")
+                              : t(
+                                  "provider.schools.updateLiveGps",
+                                  "Update live GPS",
+                                )}
                           </button>
                         </form>
                       ) : (
@@ -1256,7 +1491,7 @@ export default function ProviderSchools() {
                     }
                     className="rounded-2xl border border-white/10 bg-white/6 px-4 py-2 text-[13px] text-[var(--app-text)] transition hover:bg-white/10 xl:col-span-2"
                   >
-                    Extend trial
+                    {t("provider.schools.extendTrial", "Extend trial")}
                   </button>
                   <div className="grid grid-cols-3 gap-2 xl:col-span-2">
                     <button
@@ -1264,21 +1499,21 @@ export default function ProviderSchools() {
                       onClick={() => lifecycleMutation.mutate("activate")}
                       className="rounded-2xl border border-emerald-300/20 bg-emerald-400/10 px-2.5 py-2 text-[12px] text-emerald-100 transition hover:bg-emerald-400/20"
                     >
-                      Activate
+                      {t("provider.schools.activate", "Activate")}
                     </button>
                     <button
                       type="button"
                       onClick={() => lifecycleMutation.mutate("suspend")}
                       className="rounded-2xl border border-amber-300/20 bg-amber-400/10 px-2.5 py-2 text-[12px] text-amber-100 transition hover:bg-amber-400/20"
                     >
-                      Suspend
+                      {t("provider.schools.suspend", "Suspend")}
                     </button>
                     <button
                       type="button"
                       onClick={() => lifecycleMutation.mutate("cancel")}
                       className="rounded-2xl border border-rose-300/20 bg-rose-400/10 px-2.5 py-2 text-[12px] text-rose-100 transition hover:bg-rose-400/20"
                     >
-                      Cancel
+                      {t("provider.schools.cancel", "Cancel")}
                     </button>
                   </div>
                 </div>
@@ -1289,22 +1524,34 @@ export default function ProviderSchools() {
                   className="px-4 py-3.5 xl:col-span-4 xl:flex xl:min-h-0 xl:flex-col xl:overflow-hidden"
                   titleClassName="text-[11px] tracking-[0.18em]"
                   subtitleClassName="mt-0.5 text-xs leading-5"
-                  title="Billing Timeline"
-                  subtitle="Manual events, plan changes, and payment notes."
+                  title={t("provider.schools.billingTimeline", "Billing Timeline")}
+                  subtitle={t(
+                    "provider.schools.billingTimelineSubtitle",
+                    "Manual events, plan changes, and payment notes.",
+                  )}
                 >
                   {billingQuery.isLoading ? (
                     <InlineLoadingState label={t("provider.common.loading")} />
                   ) : billingQuery.isError ? (
                     <InlineErrorState
                       title={t("provider.common.unavailableTitle")}
-                      description="Billing events for this school couldn't be loaded."
+                      description={t(
+                        "provider.schools.billingEventsLoadError",
+                        "Billing events for this school couldn't be loaded.",
+                      )}
                       onRetry={() => void billingQuery.refetch()}
                     />
                   ) : (schoolBilling?.events?.length ?? 0) === 0 ? (
                     <EmptyState
                       icon={CreditCard}
-                      title="No billing events yet"
-                      description="Manual billing notes, plan changes, and payment activity will appear here when they happen."
+                      title={t(
+                        "provider.schools.noBillingEvents",
+                        "No billing events yet",
+                      )}
+                      description={t(
+                        "provider.schools.noBillingEventsDescription",
+                        "Manual billing notes, plan changes, and payment activity will appear here when they happen.",
+                      )}
                     />
                   ) : (
                     <div className="space-y-3 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pe-1">
@@ -1333,14 +1580,23 @@ export default function ProviderSchools() {
                   className="px-4 py-3.5 xl:col-span-4 xl:flex xl:min-h-0 xl:flex-col xl:overflow-hidden"
                   titleClassName="text-[11px] tracking-[0.18em]"
                   subtitleClassName="mt-0.5 text-xs leading-5"
-                  title="Recent Activity"
-                  subtitle="Latest audit events tied to this school tenant."
+                  title={t("provider.schools.recentActivity", "Recent Activity")}
+                  subtitle={t(
+                    "provider.schools.recentActivitySubtitle",
+                    "Latest audit events tied to this school tenant.",
+                  )}
                 >
                   {selectedSchool.recent_activity.length === 0 ? (
                     <EmptyState
                       icon={LifeBuoy}
-                      title="No recent activity yet"
-                      description="School lifecycle and audit activity will appear here once this tenant starts generating operating events."
+                      title={t(
+                        "provider.schools.noRecentActivity",
+                        "No recent activity yet",
+                      )}
+                      description={t(
+                        "provider.schools.noRecentActivityDescription",
+                        "School lifecycle and audit activity will appear here once this tenant starts generating operating events.",
+                      )}
                     />
                   ) : (
                     <div className="space-y-3 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:pe-1">
@@ -1371,13 +1627,19 @@ export default function ProviderSchools() {
             </>
           ) : (
             <SectionCard
-              title="School Detail"
-              subtitle="Select a school to inspect lifecycle, capacity, and billing."
+              title={t("provider.schools.detailTitle", "School Detail")}
+              subtitle={t(
+                "provider.schools.noSelectionSubtitle",
+                "Select a school to inspect lifecycle, capacity, and billing.",
+              )}
             >
               <EmptyState
                 icon={ShieldCheck}
-                title="No school selected"
-                description="Choose a tenant from the list to open its operating profile."
+                title={t("provider.schools.noSchoolSelected", "No school selected")}
+                description={t(
+                  "provider.schools.noSchoolSelectedDescription",
+                  "Choose a tenant from the list to open its operating profile.",
+                )}
               />
             </SectionCard>
           )}
