@@ -978,6 +978,15 @@ describe("Provider console", () => {
       });
     expect(invalidSchoolRes.status).toBe(400);
 
+    const whitespaceSchoolRes = await request(app)
+      .post("/api/provider/schools")
+      .set(authHeader(provider.token))
+      .send({
+        name: "  ",
+        admin_email: `blank-school-${uuidv4()}@example.com`,
+      });
+    expect(whitespaceSchoolRes.status).toBe(400);
+
     const invalidActivityQueryRes = await request(app)
       .get("/api/provider/activity")
       .set(authHeader(provider.token))
@@ -992,6 +1001,15 @@ describe("Provider console", () => {
         email: "invalid",
       });
     expect(invalidIndividualRes.status).toBe(400);
+
+    const whitespaceIndividualRes = await request(app)
+      .post("/api/provider/individuals")
+      .set(authHeader(provider.token))
+      .send({
+        name: "  ",
+        email: `blank-individual-${uuidv4()}@example.com`,
+      });
+    expect(whitespaceIndividualRes.status).toBe(400);
 
     const invalidSettingsRes = await request(app)
       .patch("/api/provider/settings/profile")
@@ -1019,6 +1037,15 @@ describe("Provider console", () => {
       .set(authHeader(provider.token))
       .send({ assigned_provider_id: "   " });
     expect(invalidAssigneeIdRes.status).toBe(400);
+
+    const whitespaceBroadcastRes = await request(app)
+      .post("/api/provider/broadcasts")
+      .set(authHeader(provider.token))
+      .send({
+        title: "   ",
+        message: "Valid message body.",
+      });
+    expect(whitespaceBroadcastRes.status).toBe(400);
   });
 
   it("returns provider settings, marketplace, billing, analytics, growth, compliance, and overview data", async () => {

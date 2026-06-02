@@ -48,12 +48,12 @@ const providerIntegrationKeySchema = z.enum([
 ]);
 
 const providerIdParams = z.object({
-  id: z.string().min(1, "An id is required"),
+  id: z.string().trim().min(1, "An id is required"),
 });
 
 const providerSchoolTransportParams = z.object({
-  id: z.string().min(1, "A school id is required"),
-  routeId: z.string().min(1, "A route id is required"),
+  id: z.string().trim().min(1, "A school id is required"),
+  routeId: z.string().trim().min(1, "A route id is required"),
 });
 
 export const providerStatsQuerySchema = z.object({
@@ -66,8 +66,8 @@ export const providerAlertsQuerySchema = z.object({
 
 export const providerActivityQuerySchema = z.object({
   query: z.object({
-    q: z.string().max(120).optional(),
-    entity_type: z.string().max(80).optional(),
+    q: z.string().trim().max(120).optional(),
+    entity_type: z.string().trim().max(80).optional(),
     page: z.coerce.number().int().min(1).optional().default(1),
     limit: z.coerce.number().int().min(1).max(100).optional().default(25),
   }),
@@ -75,7 +75,7 @@ export const providerActivityQuerySchema = z.object({
 
 export const providerListSchoolsQuerySchema = z.object({
   query: z.object({
-    q: z.string().max(120).optional(),
+    q: z.string().trim().max(120).optional(),
     plan: providerPlanSchema.optional(),
     status: providerLifecycleSchema.optional(),
   }),
@@ -91,23 +91,23 @@ export const providerSchoolTransportLocationSchema = z.object({
     current_latitude: z.number().min(-90).max(90),
     current_longitude: z.number().min(-180).max(180),
     location_accuracy_meters: z.number().min(0).optional(),
-    location_source: z.string().max(80).optional(),
-    location_updated_at: z.string().optional(),
+    location_source: z.string().trim().max(80).optional(),
+    location_updated_at: z.string().trim().optional(),
   }),
 });
 
 export const providerCreateSchoolSchema = z.object({
   body: z.object({
-    name: z.string().min(2, "School name must be at least 2 characters"),
-    email: z.string().email("Invalid billing email").optional(),
-    phone: z.string().max(40).optional(),
-    address: z.string().max(255).optional(),
+    name: z.string().trim().min(2, "School name must be at least 2 characters"),
+    email: z.string().trim().email("Invalid billing email").optional(),
+    phone: z.string().trim().max(40).optional(),
+    address: z.string().trim().max(255).optional(),
     plan: providerPlanSchema.optional(),
-    admin_name: z.string().min(2).max(120).optional(),
-    admin_email: z.string().email("Invalid admin email"),
-    admin_password: z.string().min(8).max(120).optional(),
-    timezone: z.string().min(1).max(80).optional(),
-    country: z.string().min(2).max(80).optional(),
+    admin_name: z.string().trim().min(2).max(120).optional(),
+    admin_email: z.string().trim().email("Invalid admin email"),
+    admin_password: z.string().trim().min(8).max(120).optional(),
+    timezone: z.string().trim().min(1).max(80).optional(),
+    country: z.string().trim().min(2).max(80).optional(),
     trial_ends_at: z
       .string()
       .refine((value) => !Number.isNaN(Date.parse(value)), {
@@ -121,13 +121,13 @@ export const providerCreateSchoolSchema = z.object({
 export const providerUpdateSchoolSchema = z.object({
   params: providerIdParams,
   body: z.object({
-    name: z.string().min(2).max(160).optional(),
-    email: z.string().email().optional(),
-    phone: z.string().max(40).optional(),
-    address: z.string().max(255).optional(),
-    admin_email: z.string().email().optional(),
-    timezone: z.string().min(1).max(80).optional(),
-    country: z.string().min(2).max(80).optional(),
+    name: z.string().trim().min(2).max(160).optional(),
+    email: z.string().trim().email().optional(),
+    phone: z.string().trim().max(40).optional(),
+    address: z.string().trim().max(255).optional(),
+    admin_email: z.string().trim().email().optional(),
+    timezone: z.string().trim().min(1).max(80).optional(),
+    country: z.string().trim().min(2).max(80).optional(),
     max_students: z.number().int().positive().optional(),
     max_teachers: z.number().int().positive().optional(),
     trial_ends_at: z
@@ -143,7 +143,7 @@ export const providerUpdateSchoolSchema = z.object({
 export const providerLifecycleActionSchema = z.object({
   params: providerIdParams,
   body: z.object({
-    notes: z.string().max(500).optional(),
+    notes: z.string().trim().max(500).optional(),
   }),
 });
 
@@ -153,7 +153,7 @@ export const providerChangePlanSchema = z.object({
     plan: providerPlanSchema,
     max_students: z.number().int().positive().optional(),
     max_teachers: z.number().int().positive().optional(),
-    notes: z.string().max(500).optional(),
+    notes: z.string().trim().max(500).optional(),
   }),
 });
 
@@ -163,7 +163,7 @@ export const providerExtendTrialSchema = z.object({
     trial_ends_at: z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
       message: "Invalid trial_ends_at date",
     }),
-    notes: z.string().max(500).optional(),
+    notes: z.string().trim().max(500).optional(),
   }),
 });
 
@@ -181,16 +181,16 @@ export const providerRecordBillingEventSchema = z.object({
       "cancellation",
     ]),
     amount: z.number().positive().optional(),
-    currency: z.string().length(3).optional(),
-    notes: z.string().max(1000).optional(),
-    old_value: z.string().max(255).optional(),
-    new_value: z.string().max(255).optional(),
+    currency: z.string().trim().length(3).optional(),
+    notes: z.string().trim().max(1000).optional(),
+    old_value: z.string().trim().max(255).optional(),
+    new_value: z.string().trim().max(255).optional(),
   }),
 });
 
 export const providerListClientsQuerySchema = z.object({
   query: z.object({
-    q: z.string().max(120).optional(),
+    q: z.string().trim().max(120).optional(),
     audience: z.enum(["provider", "school", "individual"]).optional(),
     role: z
       .enum([
@@ -208,7 +208,7 @@ export const providerListClientsQuerySchema = z.object({
 
 export const providerListIndividualsQuerySchema = z.object({
   query: z.object({
-    q: z.string().max(120).optional(),
+    q: z.string().trim().max(120).optional(),
     plan: providerPlanSchema.optional(),
     status: providerLifecycleSchema.optional(),
   }),
@@ -216,27 +216,27 @@ export const providerListIndividualsQuerySchema = z.object({
 
 export const providerCreateIndividualSchema = z.object({
   body: z.object({
-    name: z.string().min(2).max(120),
-    email: z.string().email(),
+    name: z.string().trim().min(2).max(120),
+    email: z.string().trim().email(),
     plan: providerPlanSchema.optional(),
     onboarding_mode: z.enum(["invite", "temp_password"]).optional(),
-    billing_email: z.string().email().optional(),
-    timezone: z.string().min(1).max(80).optional(),
-    country: z.string().min(2).max(80).optional(),
-    temporary_password: z.string().min(8).max(120).optional(),
+    billing_email: z.string().trim().email().optional(),
+    timezone: z.string().trim().min(1).max(80).optional(),
+    country: z.string().trim().min(2).max(80).optional(),
+    temporary_password: z.string().trim().min(8).max(120).optional(),
   }),
 });
 
 export const providerUpdateIndividualSchema = z.object({
   params: providerIdParams,
   body: z.object({
-    name: z.string().min(2).max(120).optional(),
-    email: z.string().email().optional(),
-    phone: z.string().max(40).optional(),
-    display_name: z.string().min(2).max(160).optional(),
-    billing_email: z.string().email().optional(),
-    timezone: z.string().min(1).max(80).optional(),
-    country: z.string().min(2).max(80).optional(),
+    name: z.string().trim().min(2).max(120).optional(),
+    email: z.string().trim().email().optional(),
+    phone: z.string().trim().max(40).optional(),
+    display_name: z.string().trim().min(2).max(160).optional(),
+    billing_email: z.string().trim().email().optional(),
+    timezone: z.string().trim().min(1).max(80).optional(),
+    country: z.string().trim().min(2).max(80).optional(),
     marketing_opt_in: z.boolean().optional(),
   }),
 });
@@ -255,8 +255,8 @@ export const providerBroadcastsQuerySchema = z.object({
 
 export const providerCreateBroadcastSchema = z.object({
   body: z.object({
-    title: z.string().min(3).max(160),
-    message: z.string().min(5).max(2000),
+    title: z.string().trim().min(3).max(160),
+    message: z.string().trim().min(5).max(2000),
     type: providerBroadcastTypeSchema.optional(),
     audience: providerBroadcastAudienceSchema.optional(),
     school_ids: z.array(z.string().min(1)).optional(),
@@ -266,9 +266,9 @@ export const providerCreateBroadcastSchema = z.object({
 
 export const providerSupportTicketsQuerySchema = z.object({
   query: z.object({
-    q: z.string().max(120).optional(),
+    q: z.string().trim().max(120).optional(),
     audience: z.enum(["school", "individual"]).optional(),
-    school_id: z.string().min(1).optional(),
+    school_id: z.string().trim().min(1).optional(),
     status: providerTicketStatusSchema.optional(),
     priority: providerTicketPrioritySchema.optional(),
   }),
@@ -286,8 +286,8 @@ export const providerUpdateSupportTicketSchema = z.object({
 
 export const providerComplianceReportsQuerySchema = z.object({
   query: z.object({
-    report_type: z.string().max(80).optional(),
-    status: z.string().max(40).optional(),
+    report_type: z.string().trim().max(80).optional(),
+    status: z.string().trim().max(40).optional(),
     year: z
       .string()
       .regex(/^\d{4}$/, "year must be a 4-digit value")
