@@ -9,6 +9,7 @@ import {
   createProviderBroadcast,
   listProviderBroadcasts,
 } from "../../services/provider-console";
+import { catchAsync } from "../../utils/error-handler";
 import {
   providerBroadcastsQuerySchema,
   providerCreateBroadcastSchema,
@@ -19,19 +20,27 @@ const router = Router();
 router.use(protect);
 router.use(restrictToSuperAdmin);
 
-router.get("/", validate(providerBroadcastsQuerySchema), (req: Request, res: Response) => {
-  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 300);
-  res.json({
-    status: "success",
-    data: listProviderBroadcasts(limit),
-  });
-});
+router.get(
+  "/",
+  validate(providerBroadcastsQuerySchema),
+  catchAsync(async (req: Request, res: Response) => {
+    const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 300);
+    res.json({
+      status: "success",
+      data: listProviderBroadcasts(limit),
+    });
+  }),
+);
 
-router.post("/", validate(providerCreateBroadcastSchema), (req: AuthRequest, res: Response) => {
-  res.status(201).json({
-    status: "success",
-    data: createProviderBroadcast(req.body ?? {}, req.user.id),
-  });
-});
+router.post(
+  "/",
+  validate(providerCreateBroadcastSchema),
+  catchAsync<AuthRequest>(async (req, res) => {
+    res.status(201).json({
+      status: "success",
+      data: createProviderBroadcast(req.body ?? {}, req.user.id),
+    });
+  }),
+);
 
 export default router;

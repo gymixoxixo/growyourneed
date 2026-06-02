@@ -27,39 +27,59 @@ const router = Router();
 router.use(protect);
 router.use(restrictToSuperAdmin);
 
-router.get("/overview", validate(providerStatsQuerySchema), (req: AuthRequest, res: Response) => {
-  res.json({
-    status: "success",
-    data: getProviderSettingsOverview(req.user.id),
-  });
-});
+router.get(
+  "/overview",
+  validate(providerStatsQuerySchema),
+  catchAsync<AuthRequest>(async (req, res) => {
+    res.json({
+      status: "success",
+      data: getProviderSettingsOverview(req.user.id),
+    });
+  }),
+);
 
-router.get("/integrations/health", validate(providerStatsQuerySchema), catchAsync<AuthRequest>(async (_req, res) => {
-  res.json({
-    status: "success",
-    data: await getProviderIntegrationHealth(),
-  });
-}));
+router.get(
+  "/integrations/health",
+  validate(providerStatsQuerySchema),
+  catchAsync<AuthRequest>(async (_req, res) => {
+    res.json({
+      status: "success",
+      data: await getProviderIntegrationHealth(),
+    });
+  }),
+);
 
-router.post("/integrations/:key/test", validate(providerIntegrationParamsSchema), catchAsync<AuthRequest>(async (req, res) => {
-  res.json({
-    status: "success",
-    data: await testProviderIntegration(req.params.key),
-  });
-}));
+router.post(
+  "/integrations/:key/test",
+  validate(providerIntegrationParamsSchema),
+  catchAsync<AuthRequest>(async (req, res) => {
+    res.json({
+      status: "success",
+      data: await testProviderIntegration(req.params.key),
+    });
+  }),
+);
 
-router.patch("/profile", validate(providerSettingsProfileSchema), (req: AuthRequest, res: Response) => {
-  res.json({
-    status: "success",
-    data: updateProviderProfileSettings(req.user.id, req.body ?? {}),
-  });
-});
+router.patch(
+  "/profile",
+  validate(providerSettingsProfileSchema),
+  catchAsync<AuthRequest>(async (req, res) => {
+    res.json({
+      status: "success",
+      data: updateProviderProfileSettings(req.user.id, req.body ?? {}),
+    });
+  }),
+);
 
-router.patch("/theme", validate(providerSettingsThemeSchema), (req: AuthRequest, res: Response) => {
-  res.json({
-    status: "success",
-    data: updateProviderThemeSettings(req.user.id, req.body ?? {}),
-  });
-});
+router.patch(
+  "/theme",
+  validate(providerSettingsThemeSchema),
+  catchAsync<AuthRequest>(async (req, res) => {
+    res.json({
+      status: "success",
+      data: updateProviderThemeSettings(req.user.id, req.body ?? {}),
+    });
+  }),
+);
 
 export default router;

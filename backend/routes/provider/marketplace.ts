@@ -5,6 +5,7 @@ import {
   getProviderMarketplaceOverview,
   updateProviderModuleCatalog,
 } from "../../services/provider-console";
+import { catchAsync } from "../../utils/error-handler";
 import {
   providerStatsQuerySchema,
   providerUpdateMarketplaceModuleSchema,
@@ -15,18 +16,26 @@ const router = Router();
 router.use(protect);
 router.use(restrictToSuperAdmin);
 
-router.get("/overview", validate(providerStatsQuerySchema), (_req: Request, res: Response) => {
-  res.json({
-    status: "success",
-    data: getProviderMarketplaceOverview(),
-  });
-});
+router.get(
+  "/overview",
+  validate(providerStatsQuerySchema),
+  catchAsync(async (_req: Request, res: Response) => {
+    res.json({
+      status: "success",
+      data: getProviderMarketplaceOverview(),
+    });
+  }),
+);
 
-router.patch("/modules/:key", validate(providerUpdateMarketplaceModuleSchema), (req: Request, res: Response) => {
-  res.json({
-    status: "success",
-    data: updateProviderModuleCatalog(req.params.key, req.body ?? {}),
-  });
-});
+router.patch(
+  "/modules/:key",
+  validate(providerUpdateMarketplaceModuleSchema),
+  catchAsync(async (req: Request, res: Response) => {
+    res.json({
+      status: "success",
+      data: updateProviderModuleCatalog(req.params.key, req.body ?? {}),
+    });
+  }),
+);
 
 export default router;
