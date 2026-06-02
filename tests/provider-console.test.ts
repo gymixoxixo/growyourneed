@@ -1001,6 +1001,14 @@ describe("Provider console", () => {
       });
     expect(invalidSettingsRes.status).toBe(400);
 
+    const whitespaceSettingsRes = await request(app)
+      .patch("/api/provider/settings/profile")
+      .set(authHeader(provider.token))
+      .send({
+        display_name: "  ",
+      });
+    expect(whitespaceSettingsRes.status).toBe(400);
+
     const invalidIntegrationKeyRes = await request(app)
       .post("/api/provider/settings/integrations/not-real/test")
       .set(authHeader(provider.token));

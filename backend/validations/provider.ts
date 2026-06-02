@@ -312,9 +312,9 @@ export const providerUpdateMarketplaceModuleSchema = z.object({
 
 export const providerSettingsProfileSchema = z.object({
   body: z.object({
-    display_name: z.string().min(2).max(120).optional(),
-    company_name: z.string().min(2).max(120).optional(),
-    support_email: z.string().email().optional(),
+    display_name: z.string().trim().min(2).max(120).optional(),
+    company_name: z.string().trim().min(2).max(120).optional(),
+    support_email: z.string().trim().email().optional(),
   }),
 });
 
