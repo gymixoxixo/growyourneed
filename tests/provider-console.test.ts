@@ -453,6 +453,19 @@ describe("Provider console", () => {
         }),
       ]),
     );
+    const transportLocationAnalytics = db
+      .prepare(
+        `SELECT id
+         FROM analytics_events
+         WHERE event_name = 'school.transport_location_updated'
+           AND entity_id = ?
+           AND school_id = ?
+           AND user_id = ?`,
+      )
+      .get(offlineRouteId, school.id, provider.id) as
+      | { id: string }
+      | undefined;
+    expect(transportLocationAnalytics?.id).toEqual(expect.any(String));
 
     const invalidLocationRes = await request(app)
       .put(`/api/provider/schools/${school.id}/transport/${routeId}/location`)

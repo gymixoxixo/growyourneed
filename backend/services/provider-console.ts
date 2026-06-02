@@ -1716,6 +1716,24 @@ export const updateProviderSchoolTransportLocation = (
   if (!updated) {
     throw new AppError("Transportation route not found after update.", 404);
   }
+
+  trackAnalyticsEvent({
+    event_name: "school.transport_location_updated",
+    event_source: "server",
+    user_id: actorId,
+    school_id: schoolId,
+    route: "/provider/schools",
+    entity_type: "transportation",
+    entity_id: routeId,
+    metadata: {
+      route_name: updated.route_name,
+      location_source: updated.location_source ?? source,
+      accuracy_meters: updated.location_accuracy_meters ?? null,
+      had_previous_location:
+        existing.current_latitude !== null && existing.current_longitude !== null,
+    },
+  });
+
   emitTransportLocationUpdated(schoolId, {
     school_id: schoolId,
     route_id: updated.id,

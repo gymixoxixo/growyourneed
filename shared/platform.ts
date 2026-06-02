@@ -26,6 +26,7 @@ export type AnalyticsEventName =
   | "school.lifecycle_updated"
   | "school.plan_changed"
   | "school.trial_extended"
+  | "school.transport_location_updated"
   | "individual.profile_updated"
   | "individual.lifecycle_updated"
   | "individual.plan_changed"
