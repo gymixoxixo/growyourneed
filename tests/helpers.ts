@@ -211,6 +211,7 @@ export function cleanupSchoolWorkspace(schoolId: string) {
   db.prepare("DELETE FROM school_billing_events WHERE school_id = ?").run(
     schoolId,
   );
+  db.prepare("DELETE FROM compliance_exports WHERE school_id = ?").run(schoolId);
   db.prepare("DELETE FROM users WHERE school_id = ?").run(schoolId);
   db.prepare("DELETE FROM schools WHERE id = ?").run(schoolId);
 }

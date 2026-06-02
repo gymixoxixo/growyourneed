@@ -681,6 +681,7 @@ export interface ProviderComplianceOverview {
   }>;
   currentYear: string;
   reportTypes: string[];
+  reportYears: string[];
 }
 
 export interface ProviderComplianceReport {
@@ -688,6 +689,11 @@ export interface ProviderComplianceReport {
   report_type: string;
   report_year: string;
   status: string;
+  file_url?: string | null;
+  generated_by?: string | null;
+  generated_by_name?: string | null;
+  notes?: string | null;
+  school_id?: string | null;
   school_name?: string | null;
   submitted_at?: string | null;
   generated_at: string;

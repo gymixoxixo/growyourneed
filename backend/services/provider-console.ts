@@ -3224,6 +3224,15 @@ export const getProviderComplianceOverview = (): ProviderComplianceOverview => {
     errors: number;
   }>;
 
+  const reportYears = db
+    .prepare(
+      `SELECT DISTINCT report_year
+       FROM compliance_exports
+       WHERE report_year IS NOT NULL AND TRIM(report_year) <> ''
+       ORDER BY report_year DESC`,
+    )
+    .all() as Array<{ report_year: string }>;
+
   return {
     summary: summary ?? {
       total_reports: 0,
@@ -3237,6 +3246,10 @@ export const getProviderComplianceOverview = (): ProviderComplianceOverview => {
     reportTypeBreakdown,
     recentActivity,
     reportTypes: [...COMPLIANCE_REPORT_TYPES],
+    reportYears:
+      reportYears.length > 0
+        ? reportYears.map((row) => row.report_year)
+        : [currentYear],
     currentYear,
   };
 };

@@ -21,7 +21,10 @@ import {
   cleanupUser,
   createTestUser,
 } from "./helpers";
-import type { ProviderBillingTimelineEvent } from "../shared/provider";
+import type {
+  ProviderBillingTimelineEvent,
+  ProviderComplianceReport,
+} from "../shared/provider";
 
 let app: ReturnType<typeof buildApp>;
 const createdWorkspaceIds = new Set<string>();
@@ -1182,6 +1185,12 @@ describe("Provider console", () => {
         message: "Valid message body.",
       });
     expect(whitespaceBroadcastRes.status).toBe(400);
+
+    const invalidComplianceYearRes = await request(app)
+      .get("/api/provider/compliance/reports")
+      .set(authHeader(provider.token))
+      .query({ year: "202" });
+    expect(invalidComplianceYearRes.status).toBe(400);
   });
 
   it("returns provider settings, marketplace, billing, analytics, growth, compliance, and overview data", async () => {
@@ -1481,17 +1490,107 @@ describe("Provider console", () => {
     expect(typeof growthRes.body.data.funnel.inquiries).toBe("number");
     expect(Array.isArray(growthRes.body.data.trends)).toBe(true);
 
+    const complianceSchoolRes = await request(app)
+      .post("/api/provider/schools")
+      .set(authHeader(provider.token))
+      .send({
+        name: `Compliance School ${Date.now()}`,
+        email: `compliance-school-${uuidv4()}@example.com`,
+        admin_name: "Compliance Admin",
+        admin_email: `compliance-admin-${uuidv4()}@example.com`,
+        plan: "professional",
+      });
+    expect(complianceSchoolRes.status).toBe(201);
+    const complianceSchool = complianceSchoolRes.body.data as { id: string };
+    trackWorkspace(complianceSchool.id);
+    const currentComplianceYear = String(new Date().getUTCFullYear());
+    const previousComplianceYear = String(Number(currentComplianceYear) - 1);
+    db.prepare(
+      `INSERT INTO compliance_exports (
+         id,
+         report_type,
+         report_year,
+         status,
+         file_url,
+         generated_by,
+         generated_at,
+         submitted_at,
+         notes,
+         school_id
+       ) VALUES (?, 'attendance_summary', ?, 'submitted', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?, ?)`,
+    ).run(
+      uuidv4(),
+      currentComplianceYear,
+      "/exports/provider-attendance-summary.csv",
+      provider.id,
+      "Submitted by provider compliance test",
+      complianceSchool.id,
+    );
+    db.prepare(
+      `INSERT INTO compliance_exports (
+         id,
+         report_type,
+         report_year,
+         status,
+         file_url,
+         generated_by,
+         generated_at,
+         submitted_at,
+         notes,
+         school_id
+       ) VALUES (?, 'financial_audit', ?, 'error', NULL, ?, CURRENT_TIMESTAMP, NULL, ?, ?)`,
+    ).run(
+      uuidv4(),
+      previousComplianceYear,
+      provider.id,
+      "Audit export failed during provider compliance test",
+      complianceSchool.id,
+    );
+
     const complianceOverviewRes = await request(app)
       .get("/api/provider/compliance/overview")
       .set(authHeader(provider.token));
     expect(complianceOverviewRes.status).toBe(200);
     expect(Array.isArray(complianceOverviewRes.body.data.reportTypes)).toBe(true);
+    expect(complianceOverviewRes.body.data.reportYears).toEqual(
+      expect.arrayContaining([currentComplianceYear, previousComplianceYear]),
+    );
 
     const complianceReportsRes = await request(app)
       .get("/api/provider/compliance/reports")
       .set(authHeader(provider.token));
     expect(complianceReportsRes.status).toBe(200);
     expect(Array.isArray(complianceReportsRes.body.data)).toBe(true);
+
+    const filteredComplianceReportsRes = await request(app)
+      .get("/api/provider/compliance/reports")
+      .set(authHeader(provider.token))
+      .query({
+        report_type: "attendance_summary",
+        status: "submitted",
+        year: currentComplianceYear,
+      });
+    expect(filteredComplianceReportsRes.status).toBe(200);
+    const filteredComplianceReports = filteredComplianceReportsRes.body
+      .data as ProviderComplianceReport[];
+    expect(filteredComplianceReports.length).toBeGreaterThanOrEqual(1);
+    expect(
+      filteredComplianceReports.every(
+        (report) =>
+          report.report_type === "attendance_summary" &&
+          report.status === "submitted" &&
+          report.report_year === currentComplianceYear,
+      ),
+    ).toBe(true);
+    expect(filteredComplianceReports).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          school_id: complianceSchool.id,
+          file_url: "/exports/provider-attendance-summary.csv",
+          notes: "Submitted by provider compliance test",
+        }),
+      ]),
+    );
 
     const readinessRes = await request(app).get("/api/health/ready");
     expect([200, 503]).toContain(readinessRes.status);
