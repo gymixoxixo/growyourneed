@@ -1,30 +1,142 @@
 import { GoogleGenAI } from "@google/genai";
 import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  StudentAiTutorChatResponse,
+  StudentAiTutorChatReply,
+  StudentAiTutorConversation,
+  StudentAiTutorConversationCreatePayload,
+  StudentAiTutorConversationListResponse,
+  StudentAiTutorConversationResponse,
+  StudentAiTutorConversationUpdatePayload,
+  StudentAiTutorEmptyResponse,
+  StudentAiTutorMessage,
+  StudentAiTutorMessageListResponse,
+  StudentAiTutorMessageRole,
+} from "../../../shared/student-ai-tutor";
+import { studentAiTutorDefaultConversationTitle } from "../../../shared/student-ai-tutor";
 import config from "../../config";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import type { ActiveStudentIdentity } from "../../utils/student-identity";
+import {
+  getActiveStudentIdentity,
+  requireStudentSchoolId,
+} from "../../utils/student-identity";
+import {
+  studentAiTutorChatSchema,
+  studentAiTutorConversationCreateSchema,
+  studentAiTutorConversationListQuerySchema,
+  studentAiTutorConversationParamsSchema,
+  studentAiTutorConversationUpdateSchema,
+} from "../../validations";
 
-interface ConversationRow {
+interface ConversationIdentityRow {
   id: string;
-  title: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
 }
 
-interface ChatMessageRow {
-  id: string;
-  conversation_id: string;
-  role: string;
+interface TutorHistoryMessage {
+  role: StudentAiTutorMessageRole;
   content: string;
-  school_id: string;
-  created_at: string;
+}
+
+interface OllamaGenerateResponse {
+  response?: string | null;
+}
+
+function requireActiveStudent(req: AuthRequest): ActiveStudentIdentity {
+  const student = getActiveStudentIdentity(req);
+  if (!student) {
+    throw new AppError("Student profile not found", 404);
+  }
+
+  return student;
+}
+
+function requireOwnedConversation(
+  conversationId: string,
+  userId: string,
+  schoolId: string,
+): ConversationIdentityRow {
+  const conversation = db
+    .prepare(
+      `SELECT id
+       FROM conversations
+       WHERE id = ? AND user_id = ? AND school_id = ?
+       LIMIT 1`,
+    )
+    .get(conversationId, userId, schoolId) as
+    | ConversationIdentityRow
+    | undefined;
+
+  if (!conversation) {
+    throw new AppError("Conversation not found", 404);
+  }
+
+  return conversation;
+}
+
+function getConversationDto(
+  conversationId: string,
+  userId: string,
+  schoolId: string,
+): StudentAiTutorConversation {
+  const conversation = db
+    .prepare(
+      `SELECT id, title, school_id, created_at, updated_at
+       FROM conversations
+       WHERE id = ? AND user_id = ? AND school_id = ?
+       LIMIT 1`,
+    )
+    .get(conversationId, userId, schoolId) as
+    | StudentAiTutorConversation
+    | undefined;
+
+  if (!conversation) {
+    throw new AppError("Conversation not found", 404);
+  }
+
+  return conversation;
+}
+
+function getMessageDto(
+  messageId: string,
+  conversationId: string,
+  schoolId: string,
+): StudentAiTutorMessage {
+  const message = db
+    .prepare(
+      `SELECT id, conversation_id, role, content, school_id, created_at
+       FROM chat_messages
+       WHERE id = ?
+         AND conversation_id = ?
+         AND school_id = ?
+       LIMIT 1`,
+    )
+    .get(messageId, conversationId, schoolId) as
+    | StudentAiTutorMessage
+    | undefined;
+
+  if (!message) {
+    throw new AppError("Tutor message could not be loaded", 500);
+  }
+
+  return message;
+}
+
+function normalizeTutorResponse(response: string | null | undefined): string {
+  const trimmed = response?.trim();
+  if (!trimmed) {
+    throw new AppError("Tutor response provider returned an empty response.", 503);
+  }
+
+  return trimmed;
 }
 
 async function generateTutorResponse(
-  history: { role: string; content: string }[],
+  history: TutorHistoryMessage[],
   message: string,
 ): Promise<string> {
   const systemPrompt =
@@ -48,17 +160,22 @@ async function generateTutorResponse(
     .join("\n\n");
 
   if (config.aiProvider === "gemini" && config.geminiApiKey) {
-    const genAI = new GoogleGenAI({ apiKey: config.geminiApiKey });
-    const result = await genAI.models.generateContent({
-      model: "gemini-1.5-flash",
-      contents: prompt,
-    });
-    return result.text ?? "I'm sorry, I could not generate a response.";
+    try {
+      const genAI = new GoogleGenAI({ apiKey: config.geminiApiKey });
+      const result = await genAI.models.generateContent({
+        model: "gemini-1.5-flash",
+        contents: prompt,
+      });
+      return normalizeTutorResponse(result.text);
+    } catch (error) {
+      if (error instanceof AppError) {
+        throw error;
+      }
+
+      throw new AppError("Tutor response provider is unavailable.", 503);
+    }
   }
 
-  // Ollama fallback
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45_000);
   try {
     const res = await fetch(`${config.ollamaBaseUrl}/api/generate`, {
       method: "POST",
@@ -69,23 +186,43 @@ async function generateTutorResponse(
         stream: false,
         options: { num_predict: 300, temperature: 0.5 },
       }),
-      signal: controller.signal,
+      signal: AbortSignal.timeout(45_000),
     });
-    if (!res.ok) throw new Error(`Ollama error: ${res.status}`);
-    const json = (await res.json()) as { response: string };
-    return json.response;
-  } finally {
-    clearTimeout(timer);
+    if (!res.ok) {
+      throw new AppError("Tutor response provider is unavailable.", 503);
+    }
+
+    const json = (await res.json()) as OllamaGenerateResponse;
+    return normalizeTutorResponse(json.response);
+  } catch (error) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+
+    throw new AppError("Tutor response provider is unavailable.", 503);
   }
 }
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("student"));
 
 // GET /api/student/ai-tutor/conversations — list student's conversations
 router.get(
   "/conversations",
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  validate(studentAiTutorConversationListQuerySchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentAiTutorConversationListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+    if (!student) {
+      const response: StudentAiTutorConversationListResponse = {
+        status: "success",
+        data: [],
+      };
+      res.json(response);
+      return;
+    }
+
     const conversations = db
       .prepare(
         `SELECT id, title, school_id, created_at, updated_at
@@ -93,39 +230,95 @@ router.get(
          WHERE user_id = ? AND school_id = ?
          ORDER BY updated_at DESC LIMIT 50`,
       )
-      .all(req.user.id, req.user.school_id) as ConversationRow[];
-    res.json({ status: "success", data: conversations });
+      .all(req.user.id, schoolId) as StudentAiTutorConversation[];
+    const response: StudentAiTutorConversationListResponse = {
+      status: "success",
+      data: conversations,
+    };
+    res.json(response);
   }),
 );
 
 // POST /api/student/ai-tutor/conversations — start a new chat session
 router.post(
   "/conversations",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const title: string =
-      typeof req.body.title === "string" && req.body.title.trim()
-        ? req.body.title.trim().slice(0, 120)
-        : "Study Session";
+  validate(studentAiTutorConversationCreateSchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentAiTutorConversationResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    requireActiveStudent(req);
+
+    const payload = req.body as StudentAiTutorConversationCreatePayload;
+    const title =
+      payload.title?.trim() || studentAiTutorDefaultConversationTitle;
     const id = uuidv4();
     db.prepare(
       `INSERT INTO conversations (id, user_id, title, school_id) VALUES (?, ?, ?, ?)`,
-    ).run(id, req.user.id, title, req.user.school_id);
-    res.status(201).json({ status: "success", data: { id, title } });
+    ).run(id, req.user.id, title, schoolId);
+
+    const conversation = db
+      .prepare(
+        `SELECT id, title, school_id, created_at, updated_at
+         FROM conversations
+         WHERE id = ? AND user_id = ? AND school_id = ?
+         LIMIT 1`,
+      )
+      .get(id, req.user.id, schoolId) as StudentAiTutorConversation;
+
+    const response: StudentAiTutorConversationResponse = {
+      status: "success",
+      data: conversation,
+    };
+    res.status(201).json(response);
+  }),
+);
+
+// PATCH /api/student/ai-tutor/conversations/:id — rename a chat session
+router.patch(
+  "/conversations/:id",
+  validate(studentAiTutorConversationUpdateSchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentAiTutorConversationResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    requireActiveStudent(req);
+    requireOwnedConversation(req.params.id, req.user.id, schoolId);
+
+    const payload = req.body as StudentAiTutorConversationUpdatePayload;
+    db.prepare(
+      `UPDATE conversations
+       SET title = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND user_id = ? AND school_id = ?`,
+    ).run(payload.title.trim(), req.params.id, req.user.id, schoolId);
+
+    const conversation = db
+      .prepare(
+        `SELECT id, title, school_id, created_at, updated_at
+         FROM conversations
+         WHERE id = ? AND user_id = ? AND school_id = ?
+         LIMIT 1`,
+      )
+      .get(req.params.id, req.user.id, schoolId) as
+      | StudentAiTutorConversation
+      | undefined;
+
+    if (!conversation) {
+      throw new AppError("Conversation not found", 404);
+    }
+
+    const response: StudentAiTutorConversationResponse = {
+      status: "success",
+      data: conversation,
+    };
+    res.json(response);
   }),
 );
 
 // GET /api/student/ai-tutor/conversations/:id/messages
 router.get(
   "/conversations/:id/messages",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const conv = db
-      .prepare(
-        `SELECT id FROM conversations WHERE id = ? AND user_id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.id, req.user.school_id) as
-      | { id: string }
-      | undefined;
-    if (!conv) throw new AppError("Conversation not found", 404);
+  validate(studentAiTutorConversationParamsSchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentAiTutorMessageListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    requireActiveStudent(req);
+    requireOwnedConversation(req.params.id, req.user.id, schoolId);
 
     const messages = db
       .prepare(
@@ -133,86 +326,108 @@ router.get(
          FROM chat_messages WHERE conversation_id = ? AND school_id = ?
          ORDER BY created_at ASC`,
       )
-      .all(req.params.id, req.user.school_id) as ChatMessageRow[];
-    res.json({ status: "success", data: messages });
+      .all(req.params.id, schoolId) as StudentAiTutorMessage[];
+    const response: StudentAiTutorMessageListResponse = {
+      status: "success",
+      data: messages,
+    };
+    res.json(response);
   }),
 );
 
 // POST /api/student/ai-tutor/conversations/:id/chat
 router.post(
   "/conversations/:id/chat",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const message: string =
-      typeof req.body.message === "string" ? req.body.message.trim() : "";
-    if (!message) throw new AppError("Message is required", 400);
+  validate(studentAiTutorChatSchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentAiTutorChatResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    requireActiveStudent(req);
+    requireOwnedConversation(req.params.id, req.user.id, schoolId);
 
-    const conv = db
-      .prepare(
-        `SELECT id FROM conversations WHERE id = ? AND user_id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.id, req.user.school_id) as
-      | { id: string }
-      | undefined;
-    if (!conv) throw new AppError("Conversation not found", 404);
-
-    // Save user message
-    const userMsgId = uuidv4();
-    db.prepare(
-      `INSERT INTO chat_messages (id, conversation_id, role, content, school_id) VALUES (?, ?, 'user', ?, ?)`,
-    ).run(userMsgId, req.params.id, message, req.user.school_id);
-
-    // Fetch history for context
+    const message = String(req.body.message).trim();
     const history = db
       .prepare(
-        `SELECT role, content FROM chat_messages
-         WHERE conversation_id = ? AND school_id = ? AND role IN ('user','assistant')
-         ORDER BY created_at ASC LIMIT 12`,
+        `SELECT role, content
+         FROM (
+           SELECT id, role, content, created_at
+           FROM chat_messages
+           WHERE conversation_id = ?
+             AND school_id = ?
+             AND role IN ('user','assistant')
+           ORDER BY created_at DESC, id DESC
+           LIMIT 12
+         )
+         ORDER BY created_at ASC, id ASC`,
       )
-      .all(req.params.id, req.user.school_id) as {
-      role: string;
-      content: string;
-    }[];
+      .all(req.params.id, schoolId) as TutorHistoryMessage[];
 
-    const aiResponse = await generateTutorResponse(
-      history.slice(0, -1),
-      message,
-    );
+    const aiResponse = await generateTutorResponse(history, message);
 
-    // Save assistant message
+    const userMsgId = uuidv4();
     const asstMsgId = uuidv4();
-    db.prepare(
-      `INSERT INTO chat_messages (id, conversation_id, role, content, school_id) VALUES (?, ?, 'assistant', ?, ?)`,
-    ).run(asstMsgId, req.params.id, aiResponse, req.user.school_id);
-
-    // Update conversation timestamp
-    db.prepare(
-      `UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-    ).run(req.params.id);
-
-    res.json({
-      status: "success",
-      data: { userMessageId: userMsgId, reply: aiResponse, id: asstMsgId },
+    const saveChatTurn = db.transaction(() => {
+      db.prepare(
+        `INSERT INTO chat_messages (id, conversation_id, role, content, school_id)
+         VALUES (?, ?, 'user', ?, ?)`,
+      ).run(userMsgId, req.params.id, message, schoolId);
+      db.prepare(
+        `INSERT INTO chat_messages (id, conversation_id, role, content, school_id)
+         VALUES (?, ?, 'assistant', ?, ?)`,
+      ).run(asstMsgId, req.params.id, aiResponse, schoolId);
+      db.prepare(
+        `UPDATE conversations
+         SET updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND user_id = ? AND school_id = ?`,
+      ).run(req.params.id, req.user.id, schoolId);
     });
+    saveChatTurn();
+
+    const userMessage = getMessageDto(userMsgId, req.params.id, schoolId);
+    const assistantMessage = getMessageDto(asstMsgId, req.params.id, schoolId);
+    const conversation = getConversationDto(req.params.id, req.user.id, schoolId);
+
+    const chatReply: StudentAiTutorChatReply = {
+      userMessageId: userMsgId,
+      reply: aiResponse,
+      id: asstMsgId,
+      userMessage,
+      assistantMessage,
+      conversation,
+    };
+    const response: StudentAiTutorChatResponse = {
+      status: "success",
+      data: chatReply,
+    };
+    res.json(response);
   }),
 );
 
 // DELETE /api/student/ai-tutor/conversations/:id
 router.delete(
   "/conversations/:id",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const conv = db
-      .prepare(
-        `SELECT id FROM conversations WHERE id = ? AND user_id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.id, req.user.school_id) as
-      | { id: string }
-      | undefined;
-    if (!conv) throw new AppError("Conversation not found", 404);
-    db.prepare(
-      `DELETE FROM chat_messages WHERE conversation_id = ? AND school_id = ?`,
-    ).run(req.params.id, req.user.school_id);
-    db.prepare(`DELETE FROM conversations WHERE id = ?`).run(req.params.id);
-    res.json({ status: "success", data: null });
+  validate(studentAiTutorConversationParamsSchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentAiTutorEmptyResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    requireActiveStudent(req);
+    requireOwnedConversation(req.params.id, req.user.id, schoolId);
+
+    const deleteConversation = db.transaction(() => {
+      db.prepare(
+        `DELETE FROM chat_messages
+         WHERE conversation_id = ? AND school_id = ?`,
+      ).run(req.params.id, schoolId);
+      db.prepare(
+        `DELETE FROM conversations
+         WHERE id = ? AND user_id = ? AND school_id = ?`,
+      ).run(req.params.id, req.user.id, schoolId);
+    });
+    deleteConversation();
+
+    const response: StudentAiTutorEmptyResponse = {
+      status: "success",
+      data: null,
+    };
+    res.json(response);
   }),
 );
 

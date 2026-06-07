@@ -31,12 +31,16 @@ import {
   useDeleteUser,
   useUsers,
 } from "../../../../hooks/admin-school/useUsers";
-import type { User, UserRole } from "../../../../types";
+import {
+  adminSchoolUserRoles,
+  isAdminSchoolUserRole,
+  type AdminSchoolUser,
+  type AdminSchoolUserRole,
+} from "../../../../../shared/admin-users";
 import AddUserModal from "./AddUserModal";
-import CreateRoleModal from "./CreateRoleModal";
 import EditUserModal from "./EditUserModal";
+import RolePermissionsModal from "./RolePermissionsModal";
 
-type SchoolManagedUserRole = Extract<UserRole, "teacher" | "parent" | "student">;
 type UsersSummaryItem = {
   key: string;
   label: string;
@@ -46,21 +50,16 @@ type UsersSummaryItem = {
   ringClassName: string;
   bgClassName: string;
 };
+type ManagedAdminUser = AdminSchoolUser & { role: AdminSchoolUserRole };
 
-const ROLES: SchoolManagedUserRole[] = [
-  "teacher",
-  "parent",
-  "student",
-];
-const ROLE_COLORS: Record<SchoolManagedUserRole, string> = {
+const ROLES = [...adminSchoolUserRoles];
+const ROLE_COLORS: Record<AdminSchoolUserRole, string> = {
   teacher: "bg-blue-50 text-blue-700 border-blue-200",
   parent: "bg-amber-50 text-amber-700 border-amber-200",
   student: "bg-emerald-50 text-emerald-700 border-emerald-200",
 };
 
-const getRoleColor = (role: UserRole) =>
-  ROLE_COLORS[role as SchoolManagedUserRole] ||
-  "bg-gray-50 text-gray-700 border-gray-200";
+const getRoleColor = (role: AdminSchoolUserRole) => ROLE_COLORS[role];
 
 const TABS = [
   { key: "users", label: "Users", icon: Users },
@@ -74,18 +73,18 @@ export default function UsersPage() {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<TabKey>("users");
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<SchoolManagedUserRole | "all">(
+  const [roleFilter, setRoleFilter] = useState<AdminSchoolUserRole | "all">(
     "all",
   );
   const [page, setPage] = useState(1);
   const [showAddUser, setShowAddUser] = useState(false);
-  const [showCreateRole, setShowCreateRole] = useState(false);
-  const [detailUser, setDetailUser] = useState<User | null>(null);
-  const [editUser, setEditUser] = useState<User | null>(null);
+  const [showRolePermissions, setShowRolePermissions] = useState(false);
+  const [detailUser, setDetailUser] = useState<ManagedAdminUser | null>(null);
+  const [editUser, setEditUser] = useState<ManagedAdminUser | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] =
-    useState<SchoolManagedUserRole>("teacher");
+    useState<AdminSchoolUserRole>("teacher");
 
   const {
     data: usersResponse,
@@ -103,17 +102,23 @@ export default function UsersPage() {
   const resendInvitation = useResendInvitation();
   const revokeInvitation = useRevokeInvitation();
 
-  const users = usersResponse?.data ?? [];
+  const users = useMemo<ManagedAdminUser[]>(
+    () =>
+      (usersResponse?.data ?? []).filter(
+        (user): user is ManagedAdminUser => isAdminSchoolUserRole(user.role),
+      ),
+    [usersResponse],
+  );
   const pagination = usersResponse?.pagination;
 
   const userStats = useMemo(() => {
     const total = pagination?.total ?? users.length;
-    const admins = users.filter((u) => u.role === "admin").length;
     const teachers = users.filter((u) => u.role === "teacher").length;
+    const students = users.filter((u) => u.role === "student").length;
     const pendingInvites =
-      invitations?.filter((i: { status: string }) => i.status === "pending")
+      invitations?.filter((invitation) => invitation.status === "pending")
         .length ?? 0;
-    return { total, admins, teachers, pendingInvites };
+    return { total, teachers, students, pendingInvites };
   }, [users, pagination, invitations]);
 
   const summaryItems = useMemo<UsersSummaryItem[]>(
@@ -128,22 +133,22 @@ export default function UsersPage() {
         bgClassName: "bg-indigo-50",
       },
       {
-        key: "admins",
-        label: t("admin_ops.admins", "Admins"),
-        value: userStats.admins,
-        icon: Shield,
-        iconClassName: "text-violet-600",
-        ringClassName: "ring-violet-100",
-        bgClassName: "bg-violet-50",
-      },
-      {
         key: "teachers",
         label: t("admin_ops.teachers", "Teachers"),
         value: userStats.teachers,
-        icon: UserPlus,
+        icon: Shield,
         iconClassName: "text-sky-600",
         ringClassName: "ring-sky-100",
         bgClassName: "bg-sky-50",
+      },
+      {
+        key: "students",
+        label: t("admin_ops.students", "Students"),
+        value: userStats.students,
+        icon: UserPlus,
+        iconClassName: "text-emerald-600",
+        ringClassName: "ring-emerald-100",
+        bgClassName: "bg-emerald-50",
       },
       {
         key: "pending",
@@ -185,7 +190,7 @@ export default function UsersPage() {
     }
   };
 
-  const handleRoleFilter = (role: SchoolManagedUserRole) => {
+  const handleRoleFilter = (role: AdminSchoolUserRole) => {
     setRoleFilter(roleFilter === role ? "all" : role);
     setPage(1);
   };
@@ -317,7 +322,7 @@ export default function UsersPage() {
                             </div>
                             <div>
                               <div className="font-medium text-gray-900 text-sm">
-                                {u.name || "—"}
+                                {u.name || "-"}
                               </div>
                               <div className="text-xs text-gray-400 md:hidden">
                                 {u.email}
@@ -336,7 +341,7 @@ export default function UsersPage() {
                           </span>
                         </td>
                         <td className="py-3 px-4 text-sm text-gray-500 hidden lg:table-cell">
-                          {u.phone || "—"}
+                          {u.phone || "-"}
                         </td>
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-1">
@@ -437,7 +442,9 @@ export default function UsersPage() {
               <select
                 value={inviteRole}
                 onChange={(e) =>
-                  setInviteRole(e.target.value as SchoolManagedUserRole)
+                  isAdminSchoolUserRole(e.target.value)
+                    ? setInviteRole(e.target.value)
+                    : setInviteRole("teacher")
                 }
                 className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm cursor-pointer"
               >
@@ -573,7 +580,7 @@ export default function UsersPage() {
                 </p>
               </div>
               <button
-                onClick={() => setShowCreateRole(true)}
+                onClick={() => setShowRolePermissions(true)}
                 className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-indigo-700 shadow-lg shadow-indigo-500/25 flex items-center gap-2 cursor-pointer"
               >
                 <Shield className="w-4 h-4" />{" "}
@@ -666,7 +673,7 @@ export default function UsersPage() {
                     {t("common.phone", "Phone")}
                   </div>
                   <div className="text-sm font-medium text-gray-900">
-                    {detailUser.phone || "—"}
+                    {detailUser.phone || "-"}
                   </div>
                 </div>
               </div>
@@ -674,7 +681,7 @@ export default function UsersPage() {
                 {t("common.joined", "Joined")}:{" "}
                 {detailUser.created_at
                   ? new Date(detailUser.created_at).toLocaleDateString()
-                  : "—"}
+                  : "-"}
               </div>
               <div className="flex gap-2 pt-2">
                 <button
@@ -715,10 +722,10 @@ export default function UsersPage() {
           user={editUser}
         />
       )}
-      {showCreateRole && (
-        <CreateRoleModal
-          isOpen={showCreateRole}
-          onClose={() => setShowCreateRole(false)}
+      {showRolePermissions && (
+        <RolePermissionsModal
+          isOpen={showRolePermissions}
+          onClose={() => setShowRolePermissions(false)}
         />
       )}
       <ConfirmModal

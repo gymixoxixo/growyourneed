@@ -1,18 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import apiClient from "../../lib/api-client";
-import type { IndividualBookingAppData } from "../../types/individual";
-import { individualQueryKeys } from "../../types/individual";
+import { useFooterAppQuery } from "../footer-apps/useFooterApps";
 
 export type BookingTab = "stays" | "flights" | "cars";
 
 export function useIndividualBookingApp() {
-  return useQuery<IndividualBookingAppData>({
-    queryKey: individualQueryKeys.footerApp("booking"),
-    queryFn: async () => {
-      const { data } = await apiClient.get("/individual/apps/booking");
-      return data.data as IndividualBookingAppData;
-    },
-  });
+  return useFooterAppQuery("individual", "booking");
 }
 
 export function useBookingTrips(tab: BookingTab) {
@@ -42,5 +33,6 @@ export function useBookingSaved() {
     trips: query.data?.trips ?? [],
     providerStatus: query.data?.provider_status ?? null,
     metrics: query.data?.metrics ?? [],
+    savedItems: query.data?.saved_items ?? [],
   };
 }

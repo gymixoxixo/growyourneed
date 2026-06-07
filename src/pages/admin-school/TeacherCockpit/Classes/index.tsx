@@ -8,23 +8,29 @@ import {
   Loader2,
   MapPin,
   MonitorPlay,
+  Pencil,
   Search,
+  Trash2,
   UserCheck,
   Users,
   X,
   XCircle,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
+import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
 import {
   useAttendance,
-  useRecordAttendance,
+  useRecordAttendanceBatch,
 } from "../../../../hooks/admin-school/useAttendance";
-import { useClasses } from "../../../../hooks/admin-school/useClasses";
-import { useStudents } from "../../../../hooks/admin-school/useStudents";
+import {
+  useClasses,
+  useDeleteClass,
+} from "../../../../hooks/admin-school/useClasses";
+import { useStudentOptions } from "../../../../hooks/admin-school/useStudents";
 import type {
   AttendanceRecord,
   AttendanceStatus,
@@ -33,13 +39,29 @@ import type {
 } from "../../../../types";
 import CreateClassModal from "./CreateClassModal";
 
+type AttendanceDraft = {
+  status: AttendanceStatus;
+  notes: string;
+};
+
+const defaultAttendanceDraft: AttendanceDraft = {
+  status: "present",
+  notes: "",
+};
+
 export default function Classes() {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState("Overview");
   const [showModal, setShowModal] = useState(false);
+  const [editClass, setEditClass] = useState<ClassRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ClassRecord | null>(null);
   const { data: classes, isLoading: isClassesLoading, isError } = useClasses();
-  const { data: students, isLoading: isStudentsLoading } = useStudents();
-  const recordAttendance = useRecordAttendance();
+  const deleteClass = useDeleteClass();
+  const studentsQuery = useStudentOptions();
+  const students = studentsQuery.data ?? [];
+  const isStudentsLoading = studentsQuery.isLoading;
+  const isStudentsError = studentsQuery.isError;
+  const recordAttendanceBatch = useRecordAttendanceBatch();
   const { data: attendance } = useAttendance();
   const [attendanceDate, setAttendanceDate] = useState(
     new Date().toISOString().split("T")[0],
@@ -47,6 +69,23 @@ export default function Classes() {
   const [rosterFilter, setRosterFilter] = useState(false);
   const [detailStudent, setDetailStudent] = useState<Student | null>(null);
   const [detailClass, setDetailClass] = useState<ClassRecord | null>(null);
+  const [attendanceDrafts, setAttendanceDrafts] = useState<
+    Record<string, AttendanceDraft>
+  >({});
+
+  const retryLoadStudents = () => {
+    void studentsQuery.refetch();
+  };
+
+  useEffect(() => {
+    setAttendanceDrafts((current) => {
+      const nextDrafts: Record<string, AttendanceDraft> = {};
+      for (const student of students) {
+        nextDrafts[student.id] = current[student.id] ?? defaultAttendanceDraft;
+      }
+      return nextDrafts;
+    });
+  }, [students]);
 
   const avgAttendance = (() => {
     if (!attendance?.length) return "N/A";
@@ -55,6 +94,102 @@ export default function Classes() {
     ).length;
     return `${Math.round((present / attendance.length) * 100)}%`;
   })();
+
+  const openCreate = () => {
+    setEditClass(null);
+    setShowModal(true);
+  };
+
+  const openEdit = (classRecord: ClassRecord) => {
+    setEditClass(classRecord);
+    setDetailClass(null);
+    setShowModal(true);
+  };
+
+  const closeModal = () => {
+    setShowModal(false);
+    setEditClass(null);
+  };
+
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    deleteClass.mutate(deleteTarget.id, {
+      onSuccess: () => {
+        toast.success(t("teacher.class_deleted", "Class deleted"));
+        setDeleteTarget(null);
+        if (detailClass?.id === deleteTarget.id) {
+          setDetailClass(null);
+        }
+      },
+      onError: () =>
+        toast.error(t("teacher.class_delete_failed", "Failed to delete class")),
+    });
+  };
+
+  const classCode = (classRecord: ClassRecord) =>
+    classRecord.course_code || classRecord.course_id.slice(0, 8);
+
+  const classTitle = (classRecord: ClassRecord) =>
+    classRecord.course_name ||
+    t("teacher.untitled_class", "Class section");
+
+  const updateAttendanceDraft = (
+    studentId: string,
+    changes: Partial<AttendanceDraft>,
+  ) => {
+    setAttendanceDrafts((current) => ({
+      ...current,
+      [studentId]: {
+        ...(current[studentId] ?? defaultAttendanceDraft),
+        ...changes,
+      },
+    }));
+  };
+
+  const handleSaveAttendanceRecords = async () => {
+    if (!attendanceDate) {
+      toast.error(t("attendance.student_date_required"));
+      return;
+    }
+    if (isStudentsError) {
+      toast.error(
+        t("student_portal.students_load_error", {
+          defaultValue: "Failed to load student options.",
+        }),
+      );
+      return;
+    }
+    if (students.length === 0) {
+      toast.error(t("teacher.no_students"));
+      return;
+    }
+
+    try {
+      const saved = await recordAttendanceBatch.mutateAsync({
+        records: students.map((student) => {
+          const draft = attendanceDrafts[student.id] ?? defaultAttendanceDraft;
+          return {
+            student_id: student.id,
+            date: attendanceDate,
+            status: draft.status,
+            notes: draft.notes.trim() || undefined,
+          };
+        }),
+      });
+      toast.success(
+        t("teacher.attendance_saved_count", {
+          count: saved.length,
+          defaultValue: "Saved attendance for {{count}} students",
+        }),
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : t("teacher.attendance_save_failed", "Failed to save attendance");
+      toast.error(message);
+    }
+  };
 
   const renderContent = () => {
     switch (activeTab) {
@@ -80,7 +215,7 @@ export default function Classes() {
                 >
                   <Filter className="w-4 h-4" />
                   {rosterFilter
-                    ? t("subnav.filter") + " ✓"
+                    ? t("subnav.filter_selected", "Filter selected")
                     : t("subnav.filter")}
                 </button>
               </div>
@@ -90,6 +225,25 @@ export default function Classes() {
               {isStudentsLoading ? (
                 <div className="flex items-center justify-center h-64">
                   <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
+                </div>
+              ) : isStudentsError ? (
+                <div className="flex h-64 flex-col items-center justify-center gap-3 text-gray-500">
+                  <p className="text-sm">
+                    {t("student_portal.students_load_error", {
+                      defaultValue: "Failed to load student options.",
+                    })}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={retryLoadStudents}
+                    className="px-3 py-1.5 rounded-lg border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                  >
+                    {t("common.retry", "Retry")}
+                  </button>
+                </div>
+              ) : students.length === 0 ? (
+                <div className="flex h-64 items-center justify-center text-sm text-gray-500 italic">
+                  {t("teacher.no_students")}
                 </div>
               ) : (
                 <table className="w-full text-start border-collapse">
@@ -102,7 +256,7 @@ export default function Classes() {
                         {t("teacher.id_number")}
                       </th>
                       <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
-                        Email
+                        {t("common.email", "Email")}
                       </th>
                       <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
                         {t("credentials.status")}
@@ -113,7 +267,26 @@ export default function Classes() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {students?.length === 0 ? (
+                    {isStudentsError ? (
+                      <tr>
+                        <td colSpan={5} className="py-12 text-center">
+                          <div className="flex flex-col items-center gap-3 text-gray-500">
+                            <span className="text-sm">
+                              {t("student_portal.students_load_error", {
+                                defaultValue: "Failed to load student options.",
+                              })}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={retryLoadStudents}
+                              className="px-3 py-1.5 rounded-lg border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                            >
+                              {t("common.retry", "Retry")}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : students.length === 0 ? (
                       <tr>
                         <td
                           colSpan={5}
@@ -123,7 +296,7 @@ export default function Classes() {
                         </td>
                       </tr>
                     ) : (
-                      students?.map((student: Student, _i: number) => (
+                      students.map((student: Student) => (
                         <tr
                           key={student.id}
                           className="hover:bg-gray-50/50 transition-colors group"
@@ -151,7 +324,7 @@ export default function Classes() {
                             <span
                               className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border bg-emerald-50 text-emerald-700 border-emerald-100`}
                             >
-                              Active
+                              {t("common.active", "Active")}
                             </span>
                           </td>
                           <td className="py-4 px-6 text-end">
@@ -187,36 +360,19 @@ export default function Classes() {
                 />
                 <button
                   onClick={() => {
-                    const rows = document.querySelectorAll(
-                      "[data-attendance-row]",
-                    );
-                    let count = 0;
-                    rows.forEach((row) => {
-                      const studentId = row.getAttribute("data-student-id");
-                      const radios = row.querySelectorAll(
-                        'input[type="radio"]',
-                      ) as NodeListOf<HTMLInputElement>;
-                      let status = "present";
-                      if (radios[1]?.checked) status = "late";
-                      if (radios[2]?.checked) status = "absent";
-                      if (studentId) {
-                        const notesInput = row.querySelector(
-                          "input[data-notes]",
-                        ) as HTMLInputElement;
-                        const notes = notesInput?.value?.trim() || undefined;
-                        recordAttendance.mutate({
-                          student_id: studentId,
-                          date: attendanceDate,
-                          status: status as AttendanceStatus,
-                          notes,
-                        });
-                        count++;
-                      }
-                    });
-                    toast.success(`Saved attendance for ${count} students`);
+                    void handleSaveAttendanceRecords();
                   }}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors"
+                  disabled={
+                    recordAttendanceBatch.isPending ||
+                    isStudentsLoading ||
+                    isStudentsError ||
+                    students.length === 0
+                  }
+                  className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
+                  {recordAttendanceBatch.isPending && (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  )}
                   {t("teacher.save_records")}
                 </button>
               </div>
@@ -255,48 +411,75 @@ export default function Classes() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {students?.map((student: Student, i: number) => (
-                      <tr
-                        key={student.id}
-                        className="hover:bg-gray-50/50 transition-colors group"
-                        data-attendance-row
-                        data-student-id={student.id}
-                      >
-                        <td className="py-4 px-6 font-medium text-gray-900">
-                          {student.name}
-                        </td>
-                        <td className="py-4 px-6 text-center">
-                          <input
-                            type="radio"
-                            name={`attendance-${i}`}
-                            defaultChecked
-                            className="w-4 h-4 text-emerald-600 focus:ring-emerald-500 border-gray-300"
-                          />
-                        </td>
-                        <td className="py-4 px-6 text-center">
-                          <input
-                            type="radio"
-                            name={`attendance-${i}`}
-                            className="w-4 h-4 text-amber-600 focus:ring-amber-500 border-gray-300"
-                          />
-                        </td>
-                        <td className="py-4 px-6 text-center">
-                          <input
-                            type="radio"
-                            name={`attendance-${i}`}
-                            className="w-4 h-4 text-rose-600 focus:ring-rose-500 border-gray-300"
-                          />
-                        </td>
-                        <td className="py-4 px-6">
-                          <input
-                            type="text"
-                            data-notes
-                            placeholder={`${t("teacher.notes")}...`}
-                            className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                          />
-                        </td>
-                      </tr>
-                    ))}
+                    {students.map((student: Student) => {
+                      const draft =
+                        attendanceDrafts[student.id] ?? defaultAttendanceDraft;
+                      return (
+                        <tr
+                          key={student.id}
+                          className="hover:bg-gray-50/50 transition-colors group"
+                        >
+                          <td className="py-4 px-6 font-medium text-gray-900">
+                            {student.name}
+                          </td>
+                          <td className="py-4 px-6 text-center">
+                            <input
+                              type="radio"
+                              name={`attendance-${student.id}`}
+                              checked={draft.status === "present"}
+                              onChange={() =>
+                                updateAttendanceDraft(student.id, {
+                                  status: "present",
+                                })
+                              }
+                              aria-label={t("teacher.present")}
+                              className="w-4 h-4 text-emerald-600 focus:ring-emerald-500 border-gray-300"
+                            />
+                          </td>
+                          <td className="py-4 px-6 text-center">
+                            <input
+                              type="radio"
+                              name={`attendance-${student.id}`}
+                              checked={draft.status === "late"}
+                              onChange={() =>
+                                updateAttendanceDraft(student.id, {
+                                  status: "late",
+                                })
+                              }
+                              aria-label={t("teacher.late")}
+                              className="w-4 h-4 text-amber-600 focus:ring-amber-500 border-gray-300"
+                            />
+                          </td>
+                          <td className="py-4 px-6 text-center">
+                            <input
+                              type="radio"
+                              name={`attendance-${student.id}`}
+                              checked={draft.status === "absent"}
+                              onChange={() =>
+                                updateAttendanceDraft(student.id, {
+                                  status: "absent",
+                                })
+                              }
+                              aria-label={t("teacher.absent")}
+                              className="w-4 h-4 text-rose-600 focus:ring-rose-500 border-gray-300"
+                            />
+                          </td>
+                          <td className="py-4 px-6">
+                            <input
+                              type="text"
+                              value={draft.notes}
+                              onChange={(event) =>
+                                updateAttendanceDraft(student.id, {
+                                  notes: event.target.value,
+                                })
+                              }
+                              placeholder={`${t("teacher.notes")}...`}
+                              className="w-full px-3 py-1.5 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
@@ -312,7 +495,7 @@ export default function Classes() {
                 {t("teacher.classes_overview")}
               </h2>
               <button
-                onClick={() => setShowModal(true)}
+                onClick={openCreate}
                 className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors"
               >
                 + {t("teacher.new_class")}
@@ -345,7 +528,7 @@ export default function Classes() {
                       {t("teacher.total_students")}
                     </p>
                     <h3 className="text-2xl font-bold text-gray-900">
-                      {students?.length || 0}
+                      {students.length}
                     </h3>
                   </div>
                 </div>
@@ -377,42 +560,59 @@ export default function Classes() {
                 </div>
               ) : classes?.length === 0 ? (
                 <div className="col-span-full py-12 text-center text-gray-500 italic border border-dashed rounded-2xl">
-                  No classes scheduled
+                  {t("teacher.no_classes", "No classes scheduled")}
                 </div>
               ) : (
                 classes?.map((cls: ClassRecord, _i: number) => (
                   <div
                     key={cls.id}
-                    className="bg-white border border-gray-200 rounded-2xl p-5 hover:border-indigo-300 hover:shadow-md transition-all cursor-pointer group"
+                    className="bg-white border border-gray-200 rounded-2xl p-5 hover:border-indigo-300 hover:shadow-md transition-all group"
                   >
                     <div className="flex justify-between items-start mb-4">
                       <div>
                         <span className="inline-block px-2.5 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-lg mb-2">
-                          COURSE-{cls.course_id.slice(0, 4)}
+                          {classCode(cls)}
                         </span>
                         <h4 className="text-lg font-bold text-gray-900 group-hover:text-indigo-600 transition-colors">
-                          {cls.course_name || "Generic Class"}
+                          {classTitle(cls)}
                         </h4>
                       </div>
-                      <button
-                        onClick={() => setDetailClass(cls)}
-                        className="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors"
-                      >
-                        <Eye className="w-5 h-5" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => setDetailClass(cls)}
+                          className="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors"
+                          aria-label={t("common.view", "View")}
+                        >
+                          <Eye className="w-5 h-5" />
+                        </button>
+                        <button
+                          onClick={() => openEdit(cls)}
+                          className="p-2 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition-colors"
+                          aria-label={t("common.edit", "Edit")}
+                        >
+                          <Pencil className="w-5 h-5" />
+                        </button>
+                        <button
+                          onClick={() => setDeleteTarget(cls)}
+                          className="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
+                          aria-label={t("common.delete", "Delete")}
+                        >
+                          <Trash2 className="w-5 h-5" />
+                        </button>
+                      </div>
                     </div>
                     <div className="grid grid-cols-2 gap-y-2 text-sm text-gray-600">
                       <div className="flex items-center gap-2">
                         <Users className="w-4 h-4 text-gray-400" />
-                        {students?.length || 0} Students
+                        {students.length} {t("common.students", "Students")}
                       </div>
                       <div className="flex items-center gap-2">
                         <Clock className="w-4 h-4 text-gray-400" />
-                        {cls.schedule}
+                        {cls.schedule || t("teacher.no_schedule", "No schedule")}
                       </div>
                       <div className="flex items-center gap-2 col-span-2">
                         <MapPin className="w-4 h-4 text-gray-400" />
-                        {cls.room}
+                        {cls.room || t("teacher.no_room", "No room")}
                       </div>
                     </div>
                   </div>
@@ -438,7 +638,7 @@ export default function Classes() {
         {(
           [
             { key: "Overview", icon: MonitorPlay, label: t("subnav.overview") },
-            { key: "Roster", icon: Users, label: "Roster" },
+            { key: "Roster", icon: Users, label: t("subnav.roster", "Roster") },
             {
               key: "Attendance",
               icon: CalendarCheck,
@@ -467,7 +667,20 @@ export default function Classes() {
       </div>
       <CreateClassModal
         isOpen={showModal}
-        onClose={() => setShowModal(false)}
+        onClose={closeModal}
+        classRecord={editClass}
+      />
+      <ConfirmModal
+        isOpen={!!deleteTarget}
+        title={t("teacher.delete_class", "Delete Class")}
+        message={t(
+          "teacher.delete_class_message",
+          "This will permanently remove this class section.",
+        )}
+        confirmLabel={t("common.delete", "Delete")}
+        loading={deleteClass.isPending}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
       />
 
       {detailStudent && (
@@ -517,7 +730,7 @@ export default function Classes() {
                     {t("credentials.status")}
                   </p>
                   <span className="inline-flex items-center mt-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">
-                    Active
+                    {t("common.active", "Active")}
                   </span>
                 </div>
                 <div className="bg-gray-50 rounded-xl p-4">
@@ -555,12 +768,32 @@ export default function Classes() {
               <h2 className="text-lg font-bold text-gray-900">
                 {t("teacher.classDetail")}
               </h2>
-              <button
-                onClick={() => setDetailClass(null)}
-                className="p-1.5 hover:bg-gray-100 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => openEdit(detailClass)}
+                  className="p-1.5 hover:bg-amber-50 rounded-lg text-gray-500 hover:text-amber-600"
+                  aria-label={t("common.edit", "Edit")}
+                >
+                  <Pencil className="w-5 h-5" />
+                </button>
+                <button
+                  onClick={() => {
+                    setDeleteTarget(detailClass);
+                    setDetailClass(null);
+                  }}
+                  className="p-1.5 hover:bg-rose-50 rounded-lg text-gray-500 hover:text-rose-600"
+                  aria-label={t("common.delete", "Delete")}
+                >
+                  <Trash2 className="w-5 h-5" />
+                </button>
+                <button
+                  onClick={() => setDetailClass(null)}
+                  className="p-1.5 hover:bg-gray-100 rounded-lg"
+                  aria-label={t("common.close", "Close")}
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
               <div className="flex items-center gap-4">
@@ -569,10 +802,10 @@ export default function Classes() {
                 </div>
                 <div>
                   <p className="font-semibold text-gray-900 text-lg">
-                    {detailClass.course_name || "Generic Class"}
+                    {classTitle(detailClass)}
                   </p>
                   <p className="text-sm text-gray-500">
-                    COURSE-{detailClass.course_id.slice(0, 4)}
+                    {classCode(detailClass)}
                   </p>
                 </div>
               </div>
@@ -582,7 +815,7 @@ export default function Classes() {
                     {t("teacher.room")}
                   </p>
                   <p className="font-semibold text-gray-900 mt-1">
-                    {detailClass.room}
+                    {detailClass.room || t("teacher.no_room", "No room")}
                   </p>
                 </div>
                 <div className="bg-gray-50 rounded-xl p-4">
@@ -590,7 +823,8 @@ export default function Classes() {
                     {t("teacher.schedule")}
                   </p>
                   <p className="font-semibold text-gray-900 mt-1">
-                    {detailClass.schedule}
+                    {detailClass.schedule ||
+                      t("teacher.no_schedule", "No schedule")}
                   </p>
                 </div>
                 <div className="bg-gray-50 rounded-xl p-4">
@@ -598,7 +832,7 @@ export default function Classes() {
                     {t("teacher.total_students")}
                   </p>
                   <p className="font-semibold text-gray-900 mt-1">
-                    {students?.length || 0}
+                    {students.length}
                   </p>
                 </div>
                 <div className="bg-gray-50 rounded-xl p-4">

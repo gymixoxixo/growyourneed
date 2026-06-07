@@ -1,8 +1,9 @@
 /**
  * Teacher Portal API Deep Audit
- * Tests all 26 teacher backend route groups with teacher auth
+ * Tests teacher role read API endpoints with a real teacher auth token.
  */
 import axios from "axios";
+import { footerAppIds } from "../shared/footer-apps";
 import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture";
 
 const BASE = process.env.AUDIT_BASE_URL || "http://localhost:5000";
@@ -14,6 +15,13 @@ interface TestResult {
   pass: boolean;
   error?: string;
 }
+
+const teacherFooterAppReadEndpoints = footerAppIds.flatMap(
+  (appId): string[] => [
+    `GET /api/teacher/apps/${appId}`,
+    `GET /api/teacher/apps/${appId}/preferences`,
+  ],
+);
 
 async function main() {
   console.log("═══════════════════════════════════════════════════════════");
@@ -54,6 +62,12 @@ async function main() {
   const results: TestResult[] = [];
 
   const endpoints = [
+    // Teacher shell shared services
+    "GET /api/settings/appearance",
+    "GET /api/notifications",
+    "GET /api/user-preferences/teacher_preferences",
+    "GET /api/user-preferences/teacher_notifications",
+
     // Core teaching
     "GET /api/teacher/classes",
     "GET /api/teacher/classes/my",
@@ -96,6 +110,8 @@ async function main() {
     "GET /api/teacher/meetings/office-hours",
 
     // Reports
+    "GET /api/teacher/reports/class-analytics",
+    "GET /api/teacher/reports/student-progress",
     "GET /api/teacher/reports/stats",
     "GET /api/teacher/reports/at-risk",
     "GET /api/teacher/reports/grade-distribution",
@@ -103,6 +119,23 @@ async function main() {
 
     // Profile
     "GET /api/teacher/profile",
+
+    // Teacher saved preferences
+    "GET /api/user-preferences/teacher_ai_preferences",
+    "GET /api/user-preferences/teacher_comment_bank",
+    "GET /api/user-preferences/teacher_email_templates",
+    "GET /api/user-preferences/teacher_legal_templates",
+    "GET /api/user-preferences/teacher_message_defaults",
+    "GET /api/user-preferences/teacher_message_notifications",
+    "GET /api/user-preferences/teacher_messages_appearance",
+    "GET /api/user-preferences/teacher_sla_policies",
+
+    // Help Center
+    "GET /api/teacher/help/categories",
+    "GET /api/teacher/help/articles",
+
+    // Support Tickets
+    "GET /api/support/tickets",
 
     // Standards Gradebook
     "GET /api/teacher/standards-gradebook/standards",
@@ -134,6 +167,9 @@ async function main() {
 
     // Integrity
     "GET /api/teacher/integrity",
+
+    // Shared footer app platform for the teacher workspace
+    ...teacherFooterAppReadEndpoints,
   ];
 
   for (const ep of endpoints) {

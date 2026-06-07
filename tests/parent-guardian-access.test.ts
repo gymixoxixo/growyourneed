@@ -15,6 +15,8 @@ let app: ReturnType<typeof buildApp>;
 let parentToken: string;
 let parentId: string;
 let parentEmail: string;
+let teacherToken: string;
+let schoollessParentToken: string;
 let linkedStudentId: string;
 let revokedLegacyStudentId: string;
 let unrelatedStudentId: string;
@@ -31,6 +33,9 @@ function cleanGuardianAccessTables() {
   cleanTable("courses", SCHOOL);
   cleanTable("students", SCHOOL);
   cleanTable("users", SCHOOL);
+  db.prepare("DELETE FROM users WHERE email LIKE ?").run(
+    "guardian-access-%@test.edu",
+  );
 }
 
 describe("Parent guardian authorization", () => {
@@ -46,6 +51,18 @@ describe("Parent guardian authorization", () => {
     parentId = parent.id;
     parentToken = parent.token;
     parentEmail = parent.email;
+    teacherToken = createTestUser({
+      role: "teacher",
+      school_id: SCHOOL,
+      email: "guardian-access-teacher@test.edu",
+      name: "Guardian Access Teacher",
+    }).token;
+    schoollessParentToken = createTestUser({
+      role: "parent",
+      school_id: null,
+      email: "guardian-access-schoolless-parent@test.edu",
+      name: "Guardian Access Schoolless Parent",
+    }).token;
 
     linkedStudentId = uuidv4();
     revokedLegacyStudentId = uuidv4();
@@ -196,6 +213,25 @@ describe("Parent guardian authorization", () => {
         notes: "Explicit guardian attendance",
       }),
     );
+  });
+
+  it("keeps parent children list parent-only and strictly validates requests", async () => {
+    const [teacherRes, schoollessParentRes, invalidQueryRes] =
+      await Promise.all([
+        request(app)
+          .get("/api/parent/children")
+          .set("Authorization", `Bearer ${teacherToken}`),
+        request(app)
+          .get("/api/parent/children")
+          .set("Authorization", `Bearer ${schoollessParentToken}`),
+        request(app)
+          .get("/api/parent/children?student_id=not-allowed")
+          .set("Authorization", `Bearer ${parentToken}`),
+      ]);
+
+    expect(teacherRes.status).toBe(403);
+    expect(schoollessParentRes.status).toBe(403);
+    expect(invalidQueryRes.status).toBe(400);
   });
 
   it("honors per-scope permissions and suppresses revoked legacy fallback", async () => {

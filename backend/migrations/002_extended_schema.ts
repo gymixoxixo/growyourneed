@@ -21,6 +21,11 @@ async function safeAddColumn(
   column: string,
   definer: (col: Knex.AlterTableBuilder) => void,
 ): Promise<void> {
+  const tableExists = await knex.schema.hasTable(table);
+  if (!tableExists) {
+    return;
+  }
+
   const exists = await knex.schema.hasColumn(table, column);
   if (!exists) {
     await knex.schema.alterTable(table, (t) => definer(t));

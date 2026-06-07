@@ -11,6 +11,7 @@ import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTeacherTransport } from "../../../hooks/teacher/useTeacherTransport";
+import { getSafeTelephoneHref } from "../../../../shared/platform";
 
 function formatLocation(lat: number | null, lng: number | null) {
   return typeof lat === "number" &&
@@ -76,11 +77,15 @@ export default function TeacherTransport() {
               </div>
             </div>
             <div className="relative md:w-72">
+              <label htmlFor="teacher-transport-search" className="sr-only">
+                {t("teacher.transport.search", "Search routes")}
+              </label>
               <Search className="absolute inset-s-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
+                id="teacher-transport-search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder={t("teacher.transport.search", "Search routes...")}
+                aria-label={t("teacher.transport.search", "Search routes")}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 ps-9 text-sm outline-none focus:border-amber-200 focus:bg-white focus:ring-2 focus:ring-amber-100"
               />
             </div>
@@ -119,6 +124,12 @@ export default function TeacherTransport() {
               const liveLocation = formatLocation(
                 assignment.current_latitude,
                 assignment.current_longitude,
+              );
+              const driverPhoneHref = getSafeTelephoneHref(
+                assignment.driver_phone,
+              );
+              const driverPhoneUnavailable = Boolean(
+                assignment.driver_phone && !driverPhoneHref,
               );
               return (
                 <div
@@ -181,14 +192,26 @@ export default function TeacherTransport() {
                         {assignment.driver_name}
                       </span>
                     ) : null}
-                    {assignment.driver_phone ? (
+                    {driverPhoneHref ? (
                       <a
-                        href={`tel:${assignment.driver_phone}`}
+                        href={driverPhoneHref}
                         className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700"
                       >
                         <Phone className="h-3.5 w-3.5" />
                         {assignment.driver_phone}
                       </a>
+                    ) : null}
+                    {driverPhoneUnavailable ? (
+                      <span
+                        data-testid="teacher-transport-phone-unavailable"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700"
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        {t(
+                          "teacher.transport.driverPhoneUnavailable",
+                          "Driver phone unavailable",
+                        )}
+                      </span>
                     ) : null}
                     {liveLocation ? (
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">

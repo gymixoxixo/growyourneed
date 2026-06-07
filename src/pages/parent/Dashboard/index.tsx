@@ -61,6 +61,8 @@ import { useMyConferenceBookings } from "../../../hooks/parent/useParentConferen
 import { useParentEvents, type ParentEvent } from "../../../hooks/parent/useParentEvents";
 import { useParentExams, type ParentExam } from "../../../hooks/parent/useParentExams";
 import {
+  getParentFeeBalance,
+  getParentPaymentRecordedAt,
   useParentFeePayments,
   useParentFees,
   type ParentFee,
@@ -74,6 +76,7 @@ import {
 } from "../../../hooks/parent/useParentMessages";
 import { useParentSchedule, type ParentScheduleSlot } from "../../../hooks/parent/useParentSchedule";
 import { useParentTransport, type StudentTransport } from "../../../hooks/parent/useParentTransport";
+import { useAuthSession } from "../../../lib/auth-session";
 import {
   formatImmunizationEntry,
   hasImmunizationRecord,
@@ -497,14 +500,6 @@ function average(values: number[]): number | null {
   return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
-function feeBalance(fee: ParentFee): number {
-  return Math.max(0, Number(fee.balance_due ?? fee.amount ?? 0));
-}
-
-function paymentRecordedAt(payment: ParentFeePayment): string {
-  return payment.processed_at ?? payment.created_at;
-}
-
 function compareTrend(current: number | null, previous: number | null, td: ReturnType<typeof useT>): TrendSummary {
   if (current === null || previous === null) {
     return { label: td("parent.dashboard.trendStable", "Stable"), tone: "neutral", icon: Activity };
@@ -520,6 +515,7 @@ function compareTrend(current: number | null, previous: number | null, td: Retur
 
 function useDashboardData(): DashboardData {
   const td = useT();
+  const { user } = useAuthSession();
   const { data: children = [], isLoading: loadingChildren } = useParentChildren();
   const { data: grades = [], isLoading: loadingGrades } = useParentGrades();
   const { data: attendanceResponse, isLoading: loadingAttendance } = useParentAttendance();
@@ -558,15 +554,9 @@ function useDashboardData(): DashboardData {
     }
   }, [children, selectedChildId]);
 
-  const storedUser = useMemo(() => {
-    try {
-      return JSON.parse(localStorage.getItem("user") || "{}") as { name?: string };
-    } catch {
-      return {};
-    }
-  }, []);
-
-  const userFirstName = (storedUser.name?.trim() || "Parent").split(" ")[0] ?? "Parent";
+  const userFirstName =
+    (user.name?.trim() || user.email?.trim() || "Parent").split(" ")[0] ??
+    "Parent";
   const selectedChild = children.find((child) => child.id === selectedChildId) ?? children[0] ?? null;
   const attendanceRecords = attendanceResponse?.data ?? [];
   const today = useMemo(() => new Date(), []);
@@ -638,7 +628,7 @@ function useDashboardData(): DashboardData {
   const sortedMessages = [...messages].sort(
     (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
   );
-  const unreadMessages = messages.filter((message) => message.read === 0).length;
+  const unreadMessages = messages.filter((message) => message.is_read === 0).length;
   const teacherMessageCount = messages.filter(
     (message) => message.sender_role === "teacher" || (!message.sender_role && teacherContactIds.has(message.sender_id)),
   ).length;
@@ -719,11 +709,11 @@ function useDashboardData(): DashboardData {
   const selectedFees = selectedChild
     ? fees.filter((fee) => fee.student_id === selectedChild.id || fee.student_id === null)
     : fees;
-  const unpaidFees = selectedFees.filter((fee) => feeBalance(fee) > 0);
+  const unpaidFees = selectedFees.filter((fee) => getParentFeeBalance(fee) > 0);
   const selectedPayments = selectedChild
     ? payments.filter((payment) => payment.student_id === selectedChild.id)
     : payments;
-  const totalOutstanding = unpaidFees.reduce((sum, fee) => sum + feeBalance(fee), 0);
+  const totalOutstanding = unpaidFees.reduce((sum, fee) => sum + getParentFeeBalance(fee), 0);
   const upcomingPayment =
     [...unpaidFees]
       .filter((fee) => fee.due_date)
@@ -731,7 +721,7 @@ function useDashboardData(): DashboardData {
   const lastPayment =
     [...selectedPayments]
       .filter((payment) => payment.status === "completed")
-      .sort((a, b) => new Date(paymentRecordedAt(b)).getTime() - new Date(paymentRecordedAt(a)).getTime())[0] ?? null;
+      .sort((a, b) => new Date(getParentPaymentRecordedAt(b)).getTime() - new Date(getParentPaymentRecordedAt(a)).getTime())[0] ?? null;
   const paymentStatus: Tone = totalOutstanding > 0 ? (upcomingPayment && daysUntil(upcomingPayment.due_date)! < 0 ? "danger" : "warning") : "success";
 
   const selectedTransport = selectedChild
@@ -1659,14 +1649,14 @@ function FinanceCenterCard({ data }: { data: DashboardData }) {
             />
             <p className="mt-0.5 truncate text-[0.62rem] font-bold text-slate-500">
               {data.lastPayment
-                ? formatShortDate(paymentRecordedAt(data.lastPayment), td("parent.dashboard.tbd", "TBD"))
+                ? formatShortDate(getParentPaymentRecordedAt(data.lastPayment), td("parent.dashboard.tbd", "TBD"))
                 : td("parent.dashboard.notRecorded", "Not recorded")}
             </p>
           </div>
           <div className="rounded-2xl bg-indigo-50 p-1.5">
             <StatPair
               label={td("parent.dashboard.nextPayment", "Next Payment")}
-              value={data.upcomingPayment ? formatCurrency(feeBalance(data.upcomingPayment)) : formatCurrency(0)}
+              value={data.upcomingPayment ? formatCurrency(getParentFeeBalance(data.upcomingPayment)) : formatCurrency(0)}
             />
             <p className="mt-0.5 truncate text-[0.62rem] font-bold text-indigo-600">
               {data.upcomingPayment ? formatShortDate(data.upcomingPayment.due_date, td("parent.dashboard.tbd", "TBD")) : td("parent.dashboard.none", "None")}

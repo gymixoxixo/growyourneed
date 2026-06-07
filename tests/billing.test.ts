@@ -88,6 +88,18 @@ describe("Individual billing", () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
       "/v1/checkout/sessions",
     );
+    const checkoutBody = new URLSearchParams(
+      String(fetchMock.mock.calls[0]?.[1]?.body),
+    );
+    expect(checkoutBody.get("success_url")).toBe(
+      new URL("/i/billing/plan?checkout=success", config.frontendUrl).toString(),
+    );
+    expect(checkoutBody.get("cancel_url")).toBe(
+      new URL(
+        "/i/billing/plan?checkout=cancelled",
+        config.frontendUrl,
+      ).toString(),
+    );
   });
 
   it("creates a Stripe billing portal session for an existing billing customer", async () => {
@@ -131,6 +143,69 @@ describe("Individual billing", () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
       "/v1/billing_portal/sessions",
     );
+    const portalBody = new URLSearchParams(
+      String(fetchMock.mock.calls[0]?.[1]?.body),
+    );
+    expect(portalBody.get("return_url")).toBe(
+      new URL("/i/billing/plan", config.frontendUrl).toString(),
+    );
+  });
+
+  it("rejects external Individual billing return paths before calling Stripe", async () => {
+    const workspace = createIndividualTestWorkspace({
+      email: `external-billing-${Date.now()}@example.com`,
+    });
+    createdAccountIds.add(workspace.individual_account_id);
+
+    config.stripeSecretKey = "sk_test_external_paths";
+    config.stripeBillingPortalEnabled = true;
+    db.prepare(
+      "UPDATE billing_plan_prices SET stripe_price_id = ? WHERE id = 'starter-monthly'",
+    ).run("price_test_starter_monthly");
+    db.prepare(
+      `INSERT INTO billing_customers
+        (id, school_id, individual_account_id, provider, provider_customer_id, email, name, default_payment_method_id)
+       VALUES (?, NULL, ?, 'stripe', 'cus_external_path_customer', ?, ?, 'pm_external_path_default')`,
+    ).run(
+      uuidv4(),
+      workspace.individual_account_id,
+      workspace.email,
+      workspace.name,
+    );
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "unused",
+        url: "https://stripe.test/unused",
+      }),
+    } as Response);
+    global.fetch = fetchMock as typeof global.fetch;
+
+    const checkoutRes = await request(app)
+      .post("/api/individual/billing/checkout-session")
+      .set("Authorization", `Bearer ${workspace.token}`)
+      .send({
+        price_id: "starter-monthly",
+        success_path: "https://evil.example/checkout-complete",
+        cancel_path: "/i/billing/plan?checkout=cancelled",
+      });
+
+    expect(checkoutRes.status).toBe(400);
+    expect(checkoutRes.body.message).toContain(
+      "Billing return path must stay on this application",
+    );
+
+    const portalRes = await request(app)
+      .post("/api/individual/billing/portal-session")
+      .set("Authorization", `Bearer ${workspace.token}`)
+      .send({ return_path: "//evil.example/billing" });
+
+    expect(portalRes.status).toBe(400);
+    expect(portalRes.body.message).toContain(
+      "Billing return path must stay on this application",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("processes signed Stripe webhook events and keeps them idempotent", async () => {

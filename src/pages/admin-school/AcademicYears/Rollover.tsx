@@ -3,6 +3,11 @@ import { motion } from "motion/react";
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
+import {
+  adminAcademicYearRolloverActions,
+  type AdminAcademicYearRolloverAction,
+  type AdminAcademicYearRolloverStatus,
+} from "../../../../shared/admin-academic-years";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ErrorState from "../../../components/ErrorState";
 import {
@@ -12,24 +17,42 @@ import {
   type RolloverLog,
 } from "../../../hooks/admin-school/useAcademicYears";
 
-const statusBadge = (s: string) => {
-  const map: Record<string, string> = {
+const statusBadge = (status: AdminAcademicYearRolloverStatus) => {
+  const map: Record<AdminAcademicYearRolloverStatus, string> = {
     pending: "bg-gray-100 text-gray-500 border-gray-200",
     "in-progress": "bg-yellow-50 text-yellow-700 border-yellow-200",
     completed: "bg-emerald-50 text-emerald-700 border-emerald-100",
     failed: "bg-red-50 text-red-600 border-red-200",
     "rolled-back": "bg-orange-50 text-orange-600 border-orange-200",
   };
-  return map[s] || map.pending;
+  return map[status] || map.pending;
 };
+
+function isRolloverAction(
+  value: string,
+): value is AdminAcademicYearRolloverAction {
+  return adminAcademicYearRolloverActions.some((action) => action === value);
+}
 
 export default function Rollover() {
   const { t } = useTranslation();
-  const { data: years, isLoading: loadingYears, isError } = useAcademicYears();
-  const { data: logs, isLoading: loadingLogs } = useRolloverLogs();
+  const {
+    data: years,
+    isLoading: loadingYears,
+    isError,
+    refetch: refetchYears,
+  } = useAcademicYears();
+  const {
+    data: logs,
+    isLoading: loadingLogs,
+    isError: logsError,
+    refetch: refetchLogs,
+  } = useRolloverLogs();
   const rollover = useRolloverAcademicYear();
   const [fromYear, setFromYear] = useState("");
   const [toYear, setToYear] = useState("");
+  const [action, setAction] =
+    useState<AdminAcademicYearRolloverAction>("promote");
   const [showConfirm, setShowConfirm] = useState(false);
 
   const handleRollover = () => {
@@ -47,7 +70,7 @@ export default function Rollover() {
   const confirmRollover = async () => {
     setShowConfirm(false);
     try {
-      await rollover.mutateAsync({ fromYearId: fromYear, toYearId: toYear });
+      await rollover.mutateAsync({ fromYearId: fromYear, toYearId: toYear, action });
       toast.success(t("academic_years.rollover_completed"));
     } catch (err) {
       toast.error(
@@ -58,13 +81,21 @@ export default function Rollover() {
     }
   };
 
+  const actionLabel = (value: AdminAcademicYearRolloverAction) =>
+    t(`academic_years.rollover_action.${value}`, value);
+  const statusLabel = (value: AdminAcademicYearRolloverStatus) =>
+    t(`academic_years.rollover_status.${value}`, value);
+
   if (loadingYears)
     return (
       <div className="flex-1 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
+        <Loader2
+          className="w-8 h-8 text-indigo-500 animate-spin"
+          aria-label={t("common.loading", "Loading")}
+        />
       </div>
     );
-  if (isError) return <ErrorState />;
+  if (isError) return <ErrorState onRetry={() => void refetchYears()} />;
 
   return (
     <motion.div
@@ -122,7 +153,28 @@ export default function Rollover() {
                 ))}
             </select>
           </div>
+          <div className="w-44">
+            <label className="block text-xs font-medium text-gray-600 mb-1">
+              {t("common.action", "Action")}
+            </label>
+            <select
+              value={action}
+              onChange={(event) => {
+                if (isRolloverAction(event.target.value)) {
+                  setAction(event.target.value);
+                }
+              }}
+              className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm cursor-pointer"
+            >
+              {adminAcademicYearRolloverActions.map((value) => (
+                <option key={value} value={value}>
+                  {actionLabel(value)}
+                </option>
+              ))}
+            </select>
+          </div>
           <button
+            type="button"
             onClick={handleRollover}
             disabled={rollover.isPending || !fromYear || !toYear}
             className="px-6 py-2.5 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl cursor-pointer disabled:opacity-50 flex items-center gap-2 whitespace-nowrap"
@@ -145,6 +197,8 @@ export default function Rollover() {
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-6 h-6 text-indigo-500 animate-spin" />
           </div>
+        ) : logsError ? (
+          <ErrorState onRetry={() => void refetchLogs()} />
         ) : (
           <table className="w-full text-start">
             <thead className="bg-gray-50/50 sticky top-0">
@@ -182,7 +236,7 @@ export default function Rollover() {
                     {l.to_year_name ?? l.to_year_id}
                   </td>
                   <td className="py-3 px-6 text-sm text-gray-600 capitalize">
-                    {l.action}
+                    {actionLabel(l.action)}
                   </td>
                   <td className="py-3 px-6 text-sm text-gray-600">
                     {l.affected_students}
@@ -194,7 +248,7 @@ export default function Rollover() {
                     <span
                       className={`px-2 py-0.5 rounded-full text-xs font-medium border ${statusBadge(l.status)}`}
                     >
-                      {l.status}
+                      {statusLabel(l.status)}
                     </span>
                   </td>
                   <td className="py-3 px-6 text-sm text-gray-500">

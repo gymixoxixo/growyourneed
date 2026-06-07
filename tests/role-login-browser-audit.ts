@@ -16,9 +16,10 @@ const STORAGE_KEYS = {
   user: "user",
 } as const;
 
-const LOGIN_EMAIL_SELECTOR =
-  'input[name="email"][placeholder="admin@school.edu"]';
+const LOGIN_FORM_SELECTOR = 'form[data-auth-form="login"]';
+const LOGIN_EMAIL_SELECTOR = 'input[name="email"]';
 const LOGIN_PASSWORD_SELECTOR = 'input[name="password"]';
+const LOGIN_SUBMIT_SELECTOR = 'button[type="submit"]';
 const BOOT_FAILURE_PATTERNS = [
   /Invalid hook call/i,
   /Cannot read properties of null \(reading ['"]useContext['"]\)/i,
@@ -242,7 +243,10 @@ async function auditRoleLogin(
     page.on("response", onResponse);
     page.on("requestfailed", onRequestFailed);
 
-    const emailInput = page.locator(LOGIN_EMAIL_SELECTOR);
+    const loginForm = page.locator(LOGIN_FORM_SELECTOR);
+    await loginForm.waitFor({ state: "visible", timeout: 10000 });
+
+    const emailInput = loginForm.locator(LOGIN_EMAIL_SELECTOR);
     await emailInput.waitFor({ state: "visible", timeout: 10000 });
     await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
     await assertStableDuringIdle(
@@ -254,9 +258,8 @@ async function auditRoleLogin(
       "Login page",
     );
 
-    const loginForm = emailInput.locator("xpath=ancestor::form");
     const passwordInput = loginForm.locator(LOGIN_PASSWORD_SELECTOR);
-    const submitButton = loginForm.locator('button[type="submit"]');
+    const submitButton = loginForm.locator(LOGIN_SUBMIT_SELECTOR);
 
     await emailInput.fill(fixture.email);
     await passwordInput.fill(fixture.password);

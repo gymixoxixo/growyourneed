@@ -1,26 +1,13 @@
 import { Response, Router } from "express";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
-import { catchAsync } from "../../utils/error-handler";
-
-interface ParentEventRow {
-  id: string;
-  title: string;
-  description: string | null;
-  event_type: string;
-  start_date: string;
-  end_date: string | null;
-  start_time: string | null;
-  end_time: string | null;
-  location: string | null;
-  organizer_id: string | null;
-  target_audience: string;
-  is_holiday: number;
-  color: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import {
+  type ParentEvent,
+  type ParentEventListResponse,
+} from "../../../shared/parent-events";
+import { parentEventsListSchema } from "../../validations";
+import { AppError, catchAsync } from "../../utils/error-handler";
 
 const COLS = `id, title, description, event_type, start_date, end_date,
   start_time, end_time, location, organizer_id, target_audience,
@@ -28,11 +15,17 @@ const COLS = `id, title, description, event_type, start_date, end_date,
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("parent"));
 
 // GET /api/parent/events - parent-visible events for this school
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  validate(parentEventsListSchema),
+  catchAsync(async (req: AuthRequest, res: Response<ParentEventListResponse>) => {
+    if (!req.user.school_id) {
+      throw new AppError("Parent school scope is required.", 403);
+    }
+
     const events = db
       .prepare(
         `SELECT ${COLS}
@@ -41,7 +34,7 @@ router.get(
            AND (target_audience = 'all' OR target_audience = 'parents')
          ORDER BY start_date ASC, COALESCE(start_time, '23:59') ASC, created_at DESC`,
       )
-      .all(req.user.school_id) as ParentEventRow[];
+      .all(req.user.school_id) as ParentEvent[];
 
     res.json({ status: "success", data: events });
   }),

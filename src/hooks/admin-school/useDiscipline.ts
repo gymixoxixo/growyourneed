@@ -1,104 +1,122 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../lib/api-client';
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminDisciplineCreatePayload,
+  AdminDisciplineDeleteResponse,
+  AdminDisciplineDeleteResult,
+  AdminDisciplineFilters,
+  AdminDisciplineListResponse,
+  AdminDisciplineRecord,
+  AdminDisciplineResponse,
+  AdminDisciplineStats,
+  AdminDisciplineStatsResponse,
+  AdminDisciplineUpdatePayload,
+} from "../../../shared/admin-discipline";
+import apiClient from "../../lib/api-client";
 
-export interface DisciplineRecord {
-  id: string;
-  student_id: string;
-  incident_type: string;
-  category: string;
-  title: string;
-  description: string | null;
-  action_taken: string | null;
-  reported_by: string;
-  date: string;
-  parent_notified: number;
-  status: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+export type DisciplineRecord = AdminDisciplineRecord;
+export type DisciplineStats = AdminDisciplineStats;
+export type CreateDisciplinePayload = AdminDisciplineCreatePayload;
+export type UpdateDisciplinePayload = AdminDisciplineUpdatePayload;
+export type DeleteDisciplineResult = AdminDisciplineDeleteResult;
+
+const DISCIPLINE_QUERY_KEY = ["discipline"] as const;
+const DISCIPLINE_STATS_QUERY_KEY = ["discipline-stats"] as const;
+
+function disciplineKey(filters?: AdminDisciplineFilters) {
+  return [
+    ...DISCIPLINE_QUERY_KEY,
+    {
+      student_id: filters?.student_id ?? "",
+      category: filters?.category ?? "",
+      status: filters?.status ?? "",
+      incident_type: filters?.incident_type ?? "",
+    },
+  ] as const;
 }
 
-export interface DisciplineStats {
-  total: number;
-  open: number;
-  this_month: number;
-  by_category: { category: string; count: number }[];
+function invalidateDiscipline(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: DISCIPLINE_QUERY_KEY });
+  queryClient.invalidateQueries({ queryKey: DISCIPLINE_STATS_QUERY_KEY });
 }
 
-export interface CreateDisciplinePayload {
-  student_id: string;
-  incident_type?: string;
-  category?: string;
-  title: string;
-  description?: string;
-  action_taken?: string;
-  reported_by?: string;
-  date?: string;
-  parent_notified?: boolean;
+function textParam(value?: string | null) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
 }
 
-export function useDisciplineRecords(filters?: { student_id?: string; category?: string; status?: string }) {
-  return useQuery({
-    queryKey: ['discipline', filters],
+export function useDisciplineRecords(filters?: AdminDisciplineFilters) {
+  return useQuery<AdminDisciplineRecord[], Error>({
+    queryKey: disciplineKey(filters),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.student_id) params.set('student_id', filters.student_id);
-      if (filters?.category) params.set('category', filters.category);
-      if (filters?.status) params.set('status', filters.status);
-      const q = params.toString();
-      const { data } = await apiClient.get(`/discipline${q ? `?${q}` : ''}`);
-      return data.data as DisciplineRecord[];
+      const { data } = await apiClient.get<AdminDisciplineListResponse>(
+        "/discipline",
+        {
+          params: {
+            student_id: textParam(filters?.student_id),
+            category: filters?.category,
+            status: filters?.status,
+            incident_type: filters?.incident_type,
+          },
+        },
+      );
+      return data.data;
     },
   });
 }
 
 export function useCreateDiscipline() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateDisciplinePayload) => {
-      const { data } = await apiClient.post('/discipline', payload);
-      return data.data as DisciplineRecord;
+  const queryClient = useQueryClient();
+  return useMutation<AdminDisciplineRecord, Error, AdminDisciplineCreatePayload>(
+    {
+      mutationFn: async (payload) => {
+        const { data } = await apiClient.post<AdminDisciplineResponse>(
+          "/discipline",
+          payload,
+        );
+        return data.data;
+      },
+      onSuccess: () => invalidateDiscipline(queryClient),
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['discipline'] });
-      qc.invalidateQueries({ queryKey: ['discipline-stats'] });
-    },
-  });
+  );
 }
 
 export function useUpdateDiscipline() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string } & Partial<CreateDisciplinePayload & { status: string }>) => {
-      const { data } = await apiClient.put(`/discipline/${id}`, payload);
-      return data.data as DisciplineRecord;
+  const queryClient = useQueryClient();
+  return useMutation<AdminDisciplineRecord, Error, AdminDisciplineUpdatePayload>(
+    {
+      mutationFn: async ({ id, ...payload }) => {
+        const { data } = await apiClient.put<AdminDisciplineResponse>(
+          `/discipline/${id}`,
+          payload,
+        );
+        return data.data;
+      },
+      onSuccess: () => invalidateDiscipline(queryClient),
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['discipline'] });
-      qc.invalidateQueries({ queryKey: ['discipline-stats'] });
-    },
-  });
+  );
 }
 
 export function useDeleteDiscipline() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/discipline/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<AdminDisciplineDeleteResult, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminDisciplineDeleteResponse>(
+        `/discipline/${id}`,
+      );
+      return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['discipline'] });
-      qc.invalidateQueries({ queryKey: ['discipline-stats'] });
-    },
+    onSuccess: () => invalidateDiscipline(queryClient),
   });
 }
 
 export function useDisciplineStats() {
-  return useQuery({
-    queryKey: ['discipline-stats'],
+  return useQuery<AdminDisciplineStats, Error>({
+    queryKey: DISCIPLINE_STATS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get('/discipline/stats/summary');
-      return data.data as DisciplineStats;
+      const { data } = await apiClient.get<AdminDisciplineStatsResponse>(
+        "/discipline/stats/summary",
+      );
+      return data.data;
     },
   });
 }

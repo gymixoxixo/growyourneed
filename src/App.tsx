@@ -69,6 +69,8 @@ import {
 } from "react-router-dom";
 
 import NotificationDrawer from "./components/NotificationDrawer";
+import NotificationCenterPanel from "./components/NotificationCenterPanel";
+import NotificationUnavailablePanel from "./components/NotificationUnavailablePanel";
 import {
   ActionToolbar,
   FooterAppWindowFrame,
@@ -87,8 +89,26 @@ import {
   type FooterAppShellRole,
 } from "./footer-apps/platform";
 import { useAdminSearch } from "./hooks/admin-school/useAdminSearch";
+import { useModuleConfig } from "./hooks/admin-school/useModuleConfig";
+import {
+  useNotifications,
+  useRealtimeNotifications,
+} from "./hooks/admin-school/useNotifications";
 import { useUpdateAnyFooterAppPreference } from "./hooks/footer-apps/useFooterApps";
 import apiClient from "./lib/api-client";
+import {
+  adminPageToPathMap,
+  createAdminModuleState,
+  getFirstVisibleAdminRoute,
+  getVisibleAdminSubpageKeys,
+  isAdminPageLabel,
+  isAdminPageVisible,
+  isAdminPathEnabled,
+  isAdminSubpageVisible,
+  resolveAdminPageFromPath,
+  type AdminHeaderKeyMap,
+  type AdminPageLabel,
+} from "./lib/admin-module-navigation";
 import { usePageAnalytics } from "./lib/analytics";
 import { logoutAuthSession, useAuthSession } from "./lib/auth-session";
 import {
@@ -143,31 +163,13 @@ function PageLoader() {
   );
 }
 
-const pageToPathMap: Record<string, string> = {
-  Dashboard: "dashboard",
-  "Platform Core": "platform",
-  Finance: "finance",
-  "HR & Staff": "hr",
-  Admissions: "admissions",
-  "Student Portal": "student",
-  "Teacher Cockpit": "teacher",
-  Credentials: "credentials",
-  "Activity Logs": "logs",
-  Settings: "settings",
-  "Concierge AI": "ai",
-  "School Life": "school-life",
-  "Academic Years": "academic-years",
-  Hostel: "hostel",
-  "SaaS Admin": "saas",
-  Analytics: "analytics",
+type AdminHeaderButton = {
+  icon: React.ElementType;
+  label: string;
+  key: string;
 };
 
-type AdminPageLabel = keyof typeof pageToPathMap;
-
-const headerButtonsConfig: Record<
-  string,
-  { icon: React.ElementType; label: string; key: string }[]
-> = {
+const headerButtonsConfig: Record<AdminPageLabel, AdminHeaderButton[]> = {
   Dashboard: [{ icon: LayoutDashboard, label: "Overview", key: "overview" }],
   "Platform Core": [
     { icon: Contact, label: "User Profiles", key: "profiles" },
@@ -281,11 +283,17 @@ const headerButtonsConfig: Record<
   ],
 };
 
-const resolveAdminPageFromPath = (pathname: string): AdminPageLabel => {
-  const segment = pathname.split("/").filter(Boolean)[0];
-  const entry = Object.entries(pageToPathMap).find(([, path]) => path === segment);
-  return (entry?.[0] as AdminPageLabel | undefined) || "Dashboard";
-};
+export const adminHeaderButtonsConfig = headerButtonsConfig;
+
+const adminHeaderKeysByPage = Object.entries(headerButtonsConfig).reduce<
+  AdminHeaderKeyMap
+>((acc, [pageLabel, buttons]) => {
+  if (isAdminPageLabel(pageLabel)) {
+    acc[pageLabel] = buttons.map((button) => button.key);
+  }
+
+  return acc;
+}, {});
 
 const adminRightRailConfig: Array<{
   pageLabel: AdminPageLabel;
@@ -510,10 +518,25 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
   const searchRef = useRef<HTMLDivElement>(null);
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const adminSearch = useAdminSearch(debouncedSearchQuery);
+  const moduleConfigQuery = useModuleConfig();
   const searchResults = adminSearch.data ?? [];
+  const canUseSchoolNotifications =
+    user.role !== "provider" && Boolean(user.school_id);
+  const { data: shellNotifications = [] } = useNotifications(
+    canUseSchoolNotifications,
+  );
+  useRealtimeNotifications(canUseSchoolNotifications);
   const showSearchLoading =
     adminSearch.isFetching && debouncedSearchQuery.length >= 2;
   const showSearchError = adminSearch.isError && debouncedSearchQuery.length >= 2;
+  const moduleState = useMemo(
+    () =>
+      createAdminModuleState(
+        moduleConfigQuery.data,
+        moduleConfigQuery.isSuccess,
+      ),
+    [moduleConfigQuery.data, moduleConfigQuery.isSuccess],
+  );
   const { appConfigs, footerApps } = useMemo(
     () => createFooterAppPlatform(footerAppRole),
     [footerAppRole],
@@ -585,13 +608,32 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
   // Student portal — completely separate layout
   // Parent portal — completely separate layout
   const handlePageChange = (pageLabel: AdminPageLabel) => {
-    const pagePath = pageToPathMap[pageLabel];
-    const firstKey = headerButtonsConfig[pageLabel]?.[0]?.key || "";
-    navigate(`/${pagePath}/${firstKey}`);
+    if (!isAdminPageVisible(pageLabel, adminHeaderKeysByPage, moduleState)) {
+      navigate(
+        getFirstVisibleAdminRoute(
+          adminHeaderKeysByPage,
+          moduleState,
+          "Dashboard",
+        ),
+      );
+      return;
+    }
+
+    const pagePath = adminPageToPathMap[pageLabel];
+    const firstKey = getVisibleAdminSubpageKeys(
+      pageLabel,
+      adminHeaderKeysByPage[pageLabel],
+      moduleState,
+    )[0];
+    navigate(`/${pagePath}${firstKey ? `/${firstKey}` : ""}`);
   };
 
   const handleSubPageChange = (key: string) => {
-    navigate(`/${pageToPathMap[activePage]}/${key}`);
+    if (!isAdminSubpageVisible(activePage, key, moduleState)) {
+      return;
+    }
+
+    navigate(`/${adminPageToPathMap[activePage]}/${key}`);
   };
 
   const footerDock = useFooterAppManager({
@@ -613,6 +655,22 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
     activeFooterAppId,
     appConfigs,
   );
+
+  const isModuleBlockedPath =
+    moduleConfigQuery.isSuccess &&
+    !activeFooterAppConfig &&
+    !isAdminPathEnabled(location.pathname, adminHeaderKeysByPage, moduleState);
+
+  useEffect(() => {
+    if (!isModuleBlockedPath) {
+      return;
+    }
+
+    navigate(
+      getFirstVisibleAdminRoute(adminHeaderKeysByPage, moduleState, activePage),
+      { replace: true },
+    );
+  }, [activePage, isModuleBlockedPath, moduleState, navigate]);
 
   const railActivePage = useMemo(
     () =>
@@ -638,13 +696,21 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
     });
   };
 
+  const activeHeaderButtons = useMemo(
+    () =>
+      (headerButtonsConfig[activePage] || []).filter((button) =>
+        isAdminSubpageVisible(activePage, button.key, moduleState),
+      ),
+    [activePage, moduleState],
+  );
+
   const headerSubnavItems = activeFooterAppConfig
     ? activeFooterAppConfig.tabs.map((tab) => ({
         key: tab.id,
         label: tab.label,
         icon: tab.icon,
       }))
-    : (headerButtonsConfig[activePage] || []).map((btn) => ({
+    : activeHeaderButtons.map((btn) => ({
         key: btn.key,
         label: btn.label,
         icon: btn.icon,
@@ -678,9 +744,8 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
     <SubnavTabs
       items={headerSubnavItems}
       activeKey={
-        headerButtonsConfig[activePage]?.find((item) => item.label === activeSubPage)
-          ?.key ||
-        headerButtonsConfig[activePage]?.[0]?.key ||
+        activeHeaderButtons.find((item) => item.label === activeSubPage)?.key ||
+        activeHeaderButtons[0]?.key ||
         ""
       }
       onSelect={handleSubPageChange}
@@ -689,6 +754,10 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
 
   const rightRailItems: RightRailItem[] = adminRightRailConfig
     .filter((item) => {
+      if (!isAdminPageVisible(item.pageLabel, adminHeaderKeysByPage, moduleState)) {
+        return false;
+      }
+
       if (user.role === "provider") return item.pageLabel === "SaaS Admin";
       return !item.superAdminOnly || Boolean(user.is_super_admin);
     })
@@ -700,8 +769,32 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
       active: railActivePage === item.pageLabel,
       onClick: () => handlePageChange(item.pageLabel),
     }));
+  const unreadNotificationCount = canUseSchoolNotifications
+    ? shellNotifications.filter((notification) => !notification.read).length
+    : 0;
+  const notificationButtonLabel =
+    unreadNotificationCount > 0
+      ? t("notifications.openWithUnread", {
+          defaultValue: `Open notifications (${unreadNotificationCount} unread)`,
+          count: unreadNotificationCount,
+        })
+      : t("notifications.open", {
+          defaultValue: "Open notifications",
+        });
+  const unavailableNotificationsTitle = t("notifications.unavailable", {
+    defaultValue: "Notifications are unavailable",
+  });
+  const unavailableNotificationsDescription = t(
+    "notifications.schoolScopeRequired",
+    {
+      defaultValue:
+        "Notifications require a school-scoped account. Provider owner alerts are not backed by the notifications API yet.",
+    },
+  );
 
-  const routeContent = (
+  const routeContent = isModuleBlockedPath ? (
+    <PageLoader />
+  ) : (
     <Suspense fallback={<PageLoader />}>
       <Routes>
         <Route
@@ -888,14 +981,15 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
             {/* Bell */}
             <button
               onClick={() => setIsNotificationDrawerOpen(true)}
-              aria-label="Open notifications"
+              aria-label={notificationButtonLabel}
               className="relative text-gray-500 hover:text-gray-700 cursor-pointer"
             >
               <Bell className="w-4 h-4 xl:w-5 xl:h-5" aria-hidden="true" />
-              <span
-                className="absolute -top-0.5 -inset-e-0.5 w-1.5 h-1.5 xl:w-2 xl:h-2 bg-red-500 rounded-full border-2 border-[#F4F5F7]"
-                aria-label="New notifications available"
-              ></span>
+              {unreadNotificationCount > 0 ? (
+                <span className="absolute -top-0.5 -inset-e-0.5 w-1.5 h-1.5 xl:w-2 xl:h-2 bg-red-500 rounded-full border-2 border-[#F4F5F7]">
+                  <span className="sr-only">{notificationButtonLabel}</span>
+                </span>
+              ) : null}
             </button>
             {/* Profile Dropdown */}
             <div className="relative" ref={profileDropdownRef}>
@@ -1036,7 +1130,20 @@ function AdminShellApp({ token, user }: AuthenticatedRoleRouterProps) {
       <NotificationDrawer
         isOpen={isNotificationDrawerOpen}
         onClose={() => setIsNotificationDrawerOpen(false)}
-      />
+      >
+        {canUseSchoolNotifications ? (
+          <NotificationCenterPanel
+            variant="drawer"
+            onClose={() => setIsNotificationDrawerOpen(false)}
+          />
+        ) : (
+          <NotificationUnavailablePanel
+            title={unavailableNotificationsTitle}
+            description={unavailableNotificationsDescription}
+            onClose={() => setIsNotificationDrawerOpen(false)}
+          />
+        )}
+      </NotificationDrawer>
     </div>
   );
 }

@@ -731,6 +731,20 @@ describe("Parent dashboard data APIs", () => {
     ]);
   });
 
+  it("blocks non-parent and unsupported parent event requests", async () => {
+    const teacherAsParentRes = await request(app)
+      .get("/api/parent/events")
+      .set("Authorization", `Bearer ${teacherToken}`);
+
+    expect(teacherAsParentRes.status).toBe(403);
+
+    const invalidQueryRes = await request(app)
+      .get("/api/parent/events?month=6")
+      .set("Authorization", `Bearer ${parentToken}`);
+
+    expect(invalidQueryRes.status).toBe(400);
+  });
+
   it("returns only linked-child behavior records and summary counts", async () => {
     const res = await request(app)
       .get("/api/parent/behavior")
@@ -754,6 +768,20 @@ describe("Parent dashboard data APIs", () => {
         open_items: 1,
       }),
     );
+  });
+
+  it("blocks non-parent and unsupported parent behavior requests", async () => {
+    const teacherAsParentRes = await request(app)
+      .get("/api/parent/behavior")
+      .set("Authorization", `Bearer ${teacherToken}`);
+
+    expect(teacherAsParentRes.status).toBe(403);
+
+    const invalidQueryRes = await request(app)
+      .get("/api/parent/behavior?student_id=not-allowed")
+      .set("Authorization", `Bearer ${parentToken}`);
+
+    expect(invalidQueryRes.status).toBe(400);
   });
 
   it("returns an empty behavior response for parents without linked children", async () => {
@@ -963,6 +991,81 @@ describe("Parent dashboard data APIs", () => {
         status: "completed",
       }),
     );
+  });
+
+  it("blocks non-parent and unsupported parent schedule requests", async () => {
+    const teacherAsParentRes = await request(app)
+      .get("/api/parent/schedule")
+      .set("Authorization", `Bearer ${teacherToken}`);
+
+    expect(teacherAsParentRes.status).toBe(403);
+
+    const invalidQueryRes = await request(app)
+      .get("/api/parent/schedule?day_of_week=monday")
+      .set("Authorization", `Bearer ${parentToken}`);
+
+    expect(invalidQueryRes.status).toBe(400);
+
+    const parentWithoutChildrenRes = await request(app)
+      .get("/api/parent/schedule")
+      .set("Authorization", `Bearer ${parentNoChildrenToken}`);
+
+    expect(parentWithoutChildrenRes.status).toBe(200);
+    expect(parentWithoutChildrenRes.body).toEqual({
+      status: "success",
+      data: [],
+    });
+  });
+
+  it("blocks non-parent and unsupported parent achievement requests", async () => {
+    const teacherAsParentRes = await request(app)
+      .get("/api/parent/achievements")
+      .set("Authorization", `Bearer ${teacherToken}`);
+
+    expect(teacherAsParentRes.status).toBe(403);
+
+    const invalidQueryRes = await request(app)
+      .get("/api/parent/achievements?student_id=not-allowed")
+      .set("Authorization", `Bearer ${parentToken}`);
+
+    expect(invalidQueryRes.status).toBe(400);
+
+    const parentWithoutChildrenRes = await request(app)
+      .get("/api/parent/achievements")
+      .set("Authorization", `Bearer ${parentNoChildrenToken}`);
+
+    expect(parentWithoutChildrenRes.status).toBe(200);
+    expect(parentWithoutChildrenRes.body).toEqual({
+      status: "success",
+      data: {
+        certificates: [],
+        badges: [],
+      },
+    });
+  });
+
+  it("blocks non-parent and unsupported parent assignment requests", async () => {
+    const teacherAsParentRes = await request(app)
+      .get("/api/parent/assignments")
+      .set("Authorization", `Bearer ${teacherToken}`);
+
+    expect(teacherAsParentRes.status).toBe(403);
+
+    const invalidQueryRes = await request(app)
+      .get("/api/parent/assignments?student_id=not-allowed")
+      .set("Authorization", `Bearer ${parentToken}`);
+
+    expect(invalidQueryRes.status).toBe(400);
+
+    const parentWithoutChildrenRes = await request(app)
+      .get("/api/parent/assignments")
+      .set("Authorization", `Bearer ${parentNoChildrenToken}`);
+
+    expect(parentWithoutChildrenRes.status).toBe(200);
+    expect(parentWithoutChildrenRes.body).toEqual({
+      status: "success",
+      data: [],
+    });
   });
 
   it("accepts real student submissions and exposes grading state to parent tasks", async () => {

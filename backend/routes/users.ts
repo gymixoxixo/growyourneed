@@ -1,14 +1,25 @@
 import bcrypt from "bcryptjs";
 import { NextFunction, Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import {
+  AdminSchoolUser,
+  AdminSchoolUserCreatePayload,
+  AdminSchoolRolePermissionsData,
+  AdminSchoolUserUpdatePayload,
+  adminSchoolPermissionGroups,
+  adminSchoolRolePermissions,
+  adminSchoolUserRoles,
+} from "../../shared/admin-users";
 import { qAll, qGet, qRun } from "../db-query";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { assertPasswordMeetsPolicy } from "../services/security-policy";
 import { validate } from "../middleware/validate";
-import type { CountRow, EmailRow, IdRow, UserRow } from "../types/db-rows";
+import type { CountRow, EmailRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
   resetUserPasswordSchema,
+  userRolePermissionsSchema,
+  userIdSchema,
   updateUserSchema,
   userListQuerySchema,
   userSchema,
@@ -16,6 +27,9 @@ import {
 
 const USER_COLUMNS =
   "id, email, role, name, phone, school_id, email_verified, created_at, updated_at";
+const SCHOOL_MANAGED_ROLE_LIST = adminSchoolUserRoles
+  .map((role) => `'${role}'`)
+  .join(", ");
 
 const USER_SORT_COLUMNS = {
   name: "name",
@@ -38,6 +52,38 @@ function resolveUserSortColumn(sortBy: unknown): (typeof USER_SORT_COLUMNS)[Sort
     : USER_SORT_COLUMNS.created_at;
 }
 
+function requireSchoolId(req: AuthRequest): string {
+  const schoolId = req.user.school_id;
+  if (!schoolId) {
+    throw new AppError("School-scoped admin access required", 403);
+  }
+  return schoolId;
+}
+
+function normalizeOptionalText(value: string | undefined): string | null {
+  if (value === undefined) return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function hasOwnField<T extends object>(
+  value: T,
+  key: keyof T,
+): boolean {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+
+async function getManagedSchoolUser(
+  id: string,
+  schoolId: string,
+): Promise<AdminSchoolUser | undefined> {
+  return qGet<AdminSchoolUser>(
+    `SELECT ${USER_COLUMNS} FROM users
+     WHERE id = ? AND school_id = ? AND role IN (${SCHOOL_MANAGED_ROLE_LIST})`,
+    [id, schoolId],
+  );
+}
+
 const router = Router();
 router.use(protect);
 router.use(restrictTo("admin"));
@@ -47,19 +93,22 @@ router.get(
   "/",
   validate(userListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const role = req.query.role as string | undefined;
-    const search = req.query.search as string | undefined;
+    const schoolId = requireSchoolId(req);
+    const role = req.query.role as AdminSchoolUser["role"] | undefined;
+    const search =
+      typeof req.query.search === "string" ? req.query.search.trim() : "";
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 25;
     const sortBy = resolveUserSortColumn(req.query.sortBy);
     const sortDir = req.query.sortDir === "asc" ? "ASC" : "DESC";
     const offset = (page - 1) * limit;
 
-    let whereClause = "WHERE school_id = ?";
-    const params: (string | number)[] = [req.user.school_id];
+    let whereClause = role
+      ? "WHERE school_id = ? AND role = ?"
+      : `WHERE school_id = ? AND role IN (${SCHOOL_MANAGED_ROLE_LIST})`;
+    const params: (string | number)[] = [schoolId];
 
     if (role) {
-      whereClause += " AND role = ?";
       params.push(role);
     }
     if (search) {
@@ -73,7 +122,7 @@ router.get(
     );
     const total = Number(countRow?.count || 0);
 
-    const data = await qAll<UserRow>(
+    const data = await qAll<AdminSchoolUser>(
       `SELECT ${USER_COLUMNS} FROM users ${whereClause} ORDER BY ${sortBy} ${sortDir} LIMIT ? OFFSET ?`,
       [...params, limit, offset],
     );
@@ -93,12 +142,24 @@ router.get(
 
 // ── Get single user ─────────────────────────────────
 router.get(
+  "/role-permissions",
+  validate(userRolePermissionsSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    requireSchoolId(req);
+    const data: AdminSchoolRolePermissionsData = {
+      groups: adminSchoolPermissionGroups,
+      roles: adminSchoolRolePermissions,
+    };
+    res.json({ status: "success", data });
+  }),
+);
+
+router.get(
   "/:id",
+  validate(userIdSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const data = await qGet<UserRow>(
-      `SELECT ${USER_COLUMNS} FROM users WHERE id = ? AND school_id = ?`,
-      [req.params.id, req.user.school_id],
-    );
+    const schoolId = requireSchoolId(req);
+    const data = await getManagedSchoolUser(req.params.id, schoolId);
     if (!data) return next(new AppError("User not found", 404));
     res.json({ status: "success", data });
   }),
@@ -109,13 +170,10 @@ router.post(
   "/",
   validate(userSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const { email, password, role, name, phone } = req.body as {
-      email: string;
-      password: string;
-      role: string;
-      name: string;
-      phone?: string;
-    };
+    const schoolId = requireSchoolId(req);
+    const { email, password, role, name, phone } =
+      req.body as AdminSchoolUserCreatePayload;
+    const normalizedPhone = normalizeOptionalText(phone);
 
     const existing = await qGet<EmailRow>(
       "SELECT email FROM users WHERE email = ?",
@@ -125,7 +183,7 @@ router.post(
       return next(new AppError("A user with this email already exists", 409));
     }
 
-    assertPasswordMeetsPolicy(password, req.user.school_id);
+    assertPasswordMeetsPolicy(password, schoolId);
     const id = uuidv4();
     const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -137,8 +195,8 @@ router.post(
         hashedPassword,
         role,
         name,
-        phone || null,
-        req.user.school_id,
+        normalizedPhone,
+        schoolId,
       ],
     );
 
@@ -151,14 +209,11 @@ router.post(
         "USER",
         id,
         `Created user ${email} with role ${role}`,
-        req.user.school_id,
+        schoolId,
       ],
     );
 
-    const user = await qGet<UserRow>(
-      `SELECT ${USER_COLUMNS} FROM users WHERE id = ? AND school_id = ?`,
-      [id, req.user.school_id],
-    );
+    const user = await getManagedSchoolUser(id, schoolId);
 
     res.status(201).json({ status: "success", data: user });
   }),
@@ -169,18 +224,12 @@ router.put(
   "/:id",
   validate(updateUserSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existingUser = await qGet<IdRow>(
-      "SELECT id FROM users WHERE id = ? AND school_id = ?",
-      [req.params.id, req.user.school_id],
-    );
+    const schoolId = requireSchoolId(req);
+    const existingUser = await getManagedSchoolUser(req.params.id, schoolId);
     if (!existingUser) return next(new AppError("User not found", 404));
 
-    const { email, role, name, phone } = req.body as {
-      email?: string;
-      role?: string;
-      name?: string;
-      phone?: string;
-    };
+    const payload = req.body as Omit<AdminSchoolUserUpdatePayload, "id">;
+    const { email, role, name, phone } = payload;
 
     if (email) {
       const emailTaken = await qGet<EmailRow>(
@@ -192,15 +241,24 @@ router.put(
       }
     }
 
+    const nextEmail = email ?? existingUser.email;
+    const nextRole = role ?? existingUser.role;
+    const nextName = name ?? existingUser.name;
+    const nextPhone = hasOwnField(payload, "phone")
+      ? normalizeOptionalText(phone)
+      : existingUser.phone;
+
     await qRun(
-      "UPDATE users SET email = COALESCE(?, email), role = COALESCE(?, role), name = COALESCE(?, name), phone = COALESCE(?, phone), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
+      `UPDATE users
+       SET email = ?, role = ?, name = ?, phone = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ? AND role IN (${SCHOOL_MANAGED_ROLE_LIST})`,
       [
-        email ?? null,
-        role ?? null,
-        name ?? null,
-        phone ?? null,
+        nextEmail,
+        nextRole,
+        nextName,
+        nextPhone,
         req.params.id,
-        req.user.school_id,
+        schoolId,
       ],
     );
 
@@ -213,14 +271,11 @@ router.put(
         "USER",
         req.params.id,
         `Updated user ${req.params.id}`,
-        req.user.school_id,
+        schoolId,
       ],
     );
 
-    const data = await qGet<UserRow>(
-      `SELECT ${USER_COLUMNS} FROM users WHERE id = ? AND school_id = ?`,
-      [req.params.id, req.user.school_id],
-    );
+    const data = await getManagedSchoolUser(req.params.id, schoolId);
 
     res.json({ status: "success", data });
   }),
@@ -231,19 +286,19 @@ router.patch(
   "/:id/reset-password",
   validate(resetUserPasswordSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existingUser = await qGet<IdRow>(
-      "SELECT id FROM users WHERE id = ? AND school_id = ?",
-      [req.params.id, req.user.school_id],
-    );
+    const schoolId = requireSchoolId(req);
+    const existingUser = await getManagedSchoolUser(req.params.id, schoolId);
     if (!existingUser) return next(new AppError("User not found", 404));
 
     const { newPassword } = req.body as { newPassword: string };
-    assertPasswordMeetsPolicy(newPassword, req.user.school_id);
+    assertPasswordMeetsPolicy(newPassword, schoolId);
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
     await qRun(
-      "UPDATE users SET password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-      [hashedPassword, req.params.id, req.user.school_id],
+      `UPDATE users
+       SET password = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ? AND role IN (${SCHOOL_MANAGED_ROLE_LIST})`,
+      [hashedPassword, req.params.id, schoolId],
     );
 
     await qRun(
@@ -255,32 +310,32 @@ router.patch(
         "USER",
         req.params.id,
         `Admin reset password for user ${req.params.id}`,
-        req.user.school_id,
+        schoolId,
       ],
     );
 
-    res.json({ status: "success", message: "Password reset successfully" });
+    res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 
 // ── Delete user ─────────────────────────────────────
 router.delete(
   "/:id",
+  validate(userIdSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const schoolId = requireSchoolId(req);
     if (req.params.id === req.user.id) {
       return next(new AppError("Cannot delete your own account", 400));
     }
 
-    const existing = await qGet<IdRow>(
-      "SELECT id FROM users WHERE id = ? AND school_id = ?",
-      [req.params.id, req.user.school_id],
-    );
+    const existing = await getManagedSchoolUser(req.params.id, schoolId);
     if (!existing) return next(new AppError("User not found", 404));
 
-    await qRun("DELETE FROM users WHERE id = ? AND school_id = ?", [
-      req.params.id,
-      req.user.school_id,
-    ]);
+    await qRun(
+      `DELETE FROM users
+       WHERE id = ? AND school_id = ? AND role IN (${SCHOOL_MANAGED_ROLE_LIST})`,
+      [req.params.id, schoolId],
+    );
 
     await qRun(
       "INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, details, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -291,11 +346,11 @@ router.delete(
         "USER",
         req.params.id,
         `Deleted user ${req.params.id}`,
-        req.user.school_id,
+        schoolId,
       ],
     );
 
-    res.json({ status: "success", message: "User deleted" });
+    res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 

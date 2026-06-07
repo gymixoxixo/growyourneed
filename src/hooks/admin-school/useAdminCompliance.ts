@@ -1,73 +1,98 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminComplianceGeneratePayload,
+  AdminComplianceGenerateResponse,
+  AdminComplianceGenerateResult,
+  AdminComplianceListResponse,
+  AdminComplianceReport,
+  AdminComplianceReportFilters,
+  AdminComplianceReportStatus,
+  AdminComplianceReportType,
+  AdminComplianceReportTypesResponse,
+  AdminComplianceSubmitResponse,
+} from "../../../shared/admin-compliance";
 import apiClient from "../../lib/api-client";
 
-interface ComplianceReport {
-  id: string;
-  school_id: string;
-  report_type: string;
-  report_year: string;
-  generated_by: string;
-  generated_at: string;
-  file_url: string | null;
-  status: "pending" | "generated" | "submitted" | "error";
-  submitted_at: string | null;
-  notes: string | null;
-  generated_by_name?: string;
+export type ComplianceReport = AdminComplianceReport;
+export type ComplianceReportFilters = AdminComplianceReportFilters;
+export type ComplianceReportStatus = AdminComplianceReportStatus;
+export type ComplianceReportType = AdminComplianceReportType;
+export type GenerateReportPayload = AdminComplianceGeneratePayload;
+
+const COMPLIANCE_REPORTS_QUERY_KEY = ["compliance-reports"] as const;
+const COMPLIANCE_REPORT_TYPES_QUERY_KEY = ["compliance-report-types"] as const;
+
+function complianceReportsKey(filters?: AdminComplianceReportFilters) {
+  return [
+    ...COMPLIANCE_REPORTS_QUERY_KEY,
+    {
+      report_type: filters?.report_type ?? "",
+      status: filters?.status ?? "",
+    },
+  ] as const;
 }
 
-interface GenerateReportPayload {
-  report_type: string;
-  report_year: string;
-  notes?: string;
-}
-
-export function useComplianceReports() {
-  return useQuery({
-    queryKey: ["compliance-reports"],
+export function useComplianceReports(filters?: AdminComplianceReportFilters) {
+  return useQuery<AdminComplianceReport[], Error>({
+    queryKey: complianceReportsKey(filters),
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: ComplianceReport[];
-      }>("/admin/compliance");
-      return data.data ?? [];
+      const { data } = await apiClient.get<AdminComplianceListResponse>(
+        "/admin/compliance",
+        {
+          params: {
+            report_type: filters?.report_type,
+            status: filters?.status,
+          },
+        },
+      );
+      return data.data;
     },
   });
 }
 
 export function useComplianceReportTypes() {
-  return useQuery({
-    queryKey: ["compliance-report-types"],
+  return useQuery<AdminComplianceReportType[], Error>({
+    queryKey: COMPLIANCE_REPORT_TYPES_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: string[];
-      }>("/admin/compliance/report-types");
-      return data.data ?? [];
+      const { data } = await apiClient.get<AdminComplianceReportTypesResponse>(
+        "/admin/compliance/report-types",
+      );
+      return data.data;
     },
     staleTime: Infinity,
   });
 }
 
 export function useGenerateComplianceReport() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: GenerateReportPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>("/admin/compliance/generate", payload);
+  const queryClient = useQueryClient();
+  return useMutation<
+    AdminComplianceGenerateResult,
+    Error,
+    AdminComplianceGeneratePayload
+  >({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminComplianceGenerateResponse>(
+        "/admin/compliance/generate",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["compliance-reports"] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: COMPLIANCE_REPORTS_QUERY_KEY }),
   });
 }
 
 export function useSubmitComplianceReport() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.patch(`/admin/compliance/${id}/submit`, {});
+  const queryClient = useQueryClient();
+  return useMutation<AdminComplianceReport, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.patch<AdminComplianceSubmitResponse>(
+        `/admin/compliance/${id}/submit`,
+        {},
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["compliance-reports"] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: COMPLIANCE_REPORTS_QUERY_KEY }),
   });
 }

@@ -1,78 +1,52 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
+import type {
+  CreateWebhookPayload,
+  UpdateWebhookPayload,
+  Webhook,
+  WebhookDeleteResponse,
+  WebhookDeleteResult,
+  WebhookDeliveriesApiResponse,
+  WebhookDeliveriesResponse,
+  WebhookListResponse,
+  WebhookPingResult,
+  WebhookPingResponse,
+  WebhookResponse,
+} from "../../../shared/webhooks";
 import apiClient from "../../lib/api-client";
 
-// ── Types ─────────────────────────────────────────────────────────────────────
-
-export type WebhookEvent =
-  | "student.created"
-  | "student.updated"
-  | "student.deleted"
-  | "invoice.created"
-  | "invoice.paid"
-  | "invoice.overdue"
-  | "announcement.created"
-  | "attendance.marked"
-  | "grade.recorded"
-  | "enrollment.created"
-  | "leave.approved"
-  | "leave.rejected"
-  | "user.created"
-  | "assignment.created"
-  | "*";
-
-export interface Webhook {
-  id: string;
-  name: string;
-  url: string;
-  secret: string;
-  events: WebhookEvent[];
-  is_active: boolean;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+interface ApiMutationError {
+  response?: {
+    data?: {
+      message?: string;
+    };
+  };
 }
 
-export interface WebhookDelivery {
-  id: string;
-  webhook_id: string;
-  event: string;
-  status: "success" | "failed" | "pending";
-  response_status: number | null;
-  error_message: string | null;
-  attempt: number;
-  delivered_at: string | null;
-  created_at: string;
-}
+export type {
+  CreateWebhookPayload,
+  UpdateWebhookPayload,
+  Webhook,
+  WebhookDeleteResult,
+  WebhookDeliveriesResponse,
+  WebhookDelivery,
+  WebhookEvent,
+  WebhookPingResult,
+  WebhookSubscriptionEvent,
+} from "../../../shared/webhooks";
 
-export interface WebhookDeliveriesResponse {
-  data: WebhookDelivery[];
-  meta: { page: number; pageSize: number; total: number; totalPages: number };
-}
+export const webhooksQueryKey = ["webhooks"] as const;
+export const webhookDeliveriesQueryKey = ["webhook-deliveries"] as const;
 
-export interface CreateWebhookPayload {
-  name: string;
-  url: string;
-  events: WebhookEvent[];
-  is_active?: boolean;
+function getErrorMessage(error: ApiMutationError, fallback: string): string {
+  return error.response?.data?.message ?? fallback;
 }
-
-export interface UpdateWebhookPayload {
-  name?: string;
-  url?: string;
-  events?: WebhookEvent[];
-  is_active?: boolean;
-}
-
-// ── Hooks ─────────────────────────────────────────────────────────────────────
 
 export function useWebhooks() {
   return useQuery<Webhook[]>({
-    queryKey: ["webhooks"],
+    queryKey: webhooksQueryKey,
     queryFn: async () => {
-      const { data } = await apiClient.get<{ status: string; data: Webhook[] }>(
-        "/webhooks",
-      );
+      const { data } = await apiClient.get<WebhookListResponse>("/webhooks");
       return data.data;
     },
   });
@@ -80,97 +54,102 @@ export function useWebhooks() {
 
 export function useWebhookDeliveries(webhookId: string, page = 1) {
   return useQuery<WebhookDeliveriesResponse>({
-    queryKey: ["webhook-deliveries", webhookId, page],
+    queryKey: [...webhookDeliveriesQueryKey, webhookId, page],
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: WebhookDelivery[];
-        meta: WebhookDeliveriesResponse["meta"];
-      }>(`/webhooks/${webhookId}/deliveries`, { params: { page } });
+      const { data } = await apiClient.get<WebhookDeliveriesApiResponse>(
+        `/webhooks/${webhookId}/deliveries`,
+        { params: { page } },
+      );
       return { data: data.data, meta: data.meta };
     },
-    enabled: !!webhookId,
+    enabled: webhookId.length > 0,
   });
 }
 
 export function useCreateWebhook() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateWebhookPayload) => {
-      const { data } = await apiClient.post<{ status: string; data: Webhook }>(
+  const queryClient = useQueryClient();
+  return useMutation<Webhook, ApiMutationError, CreateWebhookPayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<WebhookResponse>(
         "/webhooks",
         payload,
       );
       return data.data;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["webhooks"] });
+      queryClient.invalidateQueries({ queryKey: webhooksQueryKey });
       toast.success("Webhook created");
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      toast.error(err.response?.data?.message ?? "Failed to create webhook");
+    onError: (error) => {
+      toast.error(getErrorMessage(error, "Failed to create webhook"));
     },
   });
 }
 
 export function useUpdateWebhook() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      id,
-      payload,
-    }: {
-      id: string;
-      payload: UpdateWebhookPayload;
-    }) => {
-      const { data } = await apiClient.put<{ status: string; data: Webhook }>(
+  const queryClient = useQueryClient();
+  return useMutation<
+    Webhook,
+    ApiMutationError,
+    { id: string; payload: UpdateWebhookPayload }
+  >({
+    mutationFn: async ({ id, payload }) => {
+      const { data } = await apiClient.put<WebhookResponse>(
         `/webhooks/${id}`,
         payload,
       );
       return data.data;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["webhooks"] });
+      queryClient.invalidateQueries({ queryKey: webhooksQueryKey });
       toast.success("Webhook updated");
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      toast.error(err.response?.data?.message ?? "Failed to update webhook");
+    onError: (error) => {
+      toast.error(getErrorMessage(error, "Failed to update webhook"));
     },
   });
 }
 
 export function useDeleteWebhook() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/webhooks/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<WebhookDeleteResult, ApiMutationError, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<WebhookDeleteResponse>(
+        `/webhooks/${id}`,
+      );
+      return data.data;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["webhooks"] });
+      queryClient.invalidateQueries({ queryKey: webhooksQueryKey });
+      queryClient.invalidateQueries({ queryKey: webhookDeliveriesQueryKey });
       toast.success("Webhook deleted");
     },
-    onError: () => {
-      toast.error("Failed to delete webhook");
+    onError: (error) => {
+      toast.error(getErrorMessage(error, "Failed to delete webhook"));
     },
   });
 }
 
 export function usePingWebhook() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { message: string };
-      }>(`/webhooks/${id}/ping`);
+  const queryClient = useQueryClient();
+  return useMutation<WebhookPingResult, ApiMutationError, string>({
+    mutationFn: async (id) => {
+      const { data } =
+        await apiClient.post<WebhookPingResponse>(`/webhooks/${id}/ping`);
       return data.data;
     },
-    onSuccess: (_, id) => {
-      qc.invalidateQueries({ queryKey: ["webhook-deliveries", id] });
-      toast.success("Test ping sent — check delivery log");
+    onSuccess: (result, id) => {
+      queryClient.invalidateQueries({
+        queryKey: [...webhookDeliveriesQueryKey, id],
+      });
+      if (result.status === "success") {
+        toast.success(`Ping delivered as ${result.event}`);
+      } else {
+        toast.error(result.error_message ?? "Ping delivery failed");
+      }
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      toast.error(err.response?.data?.message ?? "Ping failed");
+    onError: (error) => {
+      toast.error(getErrorMessage(error, "Ping failed"));
     },
   });
 }

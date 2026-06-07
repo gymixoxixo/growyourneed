@@ -1,60 +1,47 @@
 import {
+  AlertCircle,
   Copy,
   Edit3,
   Loader2,
   MessageSquare,
   Plus,
+  RotateCcw,
+  Save,
   Trash2,
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
+import { useTranslation } from "react-i18next";
+import { v4 as uuidv4 } from "uuid";
+import ConfirmModal from "../../../../components/ConfirmModal";
 import {
-  useSaveUserPreferences,
-  useUserPreferences,
-} from "../../../../hooks/useUserPreferences";
+  teacherCommentBankCategories,
+  teacherCommentBankPreferenceDefaults,
+  type TeacherCommentBankCategory,
+  type TeacherCommentBankEntry,
+  type TeacherCommentBankPreference,
+} from "../../../../../shared/teacher-message-preferences";
+import {
+  useTeacherCommentBank,
+  useUpdateTeacherCommentBank,
+} from "../../../../hooks/teacher/useTeacherCommentBank";
 
-interface Comment {
-  id: string;
+type CommentFilter = "all" | TeacherCommentBankCategory;
+
+interface CommentForm {
   text: string;
-  category: string;
+  category: TeacherCommentBankCategory;
 }
 
-interface CommentBankData {
-  comments: Comment[];
-}
-
-const defaultComments: Comment[] = [
-  {
-    id: "default_1",
-    text: "Excellent work! Shows deep understanding of the material.",
-    category: "positive",
-  },
-  {
-    id: "default_2",
-    text: "Good effort. Keep practicing to improve accuracy.",
-    category: "neutral",
-  },
-  {
-    id: "default_3",
-    text: "Needs to review the core concepts and resubmit.",
-    category: "improvement",
-  },
-  {
-    id: "default_4",
-    text: "Outstanding creativity and critical thinking demonstrated.",
-    category: "positive",
-  },
-  {
-    id: "default_5",
-    text: "Please see me during office hours to discuss this assignment.",
-    category: "concern",
-  },
-];
+const emptyForm: CommentForm = {
+  text: "",
+  category: "positive",
+};
 
 const categoryConfig: Record<
-  string,
+  TeacherCommentBankCategory,
   { badge: string; gradient: string; accent: string }
 > = {
   positive: {
@@ -79,91 +66,217 @@ const categoryConfig: Record<
   },
 };
 
-export default function CommentBank() {
-  const { data: savedData, isLoading: loadingPrefs } =
-    useUserPreferences<CommentBankData>("teacher_comment_bank");
-  const saveMutation = useSaveUserPreferences("teacher_comment_bank");
+function cloneCommentBank(
+  preference: TeacherCommentBankPreference,
+): TeacherCommentBankPreference {
+  return {
+    comments: preference.comments.map((comment) => ({ ...comment })),
+  };
+}
 
-  const [comments, setComments] = useState<Comment[]>(defaultComments);
-  const [newText, setNewText] = useState("");
-  const [newCategory, setNewCategory] = useState("positive");
-  const [filter, setFilter] = useState("all");
+export default function CommentBank() {
+  const { t } = useTranslation();
+  const {
+    data: savedCommentBank,
+    isError,
+    isFetching,
+    isLoading,
+    refetch,
+  } = useTeacherCommentBank();
+  const updateCommentBank = useUpdateTeacherCommentBank();
+  const [commentBank, setCommentBank] = useState<TeacherCommentBankPreference>(
+    cloneCommentBank(teacherCommentBankPreferenceDefaults),
+  );
+  const [newComment, setNewComment] = useState<CommentForm>(emptyForm);
+  const [filter, setFilter] = useState<CommentFilter>("all");
   const [editId, setEditId] = useState<string | null>(null);
-  const [editText, setEditText] = useState("");
-  const [editCategory, setEditCategory] = useState("");
+  const [editForm, setEditForm] = useState<CommentForm>(emptyForm);
+  const [commentToDelete, setCommentToDelete] =
+    useState<TeacherCommentBankEntry | null>(null);
 
   useEffect(() => {
-    if (savedData?.comments) {
-      setComments(savedData.comments);
+    if (savedCommentBank) {
+      setCommentBank(cloneCommentBank(savedCommentBank));
     }
-  }, [savedData]);
+  }, [savedCommentBank]);
 
-  const persistComments = (updated: Comment[]) => {
-    setComments(updated);
-    saveMutation.mutate(
-      { comments: updated },
-      {
-        onError: () => toast.error("Failed to save comments"),
+  const filteredComments = useMemo(
+    () =>
+      filter === "all"
+        ? commentBank.comments
+        : commentBank.comments.filter((comment) => comment.category === filter),
+    [commentBank.comments, filter],
+  );
+
+  function persistCommentBank(
+    nextCommentBank: TeacherCommentBankPreference,
+    successMessage: string,
+    onSuccess?: () => void,
+  ) {
+    updateCommentBank.mutate(nextCommentBank, {
+      onSuccess: (updated) => {
+        setCommentBank(cloneCommentBank(updated));
+        toast.success(successMessage);
+        onSuccess?.();
       },
-    );
-  };
+      onError: () =>
+        toast.error(
+          t(
+            "teacher.gradebook.commentBank.saveError",
+            "Failed to save comments",
+          ),
+        ),
+    });
+  }
 
-  const filtered =
-    filter === "all" ? comments : comments.filter((c) => c.category === filter);
+  function addComment() {
+    const text = newComment.text.trim();
 
-  const addComment = () => {
-    if (!newText.trim()) {
-      toast.error("Comment text required");
+    if (!text) {
+      toast.error(
+        t(
+          "teacher.gradebook.commentBank.commentRequired",
+          "Comment text required",
+        ),
+      );
       return;
     }
-    const id = Date.now().toString();
-    const updated = [
-      ...comments,
-      { id, text: newText.trim(), category: newCategory },
-    ];
-    persistComments(updated);
-    setNewText("");
-    toast.success("Comment added");
-  };
 
-  const deleteComment = (id: string) => {
-    const updated = comments.filter((c) => c.id !== id);
-    persistComments(updated);
-    toast.success("Comment deleted");
-  };
+    const nextCommentBank: TeacherCommentBankPreference = {
+      comments: [
+        ...commentBank.comments,
+        {
+          id: uuidv4(),
+          text,
+          category: newComment.category,
+        },
+      ],
+    };
 
-  const startEdit = (comment: Comment) => {
+    persistCommentBank(
+      nextCommentBank,
+      t("teacher.gradebook.commentBank.added", "Comment added"),
+      () => setNewComment(emptyForm),
+    );
+  }
+
+  function deleteComment() {
+    if (!commentToDelete) return;
+
+    const nextCommentBank: TeacherCommentBankPreference = {
+      comments: commentBank.comments.filter(
+        (comment) => comment.id !== commentToDelete.id,
+      ),
+    };
+
+    persistCommentBank(
+      nextCommentBank,
+      t("teacher.gradebook.commentBank.deleted", "Comment deleted"),
+      () => setCommentToDelete(null),
+    );
+  }
+
+  function startEdit(comment: TeacherCommentBankEntry) {
     setEditId(comment.id);
-    setEditText(comment.text);
-    setEditCategory(comment.category);
-  };
+    setEditForm({
+      text: comment.text,
+      category: comment.category,
+    });
+  }
 
-  const saveEdit = () => {
-    if (!editText.trim()) {
-      toast.error("Comment text required");
+  function cancelEdit() {
+    setEditId(null);
+    setEditForm(emptyForm);
+  }
+
+  function saveEdit() {
+    if (!editId) return;
+    const text = editForm.text.trim();
+
+    if (!text) {
+      toast.error(
+        t(
+          "teacher.gradebook.commentBank.commentRequired",
+          "Comment text required",
+        ),
+      );
       return;
     }
-    const updated = comments.map((c) =>
-      c.id === editId
-        ? { ...c, text: editText.trim(), category: editCategory }
-        : c,
-    );
-    persistComments(updated);
-    setEditId(null);
-    toast.success("Comment updated");
-  };
 
-  const copyComment = (text: string) => {
+    const nextCommentBank: TeacherCommentBankPreference = {
+      comments: commentBank.comments.map((comment) =>
+        comment.id === editId
+          ? {
+              ...comment,
+              text,
+              category: editForm.category,
+            }
+          : comment,
+      ),
+    };
+
+    persistCommentBank(
+      nextCommentBank,
+      t("teacher.gradebook.commentBank.updated", "Comment updated"),
+      cancelEdit,
+    );
+  }
+
+  function copyComment(text: string) {
+    if (!navigator.clipboard) {
+      toast.error(t("teacher.gradebook.commentBank.copyError", "Copy failed"));
+      return;
+    }
+
     navigator.clipboard
       .writeText(text)
-      .then(() => toast.success("Copied!"))
-      .catch(() => toast.error("Copy failed"));
-  };
+      .then(() =>
+        toast.success(t("teacher.gradebook.commentBank.copied", "Copied")),
+      )
+      .catch(() =>
+        toast.error(t("teacher.gradebook.commentBank.copyError", "Copy failed")),
+      );
+  }
 
-  if (loadingPrefs) {
+  if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
+      <div className="flex h-64 items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-indigo-500" />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-2xl border border-red-100 bg-white p-6 text-center shadow-sm">
+          <AlertCircle className="mx-auto h-8 w-8 text-red-500" />
+          <h1 className="mt-3 text-sm font-bold text-gray-900">
+            {t(
+              "teacher.gradebook.commentBank.errorTitle",
+              "Comment bank unavailable",
+            )}
+          </h1>
+          <p className="mt-1 text-xs text-gray-500">
+            {t(
+              "teacher.gradebook.commentBank.errorDescription",
+              "Your reusable grading comments could not be loaded right now.",
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {isFetching ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <RotateCcw className="h-4 w-4" />
+            )}
+            {t("common.retry", "Retry")}
+          </button>
+        </div>
       </div>
     );
   }
@@ -173,129 +286,180 @@ export default function CommentBank() {
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="p-3 md:p-4 xl:p-6 h-full overflow-y-auto"
+      className="h-full overflow-y-auto p-3 md:p-4 xl:p-6"
     >
-      <div className="max-w-3xl mx-auto space-y-5">
+      <div className="mx-auto max-w-3xl space-y-5">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-purple-500 flex items-center justify-center shadow-sm">
-            <MessageSquare className="w-5 h-5 text-white" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-500 shadow-sm">
+            <MessageSquare className="h-5 w-5 text-white" />
           </div>
           <div>
-            <h1 className="text-lg font-black text-gray-900">Comment Bank</h1>
+            <h1 className="text-lg font-black text-gray-900">
+              {t("teacher.gradebook.commentBank.title", "Comment Bank")}
+            </h1>
             <p className="text-xs text-gray-400">
-              {comments.length} saved comments
+              {t(
+                "teacher.gradebook.commentBank.savedCount",
+                "{{count}} saved comments",
+                { count: commentBank.comments.length },
+              )}
             </p>
           </div>
         </div>
 
-        {/* Add new comment */}
-        <div className="bg-linear-to-br from-purple-50/50 to-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
+        <div className="space-y-3 rounded-2xl border border-gray-100 bg-linear-to-br from-purple-50/50 to-white p-5 shadow-sm">
           <h2 className="text-sm font-semibold text-gray-700">
-            Add New Comment
+            {t(
+              "teacher.gradebook.commentBank.addNewComment",
+              "Add New Comment",
+            )}
           </h2>
           <textarea
-            value={newText}
-            onChange={(e) => setNewText(e.target.value)}
-            placeholder="Enter comment text…"
+            value={newComment.text}
+            onChange={(event) =>
+              setNewComment((current) => ({
+                ...current,
+                text: event.target.value,
+              }))
+            }
+            placeholder={t(
+              "teacher.gradebook.commentBank.commentPlaceholder",
+              "Enter comment text...",
+            )}
             rows={3}
-            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+            className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
-          <div className="flex gap-3 items-center">
+          <div className="flex flex-wrap items-center gap-3">
             <select
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-              className="border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              value={newComment.category}
+              onChange={(event) =>
+                setNewComment((current) => ({
+                  ...current,
+                  category: event.target.value as TeacherCommentBankCategory,
+                }))
+              }
+              className="rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              <option value="positive">Positive</option>
-              <option value="neutral">Neutral</option>
-              <option value="improvement">Improvement</option>
-              <option value="concern">Concern</option>
+              {teacherCommentBankCategories.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
             </select>
             <button
+              type="button"
               onClick={addComment}
-              className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors cursor-pointer"
+              disabled={updateCommentBank.isPending}
+              className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
             >
-              <Plus className="w-4 h-4" />
-              Add
+              {updateCommentBank.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Plus className="h-4 w-4" />
+              )}
+              {t("teacher.gradebook.commentBank.add", "Add")}
             </button>
           </div>
         </div>
 
-        {/* Filter tabs */}
-        <div className="flex gap-2 flex-wrap">
-          {["all", "positive", "neutral", "improvement", "concern"].map((f) => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition-colors cursor-pointer ${filter === f ? "bg-indigo-600 text-white" : "bg-white border border-gray-200 text-gray-600 hover:bg-gray-50"}`}
-            >
-              {f}
-            </button>
-          ))}
+        <div className="flex flex-wrap gap-2">
+          {(["all", ...teacherCommentBankCategories] as CommentFilter[]).map(
+            (item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setFilter(item)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold capitalize transition-colors ${filter === item ? "bg-indigo-600 text-white" : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-50"}`}
+              >
+                {item}
+              </button>
+            ),
+          )}
         </div>
 
-        {/* Comment list */}
         <div className="space-y-3">
-          {filtered.length === 0 && (
-            <div className="flex flex-col items-center py-16 gap-3 bg-linear-to-br from-purple-50 to-white rounded-2xl border border-gray-100">
-              <div className="w-14 h-14 rounded-2xl bg-purple-100 flex items-center justify-center">
-                <MessageSquare className="w-7 h-7 text-purple-400" />
+          {filteredComments.length === 0 && (
+            <div className="flex flex-col items-center gap-3 rounded-2xl border border-gray-100 bg-linear-to-br from-purple-50 to-white py-16">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-purple-100">
+                <MessageSquare className="h-7 w-7 text-purple-400" />
               </div>
               <p className="text-sm font-medium text-gray-500">
-                No comments in this category
+                {t(
+                  "teacher.gradebook.commentBank.emptyCategory",
+                  "No comments in this category",
+                )}
               </p>
             </div>
           )}
-          {filtered.map((comment) => {
-            const cfg = categoryConfig[comment.category] ?? {
-              badge: "bg-gray-100 text-gray-600",
-              gradient: "from-gray-50",
-              accent: "bg-gray-400",
-            };
+          {filteredComments.map((comment) => {
+            const cfg = categoryConfig[comment.category];
             const isEditing = editId === comment.id;
+
             return (
               <div
                 key={comment.id}
-                className={`bg-linear-to-br ${cfg.gradient} to-white rounded-2xl border border-gray-100 overflow-hidden hover:shadow-md transition-all duration-200`}
+                className={`overflow-hidden rounded-2xl border border-gray-100 bg-linear-to-br ${cfg.gradient} to-white transition-all duration-200 hover:shadow-md`}
               >
                 <div className={`h-1 ${cfg.accent}`} />
-                <div className="p-4 flex items-start justify-between gap-3">
-                  <div className="flex-1">
+                <div className="flex items-start justify-between gap-3 p-4">
+                  <div className="min-w-0 flex-1">
                     <span
-                      className={`inline-block px-2.5 py-0.5 rounded-lg text-xs font-bold mb-2 capitalize ${cfg.badge}`}
+                      className={`mb-2 inline-block rounded-lg px-2.5 py-0.5 text-xs font-bold capitalize ${cfg.badge}`}
                     >
                       {comment.category}
                     </span>
                     {isEditing ? (
-                      <div className="space-y-2 mt-1">
+                      <div className="mt-1 space-y-2">
                         <textarea
-                          value={editText}
-                          onChange={(e) => setEditText(e.target.value)}
+                          value={editForm.text}
+                          onChange={(event) =>
+                            setEditForm((current) => ({
+                              ...current,
+                              text: event.target.value,
+                            }))
+                          }
                           rows={2}
-                          className="w-full border border-indigo-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 resize-none"
+                          className="w-full resize-none rounded-xl border border-indigo-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
                         />
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <select
-                            value={editCategory}
-                            onChange={(e) => setEditCategory(e.target.value)}
-                            className="border border-gray-200 rounded-xl px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-300"
+                            value={editForm.category}
+                            onChange={(event) =>
+                              setEditForm((current) => ({
+                                ...current,
+                                category: event.target
+                                  .value as TeacherCommentBankCategory,
+                              }))
+                            }
+                            className="rounded-xl border border-gray-200 px-2 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-300"
                           >
-                            <option value="positive">Positive</option>
-                            <option value="neutral">Neutral</option>
-                            <option value="improvement">Improvement</option>
-                            <option value="concern">Concern</option>
+                            {teacherCommentBankCategories.map((category) => (
+                              <option key={category} value={category}>
+                                {category}
+                              </option>
+                            ))}
                           </select>
                           <button
+                            type="button"
                             onClick={saveEdit}
-                            className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-xs font-semibold hover:bg-indigo-700 cursor-pointer"
+                            disabled={updateCommentBank.isPending}
+                            className="flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
                           >
-                            Save
+                            {updateCommentBank.isPending ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Save className="h-3.5 w-3.5" />
+                            )}
+                            {t("common.save", "Save")}
                           </button>
                           <button
-                            onClick={() => setEditId(null)}
-                            className="p-1 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-600 cursor-pointer"
+                            type="button"
+                            onClick={cancelEdit}
+                            disabled={updateCommentBank.isPending}
+                            className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 disabled:opacity-50"
+                            aria-label={t("common.cancel", "Cancel")}
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <X className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>
@@ -304,24 +468,41 @@ export default function CommentBank() {
                     )}
                   </div>
                   {!isEditing && (
-                    <div className="flex gap-1 shrink-0">
+                    <div className="flex shrink-0 gap-1">
                       <button
+                        type="button"
                         onClick={() => copyComment(comment.text)}
-                        className="p-1.5 hover:bg-white rounded-lg text-gray-400 hover:text-indigo-600 transition-colors cursor-pointer"
+                        className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-white hover:text-indigo-600"
+                        aria-label={t(
+                          "teacher.gradebook.commentBank.copyComment",
+                          "Copy comment",
+                        )}
                       >
-                        <Copy className="w-4 h-4" />
+                        <Copy className="h-4 w-4" />
                       </button>
                       <button
+                        type="button"
                         onClick={() => startEdit(comment)}
-                        className="p-1.5 hover:bg-white rounded-lg text-gray-400 hover:text-amber-600 transition-colors cursor-pointer"
+                        disabled={updateCommentBank.isPending}
+                        className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-white hover:text-amber-600 disabled:opacity-50"
+                        aria-label={t(
+                          "teacher.gradebook.commentBank.editComment",
+                          "Edit comment",
+                        )}
                       >
-                        <Edit3 className="w-4 h-4" />
+                        <Edit3 className="h-4 w-4" />
                       </button>
                       <button
-                        onClick={() => deleteComment(comment.id)}
-                        className="p-1.5 hover:bg-red-50 rounded-lg text-gray-400 hover:text-red-600 transition-colors cursor-pointer"
+                        type="button"
+                        onClick={() => setCommentToDelete(comment)}
+                        disabled={updateCommentBank.isPending}
+                        className="rounded-lg p-1.5 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                        aria-label={t(
+                          "teacher.gradebook.commentBank.deleteComment",
+                          "Delete comment",
+                        )}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   )}
@@ -331,6 +512,22 @@ export default function CommentBank() {
           })}
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={Boolean(commentToDelete)}
+        title={t(
+          "teacher.gradebook.commentBank.deleteTitle",
+          "Delete comment",
+        )}
+        message={t(
+          "teacher.gradebook.commentBank.deleteMessage",
+          "This removes the selected reusable grading comment.",
+        )}
+        confirmLabel={t("common.delete", "Delete")}
+        loading={updateCommentBank.isPending}
+        onConfirm={deleteComment}
+        onCancel={() => setCommentToDelete(null)}
+      />
     </motion.div>
   );
 }

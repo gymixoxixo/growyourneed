@@ -4,20 +4,19 @@ import { type SubmitHandler, useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import * as z from "zod";
 import { useUpdateUser } from "../../../../hooks/admin-school/useUsers";
-import type { UserRole, User as UserType } from "../../../../types";
+import {
+  adminSchoolUserRoles,
+  type AdminSchoolUser,
+  type AdminSchoolUserRole,
+} from "../../../../../shared/admin-users";
 
-type SchoolManagedUserRole = Extract<UserRole, "teacher" | "parent" | "student">;
-
-const ROLE_OPTIONS: { value: SchoolManagedUserRole; label: string }[] = [
-  { value: "teacher", label: "Teacher" },
-  { value: "parent", label: "Parent" },
-  { value: "student", label: "Student" },
-];
+const ROLE_OPTIONS: AdminSchoolUserRole[] = [...adminSchoolUserRoles];
+type ManagedAdminUser = AdminSchoolUser & { role: AdminSchoolUserRole };
 
 const editUserSchema = z.object({
   name: z.string().min(2, "Name is required"),
   email: z.string().email("Invalid email address"),
-  role: z.enum(["teacher", "parent", "student"]),
+  role: z.enum(adminSchoolUserRoles),
   phone: z.string().optional(),
 });
 
@@ -26,7 +25,7 @@ type EditUserFormData = z.infer<typeof editUserSchema>;
 interface EditUserModalProps {
   isOpen: boolean;
   onClose: () => void;
-  user: UserType;
+  user: ManagedAdminUser;
 }
 
 export default function EditUserModal({
@@ -45,10 +44,7 @@ export default function EditUserModal({
     defaultValues: {
       name: user.name ?? "",
       email: user.email,
-      role:
-        user.role === "teacher" || user.role === "parent" || user.role === "student"
-          ? user.role
-          : "teacher",
+      role: user.role,
       phone: user.phone ?? "",
     },
   });
@@ -61,7 +57,7 @@ export default function EditUserModal({
       name: formData.name,
       email: formData.email,
       role: formData.role,
-      phone: formData.phone || undefined,
+      phone: formData.phone?.trim() || undefined,
     });
     onClose();
   };
@@ -131,9 +127,9 @@ export default function EditUserModal({
                   {...register("role")}
                   className="w-full ps-9 pe-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 appearance-none bg-white"
                 >
-                  {ROLE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
+                  {ROLE_OPTIONS.map((role) => (
+                    <option key={role} value={role}>
+                      {t(`admin_ops.role_${role}`, role)}
                     </option>
                   ))}
                 </select>

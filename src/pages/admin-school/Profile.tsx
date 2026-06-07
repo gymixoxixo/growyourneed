@@ -1,6 +1,4 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { isAxiosError } from "axios";
 import {
   Activity,
   AlertTriangle,
@@ -9,10 +7,8 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
-  Cpu,
   Database,
   Eye,
-  Fingerprint,
   Globe,
   Layers,
   Loader2,
@@ -29,7 +25,6 @@ import {
 } from "lucide-react";
 import React, {
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -39,13 +34,46 @@ import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
 import * as z from "zod";
 import ErrorState from "../../components/ErrorState";
-import apiClient from "../../lib/api-client";
+import {
+  getAdminSettingsApiErrorMessage,
+  useProfile,
+  useProfileStats,
+  useUpdateProfile,
+  useUploadProfileAvatar,
+} from "../../hooks/admin-school/useSettings";
 
 const profileSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
   email: z.string().email("Invalid email address"),
 });
 type ProfileFormData = z.infer<typeof profileSchema>;
+
+const formatProfileDate = (value: string | null | undefined) => {
+  if (!value) return "Not recorded";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Not recorded";
+  return date.toLocaleDateString([], {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+};
+
+const formatProfileYear = (value: string | null | undefined) => {
+  if (!value) return "Unknown";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Unknown";
+  return String(date.getFullYear());
+};
+
+const formatStatValue = (
+  value: number | undefined,
+  state: { isLoading: boolean; isError: boolean },
+) => {
+  if (state.isLoading) return "...";
+  if (state.isError || value === undefined) return "N/A";
+  return value.toLocaleString();
+};
 
 function useTilt(ref: React.RefObject<HTMLDivElement | null>, intensity = 4) {
   const [pos, setPos] = useState({ x: 0, y: 0 });
@@ -77,7 +105,6 @@ function useTilt(ref: React.RefObject<HTMLDivElement | null>, intensity = 4) {
 }
 
 export default function ProfilePage() {
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const cardRef = useRef<HTMLDivElement>(null);
   const avatarRef = useRef<HTMLDivElement>(null);
@@ -88,89 +115,38 @@ export default function ProfilePage() {
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [focusedField, setFocusedField] = useState<string | null>(null);
   const [hoverStat, setHoverStat] = useState<number | null>(null);
-  const [time, setTime] = useState(new Date());
-
-  useEffect(() => {
-    const id = setInterval(() => setTime(new Date()), 1000);
-    return () => clearInterval(id);
-  }, []);
 
   const {
     data: user,
     isLoading,
     isError,
-  } = useQuery({
-    queryKey: ["me"],
-    queryFn: async () => {
-      const { data } = await apiClient.get("/auth/me");
-      return data.data;
-    },
-  });
+    refetch,
+  } = useProfile();
+  const {
+    data: profileStats,
+    isLoading: statsLoading,
+    isError: statsError,
+  } = useProfileStats();
+  const updateProfile = useUpdateProfile();
+  const uploadProfileAvatar = useUploadProfileAvatar();
 
-  const { data: profileStats } = useQuery({
-    queryKey: ["me-stats"],
-    queryFn: async () => {
-      const { data } = await apiClient.get("/auth/me/stats");
-      return data.data;
-    },
-  });
-
-  const updateProfile = useMutation({
-    mutationFn: async (data: ProfileFormData) => {
-      const response = await apiClient.patch("/auth/me", data);
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["me"] });
-      toast.success("Profile synchronized successfully", {
-        style: {
-          background: "#fff",
-          color: "#1e293b",
-          borderRadius: "1rem",
-          border: "1px solid #e2e8f0",
-          boxShadow: "0 20px 60px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.06)",
-          fontWeight: 600,
-          fontSize: "0.82rem",
-        },
-        iconTheme: { primary: "#10b981", secondary: "#fff" },
-      });
-    },
-    onError: (error: Error) => {
-      toast.error(
-        isAxiosError(error)
-          ? error.response?.data?.message || "Sync failed"
-          : "Sync failed",
-        {
-          style: {
-            background: "#fff",
-            color: "#ef4444",
-            borderRadius: "1rem",
-            border: "1px solid #fecaca",
-            boxShadow: "0 20px 60px rgba(0,0,0,.08)",
-            fontWeight: 600,
-            fontSize: "0.82rem",
-          },
-        },
-      );
-    },
-  });
-
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const formData = new FormData();
-    formData.append("file", file);
-    try {
-      const { data } = await apiClient.post("/uploads/avatars", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      await apiClient.patch("/auth/me", { avatar_url: data.data.url });
-      queryClient.invalidateQueries({ queryKey: ["me"] });
-      toast.success("Avatar updated");
-    } catch {
-      toast.error("Failed to upload avatar");
-    }
-    if (avatarInputRef.current) avatarInputRef.current.value = "";
+
+    uploadProfileAvatar.mutate(file, {
+      onSuccess: () => {
+        toast.success("Avatar updated");
+      },
+      onError: (error) => {
+        toast.error(
+          getAdminSettingsApiErrorMessage(error, "Failed to upload avatar"),
+        );
+      },
+      onSettled: () => {
+        if (avatarInputRef.current) avatarInputRef.current.value = "";
+      },
+    });
   };
 
   const {
@@ -187,7 +163,10 @@ export default function ProfilePage() {
       {
         icon: Activity,
         label: "Sessions",
-        value: (profileStats?.sessions ?? 0).toLocaleString(),
+        value: formatStatValue(profileStats?.sessions, {
+          isLoading: statsLoading,
+          isError: statsError,
+        }),
         material: "linear-gradient(145deg,#dbeafe,#eff6ff,#bfdbfe)",
         accent: "#3b82f6",
         shadow: "rgba(59,130,246,.12)",
@@ -197,7 +176,11 @@ export default function ProfilePage() {
       {
         icon: Zap,
         label: "Completion",
-        value: `${profileStats?.completion_rate ?? 0}%`,
+        value: statsLoading
+          ? "..."
+          : statsError || profileStats?.completion_rate === undefined
+            ? "N/A"
+            : `${profileStats.completion_rate}%`,
         material: "linear-gradient(145deg,#d1fae5,#ecfdf5,#a7f3d0)",
         accent: "#10b981",
         shadow: "rgba(16,185,129,.12)",
@@ -207,7 +190,10 @@ export default function ProfilePage() {
       {
         icon: Database,
         label: "Documents",
-        value: (profileStats?.documents ?? 0).toLocaleString(),
+        value: formatStatValue(profileStats?.documents, {
+          isLoading: statsLoading,
+          isError: statsError,
+        }),
         material: "linear-gradient(145deg,#ede9fe,#f5f3ff,#ddd6fe)",
         accent: "#8b5cf6",
         shadow: "rgba(139,92,246,.12)",
@@ -217,7 +203,10 @@ export default function ProfilePage() {
       {
         icon: Star,
         label: "Days Active",
-        value: (profileStats?.days_active ?? 0).toLocaleString(),
+        value: formatStatValue(profileStats?.days_active, {
+          isLoading: statsLoading,
+          isError: statsError,
+        }),
         material: "linear-gradient(145deg,#fef3c7,#fffbeb,#fde68a)",
         accent: "#f59e0b",
         shadow: "rgba(245,158,11,.12)",
@@ -225,7 +214,7 @@ export default function ProfilePage() {
         border: "#fde68a",
       },
     ],
-    [profileStats],
+    [profileStats, statsError, statsLoading],
   );
 
   if (isLoading) {
@@ -251,7 +240,7 @@ export default function ProfilePage() {
             </div>
           </div>
           <p className="mt-5 text-sm font-semibold text-slate-400 tracking-wide">
-            Loading Profile…
+            Loading Profile...
           </p>
         </div>
       </>
@@ -261,7 +250,7 @@ export default function ProfilePage() {
   const initials =
     user?.name?.[0]?.toUpperCase() || user?.email?.[0]?.toUpperCase() || "?";
 
-  if (isError) return <ErrorState />;
+  if (isError) return <ErrorState onRetry={() => void refetch()} />;
 
   return (
     <>
@@ -319,16 +308,17 @@ export default function ProfilePage() {
                 <div className="skeu-pill">
                   <Clock className="w-3 h-3 text-slate-400" />
                   <span className="text-[0.62rem] font-mono text-slate-500">
-                    {time.toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    Since {formatProfileYear(user?.created_at)}
                   </span>
                 </div>
                 <div className="skeu-pill">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-500" />
-                  <span className="text-[0.62rem] font-semibold text-emerald-600">
-                    Online
+                  {user?.email_verified ? (
+                    <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                  ) : (
+                    <AlertTriangle className="w-3 h-3 text-amber-500" />
+                  )}
+                  <span className="text-[0.62rem] font-semibold text-slate-500">
+                    {user?.email_verified ? "Email verified" : "Email unverified"}
                   </span>
                 </div>
               </div>
@@ -374,19 +364,28 @@ export default function ProfilePage() {
                         <div
                           className="avatar-body"
                           style={{
-                            background:
-                              "linear-gradient(135deg, #6366f1, #8b5cf6, #a78bfa)",
+                            background: user?.avatar_url
+                              ? "transparent"
+                              : "linear-gradient(135deg, #6366f1, #8b5cf6, #a78bfa)",
                           }}
                         >
-                          <span
-                            className="text-2xl sm:text-3xl lg:text-4xl font-black text-white select-none"
-                            style={{
-                              textShadow:
-                                "0 2px 4px rgba(0,0,0,.2), 0 0 20px rgba(255,255,255,.1)",
-                            }}
-                          >
-                            {initials}
-                          </span>
+                          {user?.avatar_url ? (
+                            <img
+                              src={user.avatar_url}
+                              alt={user.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span
+                              className="text-2xl sm:text-3xl lg:text-4xl font-black text-white select-none"
+                              style={{
+                                textShadow:
+                                  "0 2px 4px rgba(0,0,0,.2), 0 0 20px rgba(255,255,255,.1)",
+                              }}
+                            >
+                              {initials}
+                            </span>
+                          )}
                           {/* Glass overlay */}
                           <div
                             className="absolute inset-0 rounded-[inherit]"
@@ -408,6 +407,8 @@ export default function ProfilePage() {
                       <button
                         type="button"
                         onClick={() => avatarInputRef.current?.click()}
+                        disabled={uploadProfileAvatar.isPending}
+                        aria-label="Upload profile photo"
                         className="absolute -bottom-1 -end-1 sm:-bottom-1.5 sm:-end-1.5 w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-300 hover:scale-110"
                         style={{
                           background: "linear-gradient(135deg,#4f46e5,#7c3aed)",
@@ -416,9 +417,13 @@ export default function ProfilePage() {
                           border: "3px solid #f8fafc",
                         }}
                       >
-                        <Camera className="w-3.5 h-3.5 text-white" />
+                        {uploadProfileAvatar.isPending ? (
+                          <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
+                        ) : (
+                          <Camera className="w-3.5 h-3.5 text-white" />
+                        )}
                       </button>
-                      {/* Online dot */}
+                      {/* Email verification dot */}
                       <div
                         className="absolute -top-0.5 -end-0.5 w-5 h-5 rounded-full flex items-center justify-center bg-white"
                         style={{
@@ -427,10 +432,16 @@ export default function ProfilePage() {
                         }}
                       >
                         <div
-                          className="w-2.5 h-2.5 rounded-full bg-emerald-400"
+                          className={`w-2.5 h-2.5 rounded-full ${
+                            user?.email_verified
+                              ? "bg-emerald-400"
+                              : "bg-amber-400"
+                          }`}
                           style={{
                             animation: "pulse2 2s ease-in-out infinite",
-                            boxShadow: "0 0 6px rgba(52,211,153,.5)",
+                            boxShadow: user?.email_verified
+                              ? "0 0 6px rgba(52,211,153,.5)"
+                              : "0 0 6px rgba(251,191,36,.5)",
                           }}
                         />
                       </div>
@@ -451,10 +462,10 @@ export default function ProfilePage() {
                         </span>
                         <span className="skeu-badge-green">
                           <Award className="w-3 h-3" />
-                          Verified
+                          {user?.email_verified ? "Email verified" : "Email unverified"}
                         </span>
                         <span className="skeu-badge-neutral">
-                          Since {new Date().getFullYear()}
+                          Since {formatProfileYear(user?.created_at)}
                         </span>
                       </div>
                     </div>
@@ -633,7 +644,39 @@ export default function ProfilePage() {
 
                     <form
                       onSubmit={handleSubmit((data) =>
-                        updateProfile.mutate(data),
+                        updateProfile.mutate(data, {
+                          onSuccess: () => {
+                            toast.success("Profile synchronized successfully", {
+                              style: {
+                                background: "#fff",
+                                color: "#1e293b",
+                                borderRadius: "1rem",
+                                border: "1px solid #e2e8f0",
+                                boxShadow:
+                                  "0 20px 60px rgba(0,0,0,.08), 0 1px 3px rgba(0,0,0,.06)",
+                                fontWeight: 600,
+                                fontSize: "0.82rem",
+                              },
+                              iconTheme: { primary: "#10b981", secondary: "#fff" },
+                            });
+                          },
+                          onError: (error) => {
+                            toast.error(
+                              getAdminSettingsApiErrorMessage(error, "Sync failed"),
+                              {
+                                style: {
+                                  background: "#fff",
+                                  color: "#ef4444",
+                                  borderRadius: "1rem",
+                                  border: "1px solid #fecaca",
+                                  boxShadow: "0 20px 60px rgba(0,0,0,.08)",
+                                  fontWeight: 600,
+                                  fontSize: "0.82rem",
+                                },
+                              },
+                            );
+                          },
+                        }),
                       )}
                       className="space-y-2 sm:space-y-3"
                     >
@@ -770,52 +813,44 @@ export default function ProfilePage() {
                         />
                       </div>
 
-                      {/* Security info */}
+                      {/* Account info */}
                       <div
                         className="grid grid-cols-1 sm:grid-cols-2 gap-3"
                         style={{ animation: "slideUp .65s ease-out .46s both" }}
                       >
                         <div className="skeu-info-tile-green">
                           <div className="skeu-info-icon-green">
-                            <Fingerprint className="w-4 h-4 text-emerald-600" />
+                            <Award className="w-4 h-4 text-emerald-600" />
                           </div>
                           <div>
                             <div className="text-[0.58rem] sm:text-[0.63rem] font-semibold text-emerald-700/60 uppercase tracking-[0.12em]">
-                              2FA Status
+                              Email Status
                             </div>
                             <div className="text-[0.75rem] sm:text-[0.82rem] font-bold text-emerald-700">
-                              Active
+                              {user?.email_verified ? "Verified" : "Unverified"}
                             </div>
                           </div>
                         </div>
                         <div className="skeu-info-tile-blue">
                           <div className="skeu-info-icon-blue">
-                            <Cpu className="w-4 h-4 text-blue-600" />
+                            <Clock className="w-4 h-4 text-blue-600" />
                           </div>
                           <div>
                             <div className="text-[0.58rem] sm:text-[0.63rem] font-semibold text-blue-700/60 uppercase tracking-[0.12em]">
-                              Last Sync
+                              Last Updated
                             </div>
                             <div className="text-[0.75rem] sm:text-[0.82rem] font-bold text-blue-700">
-                              Just now
+                              {formatProfileDate(user?.updated_at)}
                             </div>
                           </div>
                         </div>
                       </div>
 
-                      {/* Submit + Danger */}
+                      {/* Submit */}
                       <div
-                        className="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 pt-1"
+                        className="flex flex-col sm:flex-row items-center justify-end gap-3 pt-1"
                         style={{ animation: "slideUp .65s ease-out .54s both" }}
                       >
-                        <button
-                          type="button"
-                          disabled
-                          className="skeu-button-danger opacity-50 cursor-not-allowed"
-                          title="Account deactivation is not available"
-                        >
-                          Deactivate Account
-                        </button>
                         <button
                           type="submit"
                           disabled={updateProfile.isPending || !isDirty}
@@ -833,7 +868,7 @@ export default function ProfilePage() {
                             {updateProfile.isPending ? (
                               <>
                                 <Loader2 className="w-4 h-4 sm:w-5 sm:h-5 animate-spin" />
-                                <span className="tracking-wide">Saving…</span>
+                                <span className="tracking-wide">Saving...</span>
                               </>
                             ) : (
                               <>
@@ -867,21 +902,21 @@ export default function ProfilePage() {
                   boxShadow: "0 0 4px rgba(52,211,153,.3)",
                 }}
               />
-              All Systems Online
+              Profile loaded
             </span>
-            <span className="text-slate-200">•</span>
+            <span className="text-slate-200">-</span>
             <span className="flex items-center gap-1 text-slate-400">
               <Lock className="w-2.5 h-2.5 text-slate-300" />
-              Encrypted
+              Signed in as {user?.role ?? "user"}
             </span>
-            <span className="text-slate-200 hidden sm:inline">•</span>
+            <span className="text-slate-200 hidden sm:inline">-</span>
             <span className="hidden sm:flex items-center gap-1 text-slate-400">
               <Globe className="w-2.5 h-2.5 text-slate-300" />
-              Synced
+              Created {formatProfileDate(user?.created_at)}
             </span>
-            <span className="text-slate-200 hidden md:inline">•</span>
+            <span className="text-slate-200 hidden md:inline">-</span>
             <span className="hidden md:inline font-mono text-slate-300">
-              v3.2.1
+              Updated {formatProfileDate(user?.updated_at)}
             </span>
           </div>
         </div>

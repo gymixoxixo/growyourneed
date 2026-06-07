@@ -11,6 +11,29 @@ export const footerAppIds = [
 
 export type FooterAppId = (typeof footerAppIds)[number];
 
+export const footerAppTabIds = {
+  media: ["movies", "series", "anime", "live-tv"],
+  studio: ["canva", "images", "video", "coder", "office"],
+  market: ["home", "categories", "orders", "deals", "cart"],
+  food: ["restaurants", "groceries", "offers", "orders", "favorites"],
+  booking: ["stays", "flights", "cars", "trips", "saved"],
+  religion: ["prayer", "quran", "duas", "lectures", "qibla"],
+  sport: ["live", "scores", "teams", "highlights", "fitness"],
+  wallet: ["overview", "cards", "bills", "subscriptions", "history"],
+} as const satisfies Record<FooterAppId, readonly string[]>;
+
+export type FooterAppTabId =
+  (typeof footerAppTabIds)[FooterAppId][number];
+
+export const isFooterAppId = (value: string): value is FooterAppId =>
+  (footerAppIds as readonly string[]).includes(value);
+
+export const isFooterAppTabId = (
+  appId: FooterAppId,
+  value: string,
+): value is FooterAppTabId =>
+  (footerAppTabIds[appId] as readonly string[]).includes(value);
+
 export const footerAppWorkspaceRoles = [
   "individual",
   "provider",
@@ -200,8 +223,23 @@ export interface WalletAppData {
   bills: FooterStatusRow[];
   subscriptions: FooterStatusRow[];
   history: FooterStatusRow[];
+  saved_items: FooterSavedItem[];
   preference: FooterAppPreference | null;
 }
+
+export interface FooterAppDataById {
+  media: MediaAppData;
+  studio: StudioAppData;
+  market: MarketAppData;
+  food: FoodAppData;
+  booking: BookingAppData;
+  religion: ReligionAppData;
+  sport: SportAppData;
+  wallet: WalletAppData;
+}
+
+export type FooterAppDataForId<TAppId extends FooterAppId> =
+  FooterAppDataById[TAppId];
 
 export interface FooterSavedItemInput {
   tab_id: string;

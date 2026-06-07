@@ -1,9 +1,19 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import NotificationCenterPanel from './NotificationCenterPanel';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTranslation } from 'react-i18next';
 
-export default function NotificationDrawer({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+interface NotificationDrawerProps {
+  isOpen: boolean;
+  onClose: () => void;
+  children?: ReactNode;
+}
+
+export default function NotificationDrawer({
+  isOpen,
+  onClose,
+  children,
+}: NotificationDrawerProps) {
   const { t, i18n } = useTranslation();
 
   useEffect(() => {
@@ -36,7 +46,9 @@ export default function NotificationDrawer({ isOpen, onClose }: { isOpen: boolea
             aria-label={t('subnav.notifications')}
             className={`fixed ${i18n.language === 'ar' ? 'inset-s-0' : 'inset-e-0'} top-0 bottom-0 w-full max-w-sm glass-panel border-l border-white/40 shadow-2xl z-101 flex flex-col`}
           >
-            <NotificationCenterPanel variant="drawer" onClose={onClose} />
+            {children ?? (
+              <NotificationCenterPanel variant="drawer" onClose={onClose} />
+            )}
           </motion.div>
         </>
       )}

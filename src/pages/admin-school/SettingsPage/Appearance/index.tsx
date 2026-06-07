@@ -44,6 +44,10 @@ import {
   useUploadFavicon,
   useUploadLogo,
 } from "../../../../hooks/admin-school/useSettings";
+import {
+  appearanceThemeImportKeys,
+  type AppearanceThemeImportPayload,
+} from "../../../../../shared/appearance";
 
 /* ─── Font Options ────────────────────────────────────── */
 const FONTS = [
@@ -233,6 +237,26 @@ const PRESET_THEMES: { name: string; colors: Partial<AppearanceSettings> }[] = [
     },
   },
 ];
+
+const appearanceThemeImportKeySet = new Set<string>(appearanceThemeImportKeys);
+
+function isAppearanceThemeImportPayload(
+  value: unknown,
+): value is AppearanceThemeImportPayload {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+
+  const entries = Object.entries(value);
+  if (entries.length === 0) {
+    return false;
+  }
+
+  return entries.every(
+    ([key, item]) =>
+      appearanceThemeImportKeySet.has(key) && typeof item === "string",
+  );
+}
 
 /* ─── Apply CSS variables globally ───────────────────── */
 
@@ -485,8 +509,14 @@ function RangeInput({
 
 export default function Appearance() {
   const { t } = useTranslation();
-  const { data: settings, isLoading, isError } = useAppearanceSettings();
-  const { updateAppearance, isUpdating } = useAppearanceSettings();
+  const appearanceQuery = useAppearanceSettings();
+  const {
+    data: settings,
+    isLoading,
+    isError,
+    updateAppearance,
+    isUpdating,
+  } = appearanceQuery;
   const uploadLogo = useUploadLogo();
   const deleteLogo = useDeleteLogo();
   const uploadFavicon = useUploadFavicon();
@@ -526,7 +556,7 @@ export default function Appearance() {
   const handleReset = () => {
     resetAppearance.mutate(undefined, {
       onSuccess: (defaults) => {
-        setLocal(defaults as AppearanceSettings);
+        setLocal(defaults);
         setHasChanges(false);
         setShowResetConfirm(false);
       },
@@ -567,20 +597,7 @@ export default function Appearance() {
   };
 
   const handleExportTheme = () => {
-    exportTheme.mutate(undefined, {
-      onSuccess: (theme) => {
-        const blob = new Blob([JSON.stringify(theme, null, 2)], {
-          type: "application/json",
-        });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `theme-${Date.now()}.json`;
-        a.click();
-        URL.revokeObjectURL(url);
-        toast.success("Theme exported");
-      },
-    });
+    exportTheme.mutate();
   };
 
   const handleImportTheme = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -593,11 +610,13 @@ export default function Appearance() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const theme = JSON.parse(reader.result as string) as Record<
-          string,
-          string
-        >;
-        if (typeof theme !== "object" || Array.isArray(theme)) {
+        const result = reader.result;
+        if (typeof result !== "string") {
+          toast.error("Could not read theme file");
+          return;
+        }
+        const theme: unknown = JSON.parse(result);
+        if (!isAppearanceThemeImportPayload(theme)) {
           toast.error("Invalid theme file format");
           return;
         }

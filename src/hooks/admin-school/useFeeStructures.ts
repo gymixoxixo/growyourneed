@@ -1,42 +1,35 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../lib/api-client';
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminFeeStructure,
+  AdminFeeStructureCreatePayload,
+  AdminFeeStructureDeleteResponse,
+  AdminFeeStructureFilters,
+  AdminFeeStructureListResponse,
+  AdminFeeStructureResponse,
+  AdminFeeStructureUpdatePayload,
+} from "../../../shared/admin-fee-structures";
+import apiClient from "../../lib/api-client";
 
-export interface FeeStructure {
-  id: string;
-  name: string;
-  grade: string;
-  amount: number;
-  frequency: string;
-  category: string;
-  academic_year: string;
-  status: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+export type FeeStructure = AdminFeeStructure;
+export type CreateFeeStructurePayload = AdminFeeStructureCreatePayload;
+export type UpdateFeeStructurePayload = AdminFeeStructureUpdatePayload;
 
-export interface CreateFeeStructurePayload {
-  name: string;
-  grade?: string;
-  amount: number;
-  frequency?: string;
-  category?: string;
-  academic_year?: string;
-  status?: string;
-}
+export const adminFeeStructureQueryKeys = {
+  root: ["fee-structures"] as const,
+  list: (filters?: AdminFeeStructureFilters) =>
+    ["fee-structures", "list", filters ?? {}] as const,
+  detail: (id: string) => ["fee-structures", "detail", id] as const,
+};
 
-export function useFeeStructures(filters?: { grade?: string; category?: string; academic_year?: string; status?: string }) {
+export function useFeeStructures(filters?: AdminFeeStructureFilters) {
   return useQuery({
-    queryKey: ['fee-structures', filters],
+    queryKey: adminFeeStructureQueryKeys.list(filters),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.grade) params.set('grade', filters.grade);
-      if (filters?.category) params.set('category', filters.category);
-      if (filters?.academic_year) params.set('academic_year', filters.academic_year);
-      if (filters?.status) params.set('status', filters.status);
-      const q = params.toString();
-      const { data } = await apiClient.get(`/fee-structures${q ? `?${q}` : ''}`);
-      return data.data as FeeStructure[];
+      const { data } = await apiClient.get<AdminFeeStructureListResponse>(
+        "/fee-structures",
+        { params: filters },
+      );
+      return data.data;
     },
   });
 }
@@ -44,22 +37,43 @@ export function useFeeStructures(filters?: { grade?: string; category?: string; 
 export function useCreateFeeStructure() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: CreateFeeStructurePayload) => {
-      const { data } = await apiClient.post('/fee-structures', payload);
-      return data.data as FeeStructure;
+    mutationFn: async (payload: AdminFeeStructureCreatePayload) => {
+      const { data } = await apiClient.post<AdminFeeStructureResponse>(
+        "/fee-structures",
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['fee-structures'] }),
+    onSuccess: (feeStructure) => {
+      qc.invalidateQueries({ queryKey: adminFeeStructureQueryKeys.root });
+      qc.setQueryData(
+        adminFeeStructureQueryKeys.detail(feeStructure.id),
+        feeStructure,
+      );
+    },
   });
 }
 
 export function useUpdateFeeStructure() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string } & Partial<CreateFeeStructurePayload & { status: string }>) => {
-      const { data } = await apiClient.put(`/fee-structures/${id}`, payload);
-      return data.data as FeeStructure;
+    mutationFn: async ({
+      id,
+      ...payload
+    }: { id: string } & AdminFeeStructureUpdatePayload) => {
+      const { data } = await apiClient.put<AdminFeeStructureResponse>(
+        `/fee-structures/${id}`,
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['fee-structures'] }),
+    onSuccess: (feeStructure) => {
+      qc.invalidateQueries({ queryKey: adminFeeStructureQueryKeys.root });
+      qc.setQueryData(
+        adminFeeStructureQueryKeys.detail(feeStructure.id),
+        feeStructure,
+      );
+    },
   });
 }
 
@@ -67,8 +81,14 @@ export function useDeleteFeeStructure() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      await apiClient.delete(`/fee-structures/${id}`);
+      const { data } = await apiClient.delete<AdminFeeStructureDeleteResponse>(
+        `/fee-structures/${id}`,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['fee-structures'] }),
+    onSuccess: ({ id }) => {
+      qc.invalidateQueries({ queryKey: adminFeeStructureQueryKeys.root });
+      qc.removeQueries({ queryKey: adminFeeStructureQueryKeys.detail(id) });
+    },
   });
 }

@@ -12,6 +12,10 @@ db.pragma("journal_mode = WAL");
 db.pragma("busy_timeout = 10000");
 db.pragma("foreign_keys = ON");
 
+const shouldSeedCanonicalDemoIdentities = () =>
+  process.env.SEED_DEMO_ACCOUNTS === "true" ||
+  process.env.NODE_ENV !== "production";
+
 const DEFAULT_SCHOOL_ID = "school_1";
 const DEFAULT_SCHOOL_ADMIN = {
   id: "default-school-admin-1",
@@ -394,7 +398,7 @@ db.exec(`
     email TEXT NOT NULL,
     phone TEXT,
     grade_applying_for TEXT,
-    status TEXT DEFAULT 'pending' CHECK(status IN ('pending','reviewing','accepted','rejected')),
+    status TEXT DEFAULT 'submitted' CHECK(status IN ('submitted','reviewing','interview','accepted','rejected','waitlisted')),
     notes TEXT,
     school_id TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -1297,6 +1301,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_analytics_events_name ON analytics_events(event_name, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_analytics_events_user ON analytics_events(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_analytics_events_school ON analytics_events(school_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_analytics_events_individual ON analytics_events(individual_account_id, created_at DESC);
 `);
 
 // ── Vector Knowledge Base tables ────────────────────
@@ -6336,7 +6341,9 @@ const normalizeCanonicalDemoIdentities = () => {
   );
 };
 
-normalizeCanonicalDemoIdentities();
+if (shouldSeedCanonicalDemoIdentities()) {
+  normalizeCanonicalDemoIdentities();
+}
 
 migrateIdentityOwnership();
 normalizeDirectIndividualIsolation();

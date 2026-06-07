@@ -37,6 +37,7 @@ import {
 } from "react-router-dom";
 
 import NotificationDrawer from "../../components/NotificationDrawer";
+import NotificationUnavailablePanel from "../../components/NotificationUnavailablePanel";
 import {
   ActionToolbar,
   FooterAppWindowFrame,
@@ -223,6 +224,8 @@ const headerButtonsConfig: Record<
   ],
 };
 
+export const providerHeaderButtonsConfig = headerButtonsConfig;
+
 export default function ProviderApp() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -301,6 +304,25 @@ export default function ProviderApp() {
     providerSearch.isFetching && debouncedSearchQuery.length >= 2;
   const showSearchError =
     providerSearch.isError && debouncedSearchQuery.length >= 2;
+  const notificationsUnavailableTitle = t(
+    "provider.notifications.unavailableTitle",
+    {
+      defaultValue: "Provider notifications unavailable",
+    },
+  );
+  const notificationsUnavailableDescription = t(
+    "provider.notifications.unavailableDescription",
+    {
+      defaultValue:
+        "Provider owner notifications are not backed by the current notifications API. School-scoped notifications remain available inside school workspaces.",
+    },
+  );
+  const notificationButtonLabel = t(
+    "provider.notifications.openUnavailable",
+    {
+      defaultValue: "Open provider notification status",
+    },
+  );
 
   const activePage = useMemo(() => {
     const segment = location.pathname.split("/").filter(Boolean)[1];
@@ -611,11 +633,10 @@ export default function ProviderApp() {
 
           <button
             onClick={() => setIsNotificationDrawerOpen(true)}
-            aria-label={t("provider.app.openNotifications")}
+            aria-label={notificationButtonLabel}
             className="relative rounded-full border border-slate-200/80 bg-linear-to-b from-white to-slate-100 p-2 text-slate-500 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_8px_20px_rgba(15,23,42,0.06)] transition hover:text-slate-900"
           >
             <Bell className="h-4 w-4 xl:h-5 xl:w-5" />
-            <span className="absolute -top-0.5 -inset-e-0.5 h-1.5 w-1.5 rounded-full border-2 border-white bg-amber-400 xl:h-2 xl:w-2" />
           </button>
 
           <div className="relative" ref={profileDropdownRef}>
@@ -807,7 +828,13 @@ export default function ProviderApp() {
       <NotificationDrawer
         isOpen={isNotificationDrawerOpen}
         onClose={() => setIsNotificationDrawerOpen(false)}
-      />
+      >
+        <NotificationUnavailablePanel
+          title={notificationsUnavailableTitle}
+          description={notificationsUnavailableDescription}
+          onClose={() => setIsNotificationDrawerOpen(false)}
+        />
+      </NotificationDrawer>
     </WorkspaceShell>
   );
 }

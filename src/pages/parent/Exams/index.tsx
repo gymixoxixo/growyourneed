@@ -9,11 +9,13 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { ComponentType, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   useParentExamResults,
   useParentExams,
 } from "../../../hooks/parent/useParentExams";
+import ParentDataErrorState from "../components/ParentDataErrorState";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -82,7 +84,9 @@ function ScoreRing({ pct, size = 56 }: { pct: number; size?: number }) {
 // ── ExamSchedule ──────────────────────────────────────────────────────────────
 
 function ExamSchedule() {
-  const { data: exams = [], isLoading } = useParentExams();
+  const { t } = useTranslation();
+  const { data: exams = [], isError, isFetching, isLoading, refetch } =
+    useParentExams();
 
   const sorted = [...exams].sort((a, b) => {
     const da = a.exam_date ? new Date(a.exam_date).getTime() : Infinity;
@@ -214,6 +218,22 @@ function ExamSchedule() {
     );
   }
 
+  if (isError) {
+    return (
+      <ParentDataErrorState
+        title={t("parent.exams.errorTitle", "Exam schedule unavailable")}
+        description={t(
+          "parent.exams.errorDescription",
+          "Your family's exam schedule could not be loaded right now.",
+        )}
+        retryLabel={t("common.retry", "Retry")}
+        isFetching={isFetching}
+        onRetry={() => void refetch()}
+        tone="indigo"
+      />
+    );
+  }
+
   return (
     <div className="p-3 md:p-5 xl:p-6 overflow-y-auto h-full">
       <div className="max-w-5xl mx-auto space-y-5">
@@ -288,7 +308,14 @@ function ExamSchedule() {
 // ── ExamResults ───────────────────────────────────────────────────────────────
 
 function ExamResults() {
-  const { data: results = [], isLoading } = useParentExamResults();
+  const { t } = useTranslation();
+  const {
+    data: results = [],
+    isError,
+    isFetching,
+    isLoading,
+    refetch,
+  } = useParentExamResults();
 
   if (isLoading) {
     return (
@@ -297,6 +324,22 @@ function ExamResults() {
           <div key={i} className="h-48 bg-gray-100 rounded-2xl animate-pulse" />
         ))}
       </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <ParentDataErrorState
+        title={t("parent.exams.resultsErrorTitle", "Exam results unavailable")}
+        description={t(
+          "parent.exams.resultsErrorDescription",
+          "Your family's published exam results could not be loaded right now.",
+        )}
+        retryLabel={t("common.retry", "Retry")}
+        isFetching={isFetching}
+        onRetry={() => void refetch()}
+        tone="amber"
+      />
     );
   }
 
@@ -333,7 +376,7 @@ function ExamResults() {
               const pct =
                 r.marks_obtained != null ? Math.round(r.marks_obtained) : 0;
               const col = resultColor(pct);
-              const passed = r.status === "passed" || pct >= 50;
+              const passed = r.status === "graded" && pct >= 50;
 
               return (
                 <div

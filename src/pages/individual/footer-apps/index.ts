@@ -6,7 +6,10 @@ import { religionFooterAppConfig } from "./religion";
 import { sportFooterAppConfig } from "./sport";
 import { studioFooterAppConfig } from "./studio";
 import { walletFooterAppConfig } from "./wallet";
-import { footerAppIds, type FooterAppId } from "../../../types/footer-apps";
+import {
+  isFooterAppId as isKnownFooterAppId,
+  type FooterAppId,
+} from "../../../types/footer-apps";
 import type { FooterAppConfig, FooterAppRuntime, FooterAppTab } from "./types";
 
 export type {
@@ -50,8 +53,7 @@ export const individualFooterAppConfigList = createFooterAppConfigList(
   individualFooterAppRuntime,
 );
 
-export const isFooterAppId = (value: string): value is FooterAppId =>
-  (footerAppIds as readonly string[]).includes(value);
+export const isFooterAppId = isKnownFooterAppId;
 
 export const isIndividualFooterAppId = isFooterAppId;
 
@@ -82,11 +84,14 @@ export function getFooterAppTab(
       ? individualFooterAppConfigs
       : appConfigsOrAppId;
   const appId =
-    typeof appConfigsOrAppId === "string"
-      ? appConfigsOrAppId
-      : (appIdOrTabId as FooterAppId);
+    typeof appConfigsOrAppId === "string" ? appConfigsOrAppId : appIdOrTabId;
   const tabId =
     typeof appConfigsOrAppId === "string" ? appIdOrTabId : maybeTabId;
+
+  if (!appId || !isFooterAppId(appId)) {
+    return null;
+  }
+
   const app = appConfigs[appId];
   if (!app) {
     return null;

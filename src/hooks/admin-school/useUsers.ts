@@ -1,35 +1,60 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
-import apiClient from "../../lib/api-client";
 import type {
-  ApiError,
-  CreateUserPayload,
-  PaginationMeta,
-  UpdateUserPayload,
-  User,
-  UserListParams,
-} from "../../types";
+  AdminSchoolUser,
+  AdminSchoolUserCreatePayload,
+  AdminSchoolUserDeleteResponse,
+  AdminSchoolUserListParams,
+  AdminSchoolUserListResponse,
+  AdminSchoolUserPasswordResetPayload,
+  AdminSchoolUserPasswordResetResponse,
+  AdminSchoolUserResponse,
+  AdminSchoolRolePermissionsData,
+  AdminSchoolRolePermissionsResponse,
+  AdminSchoolUserUpdatePayload,
+} from "../../../shared/admin-users";
+import apiClient from "../../lib/api-client";
+import type { ApiError } from "../../types";
 
 interface UserListResponse {
-  data: User[];
-  pagination: PaginationMeta;
+  data: AdminSchoolUser[];
+  pagination: AdminSchoolUserListResponse["pagination"];
 }
 
-export function useUsers(params?: UserListParams) {
+export function useUsers(params?: AdminSchoolUserListParams) {
   return useQuery<UserListResponse>({
     queryKey: ["users", params],
     queryFn: async () => {
-      const { data } = await apiClient.get("/users", { params });
+      const { data } = await apiClient.get<AdminSchoolUserListResponse>(
+        "/users",
+        { params },
+      );
       return { data: data.data, pagination: data.pagination };
     },
   });
 }
 
+export function useUserRolePermissions() {
+  return useQuery<AdminSchoolRolePermissionsData>({
+    queryKey: ["users", "role-permissions"],
+    queryFn: async () => {
+      const { data } = await apiClient.get<AdminSchoolRolePermissionsResponse>(
+        "/users/role-permissions",
+      );
+      return data.data;
+    },
+    staleTime: Infinity,
+  });
+}
+
 export function useCreateUser() {
   const queryClient = useQueryClient();
-  return useMutation<User, ApiError, CreateUserPayload>({
+  return useMutation<AdminSchoolUser, ApiError, AdminSchoolUserCreatePayload>({
     mutationFn: async (newUser) => {
-      const { data } = await apiClient.post("/users", newUser);
+      const { data } = await apiClient.post<AdminSchoolUserResponse>(
+        "/users",
+        newUser,
+      );
       return data.data;
     },
     onSuccess: () => {
@@ -44,9 +69,12 @@ export function useCreateUser() {
 
 export function useUpdateUser() {
   const queryClient = useQueryClient();
-  return useMutation<User, ApiError, UpdateUserPayload>({
+  return useMutation<AdminSchoolUser, ApiError, AdminSchoolUserUpdatePayload>({
     mutationFn: async ({ id, ...user }) => {
-      const { data } = await apiClient.put(`/users/${id}`, user);
+      const { data } = await apiClient.put<AdminSchoolUserResponse>(
+        `/users/${id}`,
+        user,
+      );
       return data.data;
     },
     onSuccess: () => {
@@ -61,9 +89,12 @@ export function useUpdateUser() {
 
 export function useDeleteUser() {
   const queryClient = useQueryClient();
-  return useMutation<void, ApiError, string>({
+  return useMutation<string, ApiError, string>({
     mutationFn: async (id) => {
-      await apiClient.delete(`/users/${id}`);
+      const { data } = await apiClient.delete<AdminSchoolUserDeleteResponse>(
+        `/users/${id}`,
+      );
+      return data.data.id;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
@@ -77,9 +108,17 @@ export function useDeleteUser() {
 
 export function useResetUserPassword() {
   const queryClient = useQueryClient();
-  return useMutation<void, ApiError, { id: string; newPassword: string }>({
+  return useMutation<
+    string,
+    ApiError,
+    AdminSchoolUserPasswordResetPayload
+  >({
     mutationFn: async ({ id, newPassword }) => {
-      await apiClient.patch(`/users/${id}/reset-password`, { newPassword });
+      const { data } = await apiClient.patch<AdminSchoolUserPasswordResetResponse>(
+        `/users/${id}/reset-password`,
+        { newPassword },
+      );
+      return data.data.id;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });

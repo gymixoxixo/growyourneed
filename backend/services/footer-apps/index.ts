@@ -104,6 +104,17 @@ const mergeCard = (
   return merged;
 };
 
+const markWalletSavedItems = (
+  data: WalletAppData,
+  savedItems: FooterSavedItem[],
+): WalletAppData => ({
+  ...data,
+  featured: mergeCard(data.featured, savedItems),
+  overview: markSavedVisualCards(data.overview, savedItems),
+  cards: markSavedVisualCards(data.cards, savedItems),
+  saved_items: savedItems,
+});
+
 const workspaceLabelMap: Record<FooterAppAccessContext["workspace_role"], string> = {
   individual: "individual workspace",
   provider: "provider workspace",
@@ -392,6 +403,7 @@ const getSchoolWalletAppData = async (
   }
 
   const preference = getFooterAppPreference(context, "wallet") ?? null;
+  const savedItems = listFooterAppSavedItems(context, "wallet");
   const schoolBillingState = getSchoolBillingState(context.school_id);
   const customer = getBillingCustomerBySchoolId(context.school_id);
   const subscription = getCurrentBillingSubscription(context.school_id);
@@ -548,6 +560,7 @@ const getSchoolWalletAppData = async (
       })),
     ],
     history: buildSchoolWalletHistory(context.school_id, billingCurrency),
+    saved_items: savedItems,
     preference,
   };
 
@@ -557,10 +570,10 @@ const getSchoolWalletAppData = async (
   );
 
   if (!externalWallet) {
-    return internalData;
+    return markWalletSavedItems(internalData, savedItems);
   }
 
-  return {
+  return markWalletSavedItems({
     ...internalData,
     provider_status: buildReadyProviderStatus(
       "internal+external",
@@ -576,13 +589,14 @@ const getSchoolWalletAppData = async (
       externalWallet.subscriptions,
     ),
     history: mergeStatusLists(internalData.history, externalWallet.history),
-  };
+  }, savedItems);
 };
 
 const getProviderWalletAppData = async (
   context: FooterAppAccessContext,
 ): Promise<WalletAppData> => {
   const preference = getFooterAppPreference(context, "wallet") ?? null;
+  const savedItems = listFooterAppSavedItems(context, "wallet");
   const summary = getProviderBillingSummary();
   const invoices = listProviderBillingInvoices(8);
   const plans = listProviderBillingPlans();
@@ -665,6 +679,7 @@ const getProviderWalletAppData = async (
       timestamp: null,
     })),
     history: buildProviderWalletHistory(),
+    saved_items: savedItems,
     preference,
   };
 
@@ -674,10 +689,10 @@ const getProviderWalletAppData = async (
   );
 
   if (!externalWallet) {
-    return internalData;
+    return markWalletSavedItems(internalData, savedItems);
   }
 
-  return {
+  return markWalletSavedItems({
     ...internalData,
     provider_status: buildReadyProviderStatus(
       "internal+external",
@@ -693,7 +708,7 @@ const getProviderWalletAppData = async (
       externalWallet.subscriptions,
     ),
     history: mergeStatusLists(internalData.history, externalWallet.history),
-  };
+  }, savedItems);
 };
 
 const getIndividualWalletAppData = async (
@@ -709,6 +724,7 @@ const getIndividualWalletAppData = async (
   }
 
   const preference = getFooterAppPreference(context, "wallet") ?? null;
+  const savedItems = listFooterAppSavedItems(context, "wallet");
   const customer = getBillingCustomerByIndividualAccountId(
     context.individual_account_id,
   );
@@ -909,6 +925,7 @@ const getIndividualWalletAppData = async (
       context.individual_account_id,
       billingCurrency,
     ),
+    saved_items: savedItems,
     preference,
   };
 
@@ -918,10 +935,10 @@ const getIndividualWalletAppData = async (
   );
 
   if (!externalWallet) {
-    return internalData;
+    return markWalletSavedItems(internalData, savedItems);
   }
 
-  return {
+  return markWalletSavedItems({
     ...internalData,
     provider_status: buildReadyProviderStatus(
       "internal+external",
@@ -937,7 +954,7 @@ const getIndividualWalletAppData = async (
       externalWallet.subscriptions,
     ),
     history: mergeStatusLists(internalData.history, externalWallet.history),
-  };
+  }, savedItems);
 };
 
 const loadMediaAppData = async (

@@ -1,20 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import apiClient from "../../lib/api-client";
-import type {
-  IndividualMediaAppData,
-} from "../../types/individual";
-import { individualQueryKeys } from "../../types/individual";
+import { useFooterAppQuery } from "../footer-apps/useFooterApps";
 
 export type MediaCatalogKind = "movies" | "series" | "anime";
 
 export function useIndividualMediaApp() {
-  return useQuery<IndividualMediaAppData>({
-    queryKey: individualQueryKeys.footerApp("media"),
-    queryFn: async () => {
-      const { data } = await apiClient.get("/individual/apps/media");
-      return data.data as IndividualMediaAppData;
-    },
-  });
+  return useFooterAppQuery("individual", "media");
 }
 
 export function useMediaCatalog(kind: MediaCatalogKind) {

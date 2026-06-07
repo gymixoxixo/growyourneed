@@ -1,49 +1,62 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  StudentTranscriptRequest,
+  StudentTranscriptRequestCreateResponse,
+  StudentTranscriptRequestListResponse,
+  StudentTranscriptRequestPayload,
+} from "../../../shared/student-transcript-requests";
 import apiClient from "../../lib/api-client";
 
-interface TranscriptRequest {
-  id: string;
-  student_id: string;
-  student_name: string | null;
-  purpose: string;
-  status: "pending" | "processing" | "ready" | "delivered";
-  notes: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+export const STUDENT_TRANSCRIPT_REQUESTS_QUERY_KEY = [
+  "student-transcript-requests",
+] as const;
 
-interface RequestTranscriptPayload {
-  purpose: string;
-  notes?: string;
-}
+export type {
+  StudentTranscriptRequest,
+  StudentTranscriptRequestCreateResponse,
+  StudentTranscriptRequestListResponse,
+  StudentTranscriptRequestPayload,
+  StudentTranscriptRequestStatus,
+} from "../../../shared/student-transcript-requests";
 
 export function useTranscriptRequests() {
-  return useQuery<TranscriptRequest[]>({
-    queryKey: ["student-transcript-requests"],
+  return useQuery<StudentTranscriptRequest[]>({
+    queryKey: STUDENT_TRANSCRIPT_REQUESTS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: TranscriptRequest[];
-      }>("/student/transcript-requests");
-      return data.data ?? [];
+      const { data } = await apiClient.get<StudentTranscriptRequestListResponse>(
+        "/student/transcript-requests",
+      );
+      return data.data;
     },
   });
 }
 
 export function useRequestTranscript() {
   const queryClient = useQueryClient();
-  return useMutation<{ id: string }, Error, RequestTranscriptPayload>({
+  return useMutation<
+    StudentTranscriptRequest,
+    Error,
+    StudentTranscriptRequestPayload
+  >({
     mutationFn: async (payload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>("/student/transcript-requests", payload);
+      const { data } = await apiClient.post<
+        StudentTranscriptRequestCreateResponse
+      >("/student/transcript-requests", payload);
       return data.data;
     },
-    onSuccess: () =>
+    onSuccess: (createdRequest) => {
+      queryClient.setQueryData<StudentTranscriptRequest[]>(
+        STUDENT_TRANSCRIPT_REQUESTS_QUERY_KEY,
+        (currentRequests = []) => [
+          createdRequest,
+          ...currentRequests.filter(
+            (request) => request.id !== createdRequest.id,
+          ),
+        ],
+      );
       queryClient.invalidateQueries({
-        queryKey: ["student-transcript-requests"],
-      }),
+        queryKey: STUDENT_TRANSCRIPT_REQUESTS_QUERY_KEY,
+      });
+    },
   });
 }

@@ -1,3 +1,10 @@
+import type {
+  IndividualSearchResultType,
+  IndividualTrainingSourceStatus,
+  IndividualTrainingSourceType,
+} from "../../shared/individual";
+import type { BackupStatus } from "../../shared/data-management";
+
 /** Reusable interfaces for common SQLite aggregate query results */
 
 /** SELECT COUNT(*) as count FROM ... */
@@ -40,7 +47,7 @@ export interface JournalModeRow {
   journal_mode: string;
 }
 
-/** Generic row from SELECT * — used when specific columns vary (e.g., exports, search) */
+/** Generic row used when specific column projections vary (e.g., exports, search) */
 export interface GenericRow {
   [key: string]: string | number | boolean | null;
 }
@@ -51,12 +58,28 @@ export interface SearchResultRow {
   name: string;
   email: string | null;
   type: string;
+  description?: string | null;
 }
 
 export type ProviderSearchResultType = "school" | "individual" | "user";
 
 export interface ProviderSearchResultRow extends SearchResultRow {
   type: ProviderSearchResultType;
+}
+
+export interface IndividualSearchResultRow extends SearchResultRow {
+  type: IndividualSearchResultType;
+}
+
+export interface IndividualFooterSavedSearchResultRow extends SearchResultRow {
+  type: "footer-saved-item";
+  app_id: string;
+  tab_id: string;
+}
+
+export interface IndividualHelpArticleSearchResultRow extends SearchResultRow {
+  type: "help-article";
+  slug: string;
 }
 
 export type SchoolSearchResultType =
@@ -84,13 +107,19 @@ export interface ConversationRow {
 /** Training source row */
 export interface TrainingSourceRow {
   id: string;
-  title: string;
-  content: string;
-  source_type: string;
-  status: string;
   school_id: string | null;
   individual_account_id: string | null;
+  source_type: IndividualTrainingSourceType;
+  title: string;
+  content: string | null;
+  url: string | null;
+  question: string | null;
+  answer: string | null;
+  status: IndividualTrainingSourceStatus;
+  chunk_count: number;
+  embedded: number;
   created_at: string;
+  updated_at: string;
 }
 
 /** Certificate row with joined student name */
@@ -145,7 +174,7 @@ export interface InvoiceCountRow {
 export interface AlumniRow {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   phone: string | null;
   graduation_year: number;
   degree: string | null;
@@ -154,9 +183,12 @@ export interface AlumniRow {
   current_position: string | null;
   location: string | null;
   linkedin_url: string | null;
+  engagement_level: string;
+  total_donations: number;
   notes: string | null;
   school_id: string;
   created_at: string;
+  updated_at: string;
 }
 
 /** Custom form row */
@@ -177,14 +209,16 @@ export interface CustomFormRow {
 /** Training job row */
 export interface TrainingJobRow {
   id: string;
+  school_id: string | null;
+  individual_account_id: string | null;
+  started_by: string | null;
   status: string;
+  error_message: string | null;
   total_docs: number;
   processed_docs: number;
   total_chunks: number;
   embedded_chunks: number;
-  model_name: string;
-  school_id: string | null;
-  individual_account_id: string | null;
+  model_name: string | null;
   created_at: string;
   completed_at: string | null;
 }
@@ -201,10 +235,10 @@ export interface DocumentChunkRow {
 export interface BackupRow {
   id: string;
   name: string;
-  type: string;
+  type: "full" | "incremental";
   file_path: string;
   size_bytes: number;
-  status: string;
+  status: BackupStatus;
   school_id: string;
   created_at: string;
 }

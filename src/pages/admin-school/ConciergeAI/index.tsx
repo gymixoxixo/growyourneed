@@ -58,12 +58,20 @@ import {
   useConversationMessages,
   useConversations,
   useDeleteConversation,
+  useSubmitConciergeFeedback,
 } from "../../../hooks/admin-school/useConversations";
 import {
   useConciergeDocuments,
+  useDeleteConciergeDocument,
   useIngestDocument,
   useIngestFile,
 } from "../../../hooks/admin-school/useDocuments";
+import type {
+  Citation,
+  Confidence,
+  StreamAttachment,
+} from "../../../hooks/useConciergeStream";
+import { useConciergeStream } from "../../../hooks/useConciergeStream";
 import type {
   TrainingJob,
   TrainingSource,
@@ -77,34 +85,10 @@ import {
   useTrainingJobStatus,
   useTrainingSources,
 } from "../../../hooks/admin-school/useTraining";
-import apiClient from "../../../lib/api-client";
-import type { Document } from "../../../types";
 
 /* ═══ TYPES ═══ */
-interface Citation {
-  index: number;
-  documentId: string;
-  title: string;
-  snippet: string;
-  relevance: number;
-  docType: string;
-}
-
-interface Confidence {
-  level: "high" | "medium" | "low" | "none";
-  score: number;
-  reason: string;
-  sourcesUsed: number;
-  averageRelevance: number;
-}
-
-interface Attachment {
-  name: string;
-  type: string;
-  size: number;
-  url: string;
-  extractedPreview?: string;
-}
+type Attachment = StreamAttachment;
+type IngestStatus = "idle" | "ingesting" | "succeeded" | "failed";
 
 interface Message {
   id: string;
@@ -193,7 +177,6 @@ export default function ConciergeAI() {
     },
   ]);
   const [input, setInput] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"chat" | "documents" | "training">(
     () => {
       const p = location.pathname.split("/").pop();
@@ -215,20 +198,24 @@ export default function ConciergeAI() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const skipNextLoadRef = useRef(false);
-  const abortControllerRef = useRef<AbortController | null>(null);
   const userScrolledUpRef = useRef(false);
   const [lastFailedInput, setLastFailedInput] = useState<string | null>(null);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const attachMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { abort, isStreaming, stream, streamWithFile } = useConciergeStream();
   const ingestFileMutation = useIngestFile();
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [pendingFileType, setPendingFileType] = useState<string>("");
+  const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
+  const [linkDraft, setLinkDraft] = useState("");
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   // Conversations
   const { data: conversations } = useConversations();
   const { data: loadedMessages } = useConversationMessages(conversationId);
   const deleteConversation = useDeleteConversation();
+  const feedbackMutation = useSubmitConciergeFeedback();
   const [confirmDeleteConvId, setConfirmDeleteConvId] = useState<string | null>(
     null,
   );
@@ -236,6 +223,7 @@ export default function ConciergeAI() {
   // Documents
   const { data: documents, isLoading: isLoadingDocs } = useConciergeDocuments();
   const ingestMutation = useIngestDocument();
+  const deleteDocument = useDeleteConciergeDocument();
   const [isAddDocModalOpen, setIsAddDocModalOpen] = useState(false);
   const [newDoc, setNewDoc] = useState({
     title: "",
@@ -245,7 +233,11 @@ export default function ConciergeAI() {
   const [docMode, setDocMode] = useState<"text" | "file">("text");
   const [docFile, setDocFile] = useState<File | null>(null);
   const docFileInputRef = useRef<HTMLInputElement>(null);
-  const [uploadProgress, setUploadProgress] = useState(0);
+  const [ingestStatus, setIngestStatus] = useState<IngestStatus>("idle");
+  const isDocumentIngesting =
+    ingestStatus === "ingesting" ||
+    ingestMutation.isPending ||
+    ingestFileMutation.isPending;
   const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string | null>(
     null,
   );
@@ -291,10 +283,9 @@ export default function ConciergeAI() {
   const handleAttachOption = (type: string) => {
     setShowAttachMenu(false);
     if (type === "Paste Link") {
-      const url = window.prompt("Paste a URL to reference:");
-      if (url && url.trim()) {
-        setInput((prev) => (prev ? prev + "\n" : "") + url.trim());
-      }
+      setLinkDraft("");
+      setLinkError(null);
+      setIsLinkModalOpen(true);
       return;
     }
     const acceptMap: Record<string, string> = {
@@ -308,6 +299,44 @@ export default function ConciergeAI() {
       fileInputRef.current.accept = acceptMap[type] || "*/*";
       fileInputRef.current.click();
     }
+  };
+
+  const closeLinkModal = () => {
+    setIsLinkModalOpen(false);
+    setLinkDraft("");
+    setLinkError(null);
+  };
+
+  const handleSubmitLinkReference = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = linkDraft.trim();
+    if (!trimmed) {
+      setLinkError(t("ai.link_required", "Paste a URL to reference."));
+      return;
+    }
+
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(trimmed);
+    } catch {
+      setLinkError(
+        t("ai.link_invalid", "Enter a valid URL that starts with http or https."),
+      );
+      return;
+    }
+
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      setLinkError(
+        t("ai.link_invalid", "Enter a valid URL that starts with http or https."),
+      );
+      return;
+    }
+
+    setInput((prev) =>
+      prev ? `${prev}\n${parsedUrl.toString()}` : parsedUrl.toString(),
+    );
+    closeLinkModal();
+    toast.success(t("ai.link_added", "Link added to the message"), toastOk);
   };
 
   const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -367,12 +396,12 @@ export default function ConciergeAI() {
 
   useEffect(() => {
     return () => {
-      abortControllerRef.current?.abort();
+      abort();
     };
-  }, []);
+  }, [abort]);
 
   useEffect(() => {
-    if (isLoading) return;
+    if (isStreaming) return;
     if (skipNextLoadRef.current) {
       skipNextLoadRef.current = false;
       return;
@@ -431,9 +460,10 @@ export default function ConciergeAI() {
             ],
       );
     }
-  }, [loadedMessages, conversationId]);
+  }, [loadedMessages, conversationId, isStreaming]);
 
   const handleNewChat = () => {
+    abort();
     setConversationId(null);
     setMessages([
       {
@@ -452,29 +482,62 @@ export default function ConciergeAI() {
     setShowHistory(false);
   };
 
-  const handleDeleteConversation = (id: string) => {
-    deleteConversation.mutate(id, {
-      onSuccess: () => {
-        if (conversationId === id) handleNewChat();
-        toast.success("Conversation deleted", toastOk);
-      },
-    });
+  const closeDeleteConversationModal = () => {
+    if (deleteConversation.isPending) return;
     setConfirmDeleteConvId(null);
   };
 
-  const handleDeleteDocument = async (docId: string) => {
-    try {
-      await apiClient.delete(`/concierge/documents/${docId}`);
-      queryClient.invalidateQueries({ queryKey: ["concierge-documents"] });
-      toast.success("Document removed", toastOk);
-    } catch {
-      toast.error("Failed to delete document", toastErr);
-    }
+  const closeDeleteDocumentModal = () => {
+    if (deleteDocument.isPending) return;
     setConfirmDeleteDocId(null);
   };
 
+  const closeDeleteSourceModal = () => {
+    if (deleteSource.isPending) return;
+    setConfirmDeleteSourceId(null);
+  };
+
+  const handleDeleteConversation = async () => {
+    const targetId = confirmDeleteConvId;
+    if (!targetId) return;
+    try {
+      await deleteConversation.mutateAsync(targetId);
+      if (conversationId === targetId) handleNewChat();
+      toast.success(
+        t("ai.conversation_deleted", "Conversation deleted"),
+        toastOk,
+      );
+      setConfirmDeleteConvId(null);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t("ai.conversation_delete_failed", "Failed to delete conversation"),
+        toastErr,
+      );
+    }
+  };
+
+  const handleDeleteDocument = () => {
+    const targetId = confirmDeleteDocId;
+    if (!targetId) return;
+    deleteDocument.mutate(targetId, {
+      onSuccess: () => setConfirmDeleteDocId(null),
+    });
+  };
+
+  const handleDeleteTrainingSource = () => {
+    const targetId = confirmDeleteSourceId;
+    if (!targetId) return;
+    deleteSource.mutate(targetId, {
+      onSuccess: () => setConfirmDeleteSourceId(null),
+    });
+  };
+
   const handleSend = async (retryMessage?: string) => {
-    const messageText = retryMessage || input.trim();
+    if (isStreaming) return;
+
+    const messageText = retryMessage ?? input.trim();
     const fileToSend = pendingFile;
     const fileType = pendingFileType;
 
@@ -500,12 +563,8 @@ export default function ConciergeAI() {
     if (!retryMessage) setInput("");
     setPendingFile(null);
     setPendingFileType("");
-    setIsLoading(true);
     setLastFailedInput(null);
     userScrolledUpRef.current = false;
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
     const assistantMsgId = (Date.now() + 1).toString();
     setMessages((prev) => [
       ...prev,
@@ -518,73 +577,47 @@ export default function ConciergeAI() {
     ]);
 
     try {
-      const token = localStorage.getItem("auth_token");
-      let fetchUrl = "/api/concierge/chat/stream";
-      let fetchInit: RequestInit;
-
-      if (fileToSend) {
-        // File attached — use multipart endpoint
-        fetchUrl = "/api/concierge/chat/stream-with-file";
-        const formData = new FormData();
-        formData.append("file", fileToSend);
-        formData.append("message", messageText || `Analyze this ${fileType}`);
-        if (conversationId) formData.append("conversationId", conversationId);
-        fetchInit = {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}` },
-          body: formData,
-          signal: controller.signal,
-        };
-      } else {
-        // Text-only — use JSON endpoint
-        fetchInit = {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            message: messageText,
-            ...(conversationId ? { conversationId } : {}),
-          }),
-          signal: controller.signal,
-        };
-      }
-
-      const response = await fetch(fetchUrl, fetchInit);
-      if (!response.ok || !response.body)
-        throw new Error("Stream request failed");
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
       let accumulatedText = "";
       let msgConfidence: Confidence | undefined;
       let msgCitations: Citation[] | undefined;
       let msgSearchMethod: string | undefined;
       let serverMsgId: string | undefined;
+      let streamErrored = false;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const chunk = decoder.decode(value, { stream: true });
-        for (const line of chunk.split("\n")) {
-          if (!line.startsWith("data: ")) continue;
-          try {
-            const payload = JSON.parse(line.slice(6));
-            if (payload.type === "meta") {
-              if (payload.conversationId && !conversationId) {
+      if (fileToSend) {
+        // File attached — use multipart endpoint
+        await streamWithFile(
+          {
+            file: fileToSend,
+            message: messageText || `Analyze this ${fileType}`,
+            conversationId: conversationId ?? undefined,
+          },
+          {
+            onDelta: (text) => {
+              accumulatedText += text;
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, content: accumulatedText }
+                    : m,
+                ),
+              );
+            },
+            onMeta: (meta) => {
+              if (meta.conversationId && !conversationId) {
                 skipNextLoadRef.current = true;
-                setConversationId(payload.conversationId);
+                setConversationId(meta.conversationId);
                 queryClient.invalidateQueries({ queryKey: ["conversations"] });
               }
-              if (payload.confidence) msgConfidence = payload.confidence;
-              if (payload.citations) msgCitations = payload.citations;
-              if (payload.searchMethod) msgSearchMethod = payload.searchMethod;
-              // If server returns attachment metadata, update the user message
-              if (payload.attachment) {
+              if (meta.confidence) msgConfidence = meta.confidence;
+              if (meta.citations) msgCitations = meta.citations;
+              if (meta.searchMethod) msgSearchMethod = meta.searchMethod;
+              if (meta.messageId) serverMsgId = meta.messageId;
+              if (meta.attachment) {
                 setMessages((prev) =>
                   prev.map((m) =>
                     m.id === userMessage.id
-                      ? { ...m, attachment: payload.attachment }
+                      ? { ...m, attachment: meta.attachment }
                       : m,
                   ),
                 );
@@ -594,6 +627,7 @@ export default function ConciergeAI() {
                   m.id === assistantMsgId
                     ? {
                         ...m,
+                        messageId: serverMsgId,
                         confidence: msgConfidence,
                         citations: msgCitations,
                         searchMethod: msgSearchMethod,
@@ -601,8 +635,36 @@ export default function ConciergeAI() {
                     : m,
                 ),
               );
-            } else if (payload.type === "chunk") {
-              accumulatedText += payload.text;
+            },
+            onDone: () => undefined,
+            onError: (message) => {
+              streamErrored = true;
+              toast.error(message || "Failed to get AI response", toastErr);
+              setLastFailedInput(messageText || null);
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        content:
+                          "I encountered an error while processing your request. Please try again later.",
+                      }
+                    : m,
+                ),
+              );
+            },
+          },
+        );
+      } else {
+        // Text-only — use JSON endpoint
+        await stream(
+          {
+            message: messageText,
+            conversationId: conversationId ?? undefined,
+          },
+          {
+            onDelta: (text) => {
+              accumulatedText += text;
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
@@ -610,22 +672,62 @@ export default function ConciergeAI() {
                     : m,
                 ),
               );
-            } else if (payload.type === "done") {
-              if (payload.messageId) serverMsgId = payload.messageId;
+            },
+            onMeta: (meta) => {
+              if (meta.conversationId && !conversationId) {
+                skipNextLoadRef.current = true;
+                setConversationId(meta.conversationId);
+                queryClient.invalidateQueries({ queryKey: ["conversations"] });
+              }
+              if (meta.confidence) msgConfidence = meta.confidence;
+              if (meta.citations) msgCitations = meta.citations;
+              if (meta.searchMethod) msgSearchMethod = meta.searchMethod;
+              if (meta.messageId) serverMsgId = meta.messageId;
+              if (meta.attachment) {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === userMessage.id
+                      ? { ...m, attachment: meta.attachment }
+                      : m,
+                  ),
+                );
+              }
               setMessages((prev) =>
                 prev.map((m) =>
                   m.id === assistantMsgId
-                    ? { ...m, messageId: serverMsgId }
+                    ? {
+                        ...m,
+                        messageId: serverMsgId,
+                        confidence: msgConfidence,
+                        citations: msgCitations,
+                        searchMethod: msgSearchMethod,
+                      }
                     : m,
                 ),
               );
-            }
-          } catch {
-            /* malformed SSE JSON chunk — skip */
-          }
-        }
+            },
+            onDone: () => undefined,
+            onError: (message) => {
+              streamErrored = true;
+              toast.error(message || "Failed to get AI response", toastErr);
+              setLastFailedInput(messageText || null);
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        content:
+                          "I encountered an error while processing your request. Please try again later.",
+                      }
+                    : m,
+                ),
+              );
+            },
+          },
+        );
       }
-      if (!accumulatedText) {
+
+      if (!accumulatedText && !streamErrored) {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantMsgId
@@ -637,10 +739,10 @@ export default function ConciergeAI() {
           ),
         );
       }
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
+
+    } catch {
       toast.error("Failed to get AI response", toastErr);
-      setLastFailedInput(messageText);
+      setLastFailedInput(messageText || null);
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
@@ -652,34 +754,38 @@ export default function ConciergeAI() {
             : m,
         ),
       );
-    } finally {
-      setIsLoading(false);
-      abortControllerRef.current = null;
     }
   };
 
-  const handleFeedback = async (
+  const handleFeedback = (
     msgId: string,
     messageId: string | undefined,
     rating: "up" | "down",
   ) => {
     if (!messageId) return;
-    try {
-      await apiClient.post("/concierge/feedback", {
+    feedbackMutation.mutate(
+      {
         messageId,
         conversationId,
         rating,
-      });
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msgId ? { ...m, feedback: rating } : m)),
-      );
-      toast.success(
-        rating === "up" ? "Thanks for the feedback!" : "Sorry, we'll improve",
-        toastOk,
-      );
-    } catch {
-      toast.error("Failed to submit feedback", toastErr);
-    }
+      },
+      {
+        onSuccess: () => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === msgId ? { ...m, feedback: rating } : m,
+            ),
+          );
+          toast.success(
+            rating === "up"
+              ? "Thanks for the feedback!"
+              : "Sorry, we'll improve",
+            toastOk,
+          );
+        },
+        onError: () => toast.error("Failed to submit feedback", toastErr),
+      },
+    );
   };
 
   const handleCopyMessage = useCallback((content: string) => {
@@ -697,9 +803,50 @@ export default function ConciergeAI() {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !isStreaming) {
       e.preventDefault();
       handleSend();
+    }
+  };
+
+  const resetDocumentForm = () => {
+    setNewDoc({ title: "", content: "", type: "policy" });
+    setDocFile(null);
+    setDocMode("text");
+    setIngestStatus("idle");
+    if (docFileInputRef.current) docFileInputRef.current.value = "";
+  };
+
+  const closeDocumentModal = () => {
+    if (isDocumentIngesting) return;
+    setIsAddDocModalOpen(false);
+    resetDocumentForm();
+  };
+
+  const handleSubmitDocument = async () => {
+    if (
+      isDocumentIngesting ||
+      !newDoc.title ||
+      (docMode === "text" ? !newDoc.content : !docFile)
+    ) {
+      return;
+    }
+
+    setIngestStatus("ingesting");
+    try {
+      if (docMode === "file" && docFile) {
+        const formData = new FormData();
+        formData.append("file", docFile);
+        formData.append("type", newDoc.type);
+        await ingestFileMutation.mutateAsync(formData);
+      } else {
+        await ingestMutation.mutateAsync(newDoc);
+      }
+      setIngestStatus("succeeded");
+      setIsAddDocModalOpen(false);
+      resetDocumentForm();
+    } catch {
+      setIngestStatus("failed");
     }
   };
 
@@ -992,7 +1139,7 @@ export default function ConciergeAI() {
                     </div>
                   ))}
 
-                  {isLoading && (
+                  {isStreaming && (
                     <div
                       className="flex gap-2.5 max-w-[85%]"
                       style={{ animation: "aiSlide .3s ease-out" }}
@@ -1014,7 +1161,7 @@ export default function ConciergeAI() {
                       </div>
                     </div>
                   )}
-                  {!isLoading && lastFailedInput && (
+                  {!isStreaming && lastFailedInput && (
                     <div
                       className="flex justify-center"
                       style={{ animation: "aiSlide .3s ease-out" }}
@@ -1028,7 +1175,7 @@ export default function ConciergeAI() {
                   <div ref={messagesEndRef} />
 
                   {/* Quick suggestion chips */}
-                  {messages.length <= 1 && !isLoading && (
+                  {messages.length <= 1 && !isStreaming && (
                     <div
                       className="flex flex-wrap gap-2 px-1 pb-2"
                       style={{ animation: "aiSlide .5s ease-out .2s both" }}
@@ -1355,7 +1502,9 @@ export default function ConciergeAI() {
                     <div className="flex gap-0.5 sm:gap-1 pb-0.5 pe-0.5">
                       <button
                         onClick={() => handleSend()}
-                        disabled={(!input.trim() && !pendingFile) || isLoading}
+                        disabled={
+                          (!input.trim() && !pendingFile) || isStreaming
+                        }
                         className="ai-send-btn group/send"
                       >
                         <div
@@ -1430,7 +1579,7 @@ export default function ConciergeAI() {
                     </p>
                   </div>
                 ) : (
-                  documents.map((doc: Document) => (
+                  documents.map((doc) => (
                     <div
                       key={doc.id}
                       className="ai-doc-card group"
@@ -2125,70 +2274,35 @@ export default function ConciergeAI() {
 
               <div className="flex gap-3 mt-6">
                 <button
-                  onClick={() => {
-                    setIsAddDocModalOpen(false);
-                    setNewDoc({ title: "", content: "", type: "policy" });
-                    setDocFile(null);
-                    setDocMode("text");
-                  }}
+                  onClick={closeDocumentModal}
+                  disabled={isDocumentIngesting}
                   className="ai-btn-cancel flex-1"
                 >
                   {t("common.cancel")}
                 </button>
                 <button
-                  onClick={async () => {
-                    setUploadProgress(1);
-                    const interval = setInterval(() => {
-                      setUploadProgress((prev) =>
-                        prev >= 95
-                          ? (clearInterval(interval), prev)
-                          : prev + Math.random() * 20,
-                      );
-                    }, 100);
-                    try {
-                      if (docMode === "file" && docFile) {
-                        const formData = new FormData();
-                        formData.append("file", docFile);
-                        formData.append("type", newDoc.type);
-                        await ingestFileMutation.mutateAsync(formData);
-                      } else {
-                        await ingestMutation.mutateAsync(newDoc);
-                      }
-                      clearInterval(interval);
-                      setUploadProgress(100);
-                      setTimeout(() => {
-                        setIsAddDocModalOpen(false);
-                        setNewDoc({ title: "", content: "", type: "policy" });
-                        setDocFile(null);
-                        setDocMode("text");
-                        setUploadProgress(0);
-                      }, 500);
-                    } catch {
-                      clearInterval(interval);
-                      setUploadProgress(0);
-                    }
-                  }}
+                  onClick={handleSubmitDocument}
                   disabled={
-                    ingestMutation.isPending ||
-                    ingestFileMutation.isPending ||
+                    isDocumentIngesting ||
                     !newDoc.title ||
                     (docMode === "text" ? !newDoc.content : !docFile)
                   }
                   className="ai-btn-primary flex-1 relative overflow-hidden"
                 >
-                  {uploadProgress > 0 && (
+                  {isDocumentIngesting && (
                     <div
-                      className="absolute inset-0 transition-all duration-300 origin-left"
+                      className="absolute inset-0 animate-pulse"
                       style={{
                         background: "rgba(255,255,255,.15)",
-                        transform: `scaleX(${uploadProgress / 100})`,
                       }}
                     />
                   )}
                   <span className="relative z-10">
-                    {ingestMutation.isPending || ingestFileMutation.isPending
+                    {isDocumentIngesting
                       ? "Ingesting…"
-                      : t("ai.ingest_doc")}
+                      : ingestStatus === "failed"
+                        ? "Try again"
+                        : t("ai.ingest_doc")}
                   </span>
                 </button>
               </div>
@@ -2458,36 +2572,125 @@ export default function ConciergeAI() {
         </div>
       )}
 
+      {isLinkModalOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/50 backdrop-blur-md z-50 flex items-center justify-center p-4"
+          onClick={closeLinkModal}
+        >
+          <form
+            onSubmit={handleSubmitLinkReference}
+            className="ai-modal max-w-md p-5 sm:p-6"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 mb-5">
+              <div>
+                <h3 className="font-bold text-slate-900">
+                  {t("ai.link_modal_title", "Add link reference")}
+                </h3>
+                <p className="mt-1 text-sm text-slate-500">
+                  {t(
+                    "ai.link_modal_description",
+                    "Paste a web URL and it will be added to your next message.",
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeLinkModal}
+                className="ai-close-btn shrink-0"
+                aria-label={t("common.close", "Close")}
+              >
+                <X className="w-4 h-4 text-slate-500" />
+              </button>
+            </div>
+
+            <label
+              htmlFor="admin-concierge-link-reference"
+              className="ai-label"
+            >
+              <Link className="w-3 h-3 text-amber-400" />
+              {t("ai.link_url_label", "URL")}
+            </label>
+            <input
+              id="admin-concierge-link-reference"
+              type="text"
+              inputMode="url"
+              value={linkDraft}
+              onChange={(event) => {
+                setLinkDraft(event.target.value);
+                if (linkError) setLinkError(null);
+              }}
+              placeholder={t(
+                "ai.link_url_placeholder",
+                "https://example.com/resource",
+              )}
+              className="ai-input"
+              autoFocus
+            />
+            {linkError && (
+              <p className="mt-2 text-xs font-medium text-red-600">
+                {linkError}
+              </p>
+            )}
+
+            <div className="flex justify-end gap-3 mt-6">
+              <button
+                type="button"
+                onClick={closeLinkModal}
+                className="ai-btn-cancel"
+              >
+                {t("common.cancel", "Cancel")}
+              </button>
+              <button
+                type="submit"
+                disabled={!linkDraft.trim()}
+                className="ai-btn-primary disabled:opacity-40"
+              >
+                {t("ai.link_append", "Add link")}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Confirm modals */}
       <ConfirmModal
         isOpen={!!confirmDeleteConvId}
-        title="Delete Conversation"
-        message="All messages will be permanently lost."
-        onConfirm={() =>
-          confirmDeleteConvId && handleDeleteConversation(confirmDeleteConvId)
-        }
-        onCancel={() => setConfirmDeleteConvId(null)}
+        title={t("ai.delete_conversation_title", "Delete conversation")}
+        message={t(
+          "ai.delete_conversation_message",
+          "All messages will be permanently lost.",
+        )}
+        confirmLabel={t("ai.delete_conversation_confirm", "Delete conversation")}
+        loading={deleteConversation.isPending}
+        onConfirm={() => {
+          void handleDeleteConversation();
+        }}
+        onCancel={closeDeleteConversationModal}
       />
       <ConfirmModal
         isOpen={!!confirmDeleteDocId}
-        title="Remove Document"
-        message="The AI will no longer reference this document."
-        confirmLabel="Remove"
-        onConfirm={() =>
-          confirmDeleteDocId && handleDeleteDocument(confirmDeleteDocId)
-        }
-        onCancel={() => setConfirmDeleteDocId(null)}
+        title={t("ai.remove_document_title", "Remove document")}
+        message={t(
+          "ai.remove_document_message",
+          "The AI will no longer reference this document.",
+        )}
+        confirmLabel={t("common.remove", "Remove")}
+        loading={deleteDocument.isPending}
+        onConfirm={handleDeleteDocument}
+        onCancel={closeDeleteDocumentModal}
       />
       <ConfirmModal
         isOpen={!!confirmDeleteSourceId}
-        title="Remove Training Source"
-        message="Embeddings will be deleted from the vector store."
-        confirmLabel="Remove"
-        onConfirm={() => {
-          if (confirmDeleteSourceId) deleteSource.mutate(confirmDeleteSourceId);
-          setConfirmDeleteSourceId(null);
-        }}
-        onCancel={() => setConfirmDeleteSourceId(null)}
+        title={t("ai.remove_training_source_title", "Remove training source")}
+        message={t(
+          "ai.remove_training_source_message",
+          "Embeddings will be deleted from the vector store.",
+        )}
+        confirmLabel={t("common.remove", "Remove")}
+        loading={deleteSource.isPending}
+        onConfirm={handleDeleteTrainingSource}
+        onCancel={closeDeleteSourceModal}
       />
     </>
   );

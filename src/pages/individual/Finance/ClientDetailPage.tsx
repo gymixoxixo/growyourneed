@@ -6,11 +6,14 @@ import {
   Mail,
   Phone,
   Save,
+  Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
+import ConfirmModal from "../../../components/ConfirmModal";
 import {
+  useDeleteIndividualClient,
   useIndividualClient,
   useUpdateIndividualClient,
 } from "../../../hooks/individual/useIndividualClients";
@@ -28,6 +31,7 @@ import {
   FinanceHero,
   FinancePanel,
   FinanceStatCard,
+  financeButtonDangerClass,
   financeButtonPrimaryClass,
   financeButtonSecondaryClass,
   financeInputClass,
@@ -37,8 +41,14 @@ import {
 export default function ClientDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { data: client, isLoading } = useIndividualClient(id);
+  const {
+    data: client,
+    isError,
+    isLoading,
+    refetch,
+  } = useIndividualClient(id);
   const updateClient = useUpdateIndividualClient();
+  const deleteClient = useDeleteIndividualClient();
   const createInvoice = useCreateIndividualInvoice();
   const [draft, setDraft] = useState({
     name: "",
@@ -46,6 +56,10 @@ export default function ClientDetailPage() {
     phone: "",
     billing_address: createEmptyBillingAddress(),
   });
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteClientError, setDeleteClientError] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!client) return;
@@ -88,10 +102,61 @@ export default function ClientDetailPage() {
     }
   };
 
+  const handleDeleteClient = async () => {
+    if (!id || !client) return;
+
+    setDeleteClientError(null);
+    try {
+      await deleteClient.mutateAsync(id);
+      toast.success("Client deleted.");
+      setShowDeleteConfirm(false);
+      navigate("/i/finance/clients", { replace: true });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unable to delete client.";
+      setDeleteClientError(message);
+      toast.error(message);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center overflow-y-auto px-1 sm:px-2 md:px-4">
         <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-1 py-1 sm:px-2 sm:py-2 md:px-4">
+        <FinanceHero
+          eyebrow="Client Profile"
+          title="Client unavailable"
+          description="The client profile could not be loaded from the existing finance endpoint."
+          actions={
+            <>
+              <Link to="/i/finance/clients" className={financeButtonSecondaryClass}>
+                <ArrowLeft className="h-4 w-4" />
+                Back
+              </Link>
+              <button
+                type="button"
+                className={financeButtonPrimaryClass}
+                onClick={() => {
+                  void refetch();
+                }}
+              >
+                Retry client
+              </button>
+            </>
+          }
+        />
+        <FinanceEmptyState
+          icon={FileText}
+          title="Client profile unavailable"
+          description="Retry the client request before editing billing details or creating invoices from this profile."
+        />
       </div>
     );
   }
@@ -128,10 +193,23 @@ export default function ClientDetailPage() {
             <button
               type="button"
               className={financeButtonPrimaryClass}
+              disabled={createInvoice.isPending}
               onClick={handleCreateInvoice}
             >
               <ArrowRight className="h-4 w-4" />
-              Create invoice
+              {createInvoice.isPending ? "Creating" : "Create invoice"}
+            </button>
+            <button
+              type="button"
+              className={financeButtonDangerClass}
+              disabled={deleteClient.isPending}
+              onClick={() => {
+                setDeleteClientError(null);
+                setShowDeleteConfirm(true);
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+              {deleteClient.isPending ? "Deleting" : "Delete client"}
             </button>
           </>
         }
@@ -179,7 +257,7 @@ export default function ClientDetailPage() {
               onClick={handleSave}
             >
               <Save className="h-4 w-4" />
-              Save profile
+              {updateClient.isPending ? "Saving" : "Save profile"}
             </button>
           }
         >
@@ -376,9 +454,10 @@ export default function ClientDetailPage() {
                 <button
                   type="button"
                   className={financeButtonPrimaryClass}
+                  disabled={createInvoice.isPending}
                   onClick={handleCreateInvoice}
                 >
-                  Create invoice
+                  {createInvoice.isPending ? "Creating" : "Create invoice"}
                 </button>
               }
             />
@@ -428,6 +507,22 @@ export default function ClientDetailPage() {
           )}
         </FinancePanel>
       </div>
+      <ConfirmModal
+        isOpen={showDeleteConfirm}
+        title="Delete client"
+        message={`Delete ${client.name}? Existing invoices stay in your finance history, but this client link will be cleared from those invoices.${deleteClientError ? ` Last error: ${deleteClientError}` : ""}`}
+        confirmLabel="Delete client"
+        loading={deleteClient.isPending}
+        onCancel={() => {
+          if (!deleteClient.isPending) {
+            setShowDeleteConfirm(false);
+            setDeleteClientError(null);
+          }
+        }}
+        onConfirm={() => {
+          void handleDeleteClient();
+        }}
+      />
     </div>
   );
 }

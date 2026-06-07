@@ -22,7 +22,7 @@ import {
   useUpdateMedicalRecord,
   type MedicalRecord,
 } from "../../../../hooks/admin-school/useAdminMedical";
-import { useStudents } from "../../../../hooks/admin-school/useStudents";
+import { useStudentOptions } from "../../../../hooks/admin-school/useStudents";
 import {
   hasImmunizationRecord,
   IMMUNIZATION_DATE_KEYS,
@@ -180,26 +180,29 @@ function getErrorMessage(error: unknown, fallback: string) {
 
 export default function Medical() {
   const { t } = useTranslation();
+  const [search, setSearch] = useState("");
+  const normalizedSearch = search.trim();
   const {
     data: records = [],
     isError,
     isFetching,
     isLoading,
     refetch,
-  } = useMedicalRecords();
+  } = useMedicalRecords(
+    normalizedSearch ? { search: normalizedSearch } : undefined,
+  );
   const {
     data: students = [],
     isError: studentsError,
     isFetching: studentsFetching,
     isLoading: studentsLoading,
     refetch: refetchStudents,
-  } = useStudents();
+  } = useStudentOptions();
   const createRecord = useCreateMedicalRecord();
   const updateRecord = useUpdateMedicalRecord();
   const deleteRecord = useDeleteMedicalRecord();
   const immunizationRowId = useRef(0);
 
-  const [search, setSearch] = useState("");
   const [showModal, setShowModal] = useState(false);
   const [editTarget, setEditTarget] = useState<MedicalRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MedicalRecord | null>(null);
@@ -374,14 +377,6 @@ export default function Medical() {
   const availableStudents = students.filter(
     (student) => !recordedStudentIds.has(student.id),
   );
-  const normalizedSearch = search.trim().toLowerCase();
-  const filtered = normalizedSearch
-    ? records.filter((record) =>
-        `${record.student_name ?? ""} ${record.student_number ?? ""} ${record.grade ?? ""}`
-          .toLowerCase()
-          .includes(normalizedSearch),
-      )
-    : records;
   const saving = createRecord.isPending || updateRecord.isPending;
   const createStudentUnavailable =
     !editTarget && (studentsLoading || studentsError || availableStudents.length === 0);
@@ -399,7 +394,7 @@ export default function Medical() {
           <h2 className="font-semibold text-gray-800">
             {t("medical.title", "Medical Records")}
           </h2>
-          <span className="text-xs text-gray-400">({filtered.length})</span>
+          <span className="text-xs text-gray-400">({records.length})</span>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="relative">
@@ -450,7 +445,7 @@ export default function Medical() {
             {t("common.retry", "Retry")}
           </button>
         </div>
-      ) : filtered.length === 0 ? (
+      ) : records.length === 0 ? (
         <div className="flex flex-col items-center gap-2 py-20 text-gray-400">
           <Activity className="h-10 w-10 text-gray-200" />
           <p className="text-sm">
@@ -483,7 +478,7 @@ export default function Medical() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {filtered.map((record) => {
+              {records.map((record) => {
                 const immunizationEntries = parseImmunizationEntries(
                   record.immunizations_json,
                 );

@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import {
   Calendar,
   Crosshair,
@@ -10,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
@@ -22,45 +23,80 @@ import {
   useObjectives,
   useUpdateObjective,
 } from "../../../../hooks/admin-school/useObjectives";
-import type { Objective, ObjectiveStatus } from "../../../../types";
+import {
+  adminObjectiveStatuses,
+  type AdminObjective,
+  type AdminObjectiveCreatePayload,
+  type AdminObjectiveStatus,
+} from "../../../../../shared/admin-strategic-goals";
 
-type ObjTab = "strategic" | "operational" | "department";
-const STATUS_OPTIONS: ObjectiveStatus[] = [
-  "active",
-  "in_progress",
-  "completed",
-  "cancelled",
-  "on-hold",
-];
+type ObjectiveStatusFilter = "" | AdminObjectiveStatus;
+
+const STATUS_OPTIONS: AdminObjectiveStatus[] = [...adminObjectiveStatuses];
 const STATUS_STYLE: Record<string, string> = {
   active: "bg-indigo-50 text-indigo-600",
-  in_progress: "bg-blue-50 text-blue-600",
   completed: "bg-emerald-50 text-emerald-600",
   cancelled: "bg-gray-100 text-gray-500",
   "on-hold": "bg-amber-50 text-amber-600",
 };
 
+interface ApiErrorResponse {
+  message?: string;
+}
+
+function getErrorMessage(error: Error, fallback: string) {
+  if (isAxiosError<ApiErrorResponse>(error)) {
+    return error.response?.data?.message ?? fallback;
+  }
+  return error.message || fallback;
+}
+
+function statusLabel(status: AdminObjectiveStatus) {
+  return status.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export default function Objectives() {
   const { t } = useTranslation();
-  const { data: objectives, isLoading, isError } = useObjectives();
-  const createObjective = useCreateObjective();
-  const updateObjective = useUpdateObjective();
-  const deleteObjective = useDeleteObjective();
-
-  const [activeTab, setActiveTab] = useState<ObjTab>("strategic");
+  const [statusFilter, setStatusFilter] = useState<ObjectiveStatusFilter>("");
   const [showModal, setShowModal] = useState(false);
-  const [editTarget, setEditTarget] = useState<Objective | null>(null);
+  const [editTarget, setEditTarget] = useState<AdminObjective | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
   // Form state
   const [formTitle, setFormTitle] = useState("");
   const [formDesc, setFormDesc] = useState("");
   const [formDate, setFormDate] = useState("");
-  const [formStatus, setFormStatus] = useState<ObjectiveStatus>("active");
+  const [formStatus, setFormStatus] = useState<AdminObjectiveStatus>("active");
   const [formProgress, setFormProgress] = useState(0);
 
   const overlayRef = useRef<HTMLDivElement>(null);
   const firstInputRef = useRef<HTMLInputElement>(null);
+
+  const listFilters = useMemo(
+    () => (statusFilter ? { status: statusFilter } : undefined),
+    [statusFilter],
+  );
+  const {
+    data: objectives,
+    isLoading: objectivesLoading,
+    isError: objectivesError,
+    refetch: refetchObjectives,
+  } = useObjectives(listFilters);
+  const {
+    data: allObjectives,
+    isLoading: statsLoading,
+    isError: statsError,
+    refetch: refetchAllObjectives,
+  } = useObjectives();
+  const createObjective = useCreateObjective();
+  const updateObjective = useUpdateObjective();
+  const deleteObjective = useDeleteObjective();
+  const isPending = createObjective.isPending || updateObjective.isPending;
+
+  const closeModal = (force = false) => {
+    if (!force && isPending) return;
+    setShowModal(false);
+  };
 
   const openCreate = () => {
     setEditTarget(null);
@@ -71,29 +107,31 @@ export default function Objectives() {
     setFormProgress(0);
     setShowModal(true);
   };
-  const openEdit = (obj: Objective) => {
+  const openEdit = (obj: AdminObjective) => {
     setEditTarget(obj);
     setFormTitle(obj.title);
     setFormDesc(obj.description || "");
     setFormDate(obj.target_date || "");
-    setFormStatus((obj.status as ObjectiveStatus) || "active");
-    setFormProgress(obj.progress || 0);
+    setFormStatus(obj.status || "active");
+    setFormProgress(obj.progress ?? 0);
     setShowModal(true);
   };
 
   useEffect(() => {
-    if (showModal) setTimeout(() => firstInputRef.current?.focus(), 100);
+    if (showModal) {
+      firstInputRef.current?.focus();
+    }
   }, [showModal]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim()) {
-      toast.error("Title is required");
+      toast.error(t("strategic.title_required", "Title is required"));
       return;
     }
-    const payload = {
-      title: formTitle,
-      description: formDesc || undefined,
+    const payload: AdminObjectiveCreatePayload = {
+      title: formTitle.trim(),
+      description: formDesc.trim() || undefined,
       target_date: formDate || undefined,
       status: formStatus,
       progress: formProgress,
@@ -103,45 +141,56 @@ export default function Objectives() {
         { id: editTarget.id, ...payload },
         {
           onSuccess: () => {
-            setShowModal(false);
-            toast.success("Objective updated");
+            closeModal(true);
+            toast.success(t("strategic.objective_updated", "Objective updated"));
           },
-          onError: () => toast.error("Failed to update"),
+          onError: (error: Error) =>
+            toast.error(
+              getErrorMessage(
+                error,
+                t("strategic.objective_update_failed", "Failed to update objective"),
+              ),
+            ),
         },
       );
     } else {
       createObjective.mutate(payload, {
         onSuccess: () => {
-          setShowModal(false);
-          toast.success("Objective created");
+          closeModal(true);
+          toast.success(t("strategic.objective_created", "Objective created"));
         },
-        onError: () => toast.error("Failed to create"),
+        onError: (error: Error) =>
+          toast.error(
+            getErrorMessage(
+              error,
+              t("strategic.objective_create_failed", "Failed to create objective"),
+            ),
+          ),
       });
     }
   };
 
-  const isPending = createObjective.isPending || updateObjective.isPending;
-
   const objStats = useMemo(() => {
-    const all = objectives ?? [];
+    const all = allObjectives ?? [];
     return {
       total: all.length,
-      active: all.filter(
-        (o) => o.status === "active" || o.status === "in_progress",
-      ).length,
+      active: all.filter((o) => o.status === "active").length,
       completed: all.filter((o) => o.status === "completed").length,
       avgProgress: all.length
         ? Math.round(
             all.reduce((s, o) => s + (o.progress ?? 0), 0) / all.length,
-          )
+      )
         : 0,
     };
-  }, [objectives]);
+  }, [allObjectives]);
+
+  const isLoading = objectivesLoading || statsLoading;
+  const isError = objectivesError || statsError;
 
   const summaryItems = [
     {
       key: "total",
-      label: "Total Objectives",
+      label: t("strategic.total_objectives", "Total Objectives"),
       value: objStats.total,
       icon: Target,
       surfaceClassName: "border-indigo-100/80",
@@ -151,7 +200,7 @@ export default function Objectives() {
     },
     {
       key: "active",
-      label: "Active",
+      label: t("strategic.active", "Active"),
       value: objStats.active,
       icon: Crosshair,
       surfaceClassName: "border-blue-100/80",
@@ -161,7 +210,7 @@ export default function Objectives() {
     },
     {
       key: "completed",
-      label: "Completed",
+      label: t("strategic.completed", "Completed"),
       value: objStats.completed,
       icon: Flag,
       surfaceClassName: "border-emerald-100/80",
@@ -171,7 +220,7 @@ export default function Objectives() {
     },
     {
       key: "progress",
-      label: "Avg Progress",
+      label: t("strategic.avg_progress", "Avg Progress"),
       value: `${objStats.avgProgress}%`,
       icon: Target,
       surfaceClassName: "border-purple-100/80",
@@ -181,7 +230,20 @@ export default function Objectives() {
     },
   ];
 
-  if (isError) return <ErrorState />;
+  if (isError) {
+    return (
+      <ErrorState
+        message={t(
+          "strategic.objectives_load_failed",
+          "Failed to load strategic objectives.",
+        )}
+        onRetry={() => {
+          void refetchObjectives();
+          void refetchAllObjectives();
+        }}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -193,15 +255,28 @@ export default function Objectives() {
       <SummaryChipStrip
         items={summaryItems}
         leading={[
-          { key: "strategic", icon: Target, label: "Strategic" },
-          { key: "operational", icon: Crosshair, label: "Operational" },
-          { key: "department", icon: Flag, label: "Department" },
+          {
+            key: "",
+            icon: Target,
+            label: t("strategic.all_statuses", "All Statuses"),
+          },
+          ...STATUS_OPTIONS.map((status) => ({
+            key: status,
+            icon:
+              status === "completed"
+                ? Flag
+                : status === "active"
+                  ? Crosshair
+                  : Target,
+            label: statusLabel(status),
+          })),
         ].map((tab) => (
           <button
             key={tab.key}
-            onClick={() => setActiveTab(tab.key as ObjTab)}
+            type="button"
+            onClick={() => setStatusFilter(tab.key as ObjectiveStatusFilter)}
             className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-all ${
-              activeTab === tab.key
+              statusFilter === tab.key
                 ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
                 : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"
             }`}
@@ -227,10 +302,12 @@ export default function Objectives() {
             </div>
           </div>
           <button
+            type="button"
             onClick={openCreate}
             className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-indigo-700 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all flex items-center gap-2"
           >
-            <Plus className="w-4 h-4" /> Add Objective
+            <Plus className="w-4 h-4" />{" "}
+            {t("strategic.add_objective", "Add Objective")}
           </button>
         </div>
 
@@ -240,7 +317,7 @@ export default function Objectives() {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {objectives?.map((obj: Objective) => (
+            {objectives?.map((obj: AdminObjective) => (
               <div
                 key={obj.id}
                 className="p-6 bg-gray-50 rounded-2xl border border-gray-100 hover:shadow-md transition-shadow group"
@@ -257,12 +334,16 @@ export default function Objectives() {
                     </span>
                     <button
                       onClick={() => openEdit(obj)}
+                      type="button"
+                      aria-label={t("common.edit")}
                       className="opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
                     >
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => setDeleteTarget(obj.id)}
+                      type="button"
+                      aria-label={t("common.delete")}
                       className="opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -292,7 +373,7 @@ export default function Objectives() {
                   {t("strategic.target_date")}:{" "}
                   {obj.target_date
                     ? new Date(obj.target_date).toLocaleDateString()
-                    : "Not set"}
+                    : t("common.not_set", "Not set")}
                 </div>
               </div>
             ))}
@@ -311,7 +392,7 @@ export default function Objectives() {
         <div
           ref={overlayRef}
           onClick={(e) =>
-            e.target === overlayRef.current && setShowModal(false)
+            e.target === overlayRef.current && closeModal()
           }
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
         >
@@ -321,7 +402,10 @@ export default function Objectives() {
                 {editTarget ? "Edit Objective" : "New Objective"}
               </h2>
               <button
-                onClick={() => setShowModal(false)}
+                type="button"
+                onClick={() => closeModal()}
+                disabled={isPending}
+                aria-label={t("common.close", "Close")}
                 className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors"
               >
                 <X className="w-5 h-5" />
@@ -373,7 +457,7 @@ export default function Objectives() {
                   <select
                     value={formStatus}
                     onChange={(e) =>
-                      setFormStatus(e.target.value as ObjectiveStatus)
+                      setFormStatus(e.target.value as AdminObjectiveStatus)
                     }
                     className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
                   >
@@ -403,10 +487,11 @@ export default function Objectives() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
+                  onClick={() => closeModal()}
+                  disabled={isPending}
                   className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200 transition-colors"
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
@@ -414,7 +499,9 @@ export default function Objectives() {
                   className="px-4 py-2.5 text-sm font-medium text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition-colors flex items-center gap-2 disabled:opacity-50"
                 >
                   {isPending && <Loader2 className="w-4 h-4 animate-spin" />}{" "}
-                  {editTarget ? "Update" : "Create"}
+                  {editTarget
+                    ? t("common.update", "Update")
+                    : t("common.create", "Create")}
                 </button>
               </div>
             </form>
@@ -427,15 +514,26 @@ export default function Objectives() {
         isOpen={!!deleteTarget}
         title="Delete Objective"
         message="Are you sure you want to delete this objective? This action cannot be undone."
-        confirmLabel="Delete"
+        confirmLabel={t("common.delete")}
         variant="danger"
+        loading={deleteObjective.isPending}
         onConfirm={() => {
           if (deleteTarget)
             deleteObjective.mutate(deleteTarget, {
               onSuccess: () => {
                 setDeleteTarget(null);
-                toast.success("Objective deleted");
+                toast.success(t("strategic.objective_deleted", "Objective deleted"));
               },
+              onError: (error: Error) =>
+                toast.error(
+                  getErrorMessage(
+                    error,
+                    t(
+                      "strategic.objective_delete_failed",
+                      "Failed to delete objective",
+                    ),
+                  ),
+                ),
             });
         }}
         onCancel={() => setDeleteTarget(null)}

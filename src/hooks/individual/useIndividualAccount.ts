@@ -3,6 +3,22 @@ import toast from "react-hot-toast";
 import apiClient from "../../lib/api-client";
 import { mergeStoredUser } from "../../lib/auth-session";
 import type { ApiError } from "../../types";
+import { individualQueryKeys } from "../../types/individual";
+import {
+  invalidateIndividualAccountIdentityCaches,
+  invalidateIndividualProfileCaches,
+  invalidateIndividualSecurityCaches,
+} from "./cache";
+
+interface IndividualApiResponse<T> {
+  status: "success";
+  data: T;
+}
+
+interface IndividualMessageResponse {
+  status: "success";
+  message?: string;
+}
 
 export interface IndividualProfile {
   id: string;
@@ -16,11 +32,36 @@ export interface IndividualProfile {
   is_super_admin?: number;
 }
 
+export interface UpdateIndividualProfilePayload {
+  name?: string;
+  email?: string;
+  phone?: string | null;
+  avatar_url?: string | null;
+}
+
+interface IndividualAvatarUploadResult {
+  id: string;
+  url: string;
+}
+
+export interface ChangeIndividualPasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
+const getApiErrorMessage = (error: ApiError, fallback: string) =>
+  error.response?.data?.message || error.message || fallback;
+
+const changesAccountIdentity = (payload: UpdateIndividualProfilePayload) =>
+  payload.name !== undefined || payload.email !== undefined;
+
 export function useIndividualProfile() {
   return useQuery<IndividualProfile>({
-    queryKey: ["individual", "account", "profile"],
+    queryKey: individualQueryKeys.accountProfile(),
     queryFn: async () => {
-      const { data } = await apiClient.get("/auth/me");
+      const { data } = await apiClient.get<IndividualApiResponse<IndividualProfile>>(
+        "/auth/me",
+      );
       return data.data;
     },
   });
@@ -29,64 +70,77 @@ export function useIndividualProfile() {
 export function useUpdateIndividualProfile() {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: async (payload: {
-      name?: string;
-      email?: string;
-      phone?: string;
-      avatar_url?: string;
-    }) => {
-      const { data } = await apiClient.patch("/auth/me", payload);
-      return data.data as IndividualProfile;
+  return useMutation<IndividualProfile, ApiError, UpdateIndividualProfilePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.patch<IndividualApiResponse<IndividualProfile>>(
+        "/auth/me",
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: (profile) => {
+    onSuccess: (profile, variables) => {
       mergeStoredUser(profile);
-      queryClient.invalidateQueries({
-        queryKey: ["individual", "account", "profile"],
-      });
-      queryClient.invalidateQueries({ queryKey: ["me"] });
+      if (changesAccountIdentity(variables)) {
+        invalidateIndividualAccountIdentityCaches(queryClient);
+      } else {
+        invalidateIndividualProfileCaches(queryClient);
+      }
       toast.success("Account updated");
     },
-    onError: (error: ApiError) => {
-      toast.error(error.response?.data?.message || "Failed to update account");
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to update account"));
     },
   });
 }
 
 export function useUploadIndividualAvatar() {
-  const updateProfile = useUpdateIndividualProfile();
+  const queryClient = useQueryClient();
 
-  return useMutation({
+  return useMutation<IndividualProfile, ApiError, File>({
     mutationFn: async (file: File) => {
       const formData = new FormData();
       formData.append("file", file);
-      const { data } = await apiClient.post("/uploads/avatars", formData, {
+      const uploadResponse = await apiClient.post<
+        IndividualApiResponse<IndividualAvatarUploadResult>
+      >("/uploads/avatars", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      return data.data as { url: string };
+      const profileResponse = await apiClient.patch<
+        IndividualApiResponse<IndividualProfile>
+      >("/auth/me", {
+        avatar_url: uploadResponse.data.data.url,
+      });
+
+      return profileResponse.data.data;
     },
-    onSuccess: async ({ url }) => {
-      await updateProfile.mutateAsync({ avatar_url: url });
+    onSuccess: (profile) => {
+      mergeStoredUser(profile);
+      invalidateIndividualProfileCaches(queryClient);
       toast.success("Avatar updated");
     },
-    onError: (error: ApiError) => {
-      toast.error(error.response?.data?.message || "Failed to upload avatar");
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to upload avatar"));
     },
   });
 }
 
 export function useChangeIndividualPassword() {
-  return useMutation({
-    mutationFn: async (payload: {
-      currentPassword: string;
-      newPassword: string;
-    }) => {
-      const { data } = await apiClient.post("/auth/change-password", payload);
+  const queryClient = useQueryClient();
+
+  return useMutation<IndividualMessageResponse, ApiError, ChangeIndividualPasswordPayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<IndividualMessageResponse>(
+        "/auth/change-password",
+        payload,
+      );
       return data;
     },
-    onSuccess: () => toast.success("Password changed"),
-    onError: (error: ApiError) => {
-      toast.error(error.response?.data?.message || "Failed to change password");
+    onSuccess: () => {
+      invalidateIndividualSecurityCaches(queryClient);
+      toast.success("Password changed");
+    },
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error, "Failed to change password"));
     },
   });
 }
@@ -100,9 +154,11 @@ export interface IndividualAccountStats {
 
 export function useIndividualAccountStats() {
   return useQuery<IndividualAccountStats>({
-    queryKey: ["individual", "account", "stats"],
+    queryKey: individualQueryKeys.accountStats(),
     queryFn: async () => {
-      const { data } = await apiClient.get("/auth/me/stats");
+      const { data } = await apiClient.get<
+        IndividualApiResponse<IndividualAccountStats>
+      >("/auth/me/stats");
       return data.data;
     },
   });

@@ -1,5 +1,8 @@
 import type { Application } from "express";
 import type { Server as HttpServer } from "http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +16,7 @@ const managedEnvKeys = [
   "NODE_ENV",
   "PORT",
   "JWT_SECRET",
+  "DB_PATH",
   "DB_CLIENT",
   "PG_CONNECTION_STRING",
   "REDIS_URL",
@@ -26,6 +30,7 @@ const managedEnvKeys = [
   "LIVEKIT_URL",
   "LIVEKIT_API_KEY",
   "LIVEKIT_API_SECRET",
+  "SEED_DEMO_ACCOUNTS",
 ] as const;
 
 type ManagedEnvKey = (typeof managedEnvKeys)[number];
@@ -85,6 +90,42 @@ describe("Production configuration guard", () => {
     await expect(import("../backend/config")).rejects.toThrow(
       /FATAL production configuration error\(s\): .*DB_CLIENT must be set to 'pg' in production/,
     );
+  });
+
+  it("does not seed demo identities during production database bootstrap by default", async () => {
+    const tempDbPath = path.join(
+      os.tmpdir(),
+      `growyourneed-production-seed-${Date.now()}.db`,
+    );
+    process.env.NODE_ENV = "production";
+    process.env.DB_PATH = tempDbPath;
+    process.env.SEED_DEMO_ACCOUNTS = "false";
+    vi.resetModules();
+
+    const { default: productionDb } = await import("../backend/db");
+
+    try {
+      const seededDemoUsers = productionDb
+        .prepare(
+          `SELECT email
+           FROM users
+           WHERE email IN (
+             'admin@school.edu',
+             'super@eduflow.dev',
+             'individual.audit@eduflow.dev'
+           )`,
+        )
+        .all() as Array<{ email: string }>;
+
+      expect(seededDemoUsers).toEqual([]);
+    } finally {
+      productionDb.close();
+      fs.rmSync(tempDbPath, { force: true });
+      fs.rmSync(`${tempDbPath}-shm`, { force: true });
+      fs.rmSync(`${tempDbPath}-wal`, { force: true });
+      vi.resetModules();
+      restoreManagedEnv();
+    }
   });
 });
 

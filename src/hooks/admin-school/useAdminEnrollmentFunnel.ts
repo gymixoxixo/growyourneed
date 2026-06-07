@@ -1,112 +1,120 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminEnrollmentFunnelStats,
+  AdminEnrollmentFunnelStatsResponse,
+  AdminEnrollmentLead,
+  AdminEnrollmentLeadCreatePayload,
+  AdminEnrollmentLeadDeleteResponse,
+  AdminEnrollmentLeadFilters,
+  AdminEnrollmentLeadListResponse,
+  AdminEnrollmentLeadResponse,
+  AdminEnrollmentLeadUpdatePayload,
+} from "../../../shared/admin-enrollment-funnel";
 import apiClient from "../../lib/api-client";
 
-interface EnrollmentLead {
-  id: string;
-  school_id: string;
-  name: string;
-  email: string | null;
-  phone: string | null;
-  grade_level: string | null;
-  stage: "inquiry" | "contacted" | "toured" | "applied" | "enrolled" | "lost";
-  source: string | null;
-  notes: string | null;
-  assigned_to: string | null;
-  expected_year: string | null;
-  created_at: string;
-  updated_at: string;
-  assigned_name?: string;
+const ENROLLMENT_LEADS_QUERY_KEY = ["enrollment-leads"] as const;
+const ENROLLMENT_FUNNEL_STATS_QUERY_KEY = [
+  "enrollment-funnel-stats",
+] as const;
+
+export type EnrollmentLead = AdminEnrollmentLead;
+export type CreateLeadPayload = AdminEnrollmentLeadCreatePayload;
+export type UpdateLeadPayload = AdminEnrollmentLeadUpdatePayload;
+export type FunnelStats = AdminEnrollmentFunnelStats;
+
+function leadFiltersKey(filters?: AdminEnrollmentLeadFilters) {
+  return {
+    stage: filters?.stage ?? "",
+    source: filters?.source ?? "",
+  };
 }
 
-interface FunnelStats {
-  by_stage: Record<string, number>;
-  total: number;
-  conversion_rate: number;
+function cleanLeadParams(filters?: AdminEnrollmentLeadFilters) {
+  return {
+    stage: filters?.stage || undefined,
+    source: filters?.source || undefined,
+  };
 }
 
-interface CreateLeadPayload {
-  name: string;
-  email?: string;
-  phone?: string;
-  grade_level?: string;
-  stage?: "inquiry" | "contacted" | "toured" | "applied" | "enrolled" | "lost";
-  source?: string;
-  notes?: string;
-  assigned_to?: string;
-  expected_year?: string;
+function invalidateEnrollmentFunnel(
+  queryClient: ReturnType<typeof useQueryClient>,
+) {
+  queryClient.invalidateQueries({ queryKey: ENROLLMENT_LEADS_QUERY_KEY });
+  queryClient.invalidateQueries({
+    queryKey: ENROLLMENT_FUNNEL_STATS_QUERY_KEY,
+  });
 }
 
-interface UpdateLeadPayload extends Partial<CreateLeadPayload> {
-  id: string;
-}
-
-export function useEnrollmentLeads(filters?: { stage?: string }) {
-  const params = new URLSearchParams();
-  if (filters?.stage) params.set("stage", filters.stage);
-  return useQuery({
-    queryKey: ["enrollment-leads", filters],
+export function useEnrollmentLeads(filters?: AdminEnrollmentLeadFilters) {
+  return useQuery<AdminEnrollmentLead[]>({
+    queryKey: [...ENROLLMENT_LEADS_QUERY_KEY, leadFiltersKey(filters)],
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: EnrollmentLead[];
-      }>(`/admin/enrollment-funnel?${params.toString()}`);
-      return data.data ?? [];
+      const { data } = await apiClient.get<AdminEnrollmentLeadListResponse>(
+        "/admin/enrollment-funnel",
+        { params: cleanLeadParams(filters) },
+      );
+      return data.data;
     },
   });
 }
 
 export function useEnrollmentFunnelStats() {
-  return useQuery({
-    queryKey: ["enrollment-funnel-stats"],
+  return useQuery<AdminEnrollmentFunnelStats>({
+    queryKey: ENROLLMENT_FUNNEL_STATS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: FunnelStats;
-      }>("/admin/enrollment-funnel/stats");
+      const { data } = await apiClient.get<AdminEnrollmentFunnelStatsResponse>(
+        "/admin/enrollment-funnel/stats",
+      );
       return data.data;
     },
   });
 }
 
 export function useCreateEnrollmentLead() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateLeadPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>("/admin/enrollment-funnel", payload);
+  const queryClient = useQueryClient();
+  return useMutation<
+    AdminEnrollmentLead,
+    Error,
+    AdminEnrollmentLeadCreatePayload
+  >({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminEnrollmentLeadResponse>(
+        "/admin/enrollment-funnel",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["enrollment-leads"] });
-      qc.invalidateQueries({ queryKey: ["enrollment-funnel-stats"] });
-    },
+    onSuccess: () => invalidateEnrollmentFunnel(queryClient),
   });
 }
 
 export function useUpdateEnrollmentLead() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: UpdateLeadPayload) => {
-      await apiClient.put(`/admin/enrollment-funnel/${id}`, payload);
+  const queryClient = useQueryClient();
+  return useMutation<
+    AdminEnrollmentLead,
+    Error,
+    AdminEnrollmentLeadUpdatePayload
+  >({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<AdminEnrollmentLeadResponse>(
+        `/admin/enrollment-funnel/${id}`,
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["enrollment-leads"] });
-      qc.invalidateQueries({ queryKey: ["enrollment-funnel-stats"] });
-    },
+    onSuccess: () => invalidateEnrollmentFunnel(queryClient),
   });
 }
 
 export function useDeleteEnrollmentLead() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/admin/enrollment-funnel/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminEnrollmentLeadDeleteResponse>(
+        `/admin/enrollment-funnel/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["enrollment-leads"] });
-      qc.invalidateQueries({ queryKey: ["enrollment-funnel-stats"] });
-    },
+    onSuccess: () => invalidateEnrollmentFunnel(queryClient),
   });
 }

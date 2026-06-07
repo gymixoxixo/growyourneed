@@ -7,13 +7,11 @@ import {
   Stethoscope,
 } from "lucide-react";
 import { motion } from "motion/react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useStudentHealth } from "../../../hooks/student/useStudentHealth";
-import {
-  formatImmunizationEntry,
-  hasImmunizationRecord,
-  parseImmunizationEntries,
-} from "../../../lib/immunizations";
+import { formatImmunizationEntry } from "../../../lib/immunizations";
 
 function formatDate(value: string | null | undefined, fallback: string) {
   if (!value) return fallback;
@@ -28,7 +26,23 @@ function splitField(value: string | null | undefined) {
     .filter(Boolean);
 }
 
-export default function StudentHealth() {
+function displayValue(value: string | null | undefined, fallback: string) {
+  return value && value.trim().length ? value : fallback;
+}
+
+export const studentHealthViewKeys = ["my-health"] as const;
+
+type StudentHealthViewKey = (typeof studentHealthViewKeys)[number];
+
+const studentHealthViewKeySet: ReadonlySet<string> = new Set(
+  studentHealthViewKeys,
+);
+
+function isStudentHealthViewKey(value: string): value is StudentHealthViewKey {
+  return studentHealthViewKeySet.has(value);
+}
+
+function StudentHealthView() {
   const { t } = useTranslation();
   const {
     data: record,
@@ -42,8 +56,8 @@ export default function StudentHealth() {
     ...splitField(record?.conditions),
     ...splitField(record?.medications),
   ];
-  const immunizations = parseImmunizationEntries(record?.immunizations_json);
-  const hasVaccinations = hasImmunizationRecord(record?.immunizations_json);
+  const immunizations = record?.immunizations ?? [];
+  const hasVaccinations = record?.has_immunization_record ?? false;
 
   if (isLoading) {
     return (
@@ -244,21 +258,43 @@ export default function StudentHealth() {
               )}
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid gap-3 md:grid-cols-3">
               <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
                 <p className="text-xs font-bold uppercase text-slate-400">
                   {t("student.health.emergencyContact", "Emergency contact")}
                 </p>
                 <p className="mt-2 text-sm font-semibold text-slate-700">
-                  {record.emergency_contact ?? t("common.not_recorded", "Not recorded")}
+                  {displayValue(
+                    record.emergency_contact,
+                    t("common.not_recorded", "Not recorded"),
+                  )}
                 </p>
+              </div>
+              <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
+                <p className="text-xs font-bold uppercase text-slate-400">
+                  {t("student.health.insurance", "Insurance")}
+                </p>
+                <p className="mt-2 text-sm font-semibold text-slate-700">
+                  {displayValue(
+                    record.insurance_provider,
+                    t("common.not_recorded", "Not recorded"),
+                  )}
+                </p>
+                {record.insurance_number ? (
+                  <p className="mt-1 text-xs font-semibold text-slate-400">
+                    {record.insurance_number}
+                  </p>
+                ) : null}
               </div>
               <div className="rounded-2xl border border-slate-100 bg-white p-4 shadow-sm">
                 <p className="text-xs font-bold uppercase text-slate-400">
                   {t("student.health.notes", "Clinic notes")}
                 </p>
                 <p className="mt-2 text-sm font-semibold text-slate-700">
-                  {record.notes ?? t("common.not_recorded", "Not recorded")}
+                  {displayValue(
+                    record.notes,
+                    t("common.not_recorded", "Not recorded"),
+                  )}
                 </p>
               </div>
             </div>
@@ -267,4 +303,23 @@ export default function StudentHealth() {
       </div>
     </motion.div>
   );
+}
+
+export default function StudentHealth() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const slug = location.pathname.split("/").pop() ?? "";
+  const isValidView = isStudentHealthViewKey(slug);
+
+  useEffect(() => {
+    if (!isStudentHealthViewKey(slug)) {
+      navigate("/s/health/my-health", { replace: true });
+    }
+  }, [slug, navigate]);
+
+  if (!isValidView) {
+    return null;
+  }
+
+  return <StudentHealthView />;
 }

@@ -1,83 +1,296 @@
-import { Loader2, PieChart, Save } from "lucide-react";
+import { Loader2, PieChart, RefreshCw, Save } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
+import { useTranslation } from "react-i18next";
 import {
-  useSaveUserPreferences,
-  useUserPreferences,
-} from "../../../../hooks/useUserPreferences";
+  useTeacherMessagesAppearance,
+  useUpdateTeacherMessagesAppearance,
+  type TeacherMessagesAppearanceDensity,
+  type TeacherMessagesAppearanceFontSize,
+  type TeacherMessagesAppearanceLayoutPrefs,
+  type TeacherMessagesAppearancePreference,
+  type TeacherMessagesAppearancePreviewMode,
+  type TeacherMessagesAppearanceSignaturePrefs,
+  type TeacherMessagesAppearanceSortOrder,
+  type TeacherMessagesAppearanceThemePrefs,
+} from "../../../../hooks/teacher";
+import {
+  teacherMessagesAppearanceDensities,
+  teacherMessagesAppearanceFontSizes,
+  teacherMessagesAppearancePreferenceDefaults,
+  teacherMessagesAppearancePreviewModes,
+  teacherMessagesAppearanceSignatureMaxLength,
+  teacherMessagesAppearanceSortOrders,
+} from "../../../../../shared/teacher-message-preferences";
 
 type Tab = "theme" | "layout" | "signature";
 
-interface ThemePrefs {
-  accentColor: string;
-  fontSize: string;
-  density: string;
-}
-interface LayoutPrefs {
-  preview: string;
-  sortBy: string;
-}
-interface SignaturePrefs {
-  text: string;
-  showAvatar: boolean;
-}
-interface MessagesAppearanceData {
-  theme: ThemePrefs;
-  layout: LayoutPrefs;
-  signature: SignaturePrefs;
-}
+const tabs: Tab[] = ["theme", "layout", "signature"];
 
-const FALLBACK: MessagesAppearanceData = {
-  theme: {
-    accentColor: "#4F46E5",
-    fontSize: "medium",
-    density: "comfortable",
+const fontSizeLabels: Record<
+  TeacherMessagesAppearanceFontSize,
+  { labelKey: string; fallback: string }
+> = {
+  small: {
+    labelKey: "teacher.messagesAppearance.fontSizes.small",
+    fallback: "Small",
   },
-  layout: { preview: "split", sortBy: "newest" },
-  signature: { text: "", showAvatar: true },
+  medium: {
+    labelKey: "teacher.messagesAppearance.fontSizes.medium",
+    fallback: "Medium",
+  },
+  large: {
+    labelKey: "teacher.messagesAppearance.fontSizes.large",
+    fallback: "Large",
+  },
 };
 
-export default function MessagesAppearance() {
-  const { data: savedData, isLoading: loadingPrefs } =
-    useUserPreferences<MessagesAppearanceData>("teacher_messages_appearance");
-  const saveMutation = useSaveUserPreferences("teacher_messages_appearance");
+const densityLabels: Record<
+  TeacherMessagesAppearanceDensity,
+  { labelKey: string; fallback: string }
+> = {
+  compact: {
+    labelKey: "teacher.messagesAppearance.densities.compact",
+    fallback: "Compact",
+  },
+  comfortable: {
+    labelKey: "teacher.messagesAppearance.densities.comfortable",
+    fallback: "Comfortable",
+  },
+  spacious: {
+    labelKey: "teacher.messagesAppearance.densities.spacious",
+    fallback: "Spacious",
+  },
+};
 
-  const stored = savedData ?? FALLBACK;
+const previewLabels: Record<
+  TeacherMessagesAppearancePreviewMode,
+  { labelKey: string; fallback: string }
+> = {
+  split: {
+    labelKey: "teacher.messagesAppearance.preview.split",
+    fallback: "Split",
+  },
+  full: {
+    labelKey: "teacher.messagesAppearance.preview.full",
+    fallback: "Full",
+  },
+  hidden: {
+    labelKey: "teacher.messagesAppearance.preview.hidden",
+    fallback: "Hidden",
+  },
+};
+
+const sortOrderLabels: Record<
+  TeacherMessagesAppearanceSortOrder,
+  { labelKey: string; fallback: string }
+> = {
+  newest: {
+    labelKey: "teacher.messagesAppearance.sort.newest",
+    fallback: "Newest First",
+  },
+  oldest: {
+    labelKey: "teacher.messagesAppearance.sort.oldest",
+    fallback: "Oldest First",
+  },
+  unread: {
+    labelKey: "teacher.messagesAppearance.sort.unread",
+    fallback: "Unread First",
+  },
+};
+
+const isFontSize = (
+  value: string,
+): value is TeacherMessagesAppearanceFontSize =>
+  teacherMessagesAppearanceFontSizes.includes(
+    value as TeacherMessagesAppearanceFontSize,
+  );
+
+const isDensity = (
+  value: string,
+): value is TeacherMessagesAppearanceDensity =>
+  teacherMessagesAppearanceDensities.includes(
+    value as TeacherMessagesAppearanceDensity,
+  );
+
+const isPreviewMode = (
+  value: string,
+): value is TeacherMessagesAppearancePreviewMode =>
+  teacherMessagesAppearancePreviewModes.includes(
+    value as TeacherMessagesAppearancePreviewMode,
+  );
+
+const isSortOrder = (
+  value: string,
+): value is TeacherMessagesAppearanceSortOrder =>
+  teacherMessagesAppearanceSortOrders.includes(
+    value as TeacherMessagesAppearanceSortOrder,
+  );
+
+const clonePreference = (
+  preference: TeacherMessagesAppearancePreference,
+): TeacherMessagesAppearancePreference => ({
+  theme: { ...preference.theme },
+  layout: { ...preference.layout },
+  signature: { ...preference.signature },
+});
+
+export default function MessagesAppearance() {
+  const { t } = useTranslation();
+  const {
+    data: preference,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useTeacherMessagesAppearance();
+  const updateAppearance = useUpdateTeacherMessagesAppearance();
+
   const [tab, setTab] = useState<Tab>("theme");
-  const [theme, setTheme] = useState<ThemePrefs>(stored.theme);
-  const [layout, setLayout] = useState<LayoutPrefs>(stored.layout);
-  const [signature, setSignature] = useState<SignaturePrefs>(stored.signature);
+  const [theme, setTheme] = useState<TeacherMessagesAppearanceThemePrefs>(
+    () => ({ ...teacherMessagesAppearancePreferenceDefaults.theme }),
+  );
+  const [layout, setLayout] = useState<TeacherMessagesAppearanceLayoutPrefs>(
+    () => ({ ...teacherMessagesAppearancePreferenceDefaults.layout }),
+  );
+  const [signature, setSignature] =
+    useState<TeacherMessagesAppearanceSignaturePrefs>(() => ({
+      ...teacherMessagesAppearancePreferenceDefaults.signature,
+    }));
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
-    if (savedData) {
-      setTheme(savedData.theme);
-      setLayout(savedData.layout);
-      setSignature(savedData.signature);
+    if (preference) {
+      const nextPreference = clonePreference(preference);
+      setTheme(nextPreference.theme);
+      setLayout(nextPreference.layout);
+      setSignature(nextPreference.signature);
       setDirty(false);
     }
-  }, [savedData]);
+  }, [preference]);
 
-  useEffect(() => {
+  const setThemeValue = (
+    patch: Partial<TeacherMessagesAppearanceThemePrefs>,
+  ) => {
+    setTheme((current) => ({ ...current, ...patch }));
     setDirty(true);
-  }, [theme, layout, signature]);
+  };
+
+  const setLayoutValue = (
+    patch: Partial<TeacherMessagesAppearanceLayoutPrefs>,
+  ) => {
+    setLayout((current) => ({ ...current, ...patch }));
+    setDirty(true);
+  };
+
+  const setSignatureValue = (
+    patch: Partial<TeacherMessagesAppearanceSignaturePrefs>,
+  ) => {
+    setSignature((current) => ({ ...current, ...patch }));
+    setDirty(true);
+  };
+
+  const getTabLabel = (item: Tab) => {
+    if (item === "theme") {
+      return t("teacher.messagesAppearance.tabs.theme", "Theme");
+    }
+
+    if (item === "layout") {
+      return t("teacher.messagesAppearance.tabs.layout", "Layout");
+    }
+
+    return t("teacher.messagesAppearance.tabs.signature", "Signature");
+  };
 
   const save = () => {
-    const data: MessagesAppearanceData = { theme, layout, signature };
-    saveMutation.mutate(data, {
-      onSuccess: () => {
-        setDirty(false);
-        toast.success("Appearance saved");
+    const payload: TeacherMessagesAppearancePreference = {
+      theme,
+      layout,
+      signature: {
+        text: signature.text.trim(),
+        showAvatar: signature.showAvatar,
       },
-      onError: () => toast.error("Failed to save appearance"),
+    };
+
+    updateAppearance.mutate(payload, {
+      onSuccess: (savedPreference) => {
+        const nextPreference = clonePreference(savedPreference);
+        setTheme(nextPreference.theme);
+        setLayout(nextPreference.layout);
+        setSignature(nextPreference.signature);
+        setDirty(false);
+        toast.success(
+          t(
+            "teacher.messagesAppearance.saved",
+            "Appearance settings saved.",
+          ),
+        );
+      },
+      onError: (error) => {
+        toast.error(
+          error.message ||
+            t(
+              "teacher.messagesAppearance.saveFailed",
+              "Failed to save appearance settings.",
+            ),
+        );
+      },
     });
   };
 
-  if (loadingPrefs) {
+  const isSaving = updateAppearance.isPending;
+
+  if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
+      <div className="flex h-64 items-center justify-center">
+        <Loader2
+          className="h-6 w-6 animate-spin text-indigo-500"
+          aria-hidden="true"
+        />
+        <span className="sr-only">
+          {t(
+            "teacher.messagesAppearance.loading",
+            "Loading appearance settings",
+          )}
+        </span>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="max-w-md rounded-2xl border border-red-100 bg-white p-6 text-center shadow-sm">
+          <PieChart className="mx-auto h-10 w-10 text-red-300" />
+          <h1 className="mt-3 text-base font-black text-gray-900">
+            {t(
+              "teacher.messagesAppearance.unavailable",
+              "Appearance settings are unavailable",
+            )}
+          </h1>
+          <p className="mt-1 text-sm text-gray-500">
+            {t(
+              "teacher.messagesAppearance.retryHelp",
+              "Refresh the page section to try loading your saved appearance again.",
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              void refetch();
+            }}
+            disabled={isFetching}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-60"
+          >
+            {isFetching ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            )}
+            {t("common.retry", "Retry")}
+          </button>
+        </div>
       </div>
     );
   }
@@ -87,170 +300,269 @@ export default function MessagesAppearance() {
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="p-3 md:p-4 xl:p-6 h-full overflow-y-auto"
+      className="h-full overflow-y-auto p-3 md:p-4 xl:p-6"
     >
-      <div className="max-w-2xl mx-auto space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-500 flex items-center justify-center shadow-sm">
-              <PieChart className="w-5 h-5 text-white" />
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500 shadow-sm">
+              <PieChart className="h-5 w-5 text-white" aria-hidden="true" />
             </div>
-            <div>
-              <h1 className="text-lg font-black text-gray-900">
-                Messages Appearance
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-black text-gray-900">
+                {t(
+                  "teacher.messagesAppearance.title",
+                  "Messages Appearance",
+                )}
               </h1>
-              <p className="text-xs text-gray-400">Customize look & feel</p>
+              <p className="text-xs text-gray-400">
+                {t(
+                  "teacher.messagesAppearance.subtitle",
+                  "Customize look and feel",
+                )}
+              </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={save}
-            disabled={saveMutation.isPending || !dirty}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 transition-colors cursor-pointer"
+            disabled={isSaving || !dirty}
+            className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {saveMutation.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+            {isSaving ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             ) : (
-              <Save className="w-4 h-4" />
+              <Save className="h-4 w-4" aria-hidden="true" />
             )}
-            {saveMutation.isPending ? "Saving…" : "Save"}
+            {isSaving ? t("common.saving", "Saving...") : t("common.save", "Save")}
           </button>
         </div>
-        <div className="flex gap-2">
-          {(["theme", "layout", "signature"] as Tab[]).map((t) => (
+
+        <div className="flex flex-wrap gap-2">
+          {tabs.map((item) => (
             <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition-colors cursor-pointer ${tab === t ? "bg-indigo-600 text-white" : "bg-white border border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+              key={item}
+              type="button"
+              onClick={() => setTab(item)}
+              disabled={isSaving}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-wait disabled:opacity-60 ${
+                tab === item
+                  ? "bg-indigo-600 text-white"
+                  : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+              }`}
             >
-              {t}
+              {getTabLabel(item)}
             </button>
           ))}
         </div>
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
-          {tab === "theme" && (
+
+        <div className="space-y-4 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+          {tab === "theme" ? (
             <>
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                  Accent Color
+                <label
+                  htmlFor="teacher-messages-appearance-accent"
+                  className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+                >
+                  {t(
+                    "teacher.messagesAppearance.accentColor",
+                    "Accent Color",
+                  )}
                 </label>
                 <div className="flex items-center gap-3">
                   <input
+                    id="teacher-messages-appearance-accent"
                     type="color"
                     value={theme.accentColor}
-                    onChange={(e) =>
-                      setTheme((p) => ({ ...p, accentColor: e.target.value }))
+                    onChange={(event) =>
+                      setThemeValue({ accentColor: event.target.value })
                     }
-                    className="w-10 h-10 rounded-lg border border-gray-200 cursor-pointer"
+                    disabled={isSaving}
+                    className="h-10 w-10 cursor-pointer rounded-lg border border-gray-200 disabled:cursor-wait"
                   />
                   <span className="text-sm font-mono text-gray-600">
                     {theme.accentColor}
                   </span>
                 </div>
               </div>
+
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                  Font Size
-                </label>
-                <div className="flex gap-2">
-                  {["small", "medium", "large"].map((s) => (
+                <p className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500">
+                  {t("teacher.messagesAppearance.fontSize", "Font Size")}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {teacherMessagesAppearanceFontSizes.map((fontSize) => (
                     <button
-                      key={s}
-                      onClick={() => setTheme((p) => ({ ...p, fontSize: s }))}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize cursor-pointer transition-colors ${theme.fontSize === s ? "bg-indigo-600 text-white" : "border border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+                      key={fontSize}
+                      type="button"
+                      onClick={() => {
+                        if (isFontSize(fontSize)) {
+                          setThemeValue({ fontSize });
+                        }
+                      }}
+                      disabled={isSaving}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-wait disabled:opacity-60 ${
+                        theme.fontSize === fontSize
+                          ? "bg-indigo-600 text-white"
+                          : "border border-gray-200 text-gray-600 hover:bg-gray-50"
+                      }`}
                     >
-                      {s}
+                      {t(
+                        fontSizeLabels[fontSize].labelKey,
+                        fontSizeLabels[fontSize].fallback,
+                      )}
                     </button>
                   ))}
                 </div>
               </div>
+
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                  Density
-                </label>
-                <div className="flex gap-2">
-                  {["compact", "comfortable", "spacious"].map((d) => (
+                <p className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500">
+                  {t("teacher.messagesAppearance.density", "Density")}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {teacherMessagesAppearanceDensities.map((density) => (
                     <button
-                      key={d}
-                      onClick={() => setTheme((p) => ({ ...p, density: d }))}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize cursor-pointer transition-colors ${theme.density === d ? "bg-indigo-600 text-white" : "border border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+                      key={density}
+                      type="button"
+                      onClick={() => {
+                        if (isDensity(density)) {
+                          setThemeValue({ density });
+                        }
+                      }}
+                      disabled={isSaving}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-wait disabled:opacity-60 ${
+                        theme.density === density
+                          ? "bg-indigo-600 text-white"
+                          : "border border-gray-200 text-gray-600 hover:bg-gray-50"
+                      }`}
                     >
-                      {d}
+                      {t(
+                        densityLabels[density].labelKey,
+                        densityLabels[density].fallback,
+                      )}
                     </button>
                   ))}
                 </div>
               </div>
             </>
-          )}
-          {tab === "layout" && (
+          ) : null}
+
+          {tab === "layout" ? (
             <>
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                  Preview Pane
-                </label>
-                <div className="flex gap-2">
-                  {["split", "full", "hidden"].map((v) => (
+                <p className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500">
+                  {t("teacher.messagesAppearance.previewPane", "Preview Pane")}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {teacherMessagesAppearancePreviewModes.map((preview) => (
                     <button
-                      key={v}
-                      onClick={() => setLayout((p) => ({ ...p, preview: v }))}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize cursor-pointer transition-colors ${layout.preview === v ? "bg-indigo-600 text-white" : "border border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+                      key={preview}
+                      type="button"
+                      onClick={() => {
+                        if (isPreviewMode(preview)) {
+                          setLayoutValue({ preview });
+                        }
+                      }}
+                      disabled={isSaving}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-wait disabled:opacity-60 ${
+                        layout.preview === preview
+                          ? "bg-indigo-600 text-white"
+                          : "border border-gray-200 text-gray-600 hover:bg-gray-50"
+                      }`}
                     >
-                      {v}
+                      {t(
+                        previewLabels[preview].labelKey,
+                        previewLabels[preview].fallback,
+                      )}
                     </button>
                   ))}
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                  Sort Messages By
+                <label
+                  htmlFor="teacher-messages-appearance-sort"
+                  className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+                >
+                  {t(
+                    "teacher.messagesAppearance.sortBy",
+                    "Sort Messages By",
+                  )}
                 </label>
                 <select
+                  id="teacher-messages-appearance-sort"
                   value={layout.sortBy}
-                  onChange={(e) =>
-                    setLayout((p) => ({ ...p, sortBy: e.target.value }))
-                  }
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  onChange={(event) => {
+                    const nextSort = event.target.value;
+                    if (isSortOrder(nextSort)) {
+                      setLayoutValue({ sortBy: nextSort });
+                    }
+                  }}
+                  disabled={isSaving}
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-wait disabled:bg-gray-50"
                 >
-                  <option value="newest">Newest First</option>
-                  <option value="oldest">Oldest First</option>
-                  <option value="unread">Unread First</option>
+                  {teacherMessagesAppearanceSortOrders.map((sortOrder) => (
+                    <option key={sortOrder} value={sortOrder}>
+                      {t(
+                        sortOrderLabels[sortOrder].labelKey,
+                        sortOrderLabels[sortOrder].fallback,
+                      )}
+                    </option>
+                  ))}
                 </select>
               </div>
             </>
-          )}
-          {tab === "signature" && (
+          ) : null}
+
+          {tab === "signature" ? (
             <>
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                  Email Signature
-                </label>
+                <div className="mb-1 flex items-center justify-between gap-3">
+                  <label
+                    htmlFor="teacher-messages-appearance-signature"
+                    className="block text-xs font-semibold uppercase tracking-wider text-gray-500"
+                  >
+                    {t(
+                      "teacher.messagesAppearance.signature",
+                      "Email Signature",
+                    )}
+                  </label>
+                  <span className="text-[11px] font-medium text-gray-400">
+                    {signature.text.length}/
+                    {teacherMessagesAppearanceSignatureMaxLength}
+                  </span>
+                </div>
                 <textarea
+                  id="teacher-messages-appearance-signature"
                   value={signature.text}
-                  onChange={(e) =>
-                    setSignature((p) => ({ ...p, text: e.target.value }))
+                  maxLength={teacherMessagesAppearanceSignatureMaxLength}
+                  onChange={(event) =>
+                    setSignatureValue({ text: event.target.value })
                   }
                   rows={5}
-                  placeholder="Best regards,&#10;[Your Name]&#10;[Your Title]"
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                  disabled={isSaving}
+                  className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-wait disabled:bg-gray-50"
                 />
               </div>
-              <label className="flex items-center gap-3 cursor-pointer">
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-gray-100 p-3 hover:bg-gray-50">
+                <span className="text-sm text-gray-700">
+                  {t(
+                    "teacher.messagesAppearance.showAvatar",
+                    "Show profile picture in signature",
+                  )}
+                </span>
                 <input
                   type="checkbox"
                   checked={signature.showAvatar}
-                  onChange={(e) =>
-                    setSignature((p) => ({
-                      ...p,
-                      showAvatar: e.target.checked,
-                    }))
+                  onChange={(event) =>
+                    setSignatureValue({ showAvatar: event.target.checked })
                   }
-                  className="w-4 h-4 rounded text-indigo-600"
+                  disabled={isSaving}
+                  className="h-4 w-4 rounded text-indigo-600 disabled:cursor-wait"
                 />
-                <span className="text-sm text-gray-700">
-                  Show profile picture in signature
-                </span>
               </label>
             </>
-          )}
+          ) : null}
         </div>
       </div>
     </motion.div>

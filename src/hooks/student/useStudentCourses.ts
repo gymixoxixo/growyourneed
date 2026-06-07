@@ -1,26 +1,26 @@
 import { useQuery } from "@tanstack/react-query";
+import type {
+  StudentCourse,
+  StudentCourseListResponse,
+} from "../../../shared/student-courses";
 import apiClient from "../../lib/api-client";
 
-export interface StudentCourse {
-  id: string;
-  name: string;
-  code: string | null;
-  teacher_id: string | null;
-  teacher_name: string | null;
-  description: string | null;
-  credits: number;
-  status: string;
-  school_id: string;
-  enrollment_status: string;
-  created_at: string;
-}
+export type {
+  StudentCourse,
+  StudentCourseEnrollmentStatus,
+  StudentCourseListResponse,
+  StudentCourseStatus,
+} from "../../../shared/student-courses";
+
+export const STUDENT_COURSES_QUERY_KEY = ["student-courses"] as const;
 
 export function useStudentCourses() {
   return useQuery<StudentCourse[]>({
-    queryKey: ["student-courses"],
+    queryKey: STUDENT_COURSES_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get("/student/courses");
-      return (data.data ?? []) as StudentCourse[];
+      const { data } =
+        await apiClient.get<StudentCourseListResponse>("/student/courses");
+      return data.data;
     },
     staleTime: 5 * 60 * 1000,
   });

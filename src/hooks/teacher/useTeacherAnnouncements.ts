@@ -23,6 +23,17 @@ const TEACHER_ANNOUNCEMENT_LIVE_QUERY_KEYS = [
   TEACHER_ANNOUNCEMENTS_QUERY_KEY,
 ] as const;
 
+interface TeacherAnnouncementListResponse {
+  status: "success";
+  results: number;
+  data: Announcement[];
+}
+
+interface TeacherAnnouncementResponse {
+  status: "success";
+  data: Announcement;
+}
+
 export function useTeacherAnnouncements(filters?: AnnouncementFilters) {
   useSchoolLiveUpdates(
     ANNOUNCEMENT_LIVE_EVENTS,
@@ -36,10 +47,10 @@ export function useTeacherAnnouncements(filters?: AnnouncementFilters) {
       if (filters?.status) params.set("status", filters.status);
       if (filters?.priority) params.set("priority", filters.priority);
       const q = params.toString();
-      const { data } = await apiClient.get(
+      const { data } = await apiClient.get<TeacherAnnouncementListResponse>(
         `/teacher/announcements${q ? `?${q}` : ""}`,
       );
-      return data.data as Announcement[];
+      return data.data;
     },
     refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,
@@ -55,8 +66,10 @@ export function useTeacherAnnouncement(id: string) {
   return useQuery<Announcement>({
     queryKey: [...TEACHER_ANNOUNCEMENTS_QUERY_KEY, id],
     queryFn: async () => {
-      const { data } = await apiClient.get(`/teacher/announcements/${id}`);
-      return data.data as Announcement;
+      const { data } = await apiClient.get<TeacherAnnouncementResponse>(
+        `/teacher/announcements/${id}`,
+      );
+      return data.data;
     },
     enabled: !!id,
     refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
@@ -68,8 +81,11 @@ export function useCreateTeacherAnnouncement() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payload: CreateAnnouncementPayload) => {
-      const { data } = await apiClient.post("/teacher/announcements", payload);
-      return data.data as Announcement;
+      const { data } = await apiClient.post<TeacherAnnouncementResponse>(
+        "/teacher/announcements",
+        payload,
+      );
+      return data.data;
     },
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: TEACHER_ANNOUNCEMENTS_QUERY_KEY }),
@@ -80,11 +96,11 @@ export function useUpdateTeacherAnnouncement() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...payload }: UpdateAnnouncementPayload) => {
-      const { data } = await apiClient.put(
+      const { data } = await apiClient.put<TeacherAnnouncementResponse>(
         `/teacher/announcements/${id}`,
         payload,
       );
-      return data.data as Announcement;
+      return data.data;
     },
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: TEACHER_ANNOUNCEMENTS_QUERY_KEY }),
@@ -107,10 +123,10 @@ export function usePublishAnnouncement() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { data } = await apiClient.put(
+      const { data } = await apiClient.put<TeacherAnnouncementResponse>(
         `/teacher/announcements/${id}/publish`,
       );
-      return data.data as Announcement;
+      return data.data;
     },
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: TEACHER_ANNOUNCEMENTS_QUERY_KEY }),
@@ -122,10 +138,10 @@ export function useArchiveAnnouncement() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { data } = await apiClient.put(
+      const { data } = await apiClient.put<TeacherAnnouncementResponse>(
         `/teacher/announcements/${id}/archive`,
       );
-      return data.data as Announcement;
+      return data.data;
     },
     onSuccess: () =>
       qc.invalidateQueries({ queryKey: TEACHER_ANNOUNCEMENTS_QUERY_KEY }),

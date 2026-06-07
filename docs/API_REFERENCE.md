@@ -70,7 +70,7 @@ Canonical auth boundary:
 **Login request:**
 ```json
 POST /api/auth/login
-{ "email": "admin@school.edu", "password": "admin123" }
+{ "email": "user@example.com", "password": "your-password" }
 ```
 
 **Login response:**
@@ -82,18 +82,15 @@ POST /api/auth/login
   "user": {
     "id": "...",
     "name": "School Admin",
-    "email": "admin@school.edu",
+    "email": "user@example.com",
     "role": "admin",
     "school_id": "school_1"
   }
 }
 ```
 
-**Provider demo login:**
-```json
-POST /api/auth/login
-{ "email": "super@eduflow.dev", "password": "SuperAdmin@2024!" }
-```
+Local demo accounts may be seeded for development or browser audits, but raw
+demo passwords are intentionally not published in production-facing docs.
 
 ---
 

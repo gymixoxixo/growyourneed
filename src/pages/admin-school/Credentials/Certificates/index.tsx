@@ -3,13 +3,14 @@ import {
   Award,
   FileBadge,
   Loader2,
+  Pencil,
   Plus,
   Search,
   Trash2,
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
@@ -19,12 +20,62 @@ import {
   useCertificates,
   useCertificateTemplates,
   useCreateCertificateTemplate,
+  useDeleteCertificate,
   useDeleteCertificateTemplate,
+  useUpdateCertificateTemplate,
+  type Certificate,
+  type CertificateTemplate,
+  type CreateCertificateTemplatePayload,
 } from "../../../../hooks/admin-school/useCertificates";
-import type { Certificate } from "../../../../types";
+import {
+  adminCertificateTemplateTypes,
+  type AdminCertificateTemplateType,
+} from "../../../../../shared/admin-credentials";
 import IssueCertificateModal from "./IssueCertificateModal";
 
 type CertTab = "issued" | "templates" | "revoked";
+const defaultTemplateType: AdminCertificateTemplateType = "completion";
+
+interface TemplateForm {
+  name: string;
+  type: AdminCertificateTemplateType;
+  description: string;
+  content: string;
+}
+
+const initialTemplateForm: TemplateForm = {
+  name: "",
+  type: defaultTemplateType,
+  description: "",
+  content: "",
+};
+
+function titleCase(value: string): string {
+  return value
+    .split("_")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function templateToForm(template: CertificateTemplate): TemplateForm {
+  return {
+    name: template.name,
+    type: template.type,
+    description: template.description ?? "",
+    content: template.content ?? "",
+  };
+}
+
+function templatePayloadFromForm(
+  templateForm: TemplateForm,
+): CreateCertificateTemplatePayload {
+  return {
+    name: templateForm.name.trim(),
+    type: templateForm.type,
+    description: templateForm.description.trim() || undefined,
+    content: templateForm.content.trim() || undefined,
+  };
+}
 
 export default function Certificates() {
   const { t } = useTranslation();
@@ -34,8 +85,21 @@ export default function Certificates() {
   const { data: templates, isLoading: templatesLoading } =
     useCertificateTemplates();
   const createTemplate = useCreateCertificateTemplate();
+  const updateTemplate = useUpdateCertificateTemplate();
+  const deleteCertificate = useDeleteCertificate();
   const deleteTemplate = useDeleteCertificateTemplate();
   const [showTemplateForm, setShowTemplateForm] = useState(false);
+  const [templateForm, setTemplateForm] =
+    useState<TemplateForm>(initialTemplateForm);
+  const [editCertificate, setEditCertificate] = useState<Certificate | null>(
+    null,
+  );
+  const [deleteCertificateId, setDeleteCertificateId] = useState<string | null>(
+    null,
+  );
+  const [editTemplate, setEditTemplate] = useState<CertificateTemplate | null>(
+    null,
+  );
   const [deleteTemplateId, setDeleteTemplateId] = useState<string | null>(null);
 
   const stats = useMemo(() => {
@@ -43,12 +107,12 @@ export default function Certificates() {
     return {
       total: all.length,
       active: all.filter(
-        (c: Certificate) =>
+        (c) =>
           c.status?.toLowerCase() !== "revoked" &&
           c.status?.toLowerCase() !== "expired",
       ).length,
       revoked: all.filter(
-        (c: Certificate) =>
+        (c) =>
           c.status?.toLowerCase() === "revoked" ||
           c.status?.toLowerCase() === "expired",
       ).length,
@@ -58,7 +122,7 @@ export default function Certificates() {
   const summaryItems = [
     {
       key: "issued",
-      label: "Total Issued",
+      label: t("credentials.total_issued", "Total Issued"),
       value: stats.total,
       icon: FileBadge,
       iconClassName: "text-indigo-600",
@@ -67,7 +131,7 @@ export default function Certificates() {
     },
     {
       key: "active",
-      label: "Active",
+      label: t("credentials.active", "Active"),
       value: stats.active,
       icon: Award,
       iconClassName: "text-emerald-600",
@@ -76,7 +140,7 @@ export default function Certificates() {
     },
     {
       key: "revoked",
-      label: "Revoked",
+      label: t("credentials.revoked", "Revoked"),
       value: stats.revoked,
       icon: Archive,
       iconClassName: "text-rose-600",
@@ -85,7 +149,7 @@ export default function Certificates() {
     },
     {
       key: "templates",
-      label: "Templates",
+      label: t("credentials.templates", "Templates"),
       value: stats.templateCount,
       icon: Award,
       iconClassName: "text-violet-600",
@@ -98,14 +162,88 @@ export default function Certificates() {
     if (!certificates) return [];
     if (activeTab === "revoked")
       return certificates.filter(
-        (c: Certificate) =>
+        (c) =>
           c.status?.toLowerCase() === "revoked" ||
           c.status?.toLowerCase() === "expired",
       );
     return certificates.filter(
-      (c: Certificate) => c.status?.toLowerCase() !== "revoked",
+      (c) =>
+        c.status?.toLowerCase() !== "revoked" &&
+        c.status?.toLowerCase() !== "expired",
     );
   }, [certificates, activeTab]);
+
+  const certificateModalOpen = showModal || editCertificate !== null;
+  const templateFormTitle = editTemplate
+    ? t("credentials.edit_template", "Edit Template")
+    : `${t("common.create", "Create")} ${t("credentials.template", "Template")}`;
+
+  const openCreateCertificate = () => {
+    setEditCertificate(null);
+    setShowModal(true);
+  };
+
+  const closeCertificateModal = () => {
+    setShowModal(false);
+    setEditCertificate(null);
+  };
+
+  const openCreateTemplate = () => {
+    setEditTemplate(null);
+    setTemplateForm(initialTemplateForm);
+    setShowTemplateForm(true);
+  };
+
+  const openEditTemplate = (template: CertificateTemplate) => {
+    setEditTemplate(template);
+    setTemplateForm(templateToForm(template));
+    setShowTemplateForm(true);
+  };
+
+  const closeTemplateForm = () => {
+    setShowTemplateForm(false);
+    setEditTemplate(null);
+    setTemplateForm(initialTemplateForm);
+  };
+
+  const handleTemplateSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const payload = templatePayloadFromForm(templateForm);
+
+    if (editTemplate) {
+      updateTemplate.mutate(
+        {
+          id: editTemplate.id,
+          ...payload,
+        },
+        {
+          onSuccess: () => {
+            closeTemplateForm();
+            toast.success(t("credentials.template_updated", "Template updated"));
+          },
+          onError: () =>
+            toast.error(
+              t(
+                "credentials.template_update_failed",
+                "Failed to update template",
+              ),
+            ),
+        },
+      );
+      return;
+    }
+
+    createTemplate.mutate(payload, {
+      onSuccess: () => {
+        closeTemplateForm();
+        toast.success(t("credentials.template_created", "Template created"));
+      },
+      onError: () =>
+        toast.error(
+          t("credentials.template_create_failed", "Failed to create template"),
+        ),
+    });
+  };
 
   if (isError) return <ErrorState />;
 
@@ -164,7 +302,7 @@ export default function Certificates() {
             </p>
           </div>
           <button
-            onClick={() => setShowModal(true)}
+            onClick={openCreateCertificate}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors shadow-sm"
           >
             <Plus className="w-4 h-4" />
@@ -189,7 +327,7 @@ export default function Certificates() {
                     {t("credentials.templates") || "Certificate Templates"}
                   </h2>
                   <button
-                    onClick={() => setShowTemplateForm(true)}
+                    onClick={openCreateTemplate}
                     className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors"
                   >
                     <Plus className="w-4 h-4" />
@@ -199,32 +337,16 @@ export default function Certificates() {
 
                 {showTemplateForm && (
                   <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const fd = new FormData(e.currentTarget);
-                      createTemplate.mutate(
-                        {
-                          name: fd.get("name") as string,
-                          type: fd.get("type") as string,
-                          description: fd.get("description") as string,
-                        },
-                        {
-                          onSuccess: () => {
-                            setShowTemplateForm(false);
-                            toast.success("Template created");
-                          },
-                        },
-                      );
-                    }}
+                    onSubmit={handleTemplateSubmit}
                     className="mb-6 p-5 border border-indigo-200 bg-indigo-50/30 rounded-2xl space-y-3"
                   >
                     <div className="flex items-center justify-between">
                       <h3 className="font-semibold text-gray-900">
-                        {t("common.create")} Template
+                        {templateFormTitle}
                       </h3>
                       <button
                         type="button"
-                        onClick={() => setShowTemplateForm(false)}
+                        onClick={closeTemplateForm}
                         className="text-gray-400 hover:text-gray-600"
                       >
                         <X className="w-5 h-5" />
@@ -233,48 +355,98 @@ export default function Certificates() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-xs font-medium text-gray-600 mb-1">
-                          Name *
+                          {t("credentials.name", "Name")} *
                         </label>
                         <input
-                          name="name"
                           required
+                          value={templateForm.name}
+                          onChange={(e) =>
+                            setTemplateForm((current) => ({
+                              ...current,
+                              name: e.target.value,
+                            }))
+                          }
                           className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-gray-600 mb-1">
-                          Type
+                          {t("credentials.type", "Type")}
                         </label>
                         <select
-                          name="type"
+                          value={templateForm.type}
+                          onChange={(e) => {
+                            const selected =
+                              adminCertificateTemplateTypes.find(
+                                (option) => option === e.target.value,
+                              ) ?? "completion";
+                            setTemplateForm((current) => ({
+                              ...current,
+                              type: selected,
+                            }));
+                          }}
                           className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
                         >
-                          <option value="completion">Completion</option>
-                          <option value="achievement">Achievement</option>
-                          <option value="participation">Participation</option>
-                          <option value="honor">Honor Roll</option>
-                          <option value="graduation">Graduation</option>
+                          {adminCertificateTemplateTypes.map((option) => (
+                            <option key={option} value={option}>
+                              {t(
+                                `credentials.template_type.${option}`,
+                                titleCase(option),
+                              )}
+                            </option>
+                          ))}
                         </select>
                       </div>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-gray-600 mb-1">
-                        Description
+                        {t("credentials.description", "Description")}
                       </label>
                       <textarea
-                        name="description"
+                        value={templateForm.description}
+                        onChange={(e) =>
+                          setTemplateForm((current) => ({
+                            ...current,
+                            description: e.target.value,
+                          }))
+                        }
                         rows={2}
+                        className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                        {t("credentials.content", "Content")}
+                      </label>
+                      <textarea
+                        value={templateForm.content}
+                        onChange={(e) =>
+                          setTemplateForm((current) => ({
+                            ...current,
+                            content: e.target.value,
+                          }))
+                        }
+                        rows={4}
                         className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
                       />
                     </div>
                     <button
                       type="submit"
-                      disabled={createTemplate.isPending}
+                      disabled={
+                        createTemplate.isPending ||
+                        updateTemplate.isPending ||
+                        !templateForm.name.trim()
+                      }
                       className="px-5 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
                     >
-                      {createTemplate.isPending
-                        ? "Creating..."
-                        : "Create Template"}
+                      {createTemplate.isPending || updateTemplate.isPending
+                        ? t("common.saving", "Saving...")
+                        : editTemplate
+                          ? t("common.save", "Save")
+                          : t(
+                              "credentials.create_template",
+                              "Create Template",
+                            )}
                     </button>
                   </form>
                 )}
@@ -283,10 +455,16 @@ export default function Certificates() {
                   <div className="flex flex-col items-center justify-center py-16 text-gray-400">
                     <Award className="w-16 h-16 mb-4 opacity-10" />
                     <p className="font-semibold text-gray-600 mb-1">
-                      No templates yet
+                      {t(
+                        "credentials.no_templates",
+                        "No certificate templates yet",
+                      )}
                     </p>
                     <p className="text-sm">
-                      Create reusable templates for different certificate types.
+                      {t(
+                        "credentials.no_templates_hint",
+                        "Create reusable templates for different certificate types.",
+                      )}
                     </p>
                   </div>
                 ) : (
@@ -300,12 +478,38 @@ export default function Certificates() {
                           <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
                             <Award className="w-5 h-5" />
                           </div>
-                          <button
-                            onClick={() => setDeleteTemplateId(tpl.id)}
-                            className="p-1.5 text-gray-300 hover:text-rose-500 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-all">
+                            <button
+                              type="button"
+                              onClick={() => openEditTemplate(tpl)}
+                              aria-label={t(
+                                "credentials.edit_template",
+                                "Edit Template",
+                              )}
+                              title={t(
+                                "credentials.edit_template",
+                                "Edit Template",
+                              )}
+                              className="p-1.5 text-gray-300 hover:text-indigo-600 rounded-lg"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTemplateId(tpl.id)}
+                              aria-label={t(
+                                "credentials.delete_template",
+                                "Delete Template",
+                              )}
+                              title={t(
+                                "credentials.delete_template",
+                                "Delete Template",
+                              )}
+                              className="p-1.5 text-gray-300 hover:text-rose-500 rounded-lg"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
                         <h3 className="font-bold text-gray-900 mb-1">
                           {tpl.name}
@@ -316,6 +520,11 @@ export default function Certificates() {
                         {tpl.description && (
                           <p className="text-sm text-gray-500 mt-2 line-clamp-2">
                             {tpl.description}
+                          </p>
+                        )}
+                        {tpl.content && (
+                          <p className="text-xs text-gray-400 mt-2 line-clamp-3 whitespace-pre-line">
+                            {tpl.content}
                           </p>
                         )}
                         <p className="text-xs text-gray-400 mt-3">
@@ -340,7 +549,7 @@ export default function Certificates() {
                     {t("credentials.type")}
                   </th>
                   <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
-                    {t("credentials.student_id")}
+                    {t("credentials.student", "Student")}
                   </th>
                   <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
                     {t("credentials.issue_date")}
@@ -348,10 +557,13 @@ export default function Certificates() {
                   <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
                     {t("credentials.status")}
                   </th>
+                  <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100 text-end">
+                    {t("common.actions", "Actions")}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {filtered?.map((cert: Certificate) => (
+                {filtered?.map((cert) => (
                   <tr
                     key={cert.id}
                     className="hover:bg-gray-50/50 transition-colors group"
@@ -360,7 +572,7 @@ export default function Certificates() {
                       {cert.type}
                     </td>
                     <td className="py-4 px-6 text-sm text-gray-500">
-                      {cert.student_id.slice(0, 8)}
+                      {cert.student_name || cert.student_id.slice(0, 8)}
                     </td>
                     <td className="py-4 px-6 text-sm text-gray-500">
                       {new Date(cert.issue_date).toLocaleDateString()}
@@ -376,6 +588,43 @@ export default function Certificates() {
                         {cert.status}
                       </span>
                     </td>
+                    <td className="py-4 px-6">
+                      <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowModal(false);
+                            setEditCertificate(cert);
+                          }}
+                          aria-label={t(
+                            "credentials.edit_certificate",
+                            "Edit Certificate",
+                          )}
+                          title={t(
+                            "credentials.edit_certificate",
+                            "Edit Certificate",
+                          )}
+                          className="p-2 rounded-lg text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteCertificateId(cert.id)}
+                          aria-label={t(
+                            "credentials.delete_certificate",
+                            "Delete Certificate",
+                          )}
+                          title={t(
+                            "credentials.delete_certificate",
+                            "Delete Certificate",
+                          )}
+                          className="p-2 rounded-lg text-gray-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -384,23 +633,71 @@ export default function Certificates() {
         </div>
       </div>
       <IssueCertificateModal
-        isOpen={showModal}
-        onClose={() => setShowModal(false)}
+        isOpen={certificateModalOpen}
+        certificate={editCertificate}
+        onClose={closeCertificateModal}
+      />
+      <ConfirmModal
+        isOpen={!!deleteCertificateId}
+        title={t("credentials.delete_certificate", "Delete Certificate")}
+        message={t(
+          "credentials.delete_certificate_message",
+          "Are you sure you want to delete this certificate? This cannot be undone.",
+        )}
+        confirmLabel={t("common.delete", "Delete")}
+        variant="danger"
+        onConfirm={() => {
+          if (deleteCertificateId) {
+            deleteCertificate.mutate(deleteCertificateId, {
+              onSuccess: () => {
+                toast.success(
+                  t("credentials.certificate_deleted", "Certificate deleted"),
+                );
+                setDeleteCertificateId(null);
+              },
+              onError: () =>
+                toast.error(
+                  t(
+                    "credentials.certificate_delete_failed",
+                    "Failed to delete certificate",
+                  ),
+                ),
+            });
+          }
+        }}
+        onCancel={() => setDeleteCertificateId(null)}
+        loading={deleteCertificate.isPending}
       />
       <ConfirmModal
         isOpen={!!deleteTemplateId}
-        title="Delete Template"
-        message="Are you sure you want to delete this template? This cannot be undone."
+        title={t("credentials.delete_template", "Delete Template")}
+        message={t(
+          "credentials.delete_template_message",
+          "Are you sure you want to delete this template? This cannot be undone.",
+        )}
+        confirmLabel={t("common.delete", "Delete")}
+        variant="danger"
         onConfirm={() => {
-          if (deleteTemplateId)
+          if (deleteTemplateId) {
             deleteTemplate.mutate(deleteTemplateId, {
               onSuccess: () => {
-                toast.success("Template deleted");
+                toast.success(
+                  t("credentials.template_deleted", "Template deleted"),
+                );
                 setDeleteTemplateId(null);
               },
+              onError: () =>
+                toast.error(
+                  t(
+                    "credentials.template_delete_failed",
+                    "Failed to delete template",
+                  ),
+                ),
             });
+          }
         }}
         onCancel={() => setDeleteTemplateId(null)}
+        loading={deleteTemplate.isPending}
       />
     </motion.div>
   );

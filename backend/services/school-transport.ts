@@ -1,31 +1,7 @@
 import db from "../db";
+import type { StudentTransportAssignment } from "../../shared/student-transport";
 
-export interface StudentTransportAssignmentRow {
-  assignment_id: string;
-  student_id: string;
-  student_name: string | null;
-  transport_id: string;
-  route_name: string | null;
-  vehicle_number: string | null;
-  driver_name: string | null;
-  driver_phone: string | null;
-  capacity: number | null;
-  stops: string | null;
-  pickup_stop: string | null;
-  dropoff_stop: string | null;
-  pickup_time: string | null;
-  dropoff_time: string | null;
-  assignment_status: string;
-  current_latitude: number | null;
-  current_longitude: number | null;
-  location_accuracy_meters: number | null;
-  location_source: string | null;
-  location_updated_at: string | null;
-  status: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+export type StudentTransportAssignmentRow = StudentTransportAssignment;
 
 const ASSIGNMENT_SELECT = `
   a.id AS assignment_id,
@@ -118,4 +94,3 @@ export function getTransportAssignmentForStudent(
     .get(schoolId, studentId) as StudentTransportAssignmentRow | undefined;
   return row ?? null;
 }
-

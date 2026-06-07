@@ -28,10 +28,17 @@ import {
   useBackups,
   useCreateBackup,
   useDeleteBackup,
+  useDownloadBackup,
+  useExportSchoolData,
   useIntegrations,
   useSystemSettings,
 } from "../../../../hooks/admin-school/useSystem";
-import type { AuditLog, Backup, IntegrationStatus } from "../../../../types";
+import { useCreateSupportTicket } from "../../../../hooks/useSupportTickets";
+import type { AdminExportHistoryItem } from "../../../../../shared/admin-exports";
+import type {
+  BackupRecord,
+  IntegrationStatus,
+} from "../../../../../shared/data-management";
 
 type DataTab = "storage" | "backups" | "sync";
 
@@ -60,18 +67,91 @@ export default function Data() {
   const [activeTab, setActiveTab] = useState<DataTab>("storage");
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [deleteBackupId, setDeleteBackupId] = useState<string | null>(null);
-  const handleExport = () => {
-    window.location.href = "/api/data/export-all";
-  };
+  const [downloadingBackupId, setDownloadingBackupId] = useState<string | null>(
+    null,
+  );
 
   const { data: systemSettings } = useSystemSettings();
   const { data: exportHistory } = useExportLogs();
-  const { data: backups, isLoading: backupsLoading, isError } = useBackups();
+  const {
+    data: backups,
+    isLoading: backupsLoading,
+    isError: backupsError,
+    refetch: refetchBackups,
+  } = useBackups();
   const createBackup = useCreateBackup();
   const deleteBkp = useDeleteBackup();
-  const { data: integrations, isLoading: integrationsLoading } =
-    useIntegrations();
-  const { data: dbStats } = useDbStats();
+  const exportSchoolData = useExportSchoolData();
+  const downloadBackup = useDownloadBackup();
+  const createDeletionTicket = useCreateSupportTicket();
+  const {
+    data: integrations,
+    isLoading: integrationsLoading,
+    isError: integrationsError,
+    refetch: refetchIntegrations,
+  } = useIntegrations();
+  const {
+    data: dbStats,
+    isLoading: dbStatsLoading,
+    isError: dbStatsError,
+    refetch: refetchDbStats,
+  } = useDbStats();
+
+  const handleExport = () => {
+    const promise = exportSchoolData.mutateAsync();
+    toast.promise(promise, {
+      loading: t("settings.exporting_data", "Preparing export..."),
+      success: t("settings.export_downloaded", "School data export downloaded"),
+      error: t("settings.export_failed", "Failed to export school data"),
+    });
+  };
+
+  const handleDownloadBackup = (backup: BackupRecord) => {
+    setDownloadingBackupId(backup.id);
+    const promise = downloadBackup
+      .mutateAsync({ id: backup.id, filename: backup.file_path })
+      .finally(() => setDownloadingBackupId(null));
+
+    toast.promise(promise, {
+      loading: t("settings.downloading_backup", "Downloading backup..."),
+      success: t("settings.backup_downloaded", "Backup downloaded"),
+      error: t("settings.backup_download_failed", "Failed to download backup"),
+    });
+  };
+
+  const requestAccountDeletion = () => {
+    createDeletionTicket
+      .mutateAsync({
+        subject: t(
+          "settings.delete_account_ticket_subject",
+          "School account deletion request",
+        ),
+        category: "other",
+        priority: "urgent",
+        message: t(
+          "settings.delete_account_ticket_message",
+          "Please review this school account deletion request. The request was submitted from the school admin data-management danger zone and should be handled through the provider support workflow before any destructive action.",
+        ),
+      })
+      .then(() => {
+        toast.success(
+          t(
+            "settings.delete_account_ticket_success",
+            "Deletion request submitted to support",
+          ),
+        );
+        setShowDeleteAccount(false);
+      })
+      .catch((error: Error) => {
+        toast.error(
+          error.message ||
+            t(
+              "settings.delete_account_ticket_failed",
+              "Failed to submit deletion request",
+            ),
+        );
+      });
+  };
 
   const renderContent = () => {
     switch (activeTab) {
@@ -134,7 +214,8 @@ export default function Data() {
                     {t("settings.frequency")}
                   </p>
                   <p className="font-medium text-gray-900">
-                    {systemSettings?.backup_frequency || "Daily at 3:00 AM"}
+                    {systemSettings?.backup_frequency ??
+                      t("settings.not_configured", "Not configured")}
                   </p>
                 </div>
                 <div>
@@ -142,7 +223,8 @@ export default function Data() {
                     {t("settings.retention")}
                   </p>
                   <p className="font-medium text-gray-900">
-                    {systemSettings?.backup_retention || "30 days"}
+                    {systemSettings?.backup_retention ??
+                      t("settings.not_configured", "Not configured")}
                   </p>
                 </div>
                 <div>
@@ -192,7 +274,7 @@ export default function Data() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {backups.map((b: Backup) => (
+                    {backups.map((b: BackupRecord) => (
                       <tr
                         key={b.id}
                         className="hover:bg-gray-50/50 transition-colors"
@@ -213,12 +295,17 @@ export default function Data() {
                           </span>
                         </td>
                         <td className="py-3 px-5 text-end flex items-center justify-end gap-2">
-                          <a
-                            href={`/api/data/backups/${b.id}/download`}
-                            className="text-xs font-medium text-indigo-600 hover:text-indigo-800"
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadBackup(b)}
+                            disabled={downloadingBackupId === b.id}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
                           >
+                            {downloadingBackupId === b.id && (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            )}
                             {t("common.download")}
-                          </a>
+                          </button>
                           <button
                             onClick={() => setDeleteBackupId(b.id)}
                             className="text-xs font-medium text-red-500 hover:text-red-700"
@@ -255,6 +342,14 @@ export default function Data() {
               <div className="flex items-center justify-center py-12">
                 <Loader2 className="w-6 h-6 animate-spin text-indigo-600" />
               </div>
+            ) : integrationsError ? (
+              <ErrorState
+                message={t(
+                  "settings.integrations_load_failed",
+                  "Failed to load integration status.",
+                )}
+                onRetry={() => void refetchIntegrations()}
+              />
             ) : (
               <div className="space-y-4">
                 {(integrations || []).map((svc: IntegrationStatus) => {
@@ -326,17 +421,20 @@ export default function Data() {
                 </p>
                 <button
                   onClick={handleExport}
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-500/25"
+                  disabled={exportSchoolData.isPending}
+                  className="px-6 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-500/25 disabled:opacity-50"
                 >
-                  {t("settings.start_export") || "Start Full Export"}
+                  {exportSchoolData.isPending
+                    ? t("settings.exporting_data", "Preparing export...")
+                    : t("settings.start_export", "Start Full Export")}
                 </button>
                 {exportHistory && exportHistory.length > 0 && (
                   <div className="mt-4">
                     <h4 className="text-sm font-semibold text-gray-700 mb-2">
-                      Recent Exports
+                      {t("settings.recent_exports", "Recent exports")}
                     </h4>
                     <div className="space-y-2">
-                      {exportHistory.slice(0, 5).map((exp: AuditLog) => (
+                      {exportHistory.slice(0, 5).map((exp: AdminExportHistoryItem) => (
                         <div
                           key={exp.id}
                           className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded-lg text-sm"
@@ -367,8 +465,11 @@ export default function Data() {
                       {t("settings.engine") || "Engine"}
                     </p>
                     <p className="font-semibold">
-                      {dbStats?.engine || "SQLite"} (
-                      {dbStats?.journal_mode || "WAL"} mode)
+                      {dbStatsLoading
+                        ? t("common.loading", "Loading...")
+                        : dbStats
+                          ? `${dbStats.engine} (${dbStats.journal_mode} mode)`
+                          : "-"}
                     </p>
                   </div>
                   <div className="p-4 bg-blue-50 text-blue-700 rounded-xl">
@@ -376,8 +477,21 @@ export default function Data() {
                       {t("settings.tables") || "Tables"}
                     </p>
                     <p className="font-semibold">
-                      {dbStats?.table_count ?? "—"}{" "}
-                      {t("settings.tables_lower") || "tables"}
+                      {dbStatsLoading ? (
+                        t("common.loading", "Loading...")
+                      ) : dbStatsError ? (
+                        <button
+                          type="button"
+                          onClick={() => void refetchDbStats()}
+                          className="text-xs font-medium text-blue-700 underline"
+                        >
+                          {t("common.retry", "Retry")}
+                        </button>
+                      ) : (
+                        `${dbStats?.table_count ?? "-"} ${
+                          t("settings.tables_lower") || "tables"
+                        }`
+                      )}
                     </p>
                   </div>
                   <div className="p-4 bg-blue-50 text-blue-700 rounded-xl">
@@ -385,7 +499,11 @@ export default function Data() {
                       {t("settings.db_size") || "Database Size"}
                     </p>
                     <p className="font-semibold">
-                      {dbStats ? formatBytes(dbStats.db_size_bytes) : "—"}
+                      {dbStatsLoading
+                        ? t("common.loading", "Loading...")
+                        : dbStats
+                          ? formatBytes(dbStats.db_size_bytes)
+                          : "-"}
                     </p>
                   </div>
                   <div className="p-4 bg-blue-50 text-blue-700 rounded-xl">
@@ -393,10 +511,11 @@ export default function Data() {
                       {t("settings.multi_tenancy") || "Multi-Tenancy"}
                     </p>
                     <p className="font-semibold">
-                      {dbStats?.multi_tenant
-                        ? t("common.enabled") || "Enabled"
-                        : t("common.disabled") || "Disabled"}{" "}
-                      (school_id)
+                      {dbStatsLoading
+                        ? t("common.loading", "Loading...")
+                        : dbStats
+                          ? `${dbStats.multi_tenant ? t("common.enabled") || "Enabled" : t("common.disabled") || "Disabled"} (school_id)`
+                          : "-"}
                     </p>
                   </div>
                 </div>
@@ -407,12 +526,12 @@ export default function Data() {
               <section className="space-y-4">
                 <h2 className="text-xl font-semibold text-red-600 flex items-center gap-2">
                   <AlertTriangle className="w-5 h-5" />
-                  Danger Zone
+                  {t("settings.danger_zone", "Danger Zone")}
                 </h2>
                 <div className="p-4 border border-red-100 rounded-xl space-y-4">
                   <div>
                     <h4 className="font-medium text-gray-900">
-                      Delete School Account
+                      {t("settings.delete_school_account", "Delete School Account")}
                     </h4>
                     <p className="text-sm text-gray-500">
                       {t("settings.delete_warning")}
@@ -423,7 +542,7 @@ export default function Data() {
                     className="flex items-center gap-2 px-6 py-2 border border-red-600 text-red-600 rounded-xl hover:bg-red-50 transition-colors"
                   >
                     <Trash2 className="w-4 h-4" />
-                    Request Deletion
+                    {t("settings.request_deletion", "Request Deletion")}
                   </button>
                 </div>
               </section>
@@ -433,7 +552,14 @@ export default function Data() {
     }
   };
 
-  if (isError) return <ErrorState />;
+  if (backupsError) {
+    return (
+      <ErrorState
+        message={t("settings.backups_load_failed", "Failed to load backups.")}
+        onRetry={() => void refetchBackups()}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -485,14 +611,14 @@ export default function Data() {
           t("settings.delete_account_msg") ||
           "Are you sure you want to request account deletion? This action cannot be undone."
         }
-        onConfirm={() => {
-          toast(
-            "To delete your school account, please contact support at support@school.edu",
-            { icon: "📧", duration: 6000 },
-          );
-          setShowDeleteAccount(false);
+        confirmLabel={t("settings.submit_request", "Submit Request")}
+        loading={createDeletionTicket.isPending}
+        onConfirm={requestAccountDeletion}
+        onCancel={() => {
+          if (!createDeletionTicket.isPending) {
+            setShowDeleteAccount(false);
+          }
         }}
-        onCancel={() => setShowDeleteAccount(false)}
       />
       <ConfirmModal
         isOpen={!!deleteBackupId}
@@ -503,11 +629,17 @@ export default function Data() {
         }
         onConfirm={() => {
           if (deleteBackupId) {
-            deleteBkp.mutate(deleteBackupId);
+            deleteBkp.mutate(deleteBackupId, {
+              onSuccess: () => setDeleteBackupId(null),
+            });
           }
-          setDeleteBackupId(null);
         }}
-        onCancel={() => setDeleteBackupId(null)}
+        loading={deleteBkp.isPending}
+        onCancel={() => {
+          if (!deleteBkp.isPending) {
+            setDeleteBackupId(null);
+          }
+        }}
       />
     </motion.div>
   );

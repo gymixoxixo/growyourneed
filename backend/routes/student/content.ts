@@ -1,92 +1,244 @@
 import { Response, Router } from "express";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
-import { catchAsync } from "../../utils/error-handler";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { AppError, catchAsync } from "../../utils/error-handler";
+import {
+  getActiveStudentIdentity,
+  requireStudentSchoolId,
+} from "../../utils/student-identity";
+import {
+  studentContentEmptyQuerySchema,
+  studentContentListQuerySchema,
+  studentContentParamsSchema,
+} from "../../validations";
+import type {
+  StudentContentType,
+  StudentCourseContent,
+  StudentCourseContentListResponse,
+  StudentCourseContentResponse,
+} from "../../../shared/student-content";
+import { getSafeStudentContentUrl } from "../../../shared/student-content";
 
-interface CourseContentRow {
-  id: string;
-  course_id: string;
-  course_name: string | null;
-  teacher_id: string;
-  teacher_name: string | null;
-  title: string;
-  content_type: "video" | "pdf" | "slides" | "link" | "document";
-  file_url: string | null;
-  description: string | null;
-  order_index: number;
-  school_id: string;
-  created_at: string;
+const CONTENT_COLS = `cc.id,
+  cc.course_id,
+  c.name AS course_name,
+  cc.teacher_id,
+  u.name AS teacher_name,
+  cc.title,
+  cc.content_type,
+  cc.file_url,
+  cc.description,
+  cc.order_index,
+  cc.school_id,
+  cc.created_at,
+  cc.updated_at`;
+
+type StudentContentRow = StudentCourseContent;
+
+interface StudentContentListFilters {
+  courseId?: string;
+  contentType?: StudentContentType;
+  limit: number;
+  orderByCourseSequence: boolean;
+}
+
+function parseStudentContentType(
+  value: string | undefined,
+): StudentContentType | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  switch (value) {
+    case "video":
+    case "pdf":
+    case "slides":
+    case "link":
+    case "document":
+      return value;
+    default:
+      throw new AppError("Invalid content type", 400);
+  }
+}
+
+function listStudentContent(
+  studentId: string,
+  schoolId: string,
+  filters: StudentContentListFilters,
+): StudentCourseContent[] {
+  const whereParts = ["cc.school_id = ?"];
+  const params: Array<string | number> = [schoolId];
+
+  if (filters.courseId) {
+    whereParts.push("cc.course_id = ?");
+    params.push(filters.courseId);
+  }
+
+  if (filters.contentType) {
+    whereParts.push("cc.content_type = ?");
+    params.push(filters.contentType);
+  }
+
+  const orderBy = filters.orderByCourseSequence
+    ? "cc.order_index ASC, cc.created_at DESC"
+    : "cc.created_at DESC, cc.order_index ASC";
+
+  const rows = db
+    .prepare(
+      `SELECT ${CONTENT_COLS}
+       FROM course_content cc
+       LEFT JOIN courses c
+         ON c.id = cc.course_id
+        AND c.school_id = cc.school_id
+       LEFT JOIN users u
+         ON u.id = cc.teacher_id
+        AND u.school_id = cc.school_id
+       WHERE ${whereParts.join(" AND ")}
+         AND EXISTS (
+           SELECT 1
+           FROM enrollments e
+           WHERE e.course_id = cc.course_id
+             AND e.school_id = cc.school_id
+             AND e.student_id = ?
+             AND e.status = 'active'
+         )
+       ORDER BY ${orderBy}
+       LIMIT ?`,
+    )
+    .all(...params, studentId, filters.limit) as StudentContentRow[];
+
+  return rows.map(serializeStudentContent);
+}
+
+function getStudentContentItem(
+  studentId: string,
+  schoolId: string,
+  contentId: string,
+): StudentCourseContent | undefined {
+  const row = db
+    .prepare(
+      `SELECT ${CONTENT_COLS}
+       FROM course_content cc
+       LEFT JOIN courses c
+         ON c.id = cc.course_id
+        AND c.school_id = cc.school_id
+       LEFT JOIN users u
+         ON u.id = cc.teacher_id
+        AND u.school_id = cc.school_id
+       WHERE cc.id = ?
+         AND cc.school_id = ?
+         AND EXISTS (
+           SELECT 1
+           FROM enrollments e
+           WHERE e.course_id = cc.course_id
+             AND e.school_id = cc.school_id
+             AND e.student_id = ?
+             AND e.status = 'active'
+         )
+       LIMIT 1`,
+    )
+    .get(contentId, schoolId, studentId) as StudentContentRow | undefined;
+
+  return row ? serializeStudentContent(row) : undefined;
+}
+
+function serializeStudentContent(row: StudentContentRow): StudentCourseContent {
+  return {
+    ...row,
+    file_url: getSafeStudentContentUrl(row.file_url),
+  };
 }
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("student"));
 
-// GET /api/student/content — list content (filter by course_id optional)
+// GET /api/student/content - content from the student's active enrollments
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const courseId = req.query.course_id as string | undefined;
-    const content = courseId
-      ? (db
-          .prepare(
-            `SELECT cc.*, c.name AS course_name, u.name AS teacher_name
-             FROM course_content cc
-             LEFT JOIN courses c ON cc.course_id = c.id
-             LEFT JOIN users u ON cc.teacher_id = u.id
-             WHERE cc.course_id = ? AND cc.school_id = ?
-             ORDER BY cc.order_index ASC, cc.created_at DESC`,
-          )
-          .all(courseId, req.user.school_id) as CourseContentRow[])
-      : (db
-          .prepare(
-            `SELECT cc.*, c.name AS course_name, u.name AS teacher_name
-             FROM course_content cc
-             LEFT JOIN courses c ON cc.course_id = c.id
-             LEFT JOIN users u ON cc.teacher_id = u.id
-             WHERE cc.school_id = ?
-             ORDER BY cc.created_at DESC LIMIT 100`,
-          )
-          .all(req.user.school_id) as CourseContentRow[]);
-    res.json({ status: "success", data: content });
-  }),
-);
-
-// GET /api/student/content/recent — most recently added items
-router.get(
-  "/recent",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const content = db
-      .prepare(
-        `SELECT cc.*, c.name AS course_name, u.name AS teacher_name
-         FROM course_content cc
-         LEFT JOIN courses c ON cc.course_id = c.id
-         LEFT JOIN users u ON cc.teacher_id = u.id
-         WHERE cc.school_id = ?
-         ORDER BY cc.created_at DESC LIMIT 20`,
-      )
-      .all(req.user.school_id) as CourseContentRow[];
-    res.json({ status: "success", data: content });
-  }),
-);
-
-// GET /api/student/content/:id — single content item
-router.get(
-  "/:id",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const item = db
-      .prepare(
-        `SELECT cc.*, c.name AS course_name, u.name AS teacher_name
-         FROM course_content cc
-         LEFT JOIN courses c ON cc.course_id = c.id
-         LEFT JOIN users u ON cc.teacher_id = u.id
-         WHERE cc.id = ? AND cc.school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as CourseContentRow | undefined;
-    if (!item) {
-      res.status(404).json({ status: "error", message: "Content not found" });
+  validate(studentContentListQuerySchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentCourseContentListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+    if (!student) {
+      const response: StudentCourseContentListResponse = {
+        status: "success",
+        data: [],
+      };
+      res.json(response);
       return;
     }
-    res.json({ status: "success", data: item });
+
+    const queryCourseId = req.query.course_id;
+    const courseId =
+      typeof queryCourseId === "string" ? queryCourseId : undefined;
+    const queryContentType = req.query.content_type;
+    const contentType = parseStudentContentType(
+      typeof queryContentType === "string" ? queryContentType : undefined,
+    );
+
+    const response: StudentCourseContentListResponse = {
+      status: "success",
+      data: listStudentContent(student.id, schoolId, {
+        courseId,
+        contentType,
+        limit: 100,
+        orderByCourseSequence: Boolean(courseId),
+      }),
+    };
+    res.json(response);
+  }),
+);
+
+// GET /api/student/content/recent - recently added content from active enrollments
+router.get(
+  "/recent",
+  validate(studentContentEmptyQuerySchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentCourseContentListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+    if (!student) {
+      const response: StudentCourseContentListResponse = {
+        status: "success",
+        data: [],
+      };
+      res.json(response);
+      return;
+    }
+
+    const response: StudentCourseContentListResponse = {
+      status: "success",
+      data: listStudentContent(student.id, schoolId, {
+        limit: 20,
+        orderByCourseSequence: false,
+      }),
+    };
+    res.json(response);
+  }),
+);
+
+// GET /api/student/content/:id - one content item from an active enrolled course
+router.get(
+  "/:id",
+  validate(studentContentParamsSchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentCourseContentResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+    if (!student) {
+      throw new AppError("Content not found", 404);
+    }
+
+    const item = getStudentContentItem(student.id, schoolId, req.params.id);
+    if (!item) {
+      throw new AppError("Content not found", 404);
+    }
+
+    const response: StudentCourseContentResponse = {
+      status: "success",
+      data: item,
+    };
+    res.json(response);
   }),
 );
 

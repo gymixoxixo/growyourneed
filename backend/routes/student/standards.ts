@@ -1,41 +1,30 @@
 import { Response, Router } from "express";
+import type {
+  StudentStandardMastery,
+  StudentStandardMasteryLevel,
+  StudentStandardsListResponse,
+} from "../../../shared/student-standards";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { VISIBLE_GRADE_SQL } from "../../services/gradebook";
 import { catchAsync } from "../../utils/error-handler";
+import {
+  getActiveStudentIdentity,
+  requireStudentSchoolId,
+} from "../../utils/student-identity";
+import { studentStandardsListQuerySchema } from "../../validations";
 
-interface GradeRow {
-  id: string;
-  student_id: string;
-  course_id: string;
-  course_name: string | null;
-  grade: string | null;
-  score: number | null;
-  semester: string | null;
-  school_id: string;
-  created_at: string;
-}
-
-interface StandardRow {
+interface StudentStandardRow {
   course_id: string;
   course_name: string | null;
   avg_score: number | null;
-  mastery_level: string;
   grade_count: number;
 }
 
-interface StudentRow {
-  id: string;
-}
-
-function getStudent(email: string, schoolId: string): StudentRow | undefined {
-  return db
-    .prepare(
-      "SELECT id FROM students WHERE email = ? AND school_id = ? AND status = 'active'",
-    )
-    .get(email, schoolId) as StudentRow | undefined;
-}
-
-function computeMasteryLevel(avgScore: number | null): string {
+function computeMasteryLevel(
+  avgScore: number | null,
+): StudentStandardMasteryLevel {
   if (avgScore === null) return "not-started";
   if (avgScore >= 90) return "mastered";
   if (avgScore >= 75) return "proficient";
@@ -43,65 +32,62 @@ function computeMasteryLevel(avgScore: number | null): string {
   return "needs-improvement";
 }
 
+function serializeStandard(row: StudentStandardRow): StudentStandardMastery {
+  const avgScore = row.avg_score === null ? null : Number(row.avg_score);
+  return {
+    course_id: row.course_id,
+    course_name: row.course_name,
+    avg_score: avgScore,
+    mastery_level: computeMasteryLevel(avgScore),
+    grade_count: row.grade_count,
+  };
+}
+
 const router = Router();
 router.use(protect);
+router.use(restrictTo("student"));
 
-// GET /api/student/standards — mastery per course derived from grades
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const student = getStudent(req.user.email, req.user.school_id);
+  validate(studentStandardsListQuerySchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentStandardsListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+
     if (!student) {
-      res.json({ status: "success", data: [] });
+      const response: StudentStandardsListResponse = {
+        status: "success",
+        data: [],
+      };
+      res.json(response);
       return;
     }
 
-    const gradeRows = db
+    const rows = db
       .prepare(
-        `SELECT g.course_id, c.name AS course_name, g.grade, g.score, g.semester
+        `SELECT
+           g.course_id,
+           c.name AS course_name,
+           ROUND(AVG(g.score), 1) AS avg_score,
+           COUNT(g.id) AS grade_count
          FROM grades g
-         LEFT JOIN courses c ON g.course_id = c.id
-         WHERE g.student_id = ? AND g.school_id = ?
-         ORDER BY g.course_id, g.created_at DESC`,
+         LEFT JOIN courses c
+           ON c.id = g.course_id
+          AND c.school_id = g.school_id
+         WHERE g.student_id = ?
+           AND g.school_id = ?
+           AND ${VISIBLE_GRADE_SQL}
+         GROUP BY g.course_id, c.name
+         ORDER BY c.name ASC, g.course_id ASC`,
       )
-      .all(student.id, req.user.school_id) as GradeRow[];
+      .all(student.id, schoolId) as StudentStandardRow[];
 
-    // Group by course and compute average percentage
-    const courseMap = new Map<
-      string,
-      { course_name: string | null; scores: number[]; count: number }
-    >();
-    for (const row of gradeRows) {
-      if (!courseMap.has(row.course_id)) {
-        courseMap.set(row.course_id, {
-          course_name: row.course_name,
-          scores: [],
-          count: 0,
-        });
-      }
-      const entry = courseMap.get(row.course_id)!;
-      entry.count++;
-      if (row.score !== null) {
-        entry.scores.push(row.score);
-      }
-    }
+    const response: StudentStandardsListResponse = {
+      status: "success",
+      data: rows.map(serializeStandard),
+    };
 
-    const standards: StandardRow[] = [];
-    for (const [course_id, entry] of courseMap.entries()) {
-      const avg =
-        entry.scores.length > 0
-          ? entry.scores.reduce((a, b) => a + b, 0) / entry.scores.length
-          : null;
-      standards.push({
-        course_id,
-        course_name: entry.course_name,
-        avg_score: avg !== null ? Math.round(avg * 10) / 10 : null,
-        mastery_level: computeMasteryLevel(avg),
-        grade_count: entry.count,
-      });
-    }
-
-    res.json({ status: "success", data: standards });
+    res.json(response);
   }),
 );
 

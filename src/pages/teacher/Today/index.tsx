@@ -20,6 +20,7 @@ import { useTeacherAssignments } from "../../../hooks/teacher/useTeacherAssignme
 import { useTeacherAttendance } from "../../../hooks/teacher/useTeacherAttendance";
 import { useTeacherClasses } from "../../../hooks/teacher/useTeacherClasses";
 import { useTeacherGrades } from "../../../hooks/teacher/useTeacherGrades";
+import { useTeacherProfile } from "../../../hooks/teacher/useTeacherProfile";
 import {
   useTeacherTimetable,
   type TimetableSlot,
@@ -62,6 +63,7 @@ export default function Today() {
   const { data: timetableRaw, isLoading: loadingTimetable } =
     useTeacherTimetable();
   const { data: pulseData } = usePulseScore();
+  const { data: profile } = useTeacherProfile();
 
   const classes = (classesRaw ?? []) as ClassRecord[];
   const assignments = (assignmentsRaw ?? []) as Assignment[];
@@ -77,17 +79,10 @@ export default function Today() {
     year: "numeric",
   });
 
-  // Personalized name from localStorage
-  const userName = useMemo(() => {
-    try {
-      return (
-        (JSON.parse(localStorage.getItem("user") || "{}") as { name?: string })
-          .name || "Teacher"
-      );
-    } catch {
-      return "Teacher";
-    }
-  }, []);
+  const teacherFirstName = useMemo(() => {
+    const displayName = profile?.name || profile?.email || "Teacher";
+    return displayName.trim().split(/\s+/)[0] || "Teacher";
+  }, [profile?.email, profile?.name]);
 
   // ── Computed stats ─────────────────────────────────────────────────────
 
@@ -283,7 +278,7 @@ export default function Today() {
               </span>
             </div>
             <h1 className="text-2xl md:text-3xl font-black">
-              {greeting()}, {userName.split(" ")[0]}!
+              {greeting()}, {teacherFirstName}!
             </h1>
             <p className="text-indigo-200 text-sm mt-1">
               {dateStr} &middot; {todaySlots.length} class
@@ -464,19 +459,19 @@ export default function Today() {
                         </p>
                         <p className="text-xs text-gray-500">
                           {cls.room ?? "No room"}
-                          {(cls as ClassRecord & { capacity?: number }).capacity
-                            ? ` · ${(cls as ClassRecord & { capacity?: number }).capacity} students`
+                          {cls.capacity
+                            ? ` - ${cls.capacity} students`
                             : ""}
                         </p>
                       </div>
                       <span
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          cls.status === "active"
-                            ? "bg-emerald-50 text-emerald-700"
+                          cls.course_code
+                            ? "bg-indigo-50 text-indigo-700"
                             : "bg-gray-100 text-gray-500"
                         }`}
                       >
-                        {cls.status}
+                        {cls.course_code ?? "Class"}
                       </span>
                     </button>
                   ))}

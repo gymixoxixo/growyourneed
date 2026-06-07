@@ -30,10 +30,13 @@ import {
   TrendingUp,
   BarChart3,
   Target,
+  X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback, useId } from "react";
 import ReactMarkdown from "react-markdown";
+import { useLocation, useNavigate } from "react-router-dom";
 
+import ConfirmModal from "../../../components/ConfirmModal";
 import { useConciergeStream } from "../../../hooks/useConciergeStream";
 import {
   useDeleteIndividualConversation,
@@ -50,12 +53,15 @@ import {
   useIndividualKnowledgeDocuments,
   useIndividualKnowledgeStats,
   useIndividualTrainingJobs,
+  useIndividualTrainingJobStatus,
   useIndividualTrainingSources,
   useRenameIndividualConversation,
   useStartIndividualAIProvider,
   useSubmitIndividualAssistantFeedback,
   useStartIndividualTrainingJob,
+  useUpdateIndividualTrainingSource,
 } from "../../../hooks/individual";
+import { invalidateIndividualAssistantConversationCaches } from "../../../hooks/individual/cache";
 import type { IndividualAIProviderInfo } from "../../../hooks/individual";
 import type {
   AssistantFeedbackRating,
@@ -63,12 +69,22 @@ import type {
   IndividualAssistantCitation,
   IndividualAssistantConfidence,
   IndividualChatMessage,
+  IndividualConversation,
+  IndividualTrainingJob,
+  IndividualTrainingSource,
+  IndividualTrainingSourceStatus,
+  IndividualTrainingSourceType,
+  UpdateIndividualTrainingSourcePayload,
 } from "../../../types/individual";
-import { individualQueryKeys } from "../../../types/individual";
 import { formatDateTime, formatRelativeTime } from "../ui";
 
 // Types
 type AssistantTab = "chat" | "knowledge";
+type TrainingSourceCreateType = Extract<
+  IndividualTrainingSourceType,
+  "text" | "url" | "qa_pair"
+>;
+
 type KnowledgeDocument = {
   id: string;
   title: string;
@@ -93,6 +109,86 @@ interface StatusBadgeState {
   pulse?: boolean;
 }
 
+interface AssistantQueryStatus {
+  label: string;
+  isLoading: boolean;
+  isFetching: boolean;
+  isError: boolean;
+  onRetry: () => void;
+}
+
+interface SourceEditForm {
+  title: string;
+  content: string;
+  url: string;
+  question: string;
+  answer: string;
+  status: IndividualTrainingSourceStatus;
+}
+
+interface SourceCreateForm {
+  source_type: TrainingSourceCreateType;
+  title: string;
+  content: string;
+  url: string;
+  question: string;
+  answer: string;
+}
+
+interface MutationErrorLike {
+  response?: {
+    data?: {
+      message?: string;
+    };
+  };
+  message?: string;
+}
+
+interface BrowserSpeechRecognitionAlternative {
+  transcript: string;
+}
+
+interface BrowserSpeechRecognitionResult {
+  readonly isFinal: boolean;
+  readonly 0: BrowserSpeechRecognitionAlternative;
+}
+
+interface BrowserSpeechRecognitionResultList {
+  readonly length: number;
+  readonly [index: number]: BrowserSpeechRecognitionResult;
+}
+
+interface BrowserSpeechRecognitionEvent extends Event {
+  readonly resultIndex: number;
+  readonly results: BrowserSpeechRecognitionResultList;
+}
+
+interface BrowserSpeechRecognitionErrorEvent extends Event {
+  readonly error: string;
+  readonly message?: string;
+}
+
+interface BrowserSpeechRecognition {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: BrowserSpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+interface BrowserSpeechRecognitionConstructor {
+  new (): BrowserSpeechRecognition;
+}
+
+interface SpeechRecognitionWindow extends Window {
+  SpeechRecognition?: BrowserSpeechRecognitionConstructor;
+  webkitSpeechRecognition?: BrowserSpeechRecognitionConstructor;
+}
+
 // Constants
 const initialAssistantMessage: ChatUiMessage = {
   id: "assistant-welcome",
@@ -109,9 +205,86 @@ const assistantBackgroundPatternClass =
   "pointer-events-none absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PGRlZnM+PHBhdHRlcm4gaWQ9ImdyaWQiIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCIgcGF0dGVyblVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHBhdGggZD0iTSAwIDEwIEwgNDAgMTAgTSAxMCAwIEwgMTAgNDAgTSAwIDIwIEwgNDAgMjAgTSAyMCAwIEwgMjAgNDAgTSAwIDMwIEwgNDAgMzAgTSAzMCAwIEwgMzAgNDAiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2UyZThmMCIgc3Ryb2tlLXdpZHRoPSIxIiBvcGFjaXR5PSIwLjQiLz48L3BhdHRlcm4+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiIGZpbGw9InVybCgjZ3JpZCkiLz48L3N2Zz4=')] opacity-60";
 
 // Utility Functions
-const getTab = (): AssistantTab => {
-  const slug = window.location.pathname.split("/").filter(Boolean)[2];
+const getTab = (pathname: string): AssistantTab => {
+  const slug = pathname.split("/").filter(Boolean)[2];
   return slug === "knowledge" ? "knowledge" : "chat";
+};
+
+const getRouteConversationId = (pathname: string) => {
+  const parts = pathname.split("/").filter(Boolean);
+  return parts[0] === "i" &&
+    parts[1] === "assistant" &&
+    parts[2] === "chat" &&
+    parts[3]
+    ? parts[3]
+    : null;
+};
+
+const getRouteTrainingSourceId = (pathname: string) => {
+  const parts = pathname.split("/").filter(Boolean);
+  if (
+    parts[0] !== "i" ||
+    parts[1] !== "assistant" ||
+    parts[2] !== "knowledge" ||
+    !parts[3] ||
+    parts[3] === "jobs"
+  ) {
+    return null;
+  }
+
+  return parts[3];
+};
+
+const getRouteTrainingJobId = (pathname: string) => {
+  const parts = pathname.split("/").filter(Boolean);
+  return parts[0] === "i" &&
+    parts[1] === "assistant" &&
+    parts[2] === "knowledge" &&
+    parts[3] === "jobs" &&
+    parts[4]
+    ? parts[4]
+    : null;
+};
+
+const getConversationRoute = (conversationId: string) =>
+  `/i/assistant/chat/${encodeURIComponent(conversationId)}`;
+
+const getTrainingSourceRoute = (sourceId: string) =>
+  `/i/assistant/knowledge/${encodeURIComponent(sourceId)}`;
+
+const getTrainingJobRoute = (jobId: string) =>
+  `/i/assistant/knowledge/jobs/${encodeURIComponent(jobId)}`;
+
+const getTrainingJobBadgeState = (
+  status: IndividualTrainingJob["status"],
+): StatusBadgeState => {
+  if (status === "completed") {
+    return { label: status, status: "success" };
+  }
+
+  if (status === "failed") {
+    return { label: status, status: "error" };
+  }
+
+  return {
+    label: status,
+    status: "processing",
+    pulse: status === "processing" || status === "pending",
+  };
+};
+
+const getTrainingJobProgressColor = (
+  status: IndividualTrainingJob["status"],
+) => {
+  if (status === "completed") {
+    return "emerald";
+  }
+
+  if (status === "failed") {
+    return "rose";
+  }
+
+  return "blue";
 };
 
 const parseJson = <T,>(value?: string | null): T | null => {
@@ -145,6 +318,19 @@ const mapConversationMessages = (
       }))
     : [initialAssistantMessage];
 
+const getBrowserSpeechRecognition = () => {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  const speechWindow = window as SpeechRecognitionWindow;
+  return (
+    speechWindow.SpeechRecognition ??
+    speechWindow.webkitSpeechRecognition ??
+    null
+  );
+};
+
 const getProviderStatusBadge = (
   provider: IndividualAIProviderInfo | undefined,
   isStreaming: boolean,
@@ -177,6 +363,108 @@ const getProviderStatusBadge = (
     default:
       return { label: "Starting Ollama", status: "processing", pulse: true };
   }
+};
+
+const buildSourceEditForm = (
+  source: IndividualTrainingSource,
+): SourceEditForm => ({
+  title: source.title,
+  content: source.content ?? "",
+  url: source.url ?? "",
+  question: source.question ?? "",
+  answer: source.answer ?? "",
+  status: source.status,
+});
+
+const createEmptySourceEditForm = (): SourceEditForm => ({
+  title: "",
+  content: "",
+  url: "",
+  question: "",
+  answer: "",
+  status: "active",
+});
+
+const getMutationErrorMessage = (error: unknown, fallback: string) => {
+  if (typeof error === "object" && error !== null) {
+    const candidate = error as MutationErrorLike;
+    return candidate.response?.data?.message || candidate.message || fallback;
+  }
+
+  return fallback;
+};
+
+const getTrainingSourcePreview = (source: IndividualTrainingSource) => {
+  if (source.source_type === "qa_pair") {
+    return source.question
+      ? `Q: ${source.question}${source.answer ? ` A: ${source.answer}` : ""}`
+      : source.answer || "Q&A source";
+  }
+
+  if (source.source_type === "url") {
+    return source.url || "URL source";
+  }
+
+  return source.content || "Text source";
+};
+
+const isTrainingSourceEditComplete = (
+  source: IndividualTrainingSource | null,
+  form: SourceEditForm,
+) => {
+  if (!source || form.title.trim().length < 2) {
+    return false;
+  }
+
+  if (form.status === "archived") {
+    return true;
+  }
+
+  if (source.source_type === "qa_pair") {
+    return Boolean(form.question.trim() && form.answer.trim());
+  }
+
+  if (source.source_type === "url") {
+    return Boolean(form.url.trim());
+  }
+
+  return Boolean(form.content.trim());
+};
+
+const buildTrainingSourceUpdatePayload = (
+  source: IndividualTrainingSource,
+  form: SourceEditForm,
+): UpdateIndividualTrainingSourcePayload => {
+  const base = {
+    id: source.id,
+    title: form.title.trim(),
+    status: form.status,
+  };
+
+  if (source.source_type === "qa_pair") {
+    return {
+      ...base,
+      question: form.question.trim(),
+      answer: form.answer.trim(),
+    };
+  }
+
+  if (source.source_type === "url") {
+    const trimmedUrl = form.url.trim();
+    if (form.status === "archived" && !trimmedUrl) {
+      return base;
+    }
+
+    return {
+      ...base,
+      url: trimmedUrl,
+    };
+  }
+
+  return {
+    ...base,
+    content: form.content.trim(),
+  };
 };
 
 // ============================================================================
@@ -631,6 +919,135 @@ const EmptyState = ({
   </div>
 );
 
+const QueryLoadingState = ({
+  title,
+  description,
+}: {
+  title: string;
+  description: string;
+}) => (
+  <div className="flex flex-col items-center justify-center py-12 text-center">
+    <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-blue-100 bg-blue-50 shadow-sm">
+      <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+    </div>
+    <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+    <p className="mt-2 max-w-sm text-sm leading-relaxed text-gray-500">
+      {description}
+    </p>
+  </div>
+);
+
+const QueryErrorState = ({
+  title,
+  description,
+  retryLabel,
+  isRetrying,
+  onRetry,
+}: {
+  title: string;
+  description: string;
+  retryLabel: string;
+  isRetrying: boolean;
+  onRetry: () => void;
+}) => (
+  <div className="flex flex-col items-center justify-center py-12 text-center">
+    <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-rose-100 bg-rose-50 shadow-sm">
+      <AlertCircle className="h-6 w-6 text-rose-600" />
+    </div>
+    <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+    <p className="mt-2 max-w-sm text-sm leading-relaxed text-gray-500">
+      {description}
+    </p>
+    <div className="mt-5">
+      <Button3D
+        variant="secondary"
+        size="sm"
+        icon={RefreshCw}
+        loading={isRetrying}
+        onClick={onRetry}
+      >
+        {retryLabel}
+      </Button3D>
+    </div>
+  </div>
+);
+
+const AssistantQueryStatusBanner = ({
+  statuses,
+  loadingTitle,
+  errorTitle,
+}: {
+  statuses: AssistantQueryStatus[];
+  loadingTitle: string;
+  errorTitle: string;
+}) => {
+  const failedStatuses = statuses.filter((status) => status.isError);
+  const loadingStatuses = statuses.filter((status) => status.isLoading);
+
+  if (failedStatuses.length > 0) {
+    return (
+      <GlassCard
+        variant="inset"
+        hover={false}
+        className="border-rose-200/70 bg-gradient-to-br from-rose-50 via-white to-rose-50/60 p-5"
+      >
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-start gap-3">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+            <div>
+              <p className="text-sm font-semibold text-rose-900">
+                {errorTitle}
+              </p>
+              <p className="mt-1 text-sm text-rose-800">
+                Failed: {failedStatuses.map((status) => status.label).join(", ")}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {failedStatuses.map((status) => (
+              <Button3D
+                key={status.label}
+                variant="secondary"
+                size="sm"
+                icon={RefreshCw}
+                loading={status.isFetching}
+                onClick={status.onRetry}
+              >
+                Retry {status.label}
+              </Button3D>
+            ))}
+          </div>
+        </div>
+      </GlassCard>
+    );
+  }
+
+  if (loadingStatuses.length > 0) {
+    return (
+      <GlassCard
+        variant="inset"
+        hover={false}
+        className="border-blue-200/70 bg-gradient-to-br from-blue-50 via-white to-blue-50/60 p-5"
+      >
+        <div className="flex items-start gap-3">
+          <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-blue-600" />
+          <div>
+            <p className="text-sm font-semibold text-blue-900">
+              {loadingTitle}
+            </p>
+            <p className="mt-1 text-sm text-blue-800">
+              Loading:{" "}
+              {loadingStatuses.map((status) => status.label).join(", ")}
+            </p>
+          </div>
+        </div>
+      </GlassCard>
+    );
+  }
+
+  return null;
+};
+
 // Section Header
 const SectionHeader = ({
   icon: Icon,
@@ -692,7 +1109,8 @@ const ProgressBar3D = ({
   showLabel?: boolean;
   color?: "blue" | "emerald" | "amber" | "rose" | "violet";
 }) => {
-  const percentage = Math.min(100, Math.max(0, (value / max) * 100));
+  const percentage =
+    max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
 
   const colors = {
     blue: "from-blue-400 via-blue-500 to-blue-600",
@@ -733,52 +1151,163 @@ const ProgressBar3D = ({
   );
 };
 
+const AssistantModal = ({
+  title,
+  description,
+  children,
+  footer,
+  onClose,
+  closeDisabled = false,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+  footer: React.ReactNode;
+  onClose: () => void;
+  closeDisabled?: boolean;
+}) => {
+  const titleId = useId();
+  const descriptionId = `${titleId}-description`;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-md"
+      onClick={() => {
+        if (!closeDisabled) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={description ? descriptionId : undefined}
+        className="w-full max-w-2xl rounded-3xl border border-white/70 bg-white p-6 shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="mb-6 flex items-start justify-between gap-4">
+          <div>
+            <h3 id={titleId} className="text-xl font-bold text-gray-900">
+              {title}
+            </h3>
+            {description && (
+              <p id={descriptionId} className="mt-1 text-sm text-gray-500">
+                {description}
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Close dialog"
+            disabled={closeDisabled}
+            onClick={onClose}
+            className="rounded-xl p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="space-y-5">{children}</div>
+
+        <div className="mt-6 flex justify-end gap-3 border-t border-gray-100 pt-5">
+          {footer}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ============================================================================
 // MAIN COMPONENT
 // ============================================================================
 
 export default function IndividualAssistantPage() {
-  const tab = getTab();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const tab = getTab(pathname);
+  const routeConversationId = getRouteConversationId(pathname);
+  const routeTrainingSourceId = getRouteTrainingSourceId(pathname);
+  const routeTrainingJobId = getRouteTrainingJobId(pathname);
   const queryClient = useQueryClient();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const speechRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
   // Data fetching hooks
-  const { data: conversations = [] } = useIndividualConversations();
-  const { data: provider } = useIndividualAIProvider();
+  const conversationsQuery = useIndividualConversations();
+  const providerQuery = useIndividualAIProvider();
   const startProvider = useStartIndividualAIProvider();
   const deleteConversation = useDeleteIndividualConversation();
   const renameConversation = useRenameIndividualConversation();
   const exportConversation = useExportIndividualConversation();
   const submitFeedback = useSubmitIndividualAssistantFeedback();
-  const { data: knowledgeStats } = useIndividualKnowledgeStats();
-  const { data: trainingSources = [] } = useIndividualTrainingSources();
-  const { data: trainingJobs = [] } = useIndividualTrainingJobs();
-  const { data: knowledgeDocs = [] } = useIndividualKnowledgeDocuments();
-  const { data: feedbackSummary } = useIndividualAssistantFeedbackSummary();
-  const { data: knowledgeEntities = [] } = useIndividualKnowledgeEntities();
-  const { data: knowledgeGraph } = useIndividualKnowledgeGraph();
-  const { data: knowledgeAnalytics } = useIndividualKnowledgeAnalytics();
+  const knowledgeStatsQuery = useIndividualKnowledgeStats();
+  const trainingSourcesQuery = useIndividualTrainingSources();
+  const trainingJobsQuery = useIndividualTrainingJobs();
+  const trainingJobStatusQuery = useIndividualTrainingJobStatus(
+    routeTrainingJobId,
+  );
+  const knowledgeDocsQuery = useIndividualKnowledgeDocuments();
+  const feedbackSummaryQuery = useIndividualAssistantFeedbackSummary();
+  const knowledgeEntitiesQuery = useIndividualKnowledgeEntities();
+  const knowledgeGraphQuery = useIndividualKnowledgeGraph();
+  const knowledgeAnalyticsQuery = useIndividualKnowledgeAnalytics();
   const createTrainingSource = useCreateIndividualTrainingSource();
+  const updateTrainingSource = useUpdateIndividualTrainingSource();
   const deleteTrainingSource = useDeleteIndividualTrainingSource();
   const startTrainingJob = useStartIndividualTrainingJob();
+  const { data: conversations = [] } = conversationsQuery;
+  const { data: provider } = providerQuery;
+  const { data: knowledgeStats } = knowledgeStatsQuery;
+  const { data: trainingSources = [] } = trainingSourcesQuery;
+  const { data: trainingJobs = [] } = trainingJobsQuery;
+  const selectedTrainingJob =
+    trainingJobStatusQuery.data ??
+    trainingJobs.find((job) => job.id === routeTrainingJobId) ??
+    null;
+  const { data: knowledgeDocs = [] } = knowledgeDocsQuery;
+  const { data: feedbackSummary } = feedbackSummaryQuery;
+  const { data: knowledgeEntities = [] } = knowledgeEntitiesQuery;
+  const { data: knowledgeGraph } = knowledgeGraphQuery;
+  const { data: knowledgeAnalytics } = knowledgeAnalyticsQuery;
 
   // State
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(
+    routeConversationId,
+  );
   const [feedbackByMessageId, setFeedbackByMessageId] = useState<
     Record<string, AssistantFeedbackRating>
   >({});
-  const { data: loadedMessages } = useIndividualConversationMessages(conversationId);
+  const messagesQuery = useIndividualConversationMessages(conversationId);
+  const { data: loadedMessages } = messagesQuery;
   const { isStreaming, stream, streamWithFile, abort } = useConciergeStream();
   const [messages, setMessages] = useState<ChatUiMessage[]>([initialAssistantMessage]);
   const [input, setInput] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [streamError, setStreamError] = useState("");
-  const [sourceForm, setSourceForm] = useState({
-    source_type: "text" as "text" | "qa_pair",
+  const [speechError, setSpeechError] = useState("");
+  const [isListening, setIsListening] = useState(false);
+  const [conversationToDelete, setConversationToDelete] =
+    useState<IndividualConversation | null>(null);
+  const [conversationDeleteError, setConversationDeleteError] = useState("");
+  const [renamingConversation, setRenamingConversation] =
+    useState<IndividualConversation | null>(null);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [renameError, setRenameError] = useState("");
+  const [sourceToDelete, setSourceToDelete] =
+    useState<IndividualTrainingSource | null>(null);
+  const [editingSource, setEditingSource] =
+    useState<IndividualTrainingSource | null>(null);
+  const [sourceEditForm, setSourceEditForm] =
+    useState<SourceEditForm>(() => createEmptySourceEditForm());
+  const [sourceEditError, setSourceEditError] = useState("");
+  const [sourceForm, setSourceForm] = useState<SourceCreateForm>({
+    source_type: "text",
     title: "",
     content: "",
+    url: "",
     question: "",
     answer: "",
   });
@@ -787,7 +1316,23 @@ export default function IndividualAssistantPage() {
 
   // Effects
   useEffect(() => {
-    if (!isStreaming) {
+    if (tab !== "chat" || conversationId === routeConversationId) {
+      return;
+    }
+
+    abort();
+    setConversationId(routeConversationId);
+    setStreamError("");
+    setSpeechError("");
+    setFeedbackByMessageId({});
+  }, [abort, conversationId, routeConversationId, tab]);
+
+  useEffect(() => {
+    if (isStreaming) {
+      return;
+    }
+
+    if (!conversationId || loadedMessages) {
       setMessages(mapConversationMessages(loadedMessages));
       setFeedbackByMessageId({});
     }
@@ -813,6 +1358,13 @@ export default function IndividualAssistantPage() {
     startProvider.mutate();
   }, [hasAttemptedAutoStart, provider, startProvider]);
 
+  useEffect(
+    () => () => {
+      speechRecognitionRef.current?.abort();
+    },
+    [],
+  );
+
   // Computed values
   const isProviderStarting =
     startProvider.isPending || provider?.providerStatus === "starting";
@@ -820,16 +1372,19 @@ export default function IndividualAssistantPage() {
   const chatReady = providerReady && (provider?.capabilities.chat ?? false);
   const trainingReady =
     providerReady && (provider?.capabilities.training ?? false);
-  const providerStatusBadge = getProviderStatusBadge(
-    provider,
-    isStreaming,
-    isProviderStarting
-  );
+  const providerStatusBadge: StatusBadgeState = providerQuery.isError
+    ? {
+        label: "Status failed",
+        status: "error",
+      }
+    : getProviderStatusBadge(provider, isStreaming, isProviderStarting);
   const providerStatusMessage =
-    provider?.statusMessage ||
-    (isProviderStarting
-      ? "Starting Ollama locally..."
-      : "Checking AI provider status...");
+    providerQuery.isError
+      ? "AI provider status could not be loaded. Retry the status check."
+      : provider?.statusMessage ||
+        (isProviderStarting
+          ? "Starting Ollama locally..."
+          : "Checking AI provider status...");
   const canAttemptProviderStart =
     provider?.provider === "ollama" &&
     provider.autoStartSupported &&
@@ -838,6 +1393,130 @@ export default function IndividualAssistantPage() {
   const sendDisabled =
     isStreaming || !chatReady || (!input.trim() && !selectedFile);
   const attachmentDisabled = !chatReady || isStreaming;
+  const sourceTitle = sourceForm.title.trim();
+  const sourceContent = sourceForm.content.trim();
+  const sourceUrl = sourceForm.url.trim();
+  const sourceQuestion = sourceForm.question.trim();
+  const sourceAnswer = sourceForm.answer.trim();
+  const sourceFormRequiresTrainingProvider = sourceForm.source_type !== "url";
+  const sourceFormIsComplete =
+    sourceForm.source_type === "qa_pair"
+      ? Boolean(sourceTitle && sourceQuestion && sourceAnswer)
+      : sourceForm.source_type === "url"
+        ? Boolean(sourceTitle && sourceUrl)
+        : Boolean(sourceTitle && sourceContent);
+  const sourceFormInputsDisabled =
+    createTrainingSource.isPending ||
+    (sourceFormRequiresTrainingProvider && !trainingReady);
+  const sourceFormSubmitDisabled =
+    createTrainingSource.isPending ||
+    !sourceFormIsComplete ||
+    (sourceFormRequiresTrainingProvider && !trainingReady);
+  const sourceEditFormIsComplete = isTrainingSourceEditComplete(
+    editingSource,
+    sourceEditForm,
+  );
+  const documentsMetricValue =
+    knowledgeStatsQuery.isLoading && knowledgeDocsQuery.isLoading
+      ? "Loading"
+      : knowledgeStats?.totalDocs ?? knowledgeDocs.length;
+  const embeddingsMetricValue = knowledgeStatsQuery.isLoading
+    ? "Loading"
+    : knowledgeStatsQuery.isError
+      ? "N/A"
+      : knowledgeStats?.embeddedChunks ?? 0;
+  const sourcesMetricValue =
+    knowledgeStatsQuery.isLoading && trainingSourcesQuery.isLoading
+      ? "Loading"
+      : knowledgeStats?.trainingSources ?? trainingSources.length;
+  const coverageMetricValue = knowledgeStatsQuery.isLoading
+    ? "Loading"
+    : knowledgeStatsQuery.isError
+      ? "N/A"
+      : `${knowledgeStats?.embeddingCoverage ?? 0}%`;
+  const knowledgeQueryStatuses: AssistantQueryStatus[] = [
+    {
+      label: "stats",
+      isLoading: knowledgeStatsQuery.isLoading,
+      isFetching: knowledgeStatsQuery.isFetching,
+      isError: knowledgeStatsQuery.isError,
+      onRetry: () => {
+        void knowledgeStatsQuery.refetch();
+      },
+    },
+    {
+      label: "training sources",
+      isLoading: trainingSourcesQuery.isLoading,
+      isFetching: trainingSourcesQuery.isFetching,
+      isError: trainingSourcesQuery.isError,
+      onRetry: () => {
+        void trainingSourcesQuery.refetch();
+      },
+    },
+    {
+      label: "training jobs",
+      isLoading: trainingJobsQuery.isLoading,
+      isFetching: trainingJobsQuery.isFetching,
+      isError: trainingJobsQuery.isError,
+      onRetry: () => {
+        void trainingJobsQuery.refetch();
+      },
+    },
+    {
+      label: "documents",
+      isLoading: knowledgeDocsQuery.isLoading,
+      isFetching: knowledgeDocsQuery.isFetching,
+      isError: knowledgeDocsQuery.isError,
+      onRetry: () => {
+        void knowledgeDocsQuery.refetch();
+      },
+    },
+    {
+      label: "feedback",
+      isLoading: feedbackSummaryQuery.isLoading,
+      isFetching: feedbackSummaryQuery.isFetching,
+      isError: feedbackSummaryQuery.isError,
+      onRetry: () => {
+        void feedbackSummaryQuery.refetch();
+      },
+    },
+    {
+      label: "entities",
+      isLoading: knowledgeEntitiesQuery.isLoading,
+      isFetching: knowledgeEntitiesQuery.isFetching,
+      isError: knowledgeEntitiesQuery.isError,
+      onRetry: () => {
+        void knowledgeEntitiesQuery.refetch();
+      },
+    },
+    {
+      label: "graph",
+      isLoading: knowledgeGraphQuery.isLoading,
+      isFetching: knowledgeGraphQuery.isFetching,
+      isError: knowledgeGraphQuery.isError,
+      onRetry: () => {
+        void knowledgeGraphQuery.refetch();
+      },
+    },
+    {
+      label: "analytics",
+      isLoading: knowledgeAnalyticsQuery.isLoading,
+      isFetching: knowledgeAnalyticsQuery.isFetching,
+      isError: knowledgeAnalyticsQuery.isError,
+      onRetry: () => {
+        void knowledgeAnalyticsQuery.refetch();
+      },
+    },
+  ];
+  const providerQueryStatus: AssistantQueryStatus = {
+    label: "AI provider",
+    isLoading: providerQuery.isLoading,
+    isFetching: providerQuery.isFetching,
+    isError: providerQuery.isError,
+    onRetry: () => {
+      void providerQuery.refetch();
+    },
+  };
 
   const activeConversation = useMemo(
     () => conversations.find((item) => item.id === conversationId) || null,
@@ -855,29 +1534,139 @@ export default function IndividualAssistantPage() {
   // Handlers
   const handleNewChat = useCallback(() => {
     abort();
+    navigate("/i/assistant/chat");
     setConversationId(null);
     setMessages([initialAssistantMessage]);
     setInput("");
     setSelectedFile(null);
     setStreamError("");
+    setSpeechError("");
     setFeedbackByMessageId({});
-  }, [abort]);
+  }, [abort, navigate]);
 
-  const handleDeleteConversation = useCallback(
-    async (id: string) => {
-      if (!window.confirm("Delete this conversation?")) return;
-      await deleteConversation.mutateAsync(id);
-      if (conversationId === id) {
+  const openConversation = useCallback(
+    (conversation: IndividualConversation) => {
+      if (conversation.id !== conversationId) {
+        abort();
+      }
+
+      setConversationId(conversation.id);
+      setStreamError("");
+      setSpeechError("");
+      setFeedbackByMessageId({});
+      navigate(getConversationRoute(conversation.id));
+    },
+    [abort, conversationId, navigate],
+  );
+
+  const requestDeleteConversation = useCallback(
+    (conversation: IndividualConversation) => {
+      setConversationToDelete(conversation);
+      setConversationDeleteError("");
+    },
+    [],
+  );
+
+  const cancelDeleteConversation = useCallback(() => {
+    if (!deleteConversation.isPending) {
+      setConversationToDelete(null);
+      setConversationDeleteError("");
+    }
+  }, [deleteConversation.isPending]);
+
+  const handleConfirmDeleteConversation = useCallback(async () => {
+    if (!conversationToDelete) {
+      return;
+    }
+
+    setConversationDeleteError("");
+
+    try {
+      await deleteConversation.mutateAsync(conversationToDelete.id);
+      if (conversationId === conversationToDelete.id) {
         handleNewChat();
       }
-    },
-    [conversationId, deleteConversation, handleNewChat]
-  );
+      setConversationToDelete(null);
+    } catch (error) {
+      setConversationDeleteError(
+        getMutationErrorMessage(error, "Failed to delete conversation."),
+      );
+    }
+  }, [conversationId, conversationToDelete, deleteConversation, handleNewChat]);
 
   const handleStartProvider = useCallback(() => {
     setHasAttemptedAutoStart(true);
     startProvider.mutate();
   }, [startProvider]);
+
+  const handleVoiceInput = useCallback(() => {
+    if (isListening) {
+      speechRecognitionRef.current?.stop();
+      return;
+    }
+
+    const SpeechRecognitionConstructor = getBrowserSpeechRecognition();
+
+    if (!SpeechRecognitionConstructor) {
+      setSpeechError("Voice input is not supported by this browser.");
+      return;
+    }
+
+    const recognition = new SpeechRecognitionConstructor();
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.lang = navigator.language || "en-US";
+    recognition.onresult = (event) => {
+      const transcripts: string[] = [];
+
+      for (
+        let index = event.resultIndex;
+        index < event.results.length;
+        index += 1
+      ) {
+        const transcript = event.results[index][0].transcript.trim();
+        if (transcript) {
+          transcripts.push(transcript);
+        }
+      }
+
+      const combinedTranscript = transcripts.join(" ").trim();
+      if (!combinedTranscript) {
+        return;
+      }
+
+      setInput((current) =>
+        current.trim()
+          ? `${current.trim()} ${combinedTranscript}`
+          : combinedTranscript,
+      );
+    };
+    recognition.onerror = (event) => {
+      setSpeechError(
+        event.message || `Voice input failed with ${event.error}.`,
+      );
+      setIsListening(false);
+    };
+    recognition.onend = () => {
+      setIsListening(false);
+      speechRecognitionRef.current = null;
+    };
+
+    try {
+      setSpeechError("");
+      speechRecognitionRef.current = recognition;
+      setIsListening(true);
+      recognition.start();
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Voice input could not be started.";
+      setSpeechError(message);
+      setIsListening(false);
+      speechRecognitionRef.current = null;
+    }
+  }, [isListening]);
 
   const handleSend = useCallback(async () => {
     const trimmed = input.trim();
@@ -942,10 +1731,14 @@ export default function IndividualAssistantPage() {
           resolvedConversationId = meta.conversationId;
           if (!currentConversationId) {
             setConversationId(meta.conversationId);
+            navigate(getConversationRoute(meta.conversationId), {
+              replace: true,
+            });
           }
-          queryClient.invalidateQueries({
-            queryKey: individualQueryKeys.assistantConversations(),
-          });
+          invalidateIndividualAssistantConversationCaches(
+            queryClient,
+            meta.conversationId,
+          );
         }
 
         setMessages((current) =>
@@ -975,14 +1768,10 @@ export default function IndividualAssistantPage() {
         );
       },
       onDone: () => {
-        queryClient.invalidateQueries({
-          queryKey: individualQueryKeys.assistantConversations(),
-        });
-        if (resolvedConversationId) {
-          queryClient.invalidateQueries({
-            queryKey: individualQueryKeys.assistantMessages(resolvedConversationId),
-          });
-        }
+        invalidateIndividualAssistantConversationCaches(
+          queryClient,
+          resolvedConversationId,
+        );
       },
       onError: (message: string) => {
         setStreamError(message);
@@ -1030,16 +1819,185 @@ export default function IndividualAssistantPage() {
     selectedFile,
     stream,
     streamWithFile,
+    navigate,
   ]);
 
-  const handleRenameConversation = useCallback(
-    async (id: string, currentTitle: string) => {
-      const nextTitle = window.prompt("Rename conversation", currentTitle)?.trim();
-      if (!nextTitle || nextTitle === currentTitle) return;
-      await renameConversation.mutateAsync({ id, title: nextTitle });
+  const openRenameConversation = useCallback(
+    (conversation: IndividualConversation) => {
+      setRenamingConversation(conversation);
+      setRenameTitle(conversation.title || "Untitled conversation");
+      setRenameError("");
     },
-    [renameConversation]
+    [],
   );
+
+  const closeRenameConversation = useCallback(() => {
+    if (!renameConversation.isPending) {
+      setRenamingConversation(null);
+      setRenameTitle("");
+      setRenameError("");
+    }
+  }, [renameConversation.isPending]);
+
+  const handleSaveConversationRename = useCallback(async () => {
+    if (!renamingConversation) {
+      return;
+    }
+
+    const nextTitle = renameTitle.trim();
+    const currentTitle = renamingConversation.title || "Untitled conversation";
+
+    if (!nextTitle) {
+      setRenameError("Conversation title is required.");
+      return;
+    }
+
+    if (nextTitle === currentTitle) {
+      closeRenameConversation();
+      return;
+    }
+
+    try {
+      await renameConversation.mutateAsync({
+        id: renamingConversation.id,
+        title: nextTitle,
+      });
+      closeRenameConversation();
+    } catch (error) {
+      setRenameError(
+        getMutationErrorMessage(error, "Failed to rename conversation."),
+      );
+    }
+  }, [
+    closeRenameConversation,
+    renameConversation,
+    renameTitle,
+    renamingConversation,
+  ]);
+
+  const openSourceEditor = useCallback((source: IndividualTrainingSource) => {
+    setEditingSource(source);
+    setSourceEditForm(buildSourceEditForm(source));
+    setSourceEditError("");
+    navigate(getTrainingSourceRoute(source.id));
+  }, [navigate]);
+
+  const closeSourceEditor = useCallback(() => {
+    if (!updateTrainingSource.isPending) {
+      setEditingSource(null);
+      setSourceEditForm(createEmptySourceEditForm());
+      setSourceEditError("");
+      if (routeTrainingSourceId) {
+        navigate("/i/assistant/knowledge", { replace: true });
+      }
+    }
+  }, [navigate, routeTrainingSourceId, updateTrainingSource.isPending]);
+
+  useEffect(() => {
+    if (tab !== "knowledge" || updateTrainingSource.isPending) {
+      return;
+    }
+
+    if (!routeTrainingSourceId) {
+      if (editingSource) {
+        setEditingSource(null);
+        setSourceEditForm(createEmptySourceEditForm());
+        setSourceEditError("");
+      }
+      return;
+    }
+
+    if (trainingSourcesQuery.isLoading || trainingSourcesQuery.isError) {
+      return;
+    }
+
+    const routeSource = trainingSources.find(
+      (source) => source.id === routeTrainingSourceId,
+    );
+
+    if (!routeSource) {
+      setEditingSource(null);
+      setSourceEditForm(createEmptySourceEditForm());
+      setSourceEditError("");
+      navigate("/i/assistant/knowledge", { replace: true });
+      return;
+    }
+
+    if (editingSource?.id !== routeSource.id) {
+      setEditingSource(routeSource);
+      setSourceEditForm(buildSourceEditForm(routeSource));
+      setSourceEditError("");
+    }
+  }, [
+    editingSource,
+    navigate,
+    routeTrainingSourceId,
+    tab,
+    trainingSources,
+    trainingSourcesQuery.isError,
+    trainingSourcesQuery.isLoading,
+    updateTrainingSource.isPending,
+  ]);
+
+  const handleSaveSourceEdit = useCallback(async () => {
+    if (!editingSource) {
+      return;
+    }
+
+    if (!isTrainingSourceEditComplete(editingSource, sourceEditForm)) {
+      setSourceEditError("Complete the required fields before saving.");
+      return;
+    }
+
+    try {
+      await updateTrainingSource.mutateAsync(
+        buildTrainingSourceUpdatePayload(editingSource, sourceEditForm),
+      );
+      closeSourceEditor();
+    } catch (error) {
+      setSourceEditError(
+        getMutationErrorMessage(error, "Failed to update training source."),
+      );
+    }
+  }, [closeSourceEditor, editingSource, sourceEditForm, updateTrainingSource]);
+
+  const requestDeleteSource = useCallback((source: IndividualTrainingSource) => {
+    setSourceToDelete(source);
+  }, []);
+
+  const cancelDeleteSource = useCallback(() => {
+    if (!deleteTrainingSource.isPending) {
+      setSourceToDelete(null);
+    }
+  }, [deleteTrainingSource.isPending]);
+
+  const handleConfirmDeleteSource = useCallback(async () => {
+    if (!sourceToDelete) {
+      return;
+    }
+
+    await deleteTrainingSource.mutateAsync(sourceToDelete.id);
+    if (editingSource?.id === sourceToDelete.id) {
+      closeSourceEditor();
+    }
+    setSourceToDelete(null);
+  }, [
+    closeSourceEditor,
+    deleteTrainingSource,
+    editingSource?.id,
+    sourceToDelete,
+  ]);
+
+  const openTrainingJobDetails = useCallback(
+    (jobId: string) => {
+      navigate(getTrainingJobRoute(jobId));
+    },
+    [navigate],
+  );
+
+  const closeTrainingJobDetails = useCallback(() => {
+    navigate("/i/assistant/knowledge", { replace: true });
+  }, [navigate]);
 
   const handleExportConversation = useCallback(
     async (id: string, title: string) => {
@@ -1084,6 +2042,323 @@ export default function IndividualAssistantPage() {
   if (tab === "knowledge") {
     return (
       <div className={assistantShellClass}>
+        {routeTrainingJobId && (
+          <AssistantModal
+            title="Training Job Details"
+            description="Live embedding and indexing status for this knowledge training job."
+            onClose={closeTrainingJobDetails}
+            footer={
+              <>
+                <Button3D
+                  variant="secondary"
+                  icon={RefreshCw}
+                  loading={trainingJobStatusQuery.isFetching}
+                  onClick={() => {
+                    void trainingJobStatusQuery.refetch();
+                  }}
+                >
+                  Refresh Status
+                </Button3D>
+                <Button3D variant="primary" onClick={closeTrainingJobDetails}>
+                  Close
+                </Button3D>
+              </>
+            }
+          >
+            {trainingJobStatusQuery.isLoading && !selectedTrainingJob ? (
+              <QueryLoadingState
+                title="Loading training job"
+                description="Checking the live training job status."
+              />
+            ) : trainingJobStatusQuery.isError && !selectedTrainingJob ? (
+              <QueryErrorState
+                title="Training job unavailable"
+                description="This training job could not be loaded from the status endpoint."
+                retryLabel="Retry job status"
+                isRetrying={trainingJobStatusQuery.isFetching}
+                onRetry={() => {
+                  void trainingJobStatusQuery.refetch();
+                }}
+              />
+            ) : selectedTrainingJob ? (
+              <div className="space-y-5">
+                {trainingJobStatusQuery.isError ? (
+                  <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                    <p className="text-sm text-amber-800">
+                      The live status endpoint is currently unavailable. Showing
+                      the latest job summary already loaded in the job list.
+                    </p>
+                  </div>
+                ) : null}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <GlassCard variant="inset" hover={false} className="p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      Status
+                    </p>
+                    <div className="mt-3">
+                      <StatusBadge
+                        {...getTrainingJobBadgeState(selectedTrainingJob.status)}
+                        size="lg"
+                      />
+                    </div>
+                  </GlassCard>
+                  <GlassCard variant="inset" hover={false} className="p-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                      Model
+                    </p>
+                    <p className="mt-3 text-lg font-bold text-gray-900">
+                      {selectedTrainingJob.model_name || "Not recorded"}
+                    </p>
+                  </GlassCard>
+                </div>
+
+                <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-gray-900">
+                        Job {selectedTrainingJob.id}
+                      </p>
+                      <p className="mt-1 text-xs text-gray-500">
+                        Created {formatDateTime(selectedTrainingJob.created_at)}
+                        {selectedTrainingJob.completed_at
+                          ? ` / Completed ${formatDateTime(
+                              selectedTrainingJob.completed_at,
+                            )}`
+                          : ""}
+                      </p>
+                    </div>
+                    {trainingJobStatusQuery.isFetching ? (
+                      <StatusBadge
+                        label="Refreshing"
+                        status="processing"
+                        pulse
+                        size="sm"
+                      />
+                    ) : null}
+                  </div>
+                  <ProgressBar3D
+                    value={selectedTrainingJob.embedded_chunks}
+                    max={selectedTrainingJob.total_chunks}
+                    color={getTrainingJobProgressColor(selectedTrainingJob.status)}
+                  />
+                  <div className="mt-4 grid grid-cols-2 gap-3 text-sm text-gray-600">
+                    <div className="rounded-xl bg-gray-50 p-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                        Documents
+                      </p>
+                      <p className="mt-1 font-bold text-gray-900">
+                        {selectedTrainingJob.processed_docs}/
+                        {selectedTrainingJob.total_docs}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-gray-50 p-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                        Chunks
+                      </p>
+                      <p className="mt-1 font-bold text-gray-900">
+                        {selectedTrainingJob.embedded_chunks}/
+                        {selectedTrainingJob.total_chunks}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {selectedTrainingJob.error_message ? (
+                  <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3">
+                    <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-500" />
+                    <p className="text-sm text-rose-700">
+                      {selectedTrainingJob.error_message}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <EmptyState
+                icon={Cpu}
+                title="Training job not found"
+                description="This training job either no longer exists or belongs to a different individual account."
+              />
+            )}
+          </AssistantModal>
+        )}
+
+        {editingSource && (
+          <AssistantModal
+            title="Edit Training Source"
+            description="Source type is locked so generated knowledge stays consistent."
+            onClose={closeSourceEditor}
+            closeDisabled={updateTrainingSource.isPending}
+            footer={
+              <>
+                <Button3D
+                  variant="secondary"
+                  onClick={closeSourceEditor}
+                  disabled={updateTrainingSource.isPending}
+                >
+                  Cancel
+                </Button3D>
+                <Button3D
+                  variant="primary"
+                  icon={Pencil}
+                  loading={updateTrainingSource.isPending}
+                  disabled={!sourceEditFormIsComplete}
+                  onClick={handleSaveSourceEdit}
+                >
+                  Save Source
+                </Button3D>
+              </>
+            }
+          >
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  Source Type
+                </label>
+                <div className="rounded-2xl border border-gray-200 bg-gray-50 px-4 py-3">
+                  <StatusBadge
+                    label={editingSource.source_type.replace(/_/g, " ")}
+                    status="info"
+                    size="sm"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  Status
+                </label>
+                <Select3D
+                  value={sourceEditForm.status}
+                  disabled={updateTrainingSource.isPending}
+                  onChange={(value) => {
+                    if (value === "active" || value === "archived") {
+                      setSourceEditForm((current) => ({
+                        ...current,
+                        status: value,
+                      }));
+                    }
+                  }}
+                  options={[
+                    { value: "active", label: "Active" },
+                    { value: "archived", label: "Archived" },
+                  ]}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-2 block text-sm font-semibold text-gray-700">
+                Title
+              </label>
+              <Input3D
+                value={sourceEditForm.title}
+                disabled={updateTrainingSource.isPending}
+                onChange={(value) =>
+                  setSourceEditForm((current) => ({
+                    ...current,
+                    title: value,
+                  }))
+                }
+                placeholder="Training source title"
+              />
+            </div>
+
+            {editingSource.source_type === "qa_pair" ? (
+              <div className="space-y-5">
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-gray-700">
+                    Question
+                  </label>
+                  <Input3D
+                    value={sourceEditForm.question}
+                    disabled={updateTrainingSource.isPending}
+                    onChange={(value) =>
+                      setSourceEditForm((current) => ({
+                        ...current,
+                        question: value,
+                      }))
+                    }
+                    placeholder="Question the assistant should recognize"
+                  />
+                </div>
+                <div>
+                  <label className="mb-2 block text-sm font-semibold text-gray-700">
+                    Answer
+                  </label>
+                  <Input3D
+                    value={sourceEditForm.answer}
+                    disabled={updateTrainingSource.isPending}
+                    onChange={(value) =>
+                      setSourceEditForm((current) => ({
+                        ...current,
+                        answer: value,
+                      }))
+                    }
+                    placeholder="Answer the assistant should use"
+                    multiline
+                    rows={5}
+                  />
+                </div>
+              </div>
+            ) : editingSource.source_type === "url" ? (
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  URL
+                </label>
+                <Input3D
+                  value={sourceEditForm.url}
+                  disabled={updateTrainingSource.isPending}
+                  onChange={(value) =>
+                    setSourceEditForm((current) => ({
+                      ...current,
+                      url: value,
+                    }))
+                  }
+                  placeholder="https://example.com/source"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="mb-2 block text-sm font-semibold text-gray-700">
+                  Content
+                </label>
+                <Input3D
+                  value={sourceEditForm.content}
+                  disabled={updateTrainingSource.isPending}
+                  onChange={(value) =>
+                    setSourceEditForm((current) => ({
+                      ...current,
+                      content: value,
+                    }))
+                  }
+                  placeholder="Knowledge content"
+                  multiline
+                  rows={8}
+                />
+              </div>
+            )}
+
+            {sourceEditError && (
+              <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-500" />
+                <p className="text-sm text-rose-700">{sourceEditError}</p>
+              </div>
+            )}
+          </AssistantModal>
+        )}
+
+        <ConfirmModal
+          isOpen={Boolean(sourceToDelete)}
+          title="Delete training source"
+          message={`Delete "${sourceToDelete?.title ?? "this training source"}"? Its generated chunks will also be removed.`}
+          confirmLabel="Delete Source"
+          loading={deleteTrainingSource.isPending}
+          onConfirm={() => {
+            void handleConfirmDeleteSource();
+          }}
+          onCancel={cancelDeleteSource}
+        />
+
         {/* Background Pattern */}
         <div className={assistantBackgroundPatternClass} />
 
@@ -1132,7 +2407,16 @@ export default function IndividualAssistantPage() {
                     )}
                   </div>
                 </div>
-                {canAttemptProviderStart && (
+                {providerQuery.isError ? (
+                  <Button3D
+                    variant="secondary"
+                    icon={RefreshCw}
+                    loading={providerQuery.isFetching}
+                    onClick={providerQueryStatus.onRetry}
+                  >
+                    Retry provider
+                  </Button3D>
+                ) : canAttemptProviderStart ? (
                   <Button3D
                     variant="secondary"
                     icon={RefreshCw}
@@ -1141,115 +2425,171 @@ export default function IndividualAssistantPage() {
                   >
                     Start Ollama
                   </Button3D>
-                )}
+                ) : null}
               </div>
             </GlassCard>
           )}
+
+          <AssistantQueryStatusBanner
+            statuses={knowledgeQueryStatuses}
+            loadingTitle="Loading AI workspace data"
+            errorTitle="Some AI workspace data could not be loaded"
+          />
 
           {/* Metrics */}
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
             <MetricCard3D
               icon={Brain}
               label="Documents"
-              value={knowledgeStats?.totalDocs ?? knowledgeDocs.length}
+              value={documentsMetricValue}
               hint="Indexed knowledge files"
               accentColor="blue"
-              trend="up"
-              trendValue="+8%"
             />
             <MetricCard3D
               icon={Sparkles}
               label="Embeddings"
-              value={knowledgeStats?.embeddedChunks ?? 0}
+              value={embeddingsMetricValue}
               hint="AI-searchable fragments"
               accentColor="violet"
-              trend="up"
-              trendValue="+15%"
             />
             <MetricCard3D
               icon={Database}
               label="Sources"
-              value={knowledgeStats?.trainingSources ?? trainingSources.length}
+              value={sourcesMetricValue}
               hint="Manual training entries"
               accentColor="emerald"
-              trend="stable"
             />
             <MetricCard3D
               icon={Target}
               label="Coverage"
-              value={`${knowledgeStats?.embeddingCoverage ?? 0}%`}
+              value={coverageMetricValue}
               hint="Knowledge base utilization"
               accentColor="amber"
-              trend="up"
-              trendValue="+5%"
             />
           </div>
 
           {/* Analytics Row */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <GlassCard variant="elevated" className="p-6">
-              <div className="flex items-center gap-4 mb-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-600 shadow-lg shadow-emerald-500/25">
-                  <ThumbsUp className="h-6 w-6 text-white" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Satisfaction Rate</p>
-                  <p className="text-3xl font-bold text-gray-900">
-                    {feedbackSummary?.satisfaction ?? 0}%
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-4 text-sm text-gray-500">
-                <span className="flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  {feedbackSummary?.thumbsUp ?? 0} helpful
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <XCircle className="h-4 w-4 text-rose-500" />
-                  {feedbackSummary?.thumbsDown ?? 0} needs work
-                </span>
-              </div>
+              {feedbackSummaryQuery.isLoading ? (
+                <QueryLoadingState
+                  title="Loading feedback"
+                  description="Checking assistant feedback totals."
+                />
+              ) : feedbackSummaryQuery.isError ? (
+                <QueryErrorState
+                  title="Couldn't load feedback"
+                  description="Assistant satisfaction totals could not be retrieved."
+                  retryLabel="Retry feedback"
+                  isRetrying={feedbackSummaryQuery.isFetching}
+                  onRetry={() => {
+                    void feedbackSummaryQuery.refetch();
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="flex items-center gap-4 mb-4">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-600 shadow-lg shadow-emerald-500/25">
+                      <ThumbsUp className="h-6 w-6 text-white" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-gray-500">Satisfaction Rate</p>
+                      <p className="text-3xl font-bold text-gray-900">
+                        {feedbackSummary?.satisfaction ?? 0}%
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-4 text-sm text-gray-500">
+                    <span className="flex items-center gap-1.5">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                      {feedbackSummary?.thumbsUp ?? 0} helpful
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <XCircle className="h-4 w-4 text-rose-500" />
+                      {feedbackSummary?.thumbsDown ?? 0} needs work
+                    </span>
+                  </div>
+                </>
+              )}
             </GlassCard>
 
             <GlassCard variant="elevated" className="p-6">
-              <div className="flex items-center gap-4 mb-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-violet-600 shadow-lg shadow-violet-500/25">
-                  <BarChart3 className="h-6 w-6 text-white" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Total Searches</p>
-                  <p className="text-3xl font-bold text-gray-900">
-                    {knowledgeAnalytics?.summary.totalSearches ?? 0}
+              {knowledgeAnalyticsQuery.isLoading ? (
+                <QueryLoadingState
+                  title="Loading analytics"
+                  description="Checking knowledge search performance."
+                />
+              ) : knowledgeAnalyticsQuery.isError ? (
+                <QueryErrorState
+                  title="Couldn't load analytics"
+                  description="Knowledge search analytics could not be retrieved."
+                  retryLabel="Retry analytics"
+                  isRetrying={knowledgeAnalyticsQuery.isFetching}
+                  onRetry={() => {
+                    void knowledgeAnalyticsQuery.refetch();
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="flex items-center gap-4 mb-4">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-violet-600 shadow-lg shadow-violet-500/25">
+                      <BarChart3 className="h-6 w-6 text-white" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-gray-500">Total Searches</p>
+                      <p className="text-3xl font-bold text-gray-900">
+                        {knowledgeAnalytics?.summary.totalSearches ?? 0}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-sm text-gray-500">
+                    Average response time:{" "}
+                    <span className="font-semibold text-gray-700">
+                      {knowledgeAnalytics?.summary.avgResponseTimeMs ?? 0}ms
+                    </span>
                   </p>
-                </div>
-              </div>
-              <p className="text-sm text-gray-500">
-                Average response time:{" "}
-                <span className="font-semibold text-gray-700">
-                  {knowledgeAnalytics?.summary.avgResponseTimeMs ?? 0}ms
-                </span>
-              </p>
+                </>
+              )}
             </GlassCard>
 
             <GlassCard variant="elevated" className="p-6">
-              <div className="flex items-center gap-4 mb-4">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 shadow-lg shadow-blue-500/25">
-                  <Network className="h-6 w-6 text-white" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Knowledge Graph</p>
-                  <p className="text-3xl font-bold text-gray-900">
-                    {knowledgeGraph?.entities.length ?? 0}
+              {knowledgeGraphQuery.isLoading ? (
+                <QueryLoadingState
+                  title="Loading graph"
+                  description="Checking extracted entities and relations."
+                />
+              ) : knowledgeGraphQuery.isError ? (
+                <QueryErrorState
+                  title="Couldn't load graph"
+                  description="Knowledge graph totals could not be retrieved."
+                  retryLabel="Retry graph"
+                  isRetrying={knowledgeGraphQuery.isFetching}
+                  onRetry={() => {
+                    void knowledgeGraphQuery.refetch();
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="flex items-center gap-4 mb-4">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-blue-600 shadow-lg shadow-blue-500/25">
+                      <Network className="h-6 w-6 text-white" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-gray-500">Knowledge Graph</p>
+                      <p className="text-3xl font-bold text-gray-900">
+                        {knowledgeGraph?.entities.length ?? 0}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-sm text-gray-500">
+                    Entities with{" "}
+                    <span className="font-semibold text-gray-700">
+                      {knowledgeGraph?.relations.length ?? 0}
+                    </span>{" "}
+                    connections
                   </p>
-                </div>
-              </div>
-              <p className="text-sm text-gray-500">
-                Entities with{" "}
-                <span className="font-semibold text-gray-700">
-                  {knowledgeGraph?.relations.length ?? 0}
-                </span>{" "}
-                connections
-              </p>
+                </>
+              )}
             </GlassCard>
           </div>
 
@@ -1267,25 +2607,38 @@ export default function IndividualAssistantPage() {
                 className="space-y-6"
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!trainingReady) return;
+                  if (
+                    !sourceFormIsComplete ||
+                    (sourceFormRequiresTrainingProvider && !trainingReady)
+                  ) {
+                    return;
+                  }
+
                   if (sourceForm.source_type === "qa_pair") {
                     await createTrainingSource.mutateAsync({
                       source_type: "qa_pair",
-                      title: sourceForm.title,
-                      question: sourceForm.question,
-                      answer: sourceForm.answer,
+                      title: sourceTitle,
+                      question: sourceQuestion,
+                      answer: sourceAnswer,
+                    });
+                  } else if (sourceForm.source_type === "url") {
+                    await createTrainingSource.mutateAsync({
+                      source_type: "url",
+                      title: sourceTitle,
+                      url: sourceUrl,
                     });
                   } else {
                     await createTrainingSource.mutateAsync({
                       source_type: "text",
-                      title: sourceForm.title,
-                      content: sourceForm.content,
+                      title: sourceTitle,
+                      content: sourceContent,
                     });
                   }
                   setSourceForm({
                     source_type: "text",
                     title: "",
                     content: "",
+                    url: "",
                     question: "",
                     answer: "",
                   });
@@ -1301,12 +2654,17 @@ export default function IndividualAssistantPage() {
                       onChange={(v) =>
                         setSourceForm((c) => ({
                           ...c,
-                          source_type: v as "text" | "qa_pair",
+                          source_type: v as TrainingSourceCreateType,
+                          content: "",
+                          url: "",
+                          question: "",
+                          answer: "",
                         }))
                       }
-                      disabled={!trainingReady}
+                      disabled={createTrainingSource.isPending}
                       options={[
                         { value: "text", label: "Text Note" },
+                        { value: "url", label: "URL Reference" },
                         { value: "qa_pair", label: "Question & Answer" },
                       ]}
                     />
@@ -1319,7 +2677,7 @@ export default function IndividualAssistantPage() {
                       value={sourceForm.title}
                       onChange={(v) => setSourceForm((c) => ({ ...c, title: v }))}
                       placeholder="E.g., Refund Policy Overview"
-                      disabled={!trainingReady}
+                      disabled={sourceFormInputsDisabled}
                     />
                   </div>
                 </div>
@@ -1334,7 +2692,7 @@ export default function IndividualAssistantPage() {
                         value={sourceForm.question}
                         onChange={(v) => setSourceForm((c) => ({ ...c, question: v }))}
                         placeholder="What is the refund policy?"
-                        disabled={!trainingReady}
+                        disabled={sourceFormInputsDisabled}
                       />
                     </div>
                     <div>
@@ -1347,9 +2705,22 @@ export default function IndividualAssistantPage() {
                         placeholder="Our refund policy allows returns within 30 days..."
                         multiline
                         rows={4}
-                        disabled={!trainingReady}
+                        disabled={sourceFormInputsDisabled}
                       />
                     </div>
+                  </div>
+                ) : sourceForm.source_type === "url" ? (
+                  <div>
+                    <label className="mb-2 block text-sm font-semibold text-gray-700">
+                      URL
+                    </label>
+                    <Input3D
+                      type="url"
+                      value={sourceForm.url}
+                      onChange={(v) => setSourceForm((c) => ({ ...c, url: v }))}
+                      placeholder="https://example.com/reference"
+                      disabled={createTrainingSource.isPending}
+                    />
                   </div>
                 ) : (
                   <div>
@@ -1362,7 +2733,7 @@ export default function IndividualAssistantPage() {
                       placeholder="Enter the knowledge content you want the AI to learn..."
                       multiline
                       rows={6}
-                      disabled={!trainingReady}
+                      disabled={sourceFormInputsDisabled}
                     />
                   </div>
                 )}
@@ -1373,7 +2744,7 @@ export default function IndividualAssistantPage() {
                     variant="primary"
                     icon={Plus}
                     loading={createTrainingSource.isPending}
-                    disabled={!trainingReady}
+                    disabled={sourceFormSubmitDisabled}
                   >
                     Add Source
                   </Button3D>
@@ -1389,7 +2760,22 @@ export default function IndividualAssistantPage() {
                 accentColor="violet"
               />
 
-              {trainingJobs.length === 0 ? (
+              {trainingJobsQuery.isLoading ? (
+                <QueryLoadingState
+                  title="Loading training jobs"
+                  description="Checking embedding and indexing jobs."
+                />
+              ) : trainingJobsQuery.isError ? (
+                <QueryErrorState
+                  title="Couldn't load training jobs"
+                  description="Training job history could not be retrieved."
+                  retryLabel="Retry jobs"
+                  isRetrying={trainingJobsQuery.isFetching}
+                  onRetry={() => {
+                    void trainingJobsQuery.refetch();
+                  }}
+                />
+              ) : trainingJobs.length === 0 ? (
                 <EmptyState
                   icon={RefreshCw}
                   title="No training jobs"
@@ -1402,26 +2788,28 @@ export default function IndividualAssistantPage() {
                       key={job.id}
                       className="rounded-2xl border border-gray-100 bg-gradient-to-br from-white to-gray-50/50 p-5 shadow-sm"
                     >
-                      <div className="flex items-center justify-between mb-3">
+                      <div className="mb-3 flex items-start justify-between gap-3">
                         <StatusBadge
-                          label={job.status}
-                          status={
-                            job.status === "completed"
-                              ? "success"
-                              : job.status === "failed"
-                                ? "error"
-                                : "processing"
-                          }
-                          pulse={job.status === "processing"}
+                          {...getTrainingJobBadgeState(job.status)}
                         />
-                        <span className="text-xs text-gray-400">
-                          {formatRelativeTime(job.created_at)}
-                        </span>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="text-xs text-gray-400">
+                            {formatRelativeTime(job.created_at)}
+                          </span>
+                          <Button3D
+                            variant="secondary"
+                            size="sm"
+                            icon={Eye}
+                            onClick={() => openTrainingJobDetails(job.id)}
+                          >
+                            Details
+                          </Button3D>
+                        </div>
                       </div>
                       <ProgressBar3D
                         value={job.embedded_chunks}
                         max={job.total_chunks}
-                        color={job.status === "completed" ? "emerald" : "blue"}
+                        color={getTrainingJobProgressColor(job.status)}
                       />
                       <div className="mt-2 flex justify-between text-xs text-gray-500">
                         <span>
@@ -1449,7 +2837,22 @@ export default function IndividualAssistantPage() {
                 accentColor="amber"
               />
 
-              {trainingSources.length === 0 ? (
+              {trainingSourcesQuery.isLoading ? (
+                <QueryLoadingState
+                  title="Loading training sources"
+                  description="Checking manually added knowledge entries."
+                />
+              ) : trainingSourcesQuery.isError ? (
+                <QueryErrorState
+                  title="Couldn't load training sources"
+                  description="Training sources could not be retrieved."
+                  retryLabel="Retry sources"
+                  isRetrying={trainingSourcesQuery.isFetching}
+                  onRetry={() => {
+                    void trainingSourcesQuery.refetch();
+                  }}
+                />
+              ) : trainingSources.length === 0 ? (
                 <EmptyState
                   icon={Layers}
                   title="No training sources"
@@ -1464,36 +2867,73 @@ export default function IndividualAssistantPage() {
                     >
                       <div className="flex items-start justify-between gap-4">
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-2">
+                          <div className="flex flex-wrap items-center gap-2 mb-2">
                             <StatusBadge
                               label={source.source_type.replace(/_/g, " ")}
                               status="info"
                               size="sm"
                             />
                             <StatusBadge
-                              label={source.embedded ? "Embedded" : "Pending"}
-                              status={source.embedded ? "success" : "warning"}
+                              label={source.status}
+                              status={
+                                source.status === "active"
+                                  ? "success"
+                                  : "default"
+                              }
                               size="sm"
-                              pulse={!source.embedded}
+                            />
+                            <StatusBadge
+                              label={
+                                source.status === "archived"
+                                  ? "Archived"
+                                  : source.embedded
+                                    ? "Embedded"
+                                    : "Pending"
+                              }
+                              status={
+                                source.status === "archived"
+                                  ? "default"
+                                  : source.embedded
+                                    ? "success"
+                                    : "warning"
+                              }
+                              size="sm"
+                              pulse={
+                                source.status === "active" && !source.embedded
+                              }
                             />
                           </div>
                           <h4 className="font-semibold text-gray-900 truncate">
                             {source.title}
                           </h4>
                           <p className="mt-1 text-sm text-gray-500 line-clamp-2">
-                            {source.content || source.question || source.answer}
+                            {getTrainingSourcePreview(source)}
+                          </p>
+                          <p className="mt-2 text-xs text-gray-400">
+                            {source.chunk_count} chunks - Updated{" "}
+                            {formatRelativeTime(source.updated_at)}
                           </p>
                         </div>
-                        <button
-                          onClick={() => {
-                            if (window.confirm("Delete this source?")) {
-                              deleteTrainingSource.mutate(source.id);
-                            }
-                          }}
-                          className="rounded-xl p-2 text-gray-400 opacity-0 transition-all hover:bg-rose-50 hover:text-rose-500 group-hover:opacity-100"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-all group-hover:opacity-100">
+                          <button
+                            type="button"
+                            aria-label={`Edit ${source.title}`}
+                            onClick={() => openSourceEditor(source)}
+                            disabled={updateTrainingSource.isPending}
+                            className="rounded-xl p-2 text-gray-400 transition hover:bg-blue-50 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${source.title}`}
+                            onClick={() => requestDeleteSource(source)}
+                            disabled={deleteTrainingSource.isPending}
+                            className="rounded-xl p-2 text-gray-400 transition hover:bg-rose-50 hover:text-rose-500 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -1510,7 +2950,22 @@ export default function IndividualAssistantPage() {
                 accentColor="emerald"
               />
 
-              {knowledgeDocs.length === 0 ? (
+              {knowledgeDocsQuery.isLoading ? (
+                <QueryLoadingState
+                  title="Loading indexed documents"
+                  description="Checking files available for AI search."
+                />
+              ) : knowledgeDocsQuery.isError ? (
+                <QueryErrorState
+                  title="Couldn't load indexed documents"
+                  description="Indexed documents could not be retrieved."
+                  retryLabel="Retry documents"
+                  isRetrying={knowledgeDocsQuery.isFetching}
+                  onRetry={() => {
+                    void knowledgeDocsQuery.refetch();
+                  }}
+                />
+              ) : knowledgeDocs.length === 0 ? (
                 <EmptyState
                   icon={FileText}
                   title="No indexed documents"
@@ -1557,7 +3012,22 @@ export default function IndividualAssistantPage() {
                 accentColor="blue"
               />
 
-              {knowledgeEntities.length === 0 ? (
+              {knowledgeEntitiesQuery.isLoading ? (
+                <QueryLoadingState
+                  title="Loading entities"
+                  description="Checking extracted knowledge concepts."
+                />
+              ) : knowledgeEntitiesQuery.isError ? (
+                <QueryErrorState
+                  title="Couldn't load entities"
+                  description="Extracted entities could not be retrieved."
+                  retryLabel="Retry entities"
+                  isRetrying={knowledgeEntitiesQuery.isFetching}
+                  onRetry={() => {
+                    void knowledgeEntitiesQuery.refetch();
+                  }}
+                />
+              ) : knowledgeEntities.length === 0 ? (
                 <EmptyState
                   icon={Network}
                   title="No entities yet"
@@ -1605,7 +3075,22 @@ export default function IndividualAssistantPage() {
                 accentColor="rose"
               />
 
-              {!knowledgeGraph?.relations.length ? (
+              {knowledgeGraphQuery.isLoading ? (
+                <QueryLoadingState
+                  title="Loading relations"
+                  description="Checking knowledge graph relationships."
+                />
+              ) : knowledgeGraphQuery.isError ? (
+                <QueryErrorState
+                  title="Couldn't load relations"
+                  description="Knowledge graph relations could not be retrieved."
+                  retryLabel="Retry relations"
+                  isRetrying={knowledgeGraphQuery.isFetching}
+                  onRetry={() => {
+                    void knowledgeGraphQuery.refetch();
+                  }}
+                />
+              ) : !knowledgeGraph?.relations.length ? (
                 <EmptyState
                   icon={Network}
                   title="No relations yet"
@@ -1649,7 +3134,31 @@ export default function IndividualAssistantPage() {
                 <h4 className="text-sm font-semibold text-gray-700 mb-3">
                   Recent Searches
                 </h4>
-                {knowledgeAnalytics?.recent.length ? (
+                {knowledgeAnalyticsQuery.isLoading ? (
+                  <div className="flex items-center gap-2 rounded-xl bg-gray-50 p-3 text-sm text-gray-500">
+                    <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                    Loading search history...
+                  </div>
+                ) : knowledgeAnalyticsQuery.isError ? (
+                  <div className="rounded-xl border border-rose-100 bg-rose-50 p-3">
+                    <p className="text-sm font-semibold text-rose-900">
+                      Couldn't load search history
+                    </p>
+                    <div className="mt-3">
+                      <Button3D
+                        variant="secondary"
+                        size="sm"
+                        icon={RefreshCw}
+                        loading={knowledgeAnalyticsQuery.isFetching}
+                        onClick={() => {
+                          void knowledgeAnalyticsQuery.refetch();
+                        }}
+                      >
+                        Retry searches
+                      </Button3D>
+                    </div>
+                  </div>
+                ) : knowledgeAnalytics?.recent.length ? (
                   <div className="space-y-2">
                     {knowledgeAnalytics.recent.slice(0, 5).map((search) => (
                       <div
@@ -1684,6 +3193,70 @@ export default function IndividualAssistantPage() {
   // ============================================================================
   return (
     <div className={assistantShellClass}>
+      {renamingConversation && (
+        <AssistantModal
+          title="Rename Conversation"
+          description="Update the saved title for this assistant thread."
+          onClose={closeRenameConversation}
+          closeDisabled={renameConversation.isPending}
+          footer={
+            <>
+              <Button3D
+                variant="secondary"
+                onClick={closeRenameConversation}
+                disabled={renameConversation.isPending}
+              >
+                Cancel
+              </Button3D>
+              <Button3D
+                variant="primary"
+                icon={Pencil}
+                loading={renameConversation.isPending}
+                disabled={!renameTitle.trim()}
+                onClick={handleSaveConversationRename}
+              >
+                Save Title
+              </Button3D>
+            </>
+          }
+        >
+          <div>
+            <label className="mb-2 block text-sm font-semibold text-gray-700">
+              Conversation Title
+            </label>
+            <Input3D
+              value={renameTitle}
+              disabled={renameConversation.isPending}
+              onChange={(value) => {
+                setRenameTitle(value);
+                if (renameError) {
+                  setRenameError("");
+                }
+              }}
+              placeholder="Conversation title"
+            />
+          </div>
+          {renameError && (
+            <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-500" />
+              <p className="text-sm text-rose-700">{renameError}</p>
+            </div>
+          )}
+        </AssistantModal>
+      )}
+
+      <ConfirmModal
+        isOpen={Boolean(conversationToDelete)}
+        title="Delete conversation"
+        message={`Delete "${conversationToDelete?.title || "this conversation"}"? This removes the saved thread and messages.${conversationDeleteError ? ` Last error: ${conversationDeleteError}` : ""}`}
+        confirmLabel="Delete Conversation"
+        loading={deleteConversation.isPending}
+        onConfirm={() => {
+          void handleConfirmDeleteConversation();
+        }}
+        onCancel={cancelDeleteConversation}
+      />
+
       {/* Background Pattern */}
       <div className={assistantBackgroundPatternClass} />
 
@@ -1712,19 +3285,34 @@ export default function IndividualAssistantPage() {
 
           {/* Search */}
           <div className="relative mb-4">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search conversations..."
-              className="w-full rounded-xl bg-gray-100 pl-10 pr-4 py-2.5 text-sm outline-none transition focus:bg-white focus:ring-2 focus:ring-blue-100"
+              className="w-full rounded-xl bg-gray-100 py-2.5 pe-4 ps-10 text-sm outline-none transition focus:bg-white focus:ring-2 focus:ring-blue-100"
             />
           </div>
 
           {/* Conversations List */}
           <div className="min-h-0 flex-1 space-y-2 overflow-y-auto">
-            {filteredConversations.length === 0 ? (
+            {conversationsQuery.isLoading ? (
+              <QueryLoadingState
+                title="Loading conversations"
+                description="Checking your saved assistant threads."
+              />
+            ) : conversationsQuery.isError ? (
+              <QueryErrorState
+                title="Couldn't load conversations"
+                description="Saved assistant threads could not be retrieved."
+                retryLabel="Retry conversations"
+                isRetrying={conversationsQuery.isFetching}
+                onRetry={() => {
+                  void conversationsQuery.refetch();
+                }}
+              />
+            ) : filteredConversations.length === 0 ? (
               <div className="py-12 text-center">
                 <MessageSquare className="mx-auto h-10 w-10 text-gray-300" />
                 <p className="mt-3 text-sm text-gray-500">
@@ -1743,7 +3331,7 @@ export default function IndividualAssistantPage() {
                         : "bg-white border border-gray-100 hover:border-gray-200 hover:shadow-sm"
                     }
                   `}
-                  onClick={() => setConversationId(conversation.id)}
+                  onClick={() => openConversation(conversation)}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
@@ -1761,9 +3349,11 @@ export default function IndividualAssistantPage() {
                       </p>
                     </div>
                     <button
+                      type="button"
+                      aria-label={`Delete ${conversation.title || "conversation"}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        void handleDeleteConversation(conversation.id);
+                        requestDeleteConversation(conversation);
                       }}
                       className="rounded-lg p-1.5 text-gray-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-500 group-hover:opacity-100"
                     >
@@ -1801,17 +3391,16 @@ export default function IndividualAssistantPage() {
               {activeConversation && (
                 <>
                   <button
-                    onClick={() =>
-                      handleRenameConversation(
-                        activeConversation.id,
-                        activeConversation.title || "Untitled"
-                      )
-                    }
+                    type="button"
+                    aria-label="Rename conversation"
+                    onClick={() => openRenameConversation(activeConversation)}
                     className="rounded-xl p-2.5 text-gray-500 transition hover:bg-gray-100"
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
                   <button
+                    type="button"
+                    aria-label="Export conversation"
                     onClick={() =>
                       handleExportConversation(
                         activeConversation.id,
@@ -1840,7 +3429,23 @@ export default function IndividualAssistantPage() {
 
           {/* Messages */}
           <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
-            {messages.map((message) => (
+            {conversationId && messagesQuery.isLoading ? (
+              <QueryLoadingState
+                title="Loading messages"
+                description="Checking this conversation's message history."
+              />
+            ) : conversationId && messagesQuery.isError ? (
+              <QueryErrorState
+                title="Couldn't load messages"
+                description="This conversation's messages could not be retrieved."
+                retryLabel="Retry messages"
+                isRetrying={messagesQuery.isFetching}
+                onRetry={() => {
+                  void messagesQuery.refetch();
+                }}
+              />
+            ) : (
+              messages.map((message) => (
               <div
                 key={message.id}
                 className={`flex ${
@@ -1923,7 +3528,7 @@ export default function IndividualAssistantPage() {
                                 : "text-gray-500"
                             }`}
                           >
-                            {message.attachment.type} ·{" "}
+                            {message.attachment.type} -{" "}
                             {(message.attachment.size / 1024).toFixed(1)} KB
                           </p>
                           {message.attachment.url && (
@@ -2002,6 +3607,7 @@ export default function IndividualAssistantPage() {
                   {message.role === "assistant" && conversationId && (
                     <div className="mt-4 flex items-center gap-2">
                       <button
+                        type="button"
                         data-testid="individual-assistant-feedback-positive"
                         onClick={() => handleFeedback(message.id, "up")}
                         disabled={submitFeedback.isPending}
@@ -2019,6 +3625,7 @@ export default function IndividualAssistantPage() {
                         Helpful
                       </button>
                       <button
+                        type="button"
                         data-testid="individual-assistant-feedback-negative"
                         onClick={() => handleFeedback(message.id, "down")}
                         disabled={submitFeedback.isPending}
@@ -2048,7 +3655,8 @@ export default function IndividualAssistantPage() {
                   </p>
                 </div>
               </div>
-            ))}
+              ))
+            )}
             <div ref={messagesEndRef} />
           </div>
 
@@ -2072,7 +3680,17 @@ export default function IndividualAssistantPage() {
                     )}
                   </div>
                 </div>
-                {canAttemptProviderStart && (
+                {providerQuery.isError ? (
+                  <Button3D
+                    variant="secondary"
+                    size="sm"
+                    icon={RefreshCw}
+                    loading={providerQuery.isFetching}
+                    onClick={providerQueryStatus.onRetry}
+                  >
+                    Retry provider
+                  </Button3D>
+                ) : canAttemptProviderStart ? (
                   <Button3D
                     variant="secondary"
                     size="sm"
@@ -2082,7 +3700,7 @@ export default function IndividualAssistantPage() {
                   >
                     Start Ollama
                   </Button3D>
-                )}
+                ) : null}
               </div>
             )}
 
@@ -2094,6 +3712,16 @@ export default function IndividualAssistantPage() {
               >
                 <AlertCircle className="h-5 w-5 text-rose-500 shrink-0" />
                 <p className="text-sm text-rose-700">{streamError}</p>
+              </div>
+            )}
+
+            {speechError && (
+              <div
+                data-testid="individual-assistant-speech-error"
+                className="mb-4 flex items-center gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3"
+              >
+                <AlertCircle className="h-5 w-5 shrink-0 text-rose-500" />
+                <p className="text-sm text-rose-700">{speechError}</p>
               </div>
             )}
 
@@ -2112,6 +3740,8 @@ export default function IndividualAssistantPage() {
                   </div>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Remove selected file"
                   onClick={() => setSelectedFile(null)}
                   className="rounded-xl p-2 text-blue-600 hover:bg-blue-100"
                 >
@@ -2137,6 +3767,8 @@ export default function IndividualAssistantPage() {
             <div className="flex items-end gap-4">
               {/* Attach Button */}
               <button
+                type="button"
+                aria-label="Attach file"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={attachmentDisabled}
                 className="
@@ -2164,19 +3796,27 @@ export default function IndividualAssistantPage() {
                     bg-gradient-to-b from-gray-50 to-white
                     border border-gray-200
                     shadow-[inset_0_2px_4px_rgba(0,0,0,0.04),0_1px_2px_rgba(255,255,255,0.8)]
-                    px-5 py-4 pr-14 text-sm text-gray-900
+                    px-5 py-4 pe-14 text-sm text-gray-900
                     placeholder:text-gray-400
                     outline-none transition-all duration-200
                     focus:border-blue-400 focus:ring-4 focus:ring-blue-50
                     resize-none
                   "
                 />
-                <div className="absolute right-3 bottom-3 flex items-center gap-2">
+                <div className="absolute bottom-3 end-3 flex items-center gap-2">
                   <button
-                    className="rounded-xl p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100"
-                    title="Voice input"
+                    type="button"
+                    aria-label={isListening ? "Stop voice input" : "Start voice input"}
+                    disabled={attachmentDisabled}
+                    onClick={handleVoiceInput}
+                    className={`rounded-xl p-2 transition ${
+                      isListening
+                        ? "bg-blue-100 text-blue-700"
+                        : "text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                    } disabled:cursor-not-allowed disabled:opacity-50`}
+                    title={isListening ? "Stop voice input" : "Start voice input"}
                   >
-                    <Mic className="h-4 w-4" />
+                    <Mic className={`h-4 w-4 ${isListening ? "animate-pulse" : ""}`} />
                   </button>
                 </div>
               </div>
@@ -2199,6 +3839,7 @@ export default function IndividualAssistantPage() {
               <span className="text-xs text-gray-400">Quick actions:</span>
               {["Summarize my documents", "Search for...", "Explain..."].map((action) => (
                 <button
+                  type="button"
                   key={action}
                   onClick={() => setInput(action)}
                   className="rounded-xl bg-gray-100 px-3 py-1.5 text-xs text-gray-600 transition hover:bg-gray-200"

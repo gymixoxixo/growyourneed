@@ -1,5 +1,6 @@
 import path from "path";
 import { chromium, type Page } from "playwright";
+import { footerAppIds, footerAppTabIds } from "../src/types/footer-apps";
 import { getDemoLoginCredentials } from "./demo-auth-fixture";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
@@ -7,12 +8,17 @@ const PLAYWRIGHT_HEADLESS = process.env.PLAYWRIGHT_HEADLESS !== "0";
 
 const INDIVIDUAL_DEMO = getDemoLoginCredentials("individual");
 
-const individualRoutes = [
+const individualCoreRoutes = [
   "/i/home/overview",
+  "/i/home/today",
+  "/i/home/insights",
+  "/i/home/recommendations",
   "/i/home/activity",
+  "/i/home/timeline",
   "/i/home/notifications",
   "/i/documents/library",
   "/i/documents/uploads",
+  "/i/documents/knowledge",
   "/i/assistant/chat",
   "/i/assistant/knowledge",
   "/i/billing/plan",
@@ -26,14 +32,15 @@ const individualRoutes = [
   "/i/support/help",
   "/i/account/profile",
   "/i/account/security",
-  "/i/apps/media/movies",
-  "/i/apps/studio/canva",
-  "/i/apps/market/home",
-  "/i/apps/food/restaurants",
-  "/i/apps/booking/stays",
-  "/i/apps/religion/prayer",
-  "/i/apps/sport/live",
-  "/i/apps/wallet/overview",
+];
+
+const individualFooterAppRoutes = footerAppIds.flatMap((appId) =>
+  footerAppTabIds[appId].map((tabId) => `/i/apps/${appId}/${tabId}`),
+);
+
+const individualRoutes = [
+  ...individualCoreRoutes,
+  ...individualFooterAppRoutes,
 ];
 
 interface AuditResult {
@@ -57,12 +64,12 @@ function isRetryableNavigationIssue(message: string) {
   return message.includes("net::ERR_ABORTED");
 }
 
-function isRetryableMinimalContentIssue(message: string) {
-  return message === "Page appears blank or has minimal content";
+function isRetryableBrowserResourceIssue(message: string) {
+  return message.includes("net::ERR_INSUFFICIENT_RESOURCES");
 }
 
-function isIgnorableApiFailure(url: string, status: number) {
-  return status === 404 && url.endsWith("/api/analytics/events");
+function isRetryableMinimalContentIssue(message: string) {
+  return message === "Page appears blank or has minimal content";
 }
 
 function isIgnorableConsoleError(message: string) {
@@ -132,7 +139,7 @@ function attachObservers(page: Page) {
   const onResponse = (response: { url(): string; status(): number }) => {
     const url = response.url();
     if (!url.startsWith(BASE_URL) || !url.includes("/api/")) return;
-    if (response.status() >= 400 && !isIgnorableApiFailure(url, response.status())) {
+    if (response.status() >= 400) {
       apiFailures.push(`${response.status()} ${url}`);
     }
   };
@@ -250,6 +257,7 @@ async function auditRoute(page: Page, route: string): Promise<AuditResult> {
         (message) =>
           isRetryableOptimizeDepIssue(message) ||
           isRetryableNavigationIssue(message) ||
+          isRetryableBrowserResourceIssue(message) ||
           isRetryableMinimalContentIssue(message),
       )
     ) {
@@ -324,7 +332,7 @@ async function main() {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 960 },
   });
-  const page = await context.newPage();
+  let page = await context.newPage();
 
   console.log("═══════════════════════════════════════════════════════════");
   console.log("        INDIVIDUAL BROWSER ROUTE + FLOW AUDIT");
@@ -334,7 +342,12 @@ async function main() {
 
   const results: AuditResult[] = [];
 
-  for (const route of individualRoutes) {
+  for (const [index, route] of individualRoutes.entries()) {
+    if (index > 0 && index % 12 === 0) {
+      await page.close();
+      page = await context.newPage();
+    }
+
     const result = await auditRoute(page, route);
     results.push(result);
 
@@ -362,6 +375,21 @@ async function main() {
 
   flowResults.push(
     await auditFlow(page, "footer-app-shell", async () => {
+      await page.goto(`${BASE_URL}/i/apps/not-real/movies`, {
+        waitUntil: "networkidle",
+      });
+      await page.waitForURL(/\/i\/home\/overview/);
+
+      await page.goto(`${BASE_URL}/i/apps/media`, {
+        waitUntil: "networkidle",
+      });
+      await page.waitForURL(/\/i\/apps\/media\/movies/);
+
+      await page.goto(`${BASE_URL}/i/apps/media/not-real`, {
+        waitUntil: "networkidle",
+      });
+      await page.waitForURL(/\/i\/apps\/media\/movies/);
+
       await page.goto(`${BASE_URL}/i/home/overview`, {
         waitUntil: "networkidle",
       });
@@ -445,6 +473,11 @@ async function main() {
         .getByText(noteTitle)
         .first()
         .waitFor({ state: "visible", timeout: 15000 });
+
+      await page.goto(`${BASE_URL}/i/documents/knowledge`, {
+        waitUntil: "networkidle",
+      });
+      await waitForVisible(page, "text=Knowledge Vault");
     }),
   );
 

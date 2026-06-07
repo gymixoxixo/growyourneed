@@ -1,9 +1,10 @@
 /**
  * Student Portal API Audit
- * Tests ALL student API endpoints with a real student auth token.
+ * Tests student role read API endpoints with a real student auth token.
  * Run: cd c:\Users\Gymix\Desktop\growyourneed && npx tsx tests/student-api-audit.ts
  */
 
+import { footerAppIds } from "../shared/footer-apps";
 import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
@@ -28,6 +29,13 @@ interface TestResult {
   endpoint: string;
   error?: string;
 }
+
+const footerAppReadEndpoints = footerAppIds.flatMap(
+  (appId): Array<[string, string]> => [
+    ["GET", `/student/apps/${appId}`],
+    ["GET", `/student/apps/${appId}/preferences`],
+  ],
+);
 
 async function login(): Promise<string> {
   const res = await fetch(`${BASE}/auth/login`, {
@@ -78,6 +86,15 @@ async function main() {
   const endpoints: Array<[string, string]> = [
     // Profile
     ["GET", "/student/profile"],
+    ["GET", "/student/profile/preferences"],
+
+    // Student shell shared services
+    ["GET", "/settings/appearance"],
+    ["GET", "/notifications"],
+    ["GET", "/user-preferences/student_notifications"],
+
+    // Today
+    ["GET", "/student/today"],
 
     // Courses
     ["GET", "/student/courses"],
@@ -90,6 +107,12 @@ async function main() {
 
     // Attendance
     ["GET", "/student/attendance"],
+
+    // Health
+    ["GET", "/student/health"],
+
+    // Transport
+    ["GET", "/student/transport"],
 
     // Schedule / Timetable
     ["GET", "/student/schedule"],
@@ -104,9 +127,16 @@ async function main() {
     // Announcements
     ["GET", "/student/announcements"],
 
-    // Library (uses shared admin routes)
-    ["GET", "/library/books?school_id=school_1"],
-    ["GET", "/library/transactions?school_id=school_1"],
+    // Library
+    ["GET", "/student/library/books"],
+    ["GET", "/student/library/transactions"],
+
+    // Help Center
+    ["GET", "/student/help/categories"],
+    ["GET", "/student/help/articles"],
+
+    // Support Tickets
+    ["GET", "/student/support/tickets"],
 
     // AI Tutor
     ["GET", "/student/ai-tutor/conversations"],
@@ -137,12 +167,17 @@ async function main() {
 
     // Collaborate
     ["GET", "/student/collaborate/groups"],
+    ["GET", "/student/collaborate/groups/available"],
 
     // Transcript Requests
     ["GET", "/student/transcript-requests"],
 
     // Virtual Sessions
     ["GET", "/student/virtual-sessions"],
+    ["GET", "/student/virtual-sessions/all"],
+
+    // Shared footer app platform for the student workspace
+    ...footerAppReadEndpoints,
   ];
 
   const results: TestResult[] = [];

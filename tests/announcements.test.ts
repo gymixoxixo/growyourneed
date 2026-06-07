@@ -1,5 +1,6 @@
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import db from "../backend/db";
 import announcementsRouter from "../backend/routes/announcements";
 import parentAnnouncementsRouter from "../backend/routes/parent/announcements";
 import teacherAnnouncementsRouter from "../backend/routes/teacher/announcements";
@@ -11,8 +12,13 @@ interface AnnouncementResponse {
   id: string;
   title: string;
   target_audience: string;
+  priority: string;
   status: string;
   author_id: string | null;
+}
+
+interface CountRow {
+  count: number;
 }
 
 let app: ReturnType<typeof buildApp>;
@@ -146,5 +152,61 @@ describe("Announcements API", () => {
         }),
       ]),
     );
+  });
+
+  it("blocks non-parent and unsupported parent announcement requests", async () => {
+    const teacherAsParentRes = await request(app)
+      .get("/api/parent/announcements")
+      .set("Authorization", `Bearer ${teacherToken}`);
+
+    expect(teacherAsParentRes.status).toBe(403);
+
+    const invalidQueryRes = await request(app)
+      .get("/api/parent/announcements?target_audience=parents")
+      .set("Authorization", `Bearer ${parentToken}`);
+
+    expect(invalidQueryRes.status).toBe(400);
+  });
+
+  it("keeps teacher announcement defaults and avoids duplicate publish notifications", async () => {
+    const teacherCreateRes = await request(app)
+      .post("/api/teacher/announcements")
+      .set("Authorization", `Bearer ${teacherToken}`)
+      .send({
+        title: "Teacher Defaults",
+        content: "Default audience and priority should be stable.",
+      });
+
+    expect(teacherCreateRes.status).toBe(201);
+    const created = teacherCreateRes.body.data as AnnouncementResponse;
+    expect(created).toEqual(
+      expect.objectContaining({
+        status: "draft",
+        target_audience: "all",
+        priority: "normal",
+      }),
+    );
+
+    const firstPublishRes = await request(app)
+      .put(`/api/teacher/announcements/${created.id}/publish`)
+      .set("Authorization", `Bearer ${teacherToken}`);
+
+    expect(firstPublishRes.status).toBe(200);
+    expect(firstPublishRes.body.data.status).toBe("published");
+
+    const secondPublishRes = await request(app)
+      .put(`/api/teacher/announcements/${created.id}/publish`)
+      .set("Authorization", `Bearer ${teacherToken}`);
+
+    expect(secondPublishRes.status).toBe(200);
+    expect(secondPublishRes.body.data.status).toBe("published");
+
+    const notificationCount = db
+      .prepare(
+        "SELECT COUNT(*) AS count FROM notifications WHERE school_id = ? AND title = ?",
+      )
+      .get(SCHOOL, "Teacher Defaults") as CountRow;
+
+    expect(notificationCount.count).toBe(1);
   });
 });

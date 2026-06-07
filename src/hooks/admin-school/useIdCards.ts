@@ -1,108 +1,116 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminIdCardBatchGeneratePayload,
+  AdminIdCardBatchResponse,
+  AdminIdCardCreatePayload,
+  AdminIdCardDeleteResponse,
+  AdminIdCardFilters,
+  AdminIdCardListResponse,
+  AdminIdCardResponse,
+  AdminIdCardUpdatePayload,
+  AdminStudentIdCard,
+} from "../../../shared/admin-id-cards";
 import apiClient from "../../lib/api-client";
 
-export interface StudentIdCard {
-  id: string;
-  student_id: string;
-  student_name: string;
-  class_name: string | null;
-  photo_url: string | null;
-  card_number: string;
-  barcode_data: string;
-  qr_data: string;
-  issue_date: string;
-  expiry_date: string;
-  status: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+export type StudentIdCard = AdminStudentIdCard;
+export type CreateIdCardPayload = AdminIdCardCreatePayload;
+export type UpdateIdCardPayload = AdminIdCardUpdatePayload;
+export type BatchGenerateIdCardsPayload = AdminIdCardBatchGeneratePayload;
+export type IdCardFilters = AdminIdCardFilters;
+
+export const adminIdCardQueryKeys = {
+  all: ["id-cards"] as const,
+  list: (filters?: AdminIdCardFilters) =>
+    [
+      "id-cards",
+      {
+        status: filters?.status ?? "",
+        class_name: filters?.class_name ?? "",
+        search: filters?.search ?? "",
+      },
+    ] as const,
+};
+
+function idCardParams(filters?: AdminIdCardFilters) {
+  const params: AdminIdCardFilters = {};
+  if (filters?.status) params.status = filters.status;
+  if (filters?.class_name) params.class_name = filters.class_name;
+  if (filters?.search) params.search = filters.search;
+  return params;
 }
 
-export interface CreateIdCardPayload {
-  student_id: string;
-  student_name: string;
-  class_name?: string;
-  photo_url?: string;
-  issue_date?: string;
-  expiry_date?: string;
+function invalidateIdCards(queryClient: ReturnType<typeof useQueryClient>) {
+  void queryClient.invalidateQueries({ queryKey: adminIdCardQueryKeys.all });
 }
 
-export interface BatchGenerateIdCardsPayload {
-  student_ids?: string[];
-  issue_date?: string;
-  expiry_date?: string;
-}
-
-export function useIdCards(filters?: { status?: string; class_name?: string }) {
-  return useQuery<StudentIdCard[]>({
-    queryKey: ["id-cards", filters],
+export function useIdCards(filters?: AdminIdCardFilters) {
+  return useQuery<AdminStudentIdCard[]>({
+    queryKey: adminIdCardQueryKeys.list(filters),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.status) params.set("status", filters.status);
-      if (filters?.class_name) params.set("class_name", filters.class_name);
-      const q = params.toString();
-      const { data } = await apiClient.get<{
-        status: string;
-        data: StudentIdCard[];
-      }>(`/id-cards${q ? `?${q}` : ""}`);
-      return data.data ?? [];
+      const { data } = await apiClient.get<AdminIdCardListResponse>(
+        "/id-cards",
+        { params: idCardParams(filters) },
+      );
+      return data.data;
     },
   });
 }
 
 export function useCreateIdCard() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateIdCardPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: StudentIdCard;
-      }>("/id-cards", payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminStudentIdCard, Error, AdminIdCardCreatePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminIdCardResponse>(
+        "/id-cards",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["id-cards"] }),
+    onSuccess: () => invalidateIdCards(queryClient),
   });
 }
 
 export function useUpdateIdCard() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      id,
-      ...payload
-    }: { id: string } & Partial<
-      CreateIdCardPayload & { status: StudentIdCard["status"] }
-    >) => {
-      const { data } = await apiClient.put<{
-        status: string;
-        data: StudentIdCard;
-      }>(`/id-cards/${id}`, payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminStudentIdCard, Error, AdminIdCardUpdatePayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<AdminIdCardResponse>(
+        `/id-cards/${id}`,
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["id-cards"] }),
+    onSuccess: () => invalidateIdCards(queryClient),
   });
 }
 
 export function useDeleteIdCard() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/id-cards/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminIdCardDeleteResponse>(
+        `/id-cards/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["id-cards"] }),
+    onSuccess: () => invalidateIdCards(queryClient),
   });
 }
 
 export function useBatchGenerateIdCards() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: BatchGenerateIdCardsPayload = {}) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: StudentIdCard[];
-      }>("/id-cards/batch", payload);
+  const queryClient = useQueryClient();
+  return useMutation<
+    AdminStudentIdCard[],
+    Error,
+    AdminIdCardBatchGeneratePayload | undefined
+  >({
+    mutationFn: async (payload = {}) => {
+      const { data } = await apiClient.post<AdminIdCardBatchResponse>(
+        "/id-cards/batch",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["id-cards"] }),
+    onSuccess: () => invalidateIdCards(queryClient),
   });
 }

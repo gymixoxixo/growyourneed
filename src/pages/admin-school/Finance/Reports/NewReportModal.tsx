@@ -1,4 +1,4 @@
-﻿import {
+import {
   BarChart2,
   Database,
   FileText,
@@ -9,178 +9,165 @@
   SortAsc,
   X,
 } from "lucide-react";
-import { useState } from "react";
-import { useTranslation } from "react-i18next";
+import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
-import type {
-  CreateReportPayload,
-  QueryType,
-  ReportConfig,
-  ReportDataset,
-} from "../../../../hooks/admin-school/useCustomReports";
+import { useTranslation } from "react-i18next";
+import {
+  adminCustomReportDatasetKeys,
+  adminCustomReportDatasets,
+  adminCustomReportDefaultLimit,
+  adminCustomReportMaxLimit,
+  adminCustomReportQueryTypeLabels,
+  adminCustomReportQueryTypes,
+  adminCustomReportSortDirectionLabels,
+  adminCustomReportSortDirections,
+  type AdminCustomReportColumnDefinition,
+  type AdminCustomReportDataset,
+  type AdminCustomReportQueryType,
+  type AdminCustomReportSortDirection,
+} from "../../../../../shared/admin-custom-reports";
 import {
   useCreateCustomReport,
   useUpdateCustomReport,
+  type CreateReportPayload,
   type CustomReport,
+  type ReportConfig,
 } from "../../../../hooks/admin-school/useCustomReports";
-
-// ── Dataset column definitions (mirrors backend whitelist) ──────────────────
-
-const DATASET_COLUMNS: Record<ReportDataset, { key: string; label: string }[]> = {
-  students: [
-    { key: "id", label: "ID" },
-    { key: "name", label: "Name" },
-    { key: "email", label: "Email" },
-    { key: "grade", label: "Grade" },
-    { key: "status", label: "Status" },
-    { key: "date_of_birth", label: "Date of Birth" },
-    { key: "enrollment_date", label: "Enrollment Date" },
-    { key: "created_at", label: "Created At" },
-  ],
-  attendance: [
-    { key: "id", label: "ID" },
-    { key: "student_id", label: "Student ID" },
-    { key: "date", label: "Date" },
-    { key: "status", label: "Status" },
-    { key: "subject", label: "Subject" },
-    { key: "created_at", label: "Created At" },
-  ],
-  invoices: [
-    { key: "id", label: "ID" },
-    { key: "student_id", label: "Student ID" },
-    { key: "amount", label: "Amount" },
-    { key: "status", label: "Status" },
-    { key: "due_date", label: "Due Date" },
-    { key: "description", label: "Description" },
-    { key: "created_at", label: "Created At" },
-  ],
-  grades: [
-    { key: "id", label: "ID" },
-    { key: "student_id", label: "Student ID" },
-    { key: "subject", label: "Subject" },
-    { key: "score", label: "Score" },
-    { key: "grade", label: "Grade Letter" },
-    { key: "created_at", label: "Created At" },
-  ],
-  users: [
-    { key: "id", label: "ID" },
-    { key: "name", label: "Name" },
-    { key: "email", label: "Email" },
-    { key: "role", label: "Role" },
-    { key: "created_at", label: "Created At" },
-  ],
-  enrollments: [
-    { key: "id", label: "ID" },
-    { key: "student_id", label: "Student ID" },
-    { key: "course_id", label: "Course ID" },
-    { key: "status", label: "Status" },
-    { key: "created_at", label: "Created At" },
-  ],
-};
-
-const DATASET_FILTERS: Record<ReportDataset, { key: string; label: string }[]> = {
-  students: [
-    { key: "grade", label: "Grade" },
-    { key: "status", label: "Status" },
-  ],
-  attendance: [
-    { key: "status", label: "Status" },
-    { key: "subject", label: "Subject" },
-    { key: "date", label: "Date" },
-  ],
-  invoices: [
-    { key: "status", label: "Status" },
-    { key: "due_date", label: "Due Date" },
-  ],
-  grades: [
-    { key: "subject", label: "Subject" },
-    { key: "grade", label: "Grade Letter" },
-  ],
-  users: [{ key: "role", label: "Role" }],
-  enrollments: [
-    { key: "status", label: "Status" },
-    { key: "course_id", label: "Course ID" },
-  ],
-};
-
-const QUERY_TYPES: { value: QueryType; label: string }[] = [
-  { value: "tabular", label: "Table" },
-  { value: "chart", label: "Chart" },
-  { value: "kpi", label: "KPI Card" },
-  { value: "crosstab", label: "Crosstab" },
-];
-
-const DATASETS: { value: ReportDataset; label: string }[] = [
-  { value: "students", label: "Students" },
-  { value: "attendance", label: "Attendance" },
-  { value: "invoices", label: "Invoices" },
-  { value: "grades", label: "Grades" },
-  { value: "users", label: "Users" },
-  { value: "enrollments", label: "Enrollments" },
-];
-
-// ── Props ─────────────────────────────────────────────────────────────────────
 
 interface NewReportModalProps {
   onClose: () => void;
   editReport?: CustomReport | null;
 }
 
-// ── Component ─────────────────────────────────────────────────────────────────
+interface ReportColumnOption {
+  key: string;
+  label: string;
+}
 
-export default function NewReportModal({ onClose, editReport }: NewReportModalProps) {
+function isSortDirection(value: string): value is AdminCustomReportSortDirection {
+  return adminCustomReportSortDirections.some((direction) => direction === value);
+}
+
+function filterValuesToStrings(
+  filters: ReportConfig["filters"] | undefined,
+): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(filters ?? {})) {
+    next[key] = String(value);
+  }
+  return next;
+}
+
+function columnOptions(dataset: AdminCustomReportDataset): ReportColumnOption[] {
+  const columns = adminCustomReportDatasets[dataset].columns as Record<
+    string,
+    AdminCustomReportColumnDefinition
+  >;
+  return Object.entries(columns).map(([key, column]) => ({
+    key,
+    label: column.label,
+  }));
+}
+
+function keyedOptions(
+  dataset: AdminCustomReportDataset,
+  keys: readonly string[],
+): ReportColumnOption[] {
+  const columns = adminCustomReportDatasets[dataset].columns as Record<
+    string,
+    AdminCustomReportColumnDefinition
+  >;
+  return keys
+    .map((key) => {
+      const column = columns[key];
+      return column ? { key, label: column.label } : null;
+    })
+    .filter((option): option is ReportColumnOption => option !== null);
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+export default function NewReportModal({
+  onClose,
+  editReport,
+}: NewReportModalProps) {
   const { t } = useTranslation();
   const create = useCreateCustomReport();
   const update = useUpdateCustomReport();
 
   const [name, setName] = useState(editReport?.name ?? "");
   const [description, setDescription] = useState(editReport?.description ?? "");
-  const [queryType, setQueryType] = useState<QueryType>(
+  const [queryType, setQueryType] = useState<AdminCustomReportQueryType>(
     editReport?.query_type ?? "tabular",
   );
-  const [dataset, setDataset] = useState<ReportDataset>(
-    editReport?.config_json?.dataset ?? "students",
+  const [dataset, setDataset] = useState<AdminCustomReportDataset>(
+    editReport?.config_json.dataset ?? "students",
   );
   const [selectedCols, setSelectedCols] = useState<string[]>(
-    editReport?.config_json?.columns ?? [],
+    editReport?.config_json.columns ?? [],
   );
   const [filters, setFilters] = useState<Record<string, string>>(
-    (editReport?.config_json?.filters as Record<string, string>) ?? {},
+    filterValuesToStrings(editReport?.config_json.filters),
   );
   const [groupBy, setGroupBy] = useState(
-    editReport?.config_json?.group_by ?? "",
+    editReport?.config_json.group_by ?? "",
   );
-  const [sortBy, setSortBy] = useState(editReport?.config_json?.sort_by ?? "");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">(
-    editReport?.config_json?.sort_dir ?? "asc",
+  const [sortBy, setSortBy] = useState(editReport?.config_json.sort_by ?? "");
+  const [sortDir, setSortDir] = useState<AdminCustomReportSortDirection>(
+    editReport?.config_json.sort_dir ?? "asc",
   );
   const [limit, setLimit] = useState(
-    editReport?.config_json?.limit ?? 100,
+    String(editReport?.config_json.limit ?? adminCustomReportDefaultLimit),
   );
 
-  const availableCols = DATASET_COLUMNS[dataset] ?? [];
-  const availableFilters = DATASET_FILTERS[dataset] ?? [];
+  const availableCols = useMemo(() => columnOptions(dataset), [dataset]);
+  const availableFilters = useMemo(
+    () => keyedOptions(dataset, adminCustomReportDatasets[dataset].filterColumns),
+    [dataset],
+  );
+  const availableGroups = useMemo(
+    () =>
+      keyedOptions(dataset, adminCustomReportDatasets[dataset].groupByColumns),
+    [dataset],
+  );
+
+  const datasetLabel = (value: AdminCustomReportDataset) =>
+    t(`reports.datasets.${value}`, adminCustomReportDatasets[value].label);
+  const queryTypeLabel = (value: AdminCustomReportQueryType) =>
+    t(`reports.query_types.${value}`, adminCustomReportQueryTypeLabels[value]);
+  const directionLabel = (value: AdminCustomReportSortDirection) =>
+    t(
+      `reports.sort_directions.${value}`,
+      adminCustomReportSortDirectionLabels[value],
+    );
+  const columnLabel = (column: ReportColumnOption) =>
+    t(`reports.columns.${dataset}.${column.key}`, column.label);
 
   function toggleColumn(key: string) {
-    setSelectedCols((prev) =>
-      prev.includes(key) ? prev.filter((c) => c !== key) : [...prev, key],
-    );
+    const nextColumns = selectedCols.includes(key)
+      ? selectedCols.filter((column) => column !== key)
+      : [...selectedCols, key];
+    setSelectedCols(nextColumns);
+    if (sortBy === key && !nextColumns.includes(key)) {
+      setSortBy("");
+    }
   }
 
-  function setFilterValue(key: string, val: string) {
-    setFilters((prev) => {
-      if (!val) {
-        const next = { ...prev };
+  function setFilterValue(key: string, value: string) {
+    setFilters((previous) => {
+      if (!value) {
+        const next = { ...previous };
         delete next[key];
         return next;
       }
-      return { ...prev, [key]: val };
+      return { ...previous, [key]: value };
     });
   }
 
-  // When dataset changes, reset dependent fields
-  function handleDatasetChange(d: ReportDataset) {
-    setDataset(d);
+  function handleDatasetChange(nextDataset: AdminCustomReportDataset) {
+    setDataset(nextDataset);
     setSelectedCols([]);
     setFilters({});
     setGroupBy("");
@@ -188,12 +175,28 @@ export default function NewReportModal({ onClose, editReport }: NewReportModalPr
   }
 
   async function handleSubmit() {
-    if (!name.trim()) {
-      toast.error("Report name is required");
+    const trimmedName = name.trim();
+    const parsedLimit = Number(limit);
+
+    if (!trimmedName) {
+      toast.error(t("reports.name_required", "Report name is required"));
       return;
     }
     if (selectedCols.length === 0) {
-      toast.error("Select at least one column");
+      toast.error(t("reports.columns_required", "Select at least one column"));
+      return;
+    }
+    if (
+      !Number.isInteger(parsedLimit) ||
+      parsedLimit < 1 ||
+      parsedLimit > adminCustomReportMaxLimit
+    ) {
+      toast.error(
+        t("reports.limit_invalid", {
+          defaultValue: "Row limit must be between 1 and {{max}}",
+          max: adminCustomReportMaxLimit,
+        }),
+      );
       return;
     }
 
@@ -204,11 +207,11 @@ export default function NewReportModal({ onClose, editReport }: NewReportModalPr
       group_by: groupBy || undefined,
       sort_by: sortBy || undefined,
       sort_dir: sortDir,
-      limit,
+      limit: parsedLimit,
     };
 
     const payload: CreateReportPayload = {
-      name: name.trim(),
+      name: trimmedName,
       description: description.trim() || undefined,
       query_type: queryType,
       config_json: config,
@@ -217,33 +220,37 @@ export default function NewReportModal({ onClose, editReport }: NewReportModalPr
     try {
       if (editReport) {
         await update.mutateAsync({ id: editReport.id, ...payload });
-        toast.success("Report updated");
+        toast.success(t("reports.updated", "Report updated"));
       } else {
         await create.mutateAsync(payload);
-        toast.success("Report created");
+        toast.success(t("reports.created", "Report created"));
       }
       onClose();
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to save report";
-      toast.error(msg);
+    } catch (error) {
+      toast.error(
+        getErrorMessage(
+          error,
+          t("reports.save_failed", "Failed to save report"),
+        ),
+      );
     }
   }
 
   const isSaving = create.isPending || update.isPending;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-8 py-6 border-b border-gray-100 shrink-0">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-gray-100 px-8 py-6">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-indigo-100 rounded-xl">
-              <FileText className="w-5 h-5 text-indigo-600" />
+            <div className="rounded-xl bg-indigo-100 p-2.5">
+              <FileText className="h-5 w-5 text-indigo-600" />
             </div>
             <div>
               <h2 className="text-lg font-bold text-gray-900">
-                {editReport ? t("reports.edit_report", "Edit Report") : t("reports.new_report", "New Custom Report")}
+                {editReport
+                  ? t("reports.edit_report", "Edit Report")
+                  : t("reports.new_report", "New Custom Report")}
               </h2>
               <p className="text-xs text-gray-500">
                 {t("reports.configure_query", "Configure your data query")}
@@ -251,139 +258,158 @@ export default function NewReportModal({ onClose, editReport }: NewReportModalPr
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 hover:bg-gray-100 rounded-xl transition-colors"
+            className="rounded-xl p-2 transition-colors hover:bg-gray-100"
+            aria-label={t("common.close", "Close")}
           >
-            <X className="w-5 h-5 text-gray-500" />
+            <X className="h-5 w-5 text-gray-500" />
           </button>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-8 py-6 space-y-6">
-          {/* Name & description */}
+        <div className="flex-1 space-y-6 overflow-y-auto px-8 py-6">
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">
-                {t("reports.report_name", "Report Name")} *
+              <label className="mb-1.5 block text-sm font-semibold text-gray-700">
+                {t("reports.report_name_required", "Report Name *")}
               </label>
               <input
                 type="text"
                 value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={t("reports.name_placeholder", "e.g. Monthly Student Grades")}
-                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                onChange={(event) => setName(event.target.value)}
+                placeholder={t(
+                  "reports.name_placeholder",
+                  "e.g. Monthly Student Grades",
+                )}
+                className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+              <label className="mb-1.5 block text-sm font-semibold text-gray-700">
                 {t("common.description", "Description")}
               </label>
               <input
                 type="text"
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder={t("reports.description_placeholder", "Optional description")}
-                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                onChange={(event) => setDescription(event.target.value)}
+                placeholder={t(
+                  "reports.description_placeholder",
+                  "Optional description",
+                )}
+                className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
           </div>
 
-          {/* Query type */}
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-gray-700">
               <span className="flex items-center gap-1.5">
-                <BarChart2 className="w-4 h-4" />
+                <BarChart2 className="h-4 w-4" />
                 {t("reports.output_type", "Output Type")}
               </span>
             </label>
-            <div className="flex gap-2 flex-wrap">
-              {QUERY_TYPES.map((qt) => (
+            <div className="flex flex-wrap gap-2">
+              {adminCustomReportQueryTypes.map((type) => (
                 <button
-                  key={qt.value}
-                  onClick={() => setQueryType(qt.value)}
-                  className={`px-4 py-2 rounded-xl text-sm font-medium border transition-colors ${
-                    queryType === qt.value
-                      ? "bg-indigo-600 text-white border-indigo-600"
-                      : "bg-white text-gray-700 border-gray-200 hover:border-indigo-300"
+                  key={type}
+                  type="button"
+                  onClick={() => setQueryType(type)}
+                  className={`rounded-xl border px-4 py-2 text-sm font-medium transition-colors ${
+                    queryType === type
+                      ? "border-indigo-600 bg-indigo-600 text-white"
+                      : "border-gray-200 bg-white text-gray-700 hover:border-indigo-300"
                   }`}
                 >
-                  {qt.label}
+                  {queryTypeLabel(type)}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Dataset */}
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-gray-700">
               <span className="flex items-center gap-1.5">
-                <Database className="w-4 h-4" />
+                <Database className="h-4 w-4" />
                 {t("reports.dataset", "Dataset")}
               </span>
             </label>
-            <div className="grid grid-cols-3 gap-2">
-              {DATASETS.map((d) => (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {adminCustomReportDatasetKeys.map((key) => (
                 <button
-                  key={d.value}
-                  onClick={() => handleDatasetChange(d.value)}
-                  className={`px-3 py-2 rounded-xl text-sm font-medium border text-center transition-colors ${
-                    dataset === d.value
-                      ? "bg-indigo-600 text-white border-indigo-600"
-                      : "bg-white text-gray-700 border-gray-200 hover:border-indigo-300"
+                  key={key}
+                  type="button"
+                  onClick={() => handleDatasetChange(key)}
+                  className={`rounded-xl border px-3 py-2 text-center text-sm font-medium transition-colors ${
+                    dataset === key
+                      ? "border-indigo-600 bg-indigo-600 text-white"
+                      : "border-gray-200 bg-white text-gray-700 hover:border-indigo-300"
                   }`}
                 >
-                  {d.label}
+                  {datasetLabel(key)}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Column selection */}
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-2">
+            <label className="mb-2 block text-sm font-semibold text-gray-700">
               <span className="flex items-center gap-1.5">
-                <Layers className="w-4 h-4" />
-                {t("reports.columns", "Columns")} *
-                <span className="text-gray-400 font-normal">({selectedCols.length} selected)</span>
+                <Layers className="h-4 w-4" />
+                {t("reports.columns_required_label", "Columns *")}
+                <span className="font-normal text-gray-400">
+                  {t("reports.columns_selected", {
+                    defaultValue: "({{count}} selected)",
+                    count: selectedCols.length,
+                  })}
+                </span>
               </span>
             </label>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-              {availableCols.map((col) => (
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
+              {availableCols.map((column) => (
                 <button
-                  key={col.key}
-                  onClick={() => toggleColumn(col.key)}
-                  className={`px-3 py-2 rounded-xl text-sm border text-left transition-colors ${
-                    selectedCols.includes(col.key)
-                      ? "bg-indigo-50 text-indigo-700 border-indigo-300 font-medium"
-                      : "bg-white text-gray-600 border-gray-200 hover:border-indigo-200"
+                  key={column.key}
+                  type="button"
+                  onClick={() => toggleColumn(column.key)}
+                  className={`rounded-xl border px-3 py-2 text-start text-sm transition-colors ${
+                    selectedCols.includes(column.key)
+                      ? "border-indigo-300 bg-indigo-50 font-medium text-indigo-700"
+                      : "border-gray-200 bg-white text-gray-600 hover:border-indigo-200"
                   }`}
                 >
-                  {col.label}
+                  {columnLabel(column)}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Filters */}
           {availableFilters.length > 0 && (
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">
+              <label className="mb-2 block text-sm font-semibold text-gray-700">
                 <span className="flex items-center gap-1.5">
-                  <Filter className="w-4 h-4" />
+                  <Filter className="h-4 w-4" />
                   {t("reports.filters", "Filters")}
-                  <span className="text-gray-400 font-normal">(optional)</span>
+                  <span className="font-normal text-gray-400">
+                    {t("common.optional", "(optional)")}
+                  </span>
                 </span>
               </label>
               <div className="space-y-2">
-                {availableFilters.map((f) => (
-                  <div key={f.key} className="flex items-center gap-3">
-                    <span className="text-sm text-gray-600 w-28 shrink-0">{f.label}</span>
+                {availableFilters.map((filter) => (
+                  <div key={filter.key} className="flex items-center gap-3">
+                    <span className="w-28 shrink-0 text-sm text-gray-600">
+                      {columnLabel(filter)}
+                    </span>
                     <input
                       type="text"
-                      placeholder={`Filter by ${f.label}...`}
-                      value={filters[f.key] ?? ""}
-                      onChange={(e) => setFilterValue(f.key, e.target.value)}
-                      className="flex-1 px-3 py-2 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      placeholder={t("reports.filter_placeholder", {
+                        defaultValue: "Filter by {{label}}...",
+                        label: columnLabel(filter),
+                      })}
+                      value={filters[filter.key] ?? ""}
+                      onChange={(event) =>
+                        setFilterValue(filter.key, event.target.value)
+                      }
+                      className="flex-1 rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
                 ))}
@@ -391,77 +417,114 @@ export default function NewReportModal({ onClose, editReport }: NewReportModalPr
             </div>
           )}
 
-          {/* Sort & Group */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 md:grid-cols-3">
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+              <label className="mb-1.5 block text-sm font-semibold text-gray-700">
                 <span className="flex items-center gap-1.5">
-                  <SortAsc className="w-4 h-4" />
-                  {t("reports.sort_by", "Sort By")}
+                  <Layers className="h-4 w-4" />
+                  {t("reports.group_by", "Group By")}
                 </span>
               </label>
               <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                value={groupBy}
+                onChange={(event) => setGroupBy(event.target.value)}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
                 <option value="">{t("reports.none", "None")}</option>
-                {selectedCols.map((c) => (
-                  <option key={c} value={c}>
-                    {availableCols.find((col) => col.key === c)?.label ?? c}
+                {availableGroups.map((group) => (
+                  <option key={group.key} value={group.key}>
+                    {columnLabel(group)}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+              <label className="mb-1.5 block text-sm font-semibold text-gray-700">
+                <span className="flex items-center gap-1.5">
+                  <SortAsc className="h-4 w-4" />
+                  {t("reports.sort_by", "Sort By")}
+                </span>
+              </label>
+              <select
+                value={sortBy}
+                onChange={(event) => setSortBy(event.target.value)}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="">{t("reports.none", "None")}</option>
+                {selectedCols.map((columnKey) => {
+                  const column = availableCols.find(
+                    (option) => option.key === columnKey,
+                  );
+                  return (
+                    <option key={columnKey} value={columnKey}>
+                      {column ? columnLabel(column) : columnKey}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-semibold text-gray-700">
                 {t("reports.direction", "Direction")}
               </label>
               <select
                 value={sortDir}
-                onChange={(e) => setSortDir(e.target.value as "asc" | "desc")}
-                className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
+                onChange={(event) => {
+                  if (isSortDirection(event.target.value)) {
+                    setSortDir(event.target.value);
+                  }
+                }}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               >
-                <option value="asc">{t("reports.ascending", "Ascending")}</option>
-                <option value="desc">{t("reports.descending", "Descending")}</option>
+                {adminCustomReportSortDirections.map((direction) => (
+                  <option key={direction} value={direction}>
+                    {directionLabel(direction)}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
-          {/* Limit */}
           <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-1.5">
+            <label className="mb-1.5 block text-sm font-semibold text-gray-700">
               {t("reports.row_limit", "Row Limit")}
             </label>
             <input
               type="number"
               min={1}
-              max={1000}
+              max={adminCustomReportMaxLimit}
+              step={1}
               value={limit}
-              onChange={(e) => setLimit(Math.min(1000, Math.max(1, Number(e.target.value))))}
-              className="w-32 px-3 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              onChange={(event) => setLimit(event.target.value)}
+              className="w-32 rounded-xl border border-gray-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-            <span className="text-xs text-gray-400 ml-2">(max 1000)</span>
+            <span className="ms-2 text-xs text-gray-400">
+              {t("reports.max_limit", {
+                defaultValue: "(max {{max}})",
+                max: adminCustomReportMaxLimit,
+              })}
+            </span>
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="px-8 py-5 border-t border-gray-100 flex justify-end gap-3 shrink-0">
+        <div className="flex shrink-0 justify-end gap-3 border-t border-gray-100 px-8 py-5">
           <button
+            type="button"
             onClick={onClose}
-            className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors"
+            className="rounded-xl bg-gray-100 px-5 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-200"
           >
             {t("common.cancel", "Cancel")}
           </button>
           <button
-            onClick={handleSubmit}
+            type="button"
+            onClick={() => void handleSubmit()}
             disabled={isSaving || selectedCols.length === 0 || !name.trim()}
-            className="px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl transition-colors flex items-center gap-2 shadow-lg shadow-indigo-500/25"
+            className="flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSaving ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Plus className="w-4 h-4" />
+              <Plus className="h-4 w-4" />
             )}
             {editReport
               ? t("common.save_changes", "Save Changes")

@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   CircleDollarSign,
   FileText,
+  Loader2,
   Mail,
   Plus,
   Save,
@@ -19,18 +20,22 @@ import {
   useCreateInvoiceLineItem,
   useDeleteIndividualInvoice,
   useDeleteInvoiceLineItem,
+  useDeleteInvoicePayment,
   useIndividualInvoice,
   useMarkPaidInvoice,
   useRecordInvoicePayment,
   useSendInvoice,
   useUpdateIndividualInvoice,
   useUpdateInvoiceLineItem,
+  useUpdateInvoicePayment,
 } from "../../../hooks/individual/useIndividualInvoices";
 import type {
   IndividualFinancePaymentEntryType,
   IndividualFinanceInvoiceStatus,
   IndividualFinanceLineItem,
   IndividualFinanceLineItemInput,
+  IndividualFinancePayment,
+  IndividualFinancePaymentPatch,
 } from "../../../types/individual";
 import { formatCurrency, formatDate } from "../ui";
 import {
@@ -72,11 +77,15 @@ function EditableLineItemCard({
   currency,
   onSave,
   onDelete,
+  saving,
+  deleting,
 }: {
   item: IndividualFinanceLineItem;
   currency: string;
   onSave: (patch: Partial<IndividualFinanceLineItemInput>) => Promise<void>;
-  onDelete: () => Promise<void>;
+  onDelete: () => void;
+  saving: boolean;
+  deleting: boolean;
 }) {
   const [draft, setDraft] = useState({
     description: item.description,
@@ -137,6 +146,7 @@ function EditableLineItemCard({
           <button
             type="button"
             className={financeButtonSecondaryClass}
+            disabled={saving}
             onClick={() =>
               onSave({
                 description: draft.description,
@@ -146,13 +156,16 @@ function EditableLineItemCard({
               })
             }
           >
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             Save
           </button>
           <button
             type="button"
             className={financeButtonDangerClass}
+            disabled={deleting}
             onClick={onDelete}
           >
+            {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             Delete
           </button>
         </div>
@@ -164,21 +177,172 @@ function EditableLineItemCard({
   );
 }
 
+function EditablePaymentCard({
+  payment,
+  onSave,
+  onDelete,
+  saving,
+  deleting,
+}: {
+  payment: IndividualFinancePayment;
+  onSave: (patch: IndividualFinancePaymentPatch) => Promise<void>;
+  onDelete: () => void;
+  saving: boolean;
+  deleting: boolean;
+}) {
+  const [draft, setDraft] = useState({
+    entry_type: payment.entry_type,
+    amount: String(payment.amount),
+    payment_date: payment.payment_date.slice(0, 10),
+    reference: payment.reference ?? "",
+    note: payment.note ?? "",
+  });
+
+  useEffect(() => {
+    setDraft({
+      entry_type: payment.entry_type,
+      amount: String(payment.amount),
+      payment_date: payment.payment_date.slice(0, 10),
+      reference: payment.reference ?? "",
+      note: payment.note ?? "",
+    });
+  }, [payment]);
+
+  return (
+    <article className="rounded-[22px] border border-slate-200 bg-slate-50/80 p-4">
+      <div className="grid gap-4 lg:grid-cols-[0.7fr,0.7fr,0.8fr,1fr,auto]">
+        <FinanceField label="Type">
+          <select
+            className={financeInputClass}
+            value={draft.entry_type}
+            onChange={(event) =>
+              setDraft((current) => ({
+                ...current,
+                entry_type:
+                  event.target.value === "refund" ? "refund" : "payment",
+              }))
+            }
+          >
+            <option value="payment">Payment</option>
+            <option value="refund">Refund</option>
+          </select>
+        </FinanceField>
+        <FinanceField label="Amount">
+          <input
+            className={financeInputClass}
+            value={draft.amount}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, amount: event.target.value }))
+            }
+          />
+        </FinanceField>
+        <FinanceField label="Date">
+          <input
+            className={financeInputClass}
+            type="date"
+            value={draft.payment_date}
+            onChange={(event) =>
+              setDraft((current) => ({
+                ...current,
+                payment_date: event.target.value,
+              }))
+            }
+          />
+        </FinanceField>
+        <FinanceField label="Reference">
+          <input
+            className={financeInputClass}
+            value={draft.reference}
+            onChange={(event) =>
+              setDraft((current) => ({
+                ...current,
+                reference: event.target.value,
+              }))
+            }
+          />
+        </FinanceField>
+        <div className="flex items-end gap-2">
+          <button
+            type="button"
+            className={financeButtonSecondaryClass}
+            disabled={saving}
+            onClick={() =>
+              onSave({
+                entry_type: draft.entry_type,
+                amount: Number(draft.amount || 0),
+                payment_date: draft.payment_date || null,
+                reference: draft.reference || null,
+                note: draft.note || null,
+              })
+            }
+          >
+            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Save
+          </button>
+          <button
+            type="button"
+            className={financeButtonDangerClass}
+            disabled={deleting}
+            onClick={onDelete}
+          >
+            {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            Delete
+          </button>
+        </div>
+      </div>
+      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr,auto]">
+        <FinanceField label="Note">
+          <textarea
+            className={financeTextareaClass}
+            value={draft.note}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, note: event.target.value }))
+            }
+          />
+        </FinanceField>
+        <div className="flex items-end">
+          <p className="rounded-2xl border border-white bg-white px-4 py-3 text-sm font-black text-slate-900 shadow-sm">
+            {payment.entry_type === "refund" ? "-" : ""}
+            {formatCurrency(payment.amount, payment.currency)}
+          </p>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 export default function InvoiceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { data: invoice, isLoading } = useIndividualInvoice(id);
-  const { data: clientDirectoryResponse } = useIndividualClients({
+  const {
+    data: invoice,
+    isError: isInvoiceError,
+    isLoading,
+    refetch: refetchInvoice,
+  } = useIndividualInvoice(id);
+  const {
+    data: clientDirectoryResponse,
+    isError: isClientDirectoryError,
+    isLoading: isClientDirectoryLoading,
+    refetch: refetchClientDirectory,
+  } = useIndividualClients({
     limit: 100,
     sortBy: "name",
     sortDir: "asc",
   });
-  const { data: templates = [] } = useIndividualFinanceTemplates();
+  const {
+    data: templates = [],
+    isError: isTemplateDirectoryError,
+    isLoading: isTemplateDirectoryLoading,
+    refetch: refetchTemplateDirectory,
+  } = useIndividualFinanceTemplates();
   const updateInvoice = useUpdateIndividualInvoice();
   const deleteInvoice = useDeleteIndividualInvoice();
   const sendInvoice = useSendInvoice();
   const markPaid = useMarkPaidInvoice();
   const recordPayment = useRecordInvoicePayment();
+  const updatePayment = useUpdateInvoicePayment();
+  const deletePayment = useDeleteInvoicePayment();
   const createLineItem = useCreateInvoiceLineItem();
   const updateLineItem = useUpdateInvoiceLineItem();
   const deleteLineItem = useDeleteInvoiceLineItem();
@@ -190,6 +354,11 @@ export default function InvoiceDetailPage() {
   const [templateId, setTemplateId] = useState("");
   const [note, setNote] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [lineItemToDelete, setLineItemToDelete] =
+    useState<IndividualFinanceLineItem | null>(null);
+  const [lineItemDeleteError, setLineItemDeleteError] = useState<string | null>(
+    null,
+  );
   const [lineItemDraft, setLineItemDraft] = useState({
     description: "",
     quantity: "1",
@@ -203,7 +372,14 @@ export default function InvoiceDetailPage() {
     reference: "",
     note: "",
   });
+  const [paymentToDelete, setPaymentToDelete] =
+    useState<IndividualFinancePayment | null>(null);
+  const [paymentDeleteError, setPaymentDeleteError] = useState<string | null>(
+    null,
+  );
   const clients = clientDirectoryResponse?.data ?? [];
+  const referenceDataError =
+    isClientDirectoryError || isTemplateDirectoryError;
 
   useEffect(() => {
     if (!invoice) return;
@@ -283,10 +459,32 @@ export default function InvoiceDetailPage() {
     }
   };
 
+  const handleConfirmDeleteLineItem = async () => {
+    if (!id || !lineItemToDelete) return;
+
+    setLineItemDeleteError(null);
+    try {
+      await deleteLineItem.mutateAsync({
+        invoiceId: id,
+        itemId: lineItemToDelete.id,
+      });
+      toast.success("Line item deleted.");
+      setLineItemToDelete(null);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unable to delete line item.";
+      setLineItemDeleteError(message);
+      toast.error(message);
+    }
+  };
+
   const handleSend = async () => {
     if (!id) return;
     try {
-      const result = await sendInvoice.mutateAsync(id);
+      const result = await sendInvoice.mutateAsync({
+        id,
+        template_id: templateId || null,
+      });
       if (result.delivery.status === "failed") {
         toast.error(result.message);
       } else if (result.delivery.status === "recorded") {
@@ -348,10 +546,63 @@ export default function InvoiceDetailPage() {
     }
   };
 
+  const handleConfirmDeletePayment = async () => {
+    if (!id || !paymentToDelete) return;
+
+    setPaymentDeleteError(null);
+    try {
+      const result = await deletePayment.mutateAsync({
+        invoiceId: id,
+        paymentId: paymentToDelete.id,
+      });
+      toast.success(result.message);
+      setPaymentToDelete(null);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unable to delete payment entry.";
+      setPaymentDeleteError(message);
+      toast.error(message);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="flex flex-1 items-center justify-center overflow-y-auto px-1 sm:px-2 md:px-4">
         <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" />
+      </div>
+    );
+  }
+
+  if (isInvoiceError) {
+    return (
+      <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-1 py-1 sm:px-2 sm:py-2 md:px-4">
+        <FinanceHero
+          eyebrow="Invoice Record"
+          title="Invoice unavailable"
+          description="The invoice record could not be loaded from the existing finance endpoint."
+          actions={
+            <>
+              <Link to="/i/finance/invoices" className={financeButtonSecondaryClass}>
+                <ArrowLeft className="h-4 w-4" />
+                Back
+              </Link>
+              <button
+                type="button"
+                className={financeButtonPrimaryClass}
+                onClick={() => {
+                  void refetchInvoice();
+                }}
+              >
+                Retry invoice
+              </button>
+            </>
+          }
+        />
+        <FinanceEmptyState
+          icon={FileText}
+          title="Invoice unavailable"
+          description="Retry the invoice request before editing, sending, collecting, or deleting this record."
+        />
       </div>
     );
   }
@@ -388,10 +639,11 @@ export default function InvoiceDetailPage() {
             <button
               type="button"
               className={financeButtonPrimaryClass}
+              disabled={updateInvoice.isPending}
               onClick={handleSaveInvoice}
             >
               <Save className="h-4 w-4" />
-              Save invoice
+              {updateInvoice.isPending ? "Saving" : "Save invoice"}
             </button>
           </>
         }
@@ -441,10 +693,11 @@ export default function InvoiceDetailPage() {
           description="Keep the core metadata accurate before you send or collect."
           action={
             <div className="flex flex-wrap gap-3">
-              {invoice.status !== "sent" && invoice.status !== "paid" ? (
+              {invoice.status === "draft" ? (
                 <button
                   type="button"
                   className={financeButtonSecondaryClass}
+                  disabled={sendInvoice.isPending}
                   onClick={handleSend}
                 >
                   <Send className="h-4 w-4" />
@@ -455,6 +708,7 @@ export default function InvoiceDetailPage() {
                 <button
                   type="button"
                   className={financeButtonSecondaryClass}
+                  disabled={markPaid.isPending}
                   onClick={handleMarkPaid}
                 >
                   <CheckCircle2 className="h-4 w-4" />
@@ -464,6 +718,7 @@ export default function InvoiceDetailPage() {
               <button
                 type="button"
                 className={financeButtonDangerClass}
+                disabled={deleteInvoice.isPending}
                 onClick={() => setShowDeleteConfirm(true)}
               >
                 <Trash2 className="h-4 w-4" />
@@ -473,14 +728,59 @@ export default function InvoiceDetailPage() {
           }
         >
           <div className="space-y-4">
+            {referenceDataError ? (
+              <FinanceEmptyState
+                icon={FileText}
+                title="Invoice reference data unavailable"
+                description="The invoice record is loaded, but client or template reference data could not be loaded for the editable selectors."
+                action={
+                  <div className="flex flex-wrap justify-center gap-3">
+                    {isClientDirectoryError ? (
+                      <button
+                        type="button"
+                        className={financeButtonSecondaryClass}
+                        onClick={() => {
+                          void refetchClientDirectory();
+                        }}
+                      >
+                        Retry clients
+                      </button>
+                    ) : null}
+                    {isTemplateDirectoryError ? (
+                      <button
+                        type="button"
+                        className={financeButtonSecondaryClass}
+                        onClick={() => {
+                          void refetchTemplateDirectory();
+                        }}
+                      >
+                        Retry templates
+                      </button>
+                    ) : null}
+                  </div>
+                }
+              />
+            ) : null}
             <div className="grid gap-4 sm:grid-cols-2">
               <FinanceField label="Client">
                 <select
                   className={financeInputClass}
+                  disabled={isClientDirectoryError || isClientDirectoryLoading}
                   value={clientId}
                   onChange={(event) => setClientId(event.target.value)}
                 >
-                  <option value="">(No client)</option>
+                  <option value="">
+                    {isClientDirectoryError
+                      ? "Client directory unavailable"
+                      : isClientDirectoryLoading
+                        ? "Loading clients"
+                        : "(No client)"}
+                  </option>
+                  {isClientDirectoryError && clientId ? (
+                    <option value={clientId}>
+                      {invoice.client_name || "Selected client"}
+                    </option>
+                  ) : null}
                   {clients.map((client) => (
                     <option key={client.id} value={client.id}>
                       {client.name}
@@ -526,10 +826,22 @@ export default function InvoiceDetailPage() {
               <FinanceField label="Template">
                 <select
                   className={financeInputClass}
+                  disabled={isTemplateDirectoryError || isTemplateDirectoryLoading}
                   value={templateId}
                   onChange={(event) => setTemplateId(event.target.value)}
                 >
-                  <option value="">No template</option>
+                  <option value="">
+                    {isTemplateDirectoryError
+                      ? "Templates unavailable"
+                      : isTemplateDirectoryLoading
+                        ? "Loading templates"
+                        : "No template"}
+                  </option>
+                  {isTemplateDirectoryError && templateId ? (
+                    <option value={templateId}>
+                      {invoice.template?.name || "Selected template"}
+                    </option>
+                  ) : null}
                   {templates.map((template) => (
                     <option key={template.id} value={template.id}>
                       {template.name}
@@ -666,18 +978,18 @@ export default function InvoiceDetailPage() {
                       })
                   }
                   onDelete={() =>
-                    deleteLineItem
-                      .mutateAsync({ invoiceId: invoice.id, itemId: item.id })
-                      .then(() => {
-                        toast.success("Line item deleted.");
-                      })
-                      .catch((error) => {
-                        toast.error(
-                          error instanceof Error
-                            ? error.message
-                            : "Unable to delete line item.",
-                        );
-                      })
+                    {
+                      setLineItemToDelete(item);
+                      setLineItemDeleteError(null);
+                    }
+                  }
+                  saving={
+                    updateLineItem.isPending &&
+                    updateLineItem.variables?.itemId === item.id
+                  }
+                  deleting={
+                    deleteLineItem.isPending &&
+                    deleteLineItem.variables?.itemId === item.id
                   }
                 />
               ))
@@ -782,31 +1094,40 @@ export default function InvoiceDetailPage() {
             ) : (
               <div className="space-y-3">
                 {invoice.payments.map((payment) => (
-                  <article
+                  <EditablePaymentCard
                     key={payment.id}
-                    className="rounded-[22px] border border-slate-200 bg-slate-50/80 p-4"
-                  >
-                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-3">
-                          <FinanceBadge
-                            label={payment.entry_type}
-                            tone={payment.entry_type === "refund" ? "rose" : "emerald"}
-                          />
-                          <p className="text-sm text-slate-500">
-                            {formatDate(payment.payment_date)}
-                          </p>
-                        </div>
-                        <p className="mt-2 text-sm text-slate-600">
-                          {payment.reference || "No reference"}{payment.note ? ` / ${payment.note}` : ""}
-                        </p>
-                      </div>
-                      <p className="text-xl font-black text-slate-950">
-                        {payment.entry_type === "refund" ? "-" : ""}
-                        {formatCurrency(payment.amount, payment.currency)}
-                      </p>
-                    </div>
-                  </article>
+                    payment={payment}
+                    onSave={(patch) =>
+                      updatePayment
+                        .mutateAsync({
+                          invoiceId: invoice.id,
+                          paymentId: payment.id,
+                          patch,
+                        })
+                        .then((result) => {
+                          toast.success(result.message);
+                        })
+                        .catch((error) => {
+                          toast.error(
+                            error instanceof Error
+                              ? error.message
+                              : "Unable to update payment entry.",
+                          );
+                        })
+                    }
+                    onDelete={() => {
+                      setPaymentToDelete(payment);
+                      setPaymentDeleteError(null);
+                    }}
+                    saving={
+                      updatePayment.isPending &&
+                      updatePayment.variables?.paymentId === payment.id
+                    }
+                    deleting={
+                      deletePayment.isPending &&
+                      deletePayment.variables?.paymentId === payment.id
+                    }
+                  />
                 ))}
               </div>
             )}
@@ -870,7 +1191,7 @@ export default function InvoiceDetailPage() {
         title="Delete invoice"
         message={
           invoice
-            ? `Delete ${invoice.invoice_number}? This will remove the invoice and its line items.`
+            ? `Delete ${invoice.invoice_number}? This will remove the invoice, line items, payment ledger, and delivery history.`
             : ""
         }
         confirmLabel="Delete invoice"
@@ -878,6 +1199,46 @@ export default function InvoiceDetailPage() {
         onCancel={() => setShowDeleteConfirm(false)}
         onConfirm={() => {
           void handleDeleteInvoice();
+        }}
+      />
+      <ConfirmModal
+        isOpen={Boolean(lineItemToDelete)}
+        title="Delete line item"
+        message={
+          lineItemToDelete
+            ? `Delete "${lineItemToDelete.description}" from ${invoice.invoice_number}? The invoice total will be recalculated on the backend.${lineItemDeleteError ? ` Last error: ${lineItemDeleteError}` : ""}`
+            : ""
+        }
+        confirmLabel="Delete line item"
+        loading={deleteLineItem.isPending}
+        onCancel={() => {
+          if (!deleteLineItem.isPending) {
+            setLineItemToDelete(null);
+            setLineItemDeleteError(null);
+          }
+        }}
+        onConfirm={() => {
+          void handleConfirmDeleteLineItem();
+        }}
+      />
+      <ConfirmModal
+        isOpen={Boolean(paymentToDelete)}
+        title="Delete payment entry"
+        message={
+          paymentToDelete
+            ? `Delete the ${formatCurrency(paymentToDelete.amount, paymentToDelete.currency)} ${paymentToDelete.entry_type} from ${invoice.invoice_number}? The invoice balance and status will be recalculated.${paymentDeleteError ? ` Last error: ${paymentDeleteError}` : ""}`
+            : ""
+        }
+        confirmLabel="Delete payment"
+        loading={deletePayment.isPending}
+        onCancel={() => {
+          if (!deletePayment.isPending) {
+            setPaymentToDelete(null);
+            setPaymentDeleteError(null);
+          }
+        }}
+        onConfirm={() => {
+          void handleConfirmDeletePayment();
         }}
       />
     </div>

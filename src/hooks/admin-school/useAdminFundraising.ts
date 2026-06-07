@@ -1,136 +1,154 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminFundraisingCampaign,
+  AdminFundraisingCampaignCreatePayload,
+  AdminFundraisingCampaignFilters,
+  AdminFundraisingCampaignListResponse,
+  AdminFundraisingCampaignResponse,
+  AdminFundraisingCampaignUpdatePayload,
+  AdminFundraisingDeleteResponse,
+  AdminFundraisingDonation,
+  AdminFundraisingDonationCreatePayload,
+  AdminFundraisingDonationListResponse,
+  AdminFundraisingDonationResponse,
+} from "../../../shared/admin-fundraising";
 import apiClient from "../../lib/api-client";
 
-interface FundraisingCampaign {
+export type FundraisingCampaign = AdminFundraisingCampaign;
+export type FundraisingDonation = AdminFundraisingDonation;
+export type CreateCampaignPayload = AdminFundraisingCampaignCreatePayload;
+export type UpdateCampaignPayload = AdminFundraisingCampaignUpdatePayload & {
   id: string;
-  school_id: string;
-  title: string;
-  description: string | null;
-  goal_amount: number;
-  raised_amount: number;
-  start_date: string;
-  end_date: string | null;
-  status: "draft" | "active" | "completed" | "cancelled";
-  created_at: string;
-  updated_at: string;
-  donor_count?: number;
+};
+export type CreateDonationPayload = AdminFundraisingDonationCreatePayload;
+
+export const adminFundraisingQueryKeys = {
+  root: ["admin-fundraising"] as const,
+  campaigns: (filters?: AdminFundraisingCampaignFilters) =>
+    [
+      "admin-fundraising",
+      "campaigns",
+      { status: filters?.status ?? "" },
+    ] as const,
+  donations: (campaignId: string) =>
+    ["admin-fundraising", "campaigns", campaignId, "donations"] as const,
+};
+
+function campaignRequestParams(filters?: AdminFundraisingCampaignFilters) {
+  return {
+    status: filters?.status || undefined,
+  };
 }
 
-interface FundraisingDonation {
-  id: string;
-  campaign_id: string;
-  donor_name: string;
-  donor_email: string | null;
-  amount: number;
-  is_anonymous: number;
-  message: string | null;
-  donated_at: string;
-  school_id: string;
-}
-
-interface CreateCampaignPayload {
-  title: string;
-  description?: string;
-  goal_amount: number;
-  start_date: string;
-  end_date?: string;
-  status?: "draft" | "active" | "completed" | "cancelled";
-}
-
-interface UpdateCampaignPayload extends Partial<CreateCampaignPayload> {
-  id: string;
-}
-
-interface CreateDonationPayload {
-  campaign_id: string;
-  donor_name: string;
-  donor_email?: string;
-  amount: number;
-  is_anonymous?: boolean;
-  message?: string;
-}
-
-export function useFundraisingCampaigns() {
-  return useQuery({
-    queryKey: ["fundraising-campaigns"],
+export function useFundraisingCampaigns(
+  filters?: AdminFundraisingCampaignFilters,
+) {
+  return useQuery<AdminFundraisingCampaign[]>({
+    queryKey: adminFundraisingQueryKeys.campaigns(filters),
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: FundraisingCampaign[];
-      }>("/admin/fundraising/campaigns");
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<AdminFundraisingCampaignListResponse>(
+          "/admin/fundraising/campaigns",
+          { params: campaignRequestParams(filters) },
+        );
+      return data.data;
     },
   });
 }
 
 export function useCampaignDonations(campaignId: string) {
-  return useQuery({
-    queryKey: ["campaign-donations", campaignId],
+  return useQuery<AdminFundraisingDonation[]>({
+    queryKey: adminFundraisingQueryKeys.donations(campaignId),
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: FundraisingDonation[];
-      }>(`/admin/fundraising/campaigns/${campaignId}/donations`);
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<AdminFundraisingDonationListResponse>(
+          `/admin/fundraising/campaigns/${campaignId}/donations`,
+        );
+      return data.data;
     },
-    enabled: !!campaignId,
+    enabled: campaignId.length > 0,
   });
 }
 
 export function useCreateCampaign() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateCampaignPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>("/admin/fundraising/campaigns", payload);
+  const queryClient = useQueryClient();
+  return useMutation<
+    AdminFundraisingCampaign,
+    Error,
+    AdminFundraisingCampaignCreatePayload
+  >({
+    mutationFn: async (payload) => {
+      const { data } =
+        await apiClient.post<AdminFundraisingCampaignResponse>(
+          "/admin/fundraising/campaigns",
+          payload,
+        );
       return data.data;
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["fundraising-campaigns"] }),
+      queryClient.invalidateQueries({
+        queryKey: adminFundraisingQueryKeys.root,
+      }),
   });
 }
 
 export function useUpdateCampaign() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: UpdateCampaignPayload) => {
-      await apiClient.put(`/admin/fundraising/campaigns/${id}`, payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminFundraisingCampaign, Error, UpdateCampaignPayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<AdminFundraisingCampaignResponse>(
+        `/admin/fundraising/campaigns/${id}`,
+        payload,
+      );
+      return data.data;
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["fundraising-campaigns"] }),
+      queryClient.invalidateQueries({
+        queryKey: adminFundraisingQueryKeys.root,
+      }),
   });
 }
 
 export function useDeleteCampaign() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/admin/fundraising/campaigns/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminFundraisingDeleteResponse>(
+        `/admin/fundraising/campaigns/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["fundraising-campaigns"] }),
+    onSuccess: (_id, campaignId) => {
+      queryClient.invalidateQueries({
+        queryKey: adminFundraisingQueryKeys.root,
+      });
+      queryClient.removeQueries({
+        queryKey: adminFundraisingQueryKeys.donations(campaignId),
+      });
+    },
   });
 }
 
 export function useAddDonation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateDonationPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>(
-        `/admin/fundraising/campaigns/${payload.campaign_id}/donations`,
+  const queryClient = useQueryClient();
+  return useMutation<
+    AdminFundraisingDonation,
+    Error,
+    AdminFundraisingDonationCreatePayload
+  >({
+    mutationFn: async ({ campaign_id, ...payload }) => {
+      const { data } = await apiClient.post<AdminFundraisingDonationResponse>(
+        `/admin/fundraising/campaigns/${campaign_id}/donations`,
         payload,
       );
       return data.data;
     },
     onSuccess: (_data, vars) => {
-      qc.invalidateQueries({ queryKey: ["fundraising-campaigns"] });
-      qc.invalidateQueries({
-        queryKey: ["campaign-donations", vars.campaign_id],
+      queryClient.invalidateQueries({
+        queryKey: adminFundraisingQueryKeys.root,
+      });
+      queryClient.invalidateQueries({
+        queryKey: adminFundraisingQueryKeys.donations(vars.campaign_id),
       });
     },
   });

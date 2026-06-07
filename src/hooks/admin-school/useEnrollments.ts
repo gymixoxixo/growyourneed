@@ -1,28 +1,52 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import toast from "react-hot-toast";
-import apiClient from "../../lib/api-client";
 import type {
-  ApiError,
-  CreateEnrollmentPayload,
-  EnrollmentStatus,
-  EnrollmentWithDetails,
-} from "../../types";
+  AdminEnrollment,
+  AdminEnrollmentCreatePayload,
+  AdminEnrollmentDeleteResponse,
+  AdminEnrollmentFilters,
+  AdminEnrollmentListResponse,
+  AdminEnrollmentResponse,
+  AdminEnrollmentStatus,
+  AdminEnrollmentStatusPayload,
+} from "../../../shared/admin-enrollment";
+import apiClient from "../../lib/api-client";
 
-export function useEnrollments(filters?: {
-  status?: string;
-  student_id?: string;
-  course_id?: string;
-}) {
-  const params = new URLSearchParams();
-  if (filters?.status) params.set("status", filters.status);
-  if (filters?.student_id) params.set("student_id", filters.student_id);
-  if (filters?.course_id) params.set("course_id", filters.course_id);
-  const qs = params.toString();
+export type EnrollmentStatus = AdminEnrollmentStatus;
+export type EnrollmentWithDetails = AdminEnrollment;
+export type CreateEnrollmentPayload = AdminEnrollmentCreatePayload;
 
-  return useQuery<EnrollmentWithDetails[]>({
-    queryKey: ["enrollments", filters],
+function enrollmentFiltersKey(filters?: AdminEnrollmentFilters) {
+  return {
+    status: filters?.status ?? "",
+    student_id: filters?.student_id ?? "",
+    course_id: filters?.course_id ?? "",
+    page: filters?.page ?? 1,
+    limit: filters?.limit ?? 25,
+  };
+}
+
+function enrollmentParams(filters?: AdminEnrollmentFilters) {
+  const params: AdminEnrollmentFilters = {};
+  if (filters?.status) params.status = filters.status;
+  if (filters?.student_id) params.student_id = filters.student_id;
+  if (filters?.course_id) params.course_id = filters.course_id;
+  if (filters?.page) params.page = filters.page;
+  if (filters?.limit) params.limit = filters.limit;
+  return params;
+}
+
+function invalidateEnrollments(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ["enrollments"] });
+}
+
+export function useEnrollments(filters?: AdminEnrollmentFilters) {
+  return useQuery<AdminEnrollment[]>({
+    queryKey: ["enrollments", enrollmentFiltersKey(filters)],
     queryFn: async () => {
-      const { data } = await apiClient.get(`/enrollment${qs ? `?${qs}` : ""}`);
+      const { data } = await apiClient.get<AdminEnrollmentListResponse>(
+        "/enrollment",
+        { params: enrollmentParams(filters) },
+      );
       return data.data;
     },
   });
@@ -30,60 +54,47 @@ export function useEnrollments(filters?: {
 
 export function useCreateEnrollment() {
   const queryClient = useQueryClient();
-  return useMutation<EnrollmentWithDetails, ApiError, CreateEnrollmentPayload>({
+  return useMutation<AdminEnrollment, Error, AdminEnrollmentCreatePayload>({
     mutationFn: async (payload) => {
-      const { data } = await apiClient.post("/enrollment", payload);
-      return data.data as EnrollmentWithDetails;
+      const { data } = await apiClient.post<AdminEnrollmentResponse>(
+        "/enrollment",
+        payload,
+      );
+      return data.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["enrollments"] });
-      toast.success("Student enrolled successfully");
-    },
-    onError: (error) => {
-      toast.error(error.response?.data?.message || "Failed to enroll student");
+      invalidateEnrollments(queryClient);
     },
   });
 }
 
 export function useUpdateEnrollmentStatus() {
   const queryClient = useQueryClient();
-  return useMutation<
-    EnrollmentWithDetails,
-    ApiError,
-    { id: string; status: EnrollmentStatus }
-  >({
+  return useMutation<AdminEnrollment, Error, AdminEnrollmentStatusPayload>({
     mutationFn: async ({ id, status }) => {
-      const { data } = await apiClient.patch(`/enrollment/${id}/status`, {
-        status,
-      });
+      const { data } = await apiClient.patch<AdminEnrollmentResponse>(
+        `/enrollment/${id}/status`,
+        { status },
+      );
       return data.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["enrollments"] });
-      toast.success("Enrollment status updated");
-    },
-    onError: (error) => {
-      toast.error(
-        error.response?.data?.message || "Failed to update enrollment status",
-      );
+      invalidateEnrollments(queryClient);
     },
   });
 }
 
 export function useDeleteEnrollment() {
   const queryClient = useQueryClient();
-  return useMutation<void, ApiError, string>({
+  return useMutation<string, Error, string>({
     mutationFn: async (id) => {
-      await apiClient.delete(`/enrollment/${id}`);
+      const { data } = await apiClient.delete<AdminEnrollmentDeleteResponse>(
+        `/enrollment/${id}`,
+      );
+      return data.data.id;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["enrollments"] });
-      toast.success("Enrollment removed successfully");
-    },
-    onError: (error) => {
-      toast.error(
-        error.response?.data?.message || "Failed to remove enrollment",
-      );
+      invalidateEnrollments(queryClient);
     },
   });
 }

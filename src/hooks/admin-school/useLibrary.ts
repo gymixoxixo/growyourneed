@@ -1,162 +1,182 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../lib/api-client';
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminLibraryBook,
+  AdminLibraryBookCreatePayload,
+  AdminLibraryBookDeleteResponse,
+  AdminLibraryBookFilters,
+  AdminLibraryBookListResponse,
+  AdminLibraryBookResponse,
+  AdminLibraryBookStatus,
+  AdminLibraryBookUpdatePayload,
+  AdminLibraryBorrowerType,
+  AdminLibraryIssuePayload,
+  AdminLibraryStats,
+  AdminLibraryStatsResponse,
+  AdminLibraryTransaction,
+  AdminLibraryTransactionFilters,
+  AdminLibraryTransactionListResponse,
+  AdminLibraryTransactionResponse,
+  AdminLibraryTransactionStatus,
+} from "../../../shared/admin-library";
+import apiClient from "../../lib/api-client";
 
-export interface LibraryBook {
-  id: string;
-  title: string;
-  author: string;
-  isbn: string | null;
-  category: string;
-  publisher: string | null;
-  year_published: number | null;
-  total_copies: number;
-  available_copies: number;
-  location: string | null;
-  status: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+const LIBRARY_BOOKS_QUERY_KEY = ["library-books"] as const;
+const LIBRARY_TRANSACTIONS_QUERY_KEY = ["library-transactions"] as const;
+const LIBRARY_STATS_QUERY_KEY = ["library-stats"] as const;
+
+export type LibraryBook = AdminLibraryBook;
+export type LibraryBookStatus = AdminLibraryBookStatus;
+export type LibraryTransaction = AdminLibraryTransaction;
+export type LibraryTransactionStatus = AdminLibraryTransactionStatus;
+export type LibraryBorrowerType = AdminLibraryBorrowerType;
+export type LibraryStats = AdminLibraryStats;
+export type CreateBookPayload = AdminLibraryBookCreatePayload;
+export type UpdateBookPayload = AdminLibraryBookUpdatePayload;
+export type IssueBookPayload = AdminLibraryIssuePayload;
+
+function bookFiltersKey(filters?: AdminLibraryBookFilters) {
+  return {
+    category: filters?.category ?? null,
+    status: filters?.status ?? null,
+    search: filters?.search ?? null,
+  };
 }
 
-export interface LibraryTransaction {
-  id: string;
-  book_id: string;
-  borrower_id: string;
-  borrower_type: string;
-  issue_date: string;
-  due_date: string;
-  return_date: string | null;
-  fine_amount: number;
-  status: string;
-  book_title?: string;
-  book_author?: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+function transactionFiltersKey(filters?: AdminLibraryTransactionFilters) {
+  return {
+    status: filters?.status ?? null,
+    borrower_id: filters?.borrower_id ?? null,
+    borrower_type: filters?.borrower_type ?? null,
+    search: filters?.search ?? null,
+  };
 }
 
-export interface LibraryStats {
-  total_books: number;
-  issued_books: number;
-  overdue_books: number;
-  total_members: number;
+function invalidateLibraryQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: LIBRARY_BOOKS_QUERY_KEY });
+  queryClient.invalidateQueries({ queryKey: LIBRARY_TRANSACTIONS_QUERY_KEY });
+  queryClient.invalidateQueries({ queryKey: LIBRARY_STATS_QUERY_KEY });
 }
 
-export interface CreateBookPayload {
-  title: string;
-  author: string;
-  isbn?: string;
-  category?: string;
-  publisher?: string;
-  year_published?: number;
-  total_copies?: number;
-  location?: string;
-}
-
-export interface IssueBookPayload {
-  book_id: string;
-  borrower_id: string;
-  borrower_type?: string;
-  due_date?: string;
-}
-
-export function useLibraryBooks(filters?: { category?: string; status?: string; search?: string }) {
-  return useQuery({
-    queryKey: ['library-books', filters],
+export function useLibraryBooks(filters?: AdminLibraryBookFilters) {
+  return useQuery<AdminLibraryBook[]>({
+    queryKey: [...LIBRARY_BOOKS_QUERY_KEY, bookFiltersKey(filters)],
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.category) params.set('category', filters.category);
-      if (filters?.status) params.set('status', filters.status);
-      if (filters?.search) params.set('search', filters.search);
-      const q = params.toString();
-      const { data } = await apiClient.get(`/library/books${q ? `?${q}` : ''}`);
-      return data.data as LibraryBook[];
+      const { data } = await apiClient.get<AdminLibraryBookListResponse>(
+        "/library/books",
+        {
+          params: {
+            category: filters?.category || undefined,
+            status: filters?.status || undefined,
+            search: filters?.search || undefined,
+          },
+        },
+      );
+      return data.data;
     },
   });
 }
 
 export function useCreateBook() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateBookPayload) => {
-      const { data } = await apiClient.post('/library/books', payload);
-      return data.data as LibraryBook;
+  const queryClient = useQueryClient();
+  return useMutation<AdminLibraryBook, Error, AdminLibraryBookCreatePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminLibraryBookResponse>(
+        "/library/books",
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['library-books'] }),
+    onSuccess: () => invalidateLibraryQueries(queryClient),
   });
 }
 
 export function useUpdateBook() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string } & Partial<CreateBookPayload & { available_copies: number; status: string }>) => {
-      const { data } = await apiClient.put(`/library/books/${id}`, payload);
-      return data.data as LibraryBook;
+  const queryClient = useQueryClient();
+  return useMutation<AdminLibraryBook, Error, AdminLibraryBookUpdatePayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<AdminLibraryBookResponse>(
+        `/library/books/${id}`,
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['library-books'] }),
+    onSuccess: () => invalidateLibraryQueries(queryClient),
   });
 }
 
 export function useDeleteBook() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/library/books/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminLibraryBookDeleteResponse>(
+        `/library/books/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['library-books'] }),
+    onSuccess: () => invalidateLibraryQueries(queryClient),
   });
 }
 
-export function useLibraryTransactions(filters?: { status?: string; borrower_id?: string }) {
-  return useQuery({
-    queryKey: ['library-transactions', filters],
+export function useLibraryTransactions(
+  filters?: AdminLibraryTransactionFilters,
+) {
+  return useQuery<AdminLibraryTransaction[]>({
+    queryKey: [
+      ...LIBRARY_TRANSACTIONS_QUERY_KEY,
+      transactionFiltersKey(filters),
+    ],
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.status) params.set('status', filters.status);
-      if (filters?.borrower_id) params.set('borrower_id', filters.borrower_id);
-      const q = params.toString();
-      const { data } = await apiClient.get(`/library/transactions${q ? `?${q}` : ''}`);
-      return data.data as LibraryTransaction[];
+      const { data } =
+        await apiClient.get<AdminLibraryTransactionListResponse>(
+          "/library/transactions",
+          {
+            params: {
+              status: filters?.status || undefined,
+              borrower_id: filters?.borrower_id || undefined,
+              borrower_type: filters?.borrower_type || undefined,
+              search: filters?.search || undefined,
+            },
+          },
+        );
+      return data.data;
     },
   });
 }
 
 export function useIssueBook() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: IssueBookPayload) => {
-      const { data } = await apiClient.post('/library/transactions/issue', payload);
-      return data.data as LibraryTransaction;
+  const queryClient = useQueryClient();
+  return useMutation<AdminLibraryTransaction, Error, AdminLibraryIssuePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminLibraryTransactionResponse>(
+        "/library/transactions/issue",
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['library-transactions'] });
-      qc.invalidateQueries({ queryKey: ['library-books'] });
-      qc.invalidateQueries({ queryKey: ['library-stats'] });
-    },
+    onSuccess: () => invalidateLibraryQueries(queryClient),
   });
 }
 
 export function useReturnBook() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (transactionId: string) => {
-      const { data } = await apiClient.put(`/library/transactions/${transactionId}/return`);
-      return data.data as LibraryTransaction;
+  const queryClient = useQueryClient();
+  return useMutation<AdminLibraryTransaction, Error, string>({
+    mutationFn: async (transactionId) => {
+      const { data } = await apiClient.put<AdminLibraryTransactionResponse>(
+        `/library/transactions/${transactionId}/return`,
+      );
+      return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['library-transactions'] });
-      qc.invalidateQueries({ queryKey: ['library-books'] });
-      qc.invalidateQueries({ queryKey: ['library-stats'] });
-    },
+    onSuccess: () => invalidateLibraryQueries(queryClient),
   });
 }
 
 export function useLibraryStats() {
-  return useQuery({
-    queryKey: ['library-stats'],
+  return useQuery<AdminLibraryStats>({
+    queryKey: LIBRARY_STATS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get('/library/stats');
-      return data.data as LibraryStats;
+      const { data } =
+        await apiClient.get<AdminLibraryStatsResponse>("/library/stats");
+      return data.data;
     },
   });
 }

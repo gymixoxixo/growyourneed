@@ -1,51 +1,24 @@
 import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  AdminMedicalRecord,
+  AdminMedicalRecordBase,
+  AdminMedicalRecordCreatePayload,
+  AdminMedicalRecordPayload,
+  AdminStudentSupportDeleteResult,
+} from "../../../shared/admin-student-support";
 import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { emitMedicalRecordUpdated } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
-import { medicalCreateSchema, medicalUpdateSchema } from "../../validations";
-
-interface MedicalRecordRow {
-  id: string;
-  student_id: string;
-  allergies: string | null;
-  medications: string | null;
-  conditions: string | null;
-  immunizations_json: string;
-  emergency_contact: string | null;
-  insurance_provider: string | null;
-  insurance_number: string | null;
-  blood_type: string | null;
-  last_clinic_visit: string | null;
-  notes: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
-
-interface MedicalRecordWithStudentRow extends MedicalRecordRow {
-  student_name: string | null;
-  student_number: string;
-  grade: string | null;
-}
-
-interface MedicalRecordCreatePayload {
-  student_id: string;
-  allergies?: string;
-  medications?: string;
-  conditions?: string;
-  immunizations_json?: string;
-  emergency_contact?: string;
-  insurance_provider?: string;
-  insurance_number?: string;
-  blood_type?: string;
-  last_clinic_visit?: string;
-  notes?: string;
-}
-
-type MedicalRecordUpdatePayload = Omit<MedicalRecordCreatePayload, "student_id">;
+import {
+  medicalCreateSchema,
+  medicalDeleteSchema,
+  medicalListSchema,
+  medicalStudentSchema,
+  medicalUpdateSchema,
+} from "../../validations";
 
 const MEDICAL_COLUMNS = `
   id, student_id, allergies, medications, conditions, immunizations_json,
@@ -63,11 +36,11 @@ const MEDICAL_WITH_STUDENT_COLUMNS = `
 
 const router = Router();
 router.use(protect);
-router.use(restrictTo("admin", "staff"));
+router.use(restrictTo("admin"));
 
 function requireSchoolId(req: AuthRequest) {
   if (!req.user.school_id) {
-    throw new AppError("School-scoped access required", 403);
+    throw new AppError("School-scoped admin access required", 403);
   }
   return req.user.school_id;
 }
@@ -113,11 +86,12 @@ function getMedicalRecordById(id: string, schoolId: string) {
         AND s.school_id = m.school_id
        WHERE m.id = ? AND m.school_id = ?`,
     )
-    .get(id, schoolId) as MedicalRecordWithStudentRow | undefined;
+    .get(id, schoolId) as AdminMedicalRecord | undefined;
 }
 
 router.get(
   "/",
+  validate(medicalListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const search = typeof req.query.search === "string" ? req.query.search : "";
@@ -139,13 +113,14 @@ router.get(
       params.push(searchPattern, searchPattern, searchPattern);
     }
     sql += " ORDER BY s.name ASC";
-    const records = db.prepare(sql).all(...params) as MedicalRecordWithStudentRow[];
+    const records = db.prepare(sql).all(...params) as AdminMedicalRecord[];
     res.json({ status: "success", data: records });
   }),
 );
 
 router.get(
   "/student/:studentId",
+  validate(medicalStudentSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     assertStudentBelongsToSchool(req.params.studentId, schoolId);
@@ -155,7 +130,9 @@ router.get(
          FROM medical_records
          WHERE student_id = ? AND school_id = ?`,
       )
-      .get(req.params.studentId, schoolId) as MedicalRecordRow | undefined;
+      .get(req.params.studentId, schoolId) as
+      | AdminMedicalRecordBase
+      | undefined;
     res.json({ status: "success", data: record ?? null });
   }),
 );
@@ -177,7 +154,7 @@ router.post(
       blood_type,
       last_clinic_visit,
       notes,
-    } = req.body as MedicalRecordCreatePayload;
+    } = req.body as AdminMedicalRecordCreatePayload;
 
     assertStudentBelongsToSchool(student_id, schoolId);
 
@@ -218,13 +195,17 @@ router.post(
     );
 
     const record = getMedicalRecordById(id, schoolId);
+    if (!record) {
+      throw new AppError("Medical record could not be loaded after create", 500);
+    }
+
     emitMedicalRecordUpdated(schoolId, {
       school_id: schoolId,
       record_id: id,
       student_id,
       action: "created",
-      last_clinic_visit: record?.last_clinic_visit ?? null,
-      updated_at: record?.updated_at ?? new Date().toISOString(),
+      last_clinic_visit: record.last_clinic_visit,
+      updated_at: record.updated_at,
     });
     res.status(201).json({ status: "success", data: record });
   }),
@@ -241,7 +222,7 @@ router.put(
          FROM medical_records
          WHERE id = ? AND school_id = ?`,
       )
-      .get(req.params.id, schoolId) as MedicalRecordRow | undefined;
+      .get(req.params.id, schoolId) as AdminMedicalRecordBase | undefined;
     if (!existing) throw new AppError("Medical record not found", 404);
 
     const {
@@ -255,7 +236,7 @@ router.put(
       blood_type,
       last_clinic_visit,
       notes,
-    } = req.body as MedicalRecordUpdatePayload;
+    } = req.body as AdminMedicalRecordPayload;
 
     db.prepare(
       `UPDATE medical_records SET
@@ -287,13 +268,17 @@ router.put(
     );
 
     const record = getMedicalRecordById(req.params.id, schoolId);
+    if (!record) {
+      throw new AppError("Medical record could not be loaded after update", 500);
+    }
+
     emitMedicalRecordUpdated(schoolId, {
       school_id: schoolId,
       record_id: req.params.id,
       student_id: existing.student_id,
       action: "updated",
-      last_clinic_visit: record?.last_clinic_visit ?? null,
-      updated_at: record?.updated_at ?? new Date().toISOString(),
+      last_clinic_visit: record.last_clinic_visit,
+      updated_at: record.updated_at,
     });
     res.json({ status: "success", data: record });
   }),
@@ -301,11 +286,14 @@ router.put(
 
 router.delete(
   "/:id",
+  validate(medicalDeleteSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const existing = db
       .prepare(
-        "SELECT id, student_id, last_clinic_visit, updated_at FROM medical_records WHERE id = ? AND school_id = ?",
+        `SELECT id, student_id, last_clinic_visit, updated_at
+         FROM medical_records
+         WHERE id = ? AND school_id = ?`,
       )
       .get(req.params.id, schoolId) as
       | {
@@ -329,7 +317,11 @@ router.delete(
       last_clinic_visit: existing.last_clinic_visit,
       updated_at: new Date().toISOString(),
     });
-    res.json({ status: "success", message: "Medical record deleted" });
+    const result: AdminStudentSupportDeleteResult = {
+      id: existing.id,
+      student_id: existing.student_id,
+    };
+    res.json({ status: "success", data: result });
   }),
 );
 

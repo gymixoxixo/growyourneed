@@ -4,163 +4,196 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
-import { useActivityLogs } from "../../../../hooks/admin-school/useActivityLogs";
-import type { AuditLog } from "../../../../types";
+import {
+  useActivityLogs,
+  type ActivityLogFilters,
+} from "../../../../hooks/admin-school/useActivityLogs";
+
+type FilterTab = "search" | "advanced";
 
 const tabs = [
-  { key: "Search", icon: Search, label: "Search" },
-  { key: "Advanced", icon: Sliders, label: "Advanced" },
-] as const;
+  { key: "search", icon: Search, labelKey: "logs.tabs.search", label: "Search" },
+  {
+    key: "advanced",
+    icon: Sliders,
+    labelKey: "logs.tabs.advanced",
+    label: "Advanced",
+  },
+] as const satisfies ReadonlyArray<{
+  key: FilterTab;
+  icon: typeof Search;
+  labelKey: string;
+  label: string;
+}>;
 
 export default function Filter() {
   const { t } = useTranslation();
   const [searchTerm, setSearchTerm] = useState("");
-  const [activeTab, setActiveTab] = useState("Search");
+  const [activeTab, setActiveTab] = useState<FilterTab>("search");
   const [actionFilter, setActionFilter] = useState("all");
-  const { data: allLogs, isLoading, isError } = useActivityLogs();
 
-  const logs = useMemo(() => {
-    if (!allLogs) return [];
-    let filtered = allLogs;
-    if (actionFilter !== "all") {
-      filtered = filtered.filter((l: AuditLog) => l.action === actionFilter);
-    }
-    if (!searchTerm) return filtered;
-    return filtered.filter(
-      (l: AuditLog) =>
-        (l.action || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (l.entity_type || "").toLowerCase().includes(searchTerm.toLowerCase()),
-    );
-  }, [allLogs, searchTerm, actionFilter]);
+  const requestFilters = useMemo<ActivityLogFilters>(
+    () => ({
+      limit: 100,
+      action: actionFilter === "all" ? undefined : actionFilter,
+      search: searchTerm.trim() || undefined,
+    }),
+    [actionFilter, searchTerm],
+  );
+  const {
+    data: logs = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useActivityLogs(requestFilters);
+  const { data: actionCatalog = [] } = useActivityLogs({ limit: 100 });
+
+  const availableActions = useMemo(
+    () => [...new Set(actionCatalog.map((log) => log.action))].sort(),
+    [actionCatalog],
+  );
 
   const filterStats = useMemo(
     () => ({
-      total: allLogs?.length ?? 0,
       matching: logs.length,
-      actions: new Set((allLogs ?? []).map((l: AuditLog) => l.action)).size,
+      actions: availableActions.length,
+      activeFilters:
+        Number(actionFilter !== "all") + Number(searchTerm.trim().length > 0),
     }),
-    [allLogs, logs],
+    [actionFilter, availableActions.length, logs.length, searchTerm],
   );
+
   const summaryItems = [
     {
-      key: "total",
-      label: "Total Logs",
-      value: filterStats.total,
+      key: "matching",
+      label: t("logs.matching", "Matching"),
+      value: filterStats.matching,
       icon: FilterIcon,
       iconClassName: "text-indigo-600",
       iconContainerClassName: "bg-indigo-50",
       surfaceClassName: "ring-indigo-100",
     },
     {
-      key: "matching",
-      label: "Matching",
-      value: filterStats.matching,
+      key: "actions",
+      label: t("logs.action_types", "Action Types"),
+      value: filterStats.actions,
       icon: Search,
       iconClassName: "text-emerald-600",
       iconContainerClassName: "bg-emerald-50",
       surfaceClassName: "ring-emerald-100",
     },
     {
-      key: "actions",
-      label: "Action Types",
-      value: filterStats.actions,
+      key: "active",
+      label: t("logs.active_filters", "Active Filters"),
+      value: filterStats.activeFilters,
       icon: Sliders,
       iconClassName: "text-violet-600",
       iconContainerClassName: "bg-violet-50",
       surfaceClassName: "ring-violet-100",
     },
-  ] as const;
+  ];
 
-  if (isError) return <ErrorState />;
+  if (isError) {
+    return (
+      <ErrorState
+        message={t("logs.filter_failed", "Failed to filter activity logs.")}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
+      className="flex min-h-0 flex-1 flex-col gap-4 px-1 sm:px-2 md:gap-6 md:px-4"
     >
-      <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
+      <SummaryChipStrip items={summaryItems} />
 
-      {/* Inline Pill Tabs */}
-      <div className="flex items-center gap-2 flex-wrap">
+      <div className="flex flex-wrap items-center gap-2">
         {tabs.map((tab) => (
           <button
             key={tab.key}
+            type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium transition-all ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-all ${
               activeTab === tab.key
                 ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
-                : "bg-white text-gray-600 hover:bg-gray-100 border border-gray-200"
+                : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"
             }`}
           >
-            <tab.icon className="w-4 h-4" />
-            {tab.label}
+            <tab.icon className="h-4 w-4" />
+            {t(tab.labelKey, tab.label)}
           </button>
         ))}
       </div>
 
-      {/* Content Card */}
-      <div className="flex-1 bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden">
-        <div className="flex items-center gap-3 mb-6 shrink-0">
-          <div className="w-10 h-10 rounded-xl bg-indigo-500 flex items-center justify-center shadow-sm">
-            <FilterIcon className="w-5 h-5 text-white" />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white p-6 shadow-sm md:p-8">
+        <div className="mb-6 flex shrink-0 items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500 shadow-sm">
+            <FilterIcon className="h-5 w-5 text-white" />
           </div>
           <div>
             <h1 className="text-lg font-black text-gray-900">
-              {activeTab === "Search" ? "Log Explorer" : "Advanced Filters"}
+              {activeTab === "search"
+                ? t("logs.explorer", "Log Explorer")
+                : t("logs.advanced_filters", "Advanced Filters")}
             </h1>
-            <p className="text-xs text-gray-400">Search & filter system logs</p>
+            <p className="text-xs text-gray-400">
+              {t("logs.search_filter_description", "Search and filter activity logs")}
+            </p>
           </div>
         </div>
 
-        {activeTab === "Search" ? (
+        {activeTab === "search" ? (
           <div className="relative mb-8 shrink-0">
-            <Search className="absolute inset-s-4 top-1/2 -translate-y-1/2 text-gray-400 w-5 h-5" />
+            <Search className="absolute inset-s-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" />
             <input
               type="text"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search by action or entity type (e.g. LOGIN, USER)..."
-              className="w-full ps-12 pe-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:ring-2 focus:ring-indigo-500 outline-none"
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder={t(
+                "logs.search_placeholder",
+                "Search by action, entity, details, or user...",
+              )}
+              className="w-full rounded-2xl border border-gray-200 bg-gray-50 py-3 pe-4 ps-12 outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
         ) : (
-          <div className="flex flex-wrap gap-4 mb-8 shrink-0">
+          <div className="mb-8 flex shrink-0 flex-wrap gap-4">
             <select
               value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
-              className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none text-sm"
+              onChange={(event) => setActionFilter(event.target.value)}
+              className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
             >
-              <option value="all">All Actions</option>
-              {[
-                ...new Set<string>(
-                  (allLogs || []).map((l: AuditLog) => l.action),
-                ),
-              ]
-                .sort()
-                .map((action: string) => (
-                  <option key={action} value={action}>
-                    {action}
-                  </option>
-                ))}
+              <option value="all">{t("logs.all_actions", "All Actions")}</option>
+              {availableActions.map((action) => (
+                <option key={action} value={action}>
+                  {action}
+                </option>
+              ))}
             </select>
             <input
               type="text"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Refine by entity type..."
-              className="flex-1 min-w-50 px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none text-sm"
+              onChange={(event) => setSearchTerm(event.target.value)}
+              placeholder={t(
+                "logs.refine_placeholder",
+                "Refine by entity, details, or user...",
+              )}
+              className="min-w-[12rem] flex-1 rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-500"
             />
-            {(actionFilter !== "all" || searchTerm) && (
+            {(actionFilter !== "all" || searchTerm.trim()) && (
               <button
+                type="button"
                 onClick={() => {
                   setActionFilter("all");
                   setSearchTerm("");
                 }}
-                className="px-4 py-2.5 bg-red-50 text-red-600 rounded-xl text-sm font-medium hover:bg-red-100 transition-colors"
+                className="rounded-xl bg-red-50 px-4 py-2.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-100"
               >
-                Clear Filters
+                {t("logs.clear_filters", "Clear Filters")}
               </button>
             )}
           </div>
@@ -169,33 +202,40 @@ export default function Filter() {
         <div className="flex-1 overflow-y-auto">
           {isLoading ? (
             <div className="flex justify-center py-20">
-              <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
+              <Loader2
+                className="h-8 w-8 animate-spin text-indigo-500"
+                aria-label={t("common.loading", "Loading")}
+              />
+            </div>
+          ) : logs.length === 0 ? (
+            <div className="py-10 text-center text-gray-400">
+              {t("logs.no_match_search", "No logs match your filters.")}
             </div>
           ) : (
             <div className="space-y-3">
-              {logs?.map((log: AuditLog) => (
+              {logs.map((log) => (
                 <div
                   key={log.id}
-                  className="p-4 border border-gray-100 rounded-xl hover:bg-gray-50 transition-colors flex justify-between items-center"
+                  className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 p-4 transition-colors hover:bg-gray-50"
                 >
-                  <div>
-                    <span className="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded text-[10px] font-bold uppercase me-3">
+                  <div className="min-w-0">
+                    <span className="me-3 rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase text-indigo-600">
                       {log.action}
                     </span>
                     <span className="text-sm font-medium text-gray-800">
-                      {log.entity_type}
+                      {log.entity_type || t("logs.no_entity", "No entity")}
                     </span>
+                    {log.details ? (
+                      <p className="mt-1 truncate text-xs text-gray-500">
+                        {log.details}
+                      </p>
+                    ) : null}
                   </div>
-                  <span className="text-xs text-gray-400">
+                  <span className="shrink-0 text-xs text-gray-400">
                     {new Date(log.created_at).toLocaleDateString()}
                   </span>
                 </div>
               ))}
-              {logs?.length === 0 && (
-                <div className="text-center py-10 text-gray-400 italic">
-                  {t("logs.no_match_search")}
-                </div>
-              )}
             </div>
           )}
         </div>

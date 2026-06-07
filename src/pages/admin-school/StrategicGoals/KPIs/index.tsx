@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import {
   Activity,
   AlertTriangle,
@@ -15,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
@@ -27,7 +28,10 @@ import {
   useKPIs,
   useUpdateKPI,
 } from "../../../../hooks/admin-school/useKPIs";
-import type { KPI } from "../../../../types";
+import type {
+  AdminKpi,
+  AdminKpiCreatePayload,
+} from "../../../../../shared/admin-strategic-goals";
 
 type KpiTab = "metrics" | "targets" | "dashboards";
 
@@ -39,15 +43,42 @@ const CATEGORY_COLORS: Record<string, string> = {
   student: "bg-amber-50 text-amber-700 border-amber-200",
 };
 
+interface ApiErrorResponse {
+  message?: string;
+}
+
+function getErrorMessage(error: Error, fallback: string) {
+  if (isAxiosError<ApiErrorResponse>(error)) {
+    return error.response?.data?.message ?? fallback;
+  }
+  return error.message || fallback;
+}
+
 export default function KPIs() {
   const { t } = useTranslation();
-  const { data: kpis, isLoading, isError } = useKPIs();
+  const [activeTab, setActiveTab] = useState<KpiTab>("metrics");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const kpiFilters = useMemo(
+    () => (categoryFilter ? { category: categoryFilter } : undefined),
+    [categoryFilter],
+  );
+  const {
+    data: kpis,
+    isLoading: kpisLoading,
+    isError: kpisError,
+    refetch: refetchKpis,
+  } = useKPIs(kpiFilters);
+  const {
+    data: allKpis,
+    isLoading: statsLoading,
+    isError: statsError,
+    refetch: refetchAllKpis,
+  } = useKPIs();
   const createKPI = useCreateKPI();
   const updateKPI = useUpdateKPI();
   const deleteKPI = useDeleteKPI();
-  const [activeTab, setActiveTab] = useState<KpiTab>("metrics");
   const [showModal, setShowModal] = useState(false);
-  const [editTarget, setEditTarget] = useState<KPI | null>(null);
+  const [editTarget, setEditTarget] = useState<AdminKpi | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [formName, setFormName] = useState("");
   const [formValue, setFormValue] = useState("");
@@ -56,6 +87,12 @@ export default function KPIs() {
   const [formCategory, setFormCategory] = useState("");
   const overlayRef = useRef<HTMLDivElement>(null);
   const firstInputRef = useRef<HTMLInputElement>(null);
+  const isPending = createKPI.isPending || updateKPI.isPending;
+
+  const closeModal = (force = false) => {
+    if (!force && isPending) return;
+    setShowModal(false);
+  };
 
   const openCreate = () => {
     setEditTarget(null);
@@ -66,7 +103,7 @@ export default function KPIs() {
     setFormCategory("");
     setShowModal(true);
   };
-  const openEdit = (k: KPI) => {
+  const openEdit = (k: AdminKpi) => {
     setEditTarget(k);
     setFormName(k.name);
     setFormValue(String(k.value ?? ""));
@@ -76,48 +113,60 @@ export default function KPIs() {
     setShowModal(true);
   };
   useEffect(() => {
-    if (showModal) setTimeout(() => firstInputRef.current?.focus(), 100);
+    if (showModal) {
+      firstInputRef.current?.focus();
+    }
   }, [showModal]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!formName.trim()) {
-      toast.error("Name is required");
+      toast.error(t("strategic.kpi_name_required", "Name is required"));
       return;
     }
-    const payload = {
-      name: formName,
-      value: formValue ? Number(formValue) : undefined,
-      target: formTarget ? Number(formTarget) : undefined,
-      unit: formUnit || undefined,
-      category: formCategory || undefined,
+    const payload: AdminKpiCreatePayload = {
+      name: formName.trim(),
+      value: formValue !== "" ? Number(formValue) : undefined,
+      target: formTarget !== "" ? Number(formTarget) : undefined,
+      unit: formUnit.trim() || undefined,
+      category: formCategory.trim() || undefined,
     };
     if (editTarget) {
       updateKPI.mutate(
         { id: editTarget.id, ...payload },
         {
           onSuccess: () => {
-            setShowModal(false);
-            toast.success("KPI updated");
+            closeModal(true);
+            toast.success(t("strategic.kpi_updated", "KPI updated"));
           },
-          onError: () => toast.error("Failed to update"),
+          onError: (error: Error) =>
+            toast.error(
+              getErrorMessage(
+                error,
+                t("strategic.kpi_update_failed", "Failed to update KPI"),
+              ),
+            ),
         },
       );
     } else {
       createKPI.mutate(payload, {
         onSuccess: () => {
-          setShowModal(false);
-          toast.success("KPI created");
+          closeModal(true);
+          toast.success(t("strategic.kpi_created", "KPI created"));
         },
-        onError: () => toast.error("Failed to create"),
+        onError: (error: Error) =>
+          toast.error(
+            getErrorMessage(
+              error,
+              t("strategic.kpi_create_failed", "Failed to create KPI"),
+            ),
+          ),
       });
     }
   };
 
-  const isPending = createKPI.isPending || updateKPI.isPending;
-
   const grouped = useMemo(() => {
-    const groups: Record<string, KPI[]> = {};
+    const groups: Record<string, AdminKpi[]> = {};
     kpis?.forEach((kpi) => {
       const cat = (kpi.category || "general").toLowerCase();
       if (!groups[cat]) groups[cat] = [];
@@ -126,23 +175,33 @@ export default function KPIs() {
     return groups;
   }, [kpis]);
 
+  const categoryOptions = useMemo(() => {
+    const categories = (allKpis ?? [])
+      .map((kpi) => kpi.category?.trim())
+      .filter((category): category is string => Boolean(category));
+    return Array.from(new Set(categories)).sort((a, b) => a.localeCompare(b));
+  }, [allKpis]);
+
   const summary = useMemo(() => {
-    if (!kpis || kpis.length === 0)
+    if (!allKpis || allKpis.length === 0)
       return { total: 0, onTrack: 0, atRisk: 0, avgProgress: 0 };
     let onTrack = 0,
       totalPct = 0;
-    kpis.forEach((k) => {
+    allKpis.forEach((k) => {
       const pct = k.target ? ((k.value || 0) / k.target) * 100 : 0;
       totalPct += pct;
       if (pct >= 75) onTrack++;
     });
     return {
-      total: kpis.length,
+      total: allKpis.length,
       onTrack,
-      atRisk: kpis.length - onTrack,
-      avgProgress: Math.round(totalPct / kpis.length),
+      atRisk: allKpis.length - onTrack,
+      avgProgress: Math.round(totalPct / allKpis.length),
     };
-  }, [kpis]);
+  }, [allKpis]);
+
+  const isLoading = kpisLoading || statsLoading;
+  const isError = kpisError || statsError;
 
   const renderContent = () => {
     if (isLoading)
@@ -151,7 +210,6 @@ export default function KPIs() {
           <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
         </div>
       );
-    if (isError) return <ErrorState />;
 
     switch (activeTab) {
       case "targets":
@@ -163,10 +221,13 @@ export default function KPIs() {
               </div>
               <div>
                 <h1 className="text-lg font-black text-gray-900">
-                  Targets vs Actuals
+                  {t("strategic.targets_vs_actuals", "Targets vs Actuals")}
                 </h1>
                 <p className="text-xs text-gray-400">
-                  Compare current performance against set targets
+                  {t(
+                    "strategic.compare_targets",
+                    "Compare current performance against set targets",
+                  )}
                 </p>
               </div>
             </div>
@@ -176,27 +237,27 @@ export default function KPIs() {
                 <thead className="bg-gray-50/50 sticky top-0">
                   <tr>
                     <th className="py-3 px-5 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100">
-                      KPI
+                      {t("strategic.kpi", "KPI")}
                     </th>
                     <th className="py-3 px-5 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100">
-                      Category
+                      {t("strategic.category", "Category")}
                     </th>
                     <th className="py-3 px-5 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100 text-end">
-                      Actual
+                      {t("strategic.actual", "Actual")}
                     </th>
                     <th className="py-3 px-5 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100 text-end">
-                      Target
+                      {t("strategic.target", "Target")}
                     </th>
                     <th className="py-3 px-5 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100">
-                      Progress
+                      {t("strategic.progress", "Progress")}
                     </th>
                     <th className="py-3 px-5 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100 text-end">
-                      Status
+                      {t("common.status", "Status")}
                     </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {kpis?.map((kpi: KPI) => {
+                  {kpis?.map((kpi: AdminKpi) => {
                     const pct = kpi.target
                       ? Math.round(((kpi.value || 0) / kpi.target) * 100)
                       : 0;
@@ -223,7 +284,7 @@ export default function KPIs() {
                           </span>
                         </td>
                         <td className="py-3 px-5 text-end text-gray-500">
-                          {kpi.target ?? "—"}{" "}
+                            {kpi.target ?? "-"}{" "}
                           <span className="text-xs text-gray-400">
                             {kpi.unit}
                           </span>
@@ -245,12 +306,12 @@ export default function KPIs() {
                           {isGood ? (
                             <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
                               <CheckCircle className="w-3.5 h-3.5" />
-                              On Track
+                              {t("strategic.on_track", "On Track")}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-600">
                               <AlertTriangle className="w-3.5 h-3.5" />
-                              At Risk
+                              {t("strategic.at_risk", "At Risk")}
                             </span>
                           )}
                         </td>
@@ -263,7 +324,10 @@ export default function KPIs() {
                         colSpan={6}
                         className="py-12 text-center text-gray-400 italic"
                       >
-                        No KPI targets defined.
+                        {t(
+                          "strategic.no_kpi_targets",
+                          "No KPI targets defined.",
+                        )}
                       </td>
                     </tr>
                   )}
@@ -276,10 +340,13 @@ export default function KPIs() {
         return (
           <>
             <h1 className="text-2xl font-black text-gray-900 mb-2 shrink-0">
-              KPI Dashboard
+              {t("strategic.kpi_dashboard", "KPI Dashboard")}
             </h1>
             <p className="text-gray-500 mb-6 text-sm shrink-0">
-              Visual overview of key performance indicators
+              {t(
+                "strategic.kpi_dashboard_desc",
+                "Visual overview of key performance indicators",
+              )}
             </p>
 
             {/* Summary stats */}
@@ -289,27 +356,31 @@ export default function KPIs() {
                   {summary.total}
                 </p>
                 <p className="text-xs text-indigo-600 font-medium">
-                  Total KPIs
+                  {t("strategic.total_kpis", "Total KPIs")}
                 </p>
               </div>
               <div className="p-4 bg-emerald-50 rounded-2xl text-center">
                 <p className="text-2xl font-bold text-emerald-900">
                   {summary.onTrack}
                 </p>
-                <p className="text-xs text-emerald-600 font-medium">On Track</p>
+                <p className="text-xs text-emerald-600 font-medium">
+                  {t("strategic.on_track", "On Track")}
+                </p>
               </div>
               <div className="p-4 bg-amber-50 rounded-2xl text-center">
                 <p className="text-2xl font-bold text-amber-900">
                   {summary.atRisk}
                 </p>
-                <p className="text-xs text-amber-600 font-medium">At Risk</p>
+                <p className="text-xs text-amber-600 font-medium">
+                  {t("strategic.at_risk", "At Risk")}
+                </p>
               </div>
               <div className="p-4 bg-purple-50 rounded-2xl text-center">
                 <p className="text-2xl font-bold text-purple-900">
                   {summary.avgProgress}%
                 </p>
                 <p className="text-xs text-purple-600 font-medium">
-                  Avg Progress
+                  {t("strategic.avg_progress", "Avg Progress")}
                 </p>
               </div>
             </div>
@@ -329,7 +400,7 @@ export default function KPIs() {
                     {category}
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {items.map((kpi: KPI) => {
+                    {items.map((kpi: AdminKpi) => {
                       const pct = kpi.target
                         ? Math.min(
                             Math.round(((kpi.value || 0) / kpi.target) * 100),
@@ -388,7 +459,7 @@ export default function KPIs() {
                               {kpi.name}
                             </h4>
                             <p className="text-sm text-gray-500">
-                              {kpi.value ?? 0} / {kpi.target ?? "—"} {kpi.unit}
+                              {kpi.value ?? 0} / {kpi.target ?? "-"} {kpi.unit}
                             </p>
                             <div className="flex items-center gap-1 mt-2">
                               {pct >= 75 ? (
@@ -399,7 +470,12 @@ export default function KPIs() {
                               <span
                                 className={`text-xs font-medium ${pct >= 75 ? "text-emerald-600" : "text-amber-600"}`}
                               >
-                                {pct >= 75 ? "On Track" : "Needs Attention"}
+                                {pct >= 75
+                                  ? t("strategic.on_track", "On Track")
+                                  : t(
+                                      "strategic.needs_attention",
+                                      "Needs Attention",
+                                    )}
                               </span>
                             </div>
                           </div>
@@ -412,7 +488,10 @@ export default function KPIs() {
               {(!kpis || kpis.length === 0) && (
                 <div className="py-12 text-center text-gray-400 italic border-2 border-dashed border-gray-100 rounded-3xl">
                   <Gauge className="w-10 h-10 mx-auto mb-3 opacity-20" />
-                  No KPI data available for dashboards.
+                  {t(
+                    "strategic.no_kpi_dashboard_data",
+                    "No KPI data available for dashboards.",
+                  )}
                 </div>
               )}
             </div>
@@ -427,10 +506,12 @@ export default function KPIs() {
                 {t("subnav.kpis")}
               </h1>
               <button
+                type="button"
                 onClick={openCreate}
                 className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-indigo-700 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all flex items-center gap-2"
               >
-                <Plus className="w-4 h-4" /> New KPI
+                <Plus className="w-4 h-4" />{" "}
+                {t("strategic.new_kpi", "New KPI")}
               </button>
             </div>
             <p className="text-gray-500 mb-6 md:mb-8 text-sm md:text-base xl:text-lg shrink-0">
@@ -438,7 +519,7 @@ export default function KPIs() {
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {kpis?.map((kpi: KPI) => (
+              {kpis?.map((kpi: AdminKpi) => (
                 <div
                   key={kpi.id}
                   className="bg-gray-50 border border-gray-100 rounded-2xl p-6 hover:shadow-md transition-shadow group relative"
@@ -446,12 +527,16 @@ export default function KPIs() {
                   <div className="absolute top-3 inset-e-3 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
                       onClick={() => openEdit(kpi)}
+                      type="button"
+                      aria-label={t("common.edit")}
                       className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg"
                     >
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => setDeleteTarget(kpi.id)}
+                      type="button"
+                      aria-label={t("common.delete")}
                       className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -477,7 +562,7 @@ export default function KPIs() {
                   </div>
                   <div className="flex justify-between mt-2 text-xs text-gray-500">
                     <span>
-                      {t("strategic.target")}: {kpi.target ?? "—"} {kpi.unit}
+                      {t("strategic.target")}: {kpi.target ?? "-"} {kpi.unit}
                     </span>
                     <span>
                       {Math.round(((kpi.value || 0) / (kpi.target || 1)) * 100)}
@@ -497,6 +582,18 @@ export default function KPIs() {
     }
   };
 
+  if (isError) {
+    return (
+      <ErrorState
+        message={t("strategic.kpis_load_failed", "Failed to load KPIs.")}
+        onRetry={() => {
+          void refetchKpis();
+          void refetchAllKpis();
+        }}
+      />
+    );
+  }
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
@@ -508,7 +605,7 @@ export default function KPIs() {
         items={[
           {
             key: "total",
-            label: "Total KPIs",
+            label: t("strategic.total_kpis", "Total KPIs"),
             value: summary.total,
             icon: Gauge,
             iconClassName: "text-indigo-600",
@@ -517,7 +614,7 @@ export default function KPIs() {
           },
           {
             key: "track",
-            label: "On Track",
+            label: t("strategic.on_track", "On Track"),
             value: summary.onTrack,
             icon: CheckCircle,
             iconClassName: "text-emerald-600",
@@ -526,7 +623,7 @@ export default function KPIs() {
           },
           {
             key: "risk",
-            label: "At Risk",
+            label: t("strategic.at_risk", "At Risk"),
             value: summary.atRisk,
             icon: AlertTriangle,
             iconClassName: "text-amber-600",
@@ -535,7 +632,7 @@ export default function KPIs() {
           },
           {
             key: "progress",
-            label: "Avg Progress",
+            label: t("strategic.avg_progress", "Avg Progress"),
             value: `${summary.avgProgress}%`,
             icon: TrendingUp,
             iconClassName: "text-violet-600",
@@ -544,25 +641,64 @@ export default function KPIs() {
           },
         ]}
         leading={(
-          [
-            { key: "metrics", label: "Metrics", icon: TrendingUp },
-            { key: "targets", label: "Targets", icon: Activity },
-            { key: "dashboards", label: "Dashboards", icon: BarChart2 },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all ${
-              activeTab === tab.key
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
-                : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"
-            }`}
-          >
-            <tab.icon className="h-4 w-4" />
-            {tab.label}
-          </button>
-        ))}
+          <>
+            {(
+              [
+                {
+                  key: "metrics",
+                  label: t("subnav.metrics", "Metrics"),
+                  icon: TrendingUp,
+                },
+                {
+                  key: "targets",
+                  label: t("strategic.targets", "Targets"),
+                  icon: Activity,
+                },
+                {
+                  key: "dashboards",
+                  label: t("strategic.dashboards", "Dashboards"),
+                  icon: BarChart2,
+                },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all ${
+                  activeTab === tab.key
+                    ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
+                    : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"
+                }`}
+              >
+                <tab.icon className="h-4 w-4" />
+                {tab.label}
+              </button>
+            ))}
+            {categoryOptions.length > 0 ? (
+              <>
+                <label htmlFor="kpi-category-filter" className="sr-only">
+                  {t("strategic.category", "Category")}
+                </label>
+                <select
+                  id="kpi-category-filter"
+                  value={categoryFilter}
+                  onChange={(event) => setCategoryFilter(event.target.value)}
+                  className="rounded-full border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-600 transition-all hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="">
+                    {t("strategic.all_categories", "All Categories")}
+                  </option>
+                  {categoryOptions.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : null}
+          </>
+        )}
       />
 
       {/* Content Card */}
@@ -574,17 +710,22 @@ export default function KPIs() {
         <div
           ref={overlayRef}
           onClick={(e) =>
-            e.target === overlayRef.current && setShowModal(false)
+            e.target === overlayRef.current && closeModal()
           }
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
         >
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="flex items-center justify-between p-6 border-b border-gray-100">
               <h2 className="text-lg font-bold text-gray-900">
-                {editTarget ? "Edit KPI" : "New KPI"}
+                {editTarget
+                  ? t("strategic.edit_kpi", "Edit KPI")
+                  : t("strategic.new_kpi", "New KPI")}
               </h2>
               <button
-                onClick={() => setShowModal(false)}
+                type="button"
+                onClick={() => closeModal()}
+                disabled={isPending}
+                aria-label={t("common.close", "Close")}
                 className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full"
               >
                 <X className="w-5 h-5" />
@@ -607,7 +748,7 @@ export default function KPIs() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    Current Value
+                    {t("strategic.current_value", "Current Value")}
                   </label>
                   <input
                     type="number"
@@ -618,7 +759,7 @@ export default function KPIs() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    Target
+                    {t("strategic.target", "Target")}
                   </label>
                   <input
                     type="number"
@@ -631,7 +772,7 @@ export default function KPIs() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    Unit
+                    {t("strategic.unit", "Unit")}
                   </label>
                   <input
                     type="text"
@@ -643,7 +784,7 @@ export default function KPIs() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    Category
+                    {t("strategic.category", "Category")}
                   </label>
                   <input
                     type="text"
@@ -657,17 +798,22 @@ export default function KPIs() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowModal(false)}
+                  onClick={() => closeModal()}
+                  disabled={isPending}
                   className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200"
                 >
-                  Cancel
+                  {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
                   disabled={isPending}
                   className="px-4 py-2.5 text-sm font-medium text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all disabled:opacity-50"
                 >
-                  {isPending ? "Saving..." : editTarget ? "Update" : "Create"}
+                  {isPending
+                    ? t("common.saving", "Saving...")
+                    : editTarget
+                      ? t("common.update", "Update")
+                      : t("common.create", "Create")}
                 </button>
               </div>
             </form>
@@ -677,17 +823,28 @@ export default function KPIs() {
 
       <ConfirmModal
         isOpen={!!deleteTarget}
-        title="Delete KPI"
-        message="Are you sure you want to delete this KPI?"
-        confirmLabel="Delete"
+        title={t("strategic.delete_kpi", "Delete KPI")}
+        message={t(
+          "strategic.delete_kpi_confirm",
+          "Are you sure you want to delete this KPI?",
+        )}
+        confirmLabel={t("common.delete")}
         variant="danger"
+        loading={deleteKPI.isPending}
         onConfirm={() => {
           if (deleteTarget)
             deleteKPI.mutate(deleteTarget, {
               onSuccess: () => {
                 setDeleteTarget(null);
-                toast.success("KPI deleted");
+                toast.success(t("strategic.kpi_deleted", "KPI deleted"));
               },
+              onError: (error: Error) =>
+                toast.error(
+                  getErrorMessage(
+                    error,
+                    t("strategic.kpi_delete_failed", "Failed to delete KPI"),
+                  ),
+                ),
             });
         }}
         onCancel={() => setDeleteTarget(null)}

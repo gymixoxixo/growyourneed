@@ -1,9 +1,11 @@
 import {
+  AlertCircle,
   ChevronDown,
   ChevronUp,
   HelpCircle,
   Loader2,
   MessageSquare,
+  RefreshCw,
   Send,
   Ticket,
   Trash2,
@@ -11,102 +13,277 @@ import {
 import { motion } from "motion/react";
 import React, { ComponentType, useEffect, useState } from "react";
 import toast from "react-hot-toast";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
-  useCreateSupportTicket,
-  useDeleteSupportTicket,
-  useSupportTickets,
-} from "../../../hooks/useSupportTickets";
+  parentSupportCategories,
+  parentSupportPriorities,
+  type ParentSupportCategory,
+  type ParentSupportPriority,
+} from "../../../../shared/parent-support";
+import ConfirmModal from "../../../components/ConfirmModal";
+import {
+  type ParentSupportTicket,
+  useCreateParentSupportTicket,
+  useDeleteParentSupportTicket,
+  useParentSupportTickets,
+} from "../../../hooks/parent/useParentSupport";
 
-const faqs: { question: string; answer: string }[] = [
-  {
-    question: "How do I view my child's grades?",
-    answer:
-      "Navigate to the Grades section from the sidebar. You'll see all grade records grouped by child, along with a Report Card view showing semester averages.",
-  },
-  {
-    question: "How do I pay outstanding fees?",
-    answer:
-      "Go to the Fees section and click Outstanding. Each invoice shows the amount, due date, and status. Contact the school finance office to process payments.",
-  },
-  {
-    question: "How can I message a teacher?",
-    answer:
-      "Use the Messages section and click Compose. You'll need the teacher's user ID â€” contact the school office to obtain it.",
-  },
-  {
-    question: "How do I track my child's attendance?",
-    answer:
-      "The Attendance section shows a full summary and history. You can see daily records for all your children with present, absent, and late statuses.",
-  },
-  {
-    question: "Where can I find exam schedules?",
-    answer:
-      "The Exams section has a Schedule tab showing upcoming and past exams, and a Results tab with your children's grades for completed exams.",
-  },
-  {
-    question: "How do I update my contact information?",
-    answer:
-      "Go to Profile → My Profile and update your name, email, or phone number, then click Save Changes.",
-  },
-];
+interface ParentSupportForm {
+  subject: string;
+  category: ParentSupportCategory;
+  priority: ParentSupportPriority;
+  message: string;
+}
+
+interface ErrorLike {
+  response?: {
+    data?: {
+      message?: string;
+    };
+  };
+  message?: string;
+}
+
+interface ParentFaq {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+const defaultTicketForm: ParentSupportForm = {
+  subject: "",
+  category: "general",
+  priority: "normal",
+  message: "",
+};
+
+const categoryFallbackLabels: Record<ParentSupportCategory, string> = {
+  general: "General Inquiry",
+  fees: "Fees & Payments",
+  grades: "Grades & Exams",
+  attendance: "Attendance",
+  technical: "Technical Issue",
+};
+
+const priorityFallbackLabels: Record<ParentSupportPriority, string> = {
+  low: "Low",
+  normal: "Normal",
+  high: "High",
+  urgent: "Urgent",
+};
+
+const statusFallbackLabels: Record<ParentSupportTicket["status"], string> = {
+  open: "Open",
+  "in-progress": "In progress",
+  resolved: "Resolved",
+  closed: "Closed",
+};
+
+const statusColor: Record<ParentSupportTicket["status"], string> = {
+  open: "bg-blue-50 text-blue-700",
+  "in-progress": "bg-amber-50 text-amber-700",
+  resolved: "bg-green-50 text-green-700",
+  closed: "bg-gray-100 text-gray-600",
+};
+
+function isParentSupportCategory(
+  value: string,
+): value is ParentSupportCategory {
+  return parentSupportCategories.some((category) => category === value);
+}
+
+function isParentSupportPriority(
+  value: string,
+): value is ParentSupportPriority {
+  return parentSupportPriorities.some((priority) => priority === value);
+}
+
+function getErrorMessage(error: ErrorLike, fallback: string) {
+  return error.response?.data?.message || error.message || fallback;
+}
+
+function formatTicketDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+function SupportRetryState({
+  title,
+  description,
+  isFetching,
+  onRetry,
+}: {
+  title: string;
+  description: string;
+  isFetching: boolean;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <div className="rounded-2xl border border-rose-100 bg-white p-6 text-center shadow-sm">
+      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+        <AlertCircle className="h-5 w-5" />
+      </div>
+      <h2 className="text-sm font-black text-gray-950">{title}</h2>
+      <p className="mx-auto mt-2 max-w-md text-xs font-semibold text-gray-500">
+        {description}
+      </p>
+      <button
+        type="button"
+        onClick={onRetry}
+        disabled={isFetching}
+        className="mt-4 inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700 disabled:cursor-wait disabled:opacity-60"
+      >
+        <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+        {t("common.retry", "Retry")}
+      </button>
+    </div>
+  );
+}
 
 function HelpCenter() {
+  const { t } = useTranslation();
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const faqs: ParentFaq[] = [
+    {
+      id: "grades",
+      question: t(
+        "parent.support.faq.gradesQuestion",
+        "How do I view my child's grades?",
+      ),
+      answer: t(
+        "parent.support.faq.gradesAnswer",
+        "Navigate to the Grades section from the sidebar. Grade records are grouped by child, and the Report Card view shows semester averages.",
+      ),
+    },
+    {
+      id: "fees",
+      question: t(
+        "parent.support.faq.feesQuestion",
+        "How do I pay outstanding fees?",
+      ),
+      answer: t(
+        "parent.support.faq.feesAnswer",
+        "Go to the Fees section and open Outstanding. Each invoice shows the amount, due date, and status. Contact the school finance office to process payments.",
+      ),
+    },
+    {
+      id: "messages",
+      question: t(
+        "parent.support.faq.messagesQuestion",
+        "How can I message a teacher?",
+      ),
+      answer: t(
+        "parent.support.faq.messagesAnswer",
+        "Use the Messages section and open Compose. If you do not know the teacher's user ID, contact the school office.",
+      ),
+    },
+    {
+      id: "attendance",
+      question: t(
+        "parent.support.faq.attendanceQuestion",
+        "How do I track my child's attendance?",
+      ),
+      answer: t(
+        "parent.support.faq.attendanceAnswer",
+        "The Attendance section shows a summary and history for all linked children, including present, absent, and late records.",
+      ),
+    },
+    {
+      id: "exams",
+      question: t(
+        "parent.support.faq.examsQuestion",
+        "Where can I find exam schedules?",
+      ),
+      answer: t(
+        "parent.support.faq.examsAnswer",
+        "The Exams section has a Schedule tab for upcoming exams and a Results tab for completed exam grades.",
+      ),
+    },
+    {
+      id: "profile",
+      question: t(
+        "parent.support.faq.profileQuestion",
+        "How do I update my contact information?",
+      ),
+      answer: t(
+        "parent.support.faq.profileAnswer",
+        "Go to Profile, open My Profile, update your name, email, or phone number, then save your changes.",
+      ),
+    },
+  ];
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="p-3 md:p-4 xl:p-6 h-full overflow-y-auto"
+      className="h-full overflow-y-auto p-3 md:p-4 xl:p-6"
     >
-      <div className="max-w-2xl mx-auto space-y-5">
-        <div className="bg-linear-to-br from-emerald-600 to-teal-800 rounded-2xl p-5 text-white relative overflow-hidden">
-          <div className="absolute inset-e-0 top-0 bottom-0 w-32 opacity-10 pointer-events-none">
-            <HelpCircle className="w-36 h-36 absolute -inset-e-4 -top-4" />
+      <div className="mx-auto max-w-2xl space-y-5">
+        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-600 to-teal-800 p-5 text-white">
+          <div className="pointer-events-none absolute inset-e-0 top-0 bottom-0 w-32 opacity-10">
+            <HelpCircle className="absolute -inset-e-4 -top-4 h-36 w-36" />
           </div>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center">
-              <HelpCircle className="w-5 h-5 text-white" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
+              <HelpCircle className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h1 className="text-lg font-black">Help Center</h1>
-              <p className="text-emerald-200 text-xs">
-                {faqs.length} frequently asked questions
+              <h1 className="text-lg font-black">
+                {t("parent.support.helpCenter", "Help Center")}
+              </h1>
+              <p className="text-xs text-emerald-200">
+                {t("parent.support.faqCount", "{{count}} frequently asked questions", {
+                  count: faqs.length,
+                })}
               </p>
             </div>
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm divide-y divide-gray-50">
-          {faqs.map((faq, i) => (
-            <div key={i}>
+        <div className="divide-y divide-gray-50 rounded-2xl border border-gray-100 bg-white shadow-sm">
+          {faqs.map((faq, index) => (
+            <div key={faq.id}>
               <button
                 type="button"
-                onClick={() => setOpenIndex(openIndex === i ? null : i)}
-                className="w-full flex items-center justify-between gap-4 px-5 py-4 text-start hover:bg-gray-50 transition-colors"
+                onClick={() => {
+                  setOpenIndex(openIndex === index ? null : index);
+                }}
+                className="flex w-full items-center justify-between gap-4 px-5 py-4 text-start transition-colors hover:bg-gray-50"
               >
                 <span className="text-sm font-semibold text-gray-800">
                   {faq.question}
                 </span>
-                {openIndex === i ? (
-                  <ChevronUp className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+                {openIndex === index ? (
+                  <ChevronUp className="h-4 w-4 shrink-0 text-emerald-500" />
                 ) : (
-                  <ChevronDown className="w-4 h-4 text-gray-400 flex-shrink-0" />
+                  <ChevronDown className="h-4 w-4 shrink-0 text-gray-400" />
                 )}
               </button>
-              {openIndex === i && (
-                <div className="px-5 pb-4 text-sm text-gray-600 leading-relaxed">
+              {openIndex === index ? (
+                <div className="px-5 pb-4 text-sm leading-relaxed text-gray-600">
                   {faq.answer}
                 </div>
-              )}
+              ) : null}
             </div>
           ))}
         </div>
 
-        <p className="text-xs text-center text-gray-400">
-          Still need help? Use the Submit Ticket form to contact support.
+        <p className="text-center text-xs text-gray-400">
+          {t(
+            "parent.support.ticketHint",
+            "Still need help? Use the Submit Ticket form to contact support.",
+          )}
         </p>
       </div>
     </motion.div>
@@ -114,81 +291,112 @@ function HelpCenter() {
 }
 
 function SubmitTicket() {
-  const [form, setForm] = useState({
-    subject: "",
-    category: "general",
-    message: "",
-  });
-  const { data: ticketData, isLoading: ticketsLoading } = useSupportTickets();
-  const createTicket = useCreateSupportTicket();
-  const deleteMutation = useDeleteSupportTicket();
-
-  const tickets = ticketData?.data ?? [];
-
-  const categories = [
-    { value: "general", label: "General Inquiry" },
-    { value: "fees", label: "Fees & Payments" },
-    { value: "grades", label: "Grades & Exams" },
-    { value: "attendance", label: "Attendance" },
-    { value: "technical", label: "Technical Issue" },
-  ];
+  const { t } = useTranslation();
+  const [form, setForm] = useState<ParentSupportForm>(defaultTicketForm);
+  const [ticketToDelete, setTicketToDelete] =
+    useState<ParentSupportTicket | null>(null);
+  const ticketsQuery = useParentSupportTickets();
+  const createTicket = useCreateParentSupportTicket();
+  const deleteTicket = useDeleteParentSupportTicket();
+  const tickets = ticketsQuery.data?.data ?? [];
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!form.subject || !form.message) {
-      toast.error("Subject and message are required.");
+    const subject = form.subject.trim();
+    const message = form.message.trim();
+
+    if (!subject || !message) {
+      toast.error(
+        t(
+          "parent.support.subjectMessageRequired",
+          "Subject and message are required.",
+        ),
+      );
       return;
     }
+
     createTicket.mutate(
       {
-        subject: form.subject.trim(),
+        subject,
         category: form.category,
-        message: form.message.trim(),
+        priority: form.priority,
+        message,
       },
       {
         onSuccess: () => {
-          setForm({ subject: "", category: "general", message: "" });
-          toast.success("Ticket submitted! We'll get back to you soon.");
+          setForm(defaultTicketForm);
+          toast.success(
+            t(
+              "parent.support.ticketSubmitted",
+              "Ticket submitted. Support will follow up from the existing support queue.",
+            ),
+          );
         },
-        onError: () => toast.error("Failed to submit ticket"),
+        onError: (error) => {
+          toast.error(
+            getErrorMessage(
+              error,
+              t("parent.support.submitFailed", "Failed to submit ticket."),
+            ),
+          );
+        },
       },
     );
   }
 
-  const handleDelete = (id: string) => {
-    deleteMutation.mutate(id, {
-      onSuccess: () => toast.success("Ticket deleted"),
-      onError: () => toast.error("Failed to delete ticket"),
-    });
-  };
+  function handleCloseDeleteModal() {
+    if (deleteTicket.isPending) {
+      return;
+    }
+    setTicketToDelete(null);
+  }
 
-  const statusColor: Record<string, string> = {
-    open: "bg-blue-50 text-blue-700",
-    "in-progress": "bg-amber-50 text-amber-700",
-    resolved: "bg-green-50 text-green-700",
-    closed: "bg-gray-100 text-gray-600",
-  };
+  function handleConfirmDelete() {
+    if (!ticketToDelete) {
+      return;
+    }
+
+    deleteTicket.mutate(ticketToDelete.id, {
+      onSuccess: () => {
+        toast.success(t("parent.support.ticketDeleted", "Ticket deleted."));
+        setTicketToDelete(null);
+      },
+      onError: (error) => {
+        toast.error(
+          getErrorMessage(
+            error,
+            t("parent.support.deleteFailed", "Failed to delete ticket."),
+          ),
+        );
+      },
+    });
+  }
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="p-3 md:p-4 xl:p-6 h-full overflow-y-auto"
+      className="h-full overflow-y-auto p-3 md:p-4 xl:p-6"
     >
-      <div className="max-w-2xl mx-auto space-y-5">
-        <div className="bg-linear-to-br from-emerald-600 to-teal-800 rounded-2xl p-5 text-white relative overflow-hidden">
-          <div className="absolute inset-e-0 top-0 bottom-0 w-32 opacity-10 pointer-events-none">
-            <MessageSquare className="w-36 h-36 absolute -inset-e-4 -top-4" />
+      <div className="mx-auto max-w-2xl space-y-5">
+        <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-600 to-teal-800 p-5 text-white">
+          <div className="pointer-events-none absolute inset-e-0 top-0 bottom-0 w-32 opacity-10">
+            <MessageSquare className="absolute -inset-e-4 -top-4 h-36 w-36" />
           </div>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center">
-              <MessageSquare className="w-5 h-5 text-white" />
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
+              <MessageSquare className="h-5 w-5 text-white" />
             </div>
             <div>
-              <h1 className="text-lg font-black">Submit a Ticket</h1>
-              <p className="text-emerald-200 text-xs">
-                We'll get back to you as soon as possible
+              <h1 className="text-lg font-black">
+                {t("parent.support.submitTicket", "Submit a Ticket")}
+              </h1>
+              <p className="text-xs text-emerald-200">
+                {t(
+                  "parent.support.submitSubtitle",
+                  "Send a real support request to the school support queue",
+                )}
               </p>
             </div>
           </div>
@@ -196,117 +404,232 @@ function SubmitTicket() {
 
         <form
           onSubmit={handleSubmit}
-          className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4"
+          className="space-y-4 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm"
         >
-          <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">
-              Category
-            </label>
-            <select
-              value={form.category}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, category: e.target.value }))
-              }
-              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-transparent bg-white"
-            >
-              {categories.map((c) => (
-                <option key={c.value} value={c.value}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-600">
+                {t("parent.support.category", "Category")}
+              </label>
+              <select
+                value={form.category}
+                disabled={createTicket.isPending}
+                onChange={(e) => {
+                  const nextCategory = e.target.value;
+                  if (isParentSupportCategory(nextCategory)) {
+                    setForm((current) => ({
+                      ...current,
+                      category: nextCategory,
+                    }));
+                  }
+                }}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-400 disabled:cursor-wait disabled:opacity-60"
+              >
+                {parentSupportCategories.map((category) => (
+                  <option key={category} value={category}>
+                    {t(
+                      `parent.support.categories.${category}`,
+                      categoryFallbackLabels[category],
+                    )}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-600">
+                {t("parent.support.priority", "Priority")}
+              </label>
+              <select
+                value={form.priority}
+                disabled={createTicket.isPending}
+                onChange={(e) => {
+                  const nextPriority = e.target.value;
+                  if (isParentSupportPriority(nextPriority)) {
+                    setForm((current) => ({
+                      ...current,
+                      priority: nextPriority,
+                    }));
+                  }
+                }}
+                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-400 disabled:cursor-wait disabled:opacity-60"
+              >
+                {parentSupportPriorities.map((priority) => (
+                  <option key={priority} value={priority}>
+                    {t(
+                      `parent.support.priorities.${priority}`,
+                      priorityFallbackLabels[priority],
+                    )}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
+
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">
-              Subject
+            <label className="mb-1 block text-xs font-semibold text-gray-600">
+              {t("parent.support.subject", "Subject")}
             </label>
             <input
               type="text"
               value={form.subject}
+              disabled={createTicket.isPending}
               onChange={(e) =>
-                setForm((f) => ({ ...f, subject: e.target.value }))
+                setForm((current) => ({
+                  ...current,
+                  subject: e.target.value,
+                }))
               }
-              placeholder="Brief description of your issue"
-              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-transparent"
+              placeholder={t(
+                "parent.support.subjectPlaceholder",
+                "Brief description of your issue",
+              )}
+              className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-400 disabled:cursor-wait disabled:opacity-60"
             />
           </div>
+
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">
-              Message
+            <label className="mb-1 block text-xs font-semibold text-gray-600">
+              {t("parent.support.message", "Message")}
             </label>
             <textarea
               rows={5}
               value={form.message}
+              disabled={createTicket.isPending}
               onChange={(e) =>
-                setForm((f) => ({ ...f, message: e.target.value }))
+                setForm((current) => ({
+                  ...current,
+                  message: e.target.value,
+                }))
               }
-              placeholder="Describe your issue in detail…"
-              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:border-transparent resize-none"
+              placeholder={t(
+                "parent.support.messagePlaceholder",
+                "Describe your issue in detail",
+              )}
+              className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-400 disabled:cursor-wait disabled:opacity-60"
             />
           </div>
+
           <button
             type="submit"
             disabled={createTicket.isPending}
-            className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-600 disabled:cursor-wait disabled:opacity-50"
           >
             {createTicket.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Send className="w-4 h-4" />
+              <Send className="h-4 w-4" />
             )}
-            {createTicket.isPending ? "Submitting…" : "Submit Ticket"}
+            {createTicket.isPending
+              ? t("parent.support.submitting", "Submitting...")
+              : t("parent.support.submitTicketAction", "Submit Ticket")}
           </button>
         </form>
 
-        {ticketsLoading ? (
-          <div className="flex justify-center py-8">
-            <Loader2 className="w-6 h-6 animate-spin text-emerald-500" />
+        {ticketsQuery.isLoading ? (
+          <div className="flex justify-center rounded-2xl border border-gray-100 bg-white py-8 shadow-sm">
+            <Loader2 className="h-6 w-6 animate-spin text-emerald-500" />
           </div>
+        ) : ticketsQuery.isError ? (
+          <SupportRetryState
+            title={t(
+              "parent.support.ticketsUnavailable",
+              "Support tickets unavailable",
+            )}
+            description={t(
+              "parent.support.ticketsRetryDescription",
+              "Retry the existing support endpoint before creating, deleting, or reviewing tickets.",
+            )}
+            isFetching={ticketsQuery.isFetching}
+            onRetry={() => {
+              void ticketsQuery.refetch();
+            }}
+          />
         ) : tickets.length > 0 ? (
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-3">
-            <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
-              <Ticket className="w-4 h-4 text-emerald-500" />
-              Your Tickets ({tickets.length})
+          <div className="space-y-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-gray-800">
+              <Ticket className="h-4 w-4 text-emerald-500" />
+              {t("parent.support.yourTickets", "Your Tickets")} ({tickets.length})
             </h3>
-            {tickets.map(
-              (t: {
-                id: string;
-                subject: string;
-                category: string;
-                created_at: string;
-                status: string;
-              }) => (
-                <div
-                  key={t.id}
-                  className="flex items-start justify-between gap-3 border border-gray-100 rounded-xl p-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-gray-800 truncate">
-                      {t.subject}
-                    </p>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      {t.category} &middot;{" "}
-                      {new Date(t.created_at).toLocaleDateString()}
-                    </p>
+            {tickets.map((ticket) => (
+              <div
+                key={ticket.id}
+                className="flex items-start justify-between gap-3 rounded-xl border border-gray-100 p-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-gray-800">
+                    {ticket.subject}
+                  </p>
+                  <p className="mt-0.5 text-xs text-gray-500">
+                    {t(
+                      `parent.support.categories.${ticket.category}`,
+                      categoryFallbackLabels[ticket.category],
+                    )}{" "}
+                    / {formatTicketDate(ticket.created_at)}
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <span
-                      className={`inline-block mt-1 text-[11px] font-semibold rounded-full px-2 py-0.5 ${statusColor[t.status] ?? "bg-gray-100 text-gray-600"}`}
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusColor[ticket.status]}`}
                     >
-                      {t.status}
+                      {t(
+                        `parent.support.statuses.${ticket.status}`,
+                        statusFallbackLabels[ticket.status],
+                      )}
+                    </span>
+                    <span className="rounded-full bg-gray-50 px-2 py-0.5 text-[11px] font-semibold text-gray-600">
+                      {t(
+                        `parent.support.priorities.${ticket.priority}`,
+                        priorityFallbackLabels[ticket.priority],
+                      )}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(t.id)}
-                    className="text-gray-400 hover:text-red-500 transition-colors mt-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
                 </div>
-              ),
-            )}
+                <button
+                  type="button"
+                  onClick={() => setTicketToDelete(ticket)}
+                  disabled={deleteTicket.isPending}
+                  aria-label={t(
+                    "parent.support.deleteTicketLabel",
+                    "Delete support ticket {{subject}}",
+                    { subject: ticket.subject },
+                  )}
+                  className="mt-1 text-gray-400 transition-colors hover:text-red-500 disabled:cursor-wait disabled:opacity-50"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            ))}
           </div>
-        ) : null}
+        ) : (
+          <div className="rounded-2xl border border-gray-100 bg-white p-8 text-center shadow-sm">
+            <Ticket className="mx-auto mb-3 h-8 w-8 text-emerald-200" />
+            <h3 className="text-sm font-black text-gray-900">
+              {t("parent.support.noTickets", "No support tickets yet")}
+            </h3>
+            <p className="mx-auto mt-1 max-w-sm text-xs font-semibold text-gray-500">
+              {t(
+                "parent.support.noTicketsDescription",
+                "Submitted tickets will appear here with their current support status.",
+              )}
+            </p>
+          </div>
+        )}
       </div>
+
+      <ConfirmModal
+        isOpen={Boolean(ticketToDelete)}
+        title={t("parent.support.deleteTicketTitle", "Delete support ticket")}
+        message={t(
+          "parent.support.deleteTicketMessage",
+          "This removes the selected support ticket from your account. This action cannot be undone.",
+        )}
+        confirmLabel={t("parent.support.deleteTicketConfirm", "Delete ticket")}
+        cancelLabel={t("common.cancel", "Cancel")}
+        loading={deleteTicket.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={handleCloseDeleteModal}
+        onClose={handleCloseDeleteModal}
+      />
     </motion.div>
   );
 }

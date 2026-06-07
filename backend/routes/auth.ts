@@ -3,9 +3,14 @@ import crypto from "crypto";
 import { NextFunction, Request, Response, Router } from "express";
 import jwt from "jsonwebtoken";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  AccountProfileRole,
+  AccountProfileResponse,
+  AccountProfileStatsResponse,
+} from "../../shared/account-profile";
 import config from "../config";
 import db from "../db";
-import { qGet, qRun } from "../db-query";
+import { knex, qGet, qRun } from "../db-query";
 import { AuthRequest, protect } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
@@ -16,6 +21,7 @@ import { assertPasswordMeetsPolicy } from "../services/security-policy";
 import {
   createAuthSession,
   findSessionByRefreshToken,
+  revokeAllUserSessions,
   revokeAuthSession,
   revokeSessionByRefreshToken,
   rotateAuthSession,
@@ -31,6 +37,8 @@ import {
   loginSchema,
   logoutSchema,
   oauthCompleteSchema,
+  profileReadSchema,
+  profileStatsSchema,
   profileUpdateSchema,
   refreshTokenSchema,
   registerSchema,
@@ -58,13 +66,15 @@ interface UserProfileRow {
   id: string;
   email: string;
   name: string;
-  role: string;
+  role: AccountProfileRole;
   phone: string | null;
   avatar_url: string | null;
   school_id: string | null;
   individual_account_id: string | null;
   is_super_admin: number;
-  created_at?: string;
+  email_verified: number;
+  created_at: string;
+  updated_at: string;
 }
 
 interface CountRow {
@@ -263,10 +273,10 @@ if (config.seedDemoAccounts) {
  *               email:
  *                 type: string
  *                 format: email
- *                 example: admin@school.edu
+ *                 example: user@example.com
  *               password:
  *                 type: string
- *                 example: admin123
+ *                 example: your-password
  *     responses:
  *       200:
  *         description: Successful login — returns JWT + refresh token
@@ -450,16 +460,35 @@ router.post(
 router.get(
   "/me",
   protect,
+  validate(profileReadSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const user = await qGet<UserProfileRow>(
-      "SELECT id, email, name, role, phone, avatar_url, school_id, individual_account_id, COALESCE(is_super_admin, 0) AS is_super_admin, created_at FROM users WHERE id = ?",
+      `SELECT
+         id,
+         email,
+         COALESCE(name, email) AS name,
+         role,
+         phone,
+         avatar_url,
+         school_id,
+         individual_account_id,
+         COALESCE(is_super_admin, 0) AS is_super_admin,
+         COALESCE(email_verified, 0) AS email_verified,
+         created_at,
+         updated_at
+       FROM users
+       WHERE id = ?`,
       [req.user.id],
     );
     if (!user)
       return res
         .status(404)
         .json({ status: "error", message: "User not found" });
-    res.json({ status: "success", data: normalizeTenantScopedUser(user) });
+    const response: AccountProfileResponse = {
+      status: "success",
+      data: normalizeTenantScopedUser(user),
+    };
+    res.json(response);
   }),
 );
 
@@ -468,7 +497,12 @@ router.patch(
   protect,
   validate(profileUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const { name, email, phone, avatar_url } = req.body;
+    const { name, email, phone, avatar_url } = req.body as {
+      name?: string;
+      email?: string;
+      phone?: string | null;
+      avatar_url?: string | null;
+    };
     const existing = await qGet<IdRow>("SELECT id FROM users WHERE id = ?", [
       req.user.id,
     ]);
@@ -506,27 +540,94 @@ router.patch(
     }
 
     if (fields.length > 0) {
+      const accountFields: string[] = [];
+      const accountParams: Array<string | null> = [];
+      const customerFields: string[] = [];
+      const customerParams: Array<string | null> = [];
+
+      if (isIndividualRole(req.user.role) && req.user.individual_account_id) {
+        if (name !== undefined) {
+          accountFields.push("display_name = ?");
+          accountParams.push(name.trim());
+          customerFields.push("name = ?");
+          customerParams.push(name.trim());
+        }
+
+        if (email !== undefined) {
+          accountFields.push("billing_email = ?");
+          accountParams.push(normalizedEmail ?? email);
+          customerFields.push("email = ?");
+          customerParams.push(normalizedEmail ?? email);
+        }
+      }
+
       fields.push("updated_at = CURRENT_TIMESTAMP");
-      await qRun(`UPDATE users SET ${fields.join(", ")} WHERE id = ?`, [
-        ...params,
-        req.user.id,
-      ]);
+      if (accountFields.length > 0) {
+        accountFields.push("updated_at = CURRENT_TIMESTAMP");
+      }
+      if (customerFields.length > 0) {
+        customerFields.push("updated_at = CURRENT_TIMESTAMP");
+      }
+
+      await knex.transaction(async (trx) => {
+        await trx.raw(`UPDATE users SET ${fields.join(", ")} WHERE id = ?`, [
+          ...params,
+          req.user.id,
+        ]);
+
+        if (accountFields.length > 0 && req.user.individual_account_id) {
+          await trx.raw(
+            `UPDATE individual_accounts
+             SET ${accountFields.join(", ")}
+             WHERE id = ? AND user_id = ?`,
+            [...accountParams, req.user.individual_account_id, req.user.id],
+          );
+        }
+
+        if (customerFields.length > 0 && req.user.individual_account_id) {
+          await trx.raw(
+            `UPDATE billing_customers
+             SET ${customerFields.join(", ")}
+             WHERE individual_account_id = ?`,
+            [...customerParams, req.user.individual_account_id],
+          );
+        }
+      });
     }
 
     const user = await qGet<UserProfileRow>(
-      "SELECT id, email, name, role, phone, avatar_url, school_id, individual_account_id, COALESCE(is_super_admin, 0) AS is_super_admin FROM users WHERE id = ?",
+      `SELECT
+         id,
+         email,
+         COALESCE(name, email) AS name,
+         role,
+         phone,
+         avatar_url,
+         school_id,
+         individual_account_id,
+         COALESCE(is_super_admin, 0) AS is_super_admin,
+         COALESCE(email_verified, 0) AS email_verified,
+         created_at,
+         updated_at
+       FROM users
+       WHERE id = ?`,
       [req.user.id],
     );
-    res.json({
+    if (!user) {
+      return next(new AppError("User not found", 404));
+    }
+    const response: AccountProfileResponse = {
       status: "success",
-      data: user ? normalizeTenantScopedUser(user) : user,
-    });
+      data: normalizeTenantScopedUser(user),
+    };
+    res.json(response);
   }),
 );
 
 router.get(
   "/me/stats",
   protect,
+  validate(profileStatsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const uid = req.user.id;
     const ownershipFilter = buildOwnershipWhere(req.user);
@@ -597,7 +698,7 @@ router.get(
       [uid],
     );
     const daysSinceCreation = daysRow?.days || 0;
-    res.json({
+    const response: AccountProfileStatsResponse = {
       status: "success",
       data: {
         sessions: loginCount,
@@ -605,7 +706,8 @@ router.get(
         documents: docCount,
         days_active: daysSinceCreation,
       },
-    });
+    };
+    res.json(response);
   }),
 );
 
@@ -639,7 +741,10 @@ router.post(
   protect,
   validate(changePasswordSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, newPassword } = req.body as {
+      currentPassword: string;
+      newPassword: string;
+    };
     const user = await qGet<Pick<UserRow, "id" | "password" | "school_id">>(
       "SELECT id, password, school_id FROM users WHERE id = ?",
       [req.user.id],
@@ -652,6 +757,10 @@ router.post(
     await qRun(
       "UPDATE users SET password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
       [hash, req.user.id],
+    );
+    revokeAllUserSessions(
+      req.user.id,
+      req.sessionId ? { exceptSessionId: req.sessionId } : undefined,
     );
     res.json({ status: "success", message: "Password changed successfully" });
   }),

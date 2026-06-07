@@ -1,16 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
-import apiClient from "../../lib/api-client";
-import type { IndividualWalletAppData } from "../../types/individual";
-import { individualQueryKeys } from "../../types/individual";
+import { useFooterAppQuery } from "../footer-apps/useFooterApps";
 
 export function useIndividualWalletApp() {
-  return useQuery<IndividualWalletAppData>({
-    queryKey: individualQueryKeys.footerApp("wallet"),
-    queryFn: async () => {
-      const { data } = await apiClient.get("/individual/apps/wallet");
-      return data.data as IndividualWalletAppData;
-    },
-  });
+  return useFooterAppQuery("individual", "wallet");
 }
 
 export function useWalletOverview() {
@@ -22,6 +13,7 @@ export function useWalletOverview() {
     featured: query.data?.featured ?? null,
     metrics: query.data?.metrics ?? [],
     providerStatus: query.data?.provider_status ?? null,
+    savedItems: query.data?.saved_items ?? [],
   };
 }
 
@@ -34,6 +26,7 @@ export function useWalletBills() {
     cards: query.data?.cards ?? [],
     providerStatus: query.data?.provider_status ?? null,
     metrics: query.data?.metrics ?? [],
+    savedItems: query.data?.saved_items ?? [],
   };
 }
 
@@ -46,5 +39,6 @@ export function useWalletHistory() {
     subscriptions: query.data?.subscriptions ?? [],
     providerStatus: query.data?.provider_status ?? null,
     metrics: query.data?.metrics ?? [],
+    savedItems: query.data?.saved_items ?? [],
   };
 }

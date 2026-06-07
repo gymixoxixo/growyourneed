@@ -1,9 +1,12 @@
+import type { ComponentType } from "react";
 import {
   AlertCircle,
   BarChart2,
   Calendar,
   CheckCircle2,
   Clock,
+  FileText,
+  RefreshCw,
   TrendingDown,
   TrendingUp,
   UserCheck,
@@ -11,59 +14,152 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { StudentAttendance as AttendanceRecord } from "../../../hooks/student/useStudentAttendance";
+import type {
+  StudentAttendanceRecord,
+  StudentAttendanceStatus,
+  StudentAttendanceSummary,
+} from "../../../hooks/student/useStudentAttendance";
 import { useStudentAttendance } from "../../../hooks/student/useStudentAttendance";
 
-// â”€â”€ helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+type AttendanceFilter = "all" | StudentAttendanceStatus;
 
-const STATUS_CONFIG: Record<
-  string,
-  {
-    label: string;
-    color: string;
-    bg: string;
-    border: string;
-    icon: React.ElementType;
-  }
-> = {
+interface StatusTone {
+  border: string;
+  badge: string;
+  iconBg: string;
+  iconColor: string;
+  icon: ComponentType<{ className?: string }>;
+}
+
+const statusTones: Record<StudentAttendanceStatus, StatusTone> = {
   present: {
-    label: "Present",
-    color: "text-emerald-700",
-    bg: "bg-emerald-50",
-    border: "border-emerald-200",
+    border: "border-s-emerald-500",
+    badge: "bg-emerald-50 text-emerald-700",
+    iconBg: "bg-emerald-50",
+    iconColor: "text-emerald-600",
     icon: CheckCircle2,
   },
   absent: {
-    label: "Absent",
-    color: "text-red-700",
-    bg: "bg-red-50",
-    border: "border-red-200",
+    border: "border-s-red-500",
+    badge: "bg-red-50 text-red-700",
+    iconBg: "bg-red-50",
+    iconColor: "text-red-600",
     icon: XCircle,
   },
   late: {
-    label: "Late",
-    color: "text-amber-700",
-    bg: "bg-amber-50",
-    border: "border-amber-200",
+    border: "border-s-amber-500",
+    badge: "bg-amber-50 text-amber-700",
+    iconBg: "bg-amber-50",
+    iconColor: "text-amber-600",
     icon: Clock,
+  },
+  excused: {
+    border: "border-s-sky-500",
+    badge: "bg-sky-50 text-sky-700",
+    iconBg: "bg-sky-50",
+    iconColor: "text-sky-600",
+    icon: FileText,
   },
 };
 
-// â”€â”€ attendance ring â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+const filterOptions: AttendanceFilter[] = [
+  "all",
+  "present",
+  "absent",
+  "late",
+  "excused",
+];
 
-function AttendanceRing({ rate }: { rate: number }) {
-  const r = 40;
-  const circ = 2 * Math.PI * r;
-  const fill = (Math.min(rate, 100) / 100) * circ;
-  const stroke = rate >= 80 ? "#10b981" : rate >= 60 ? "#f59e0b" : "#ef4444";
+function statusLabel(
+  status: StudentAttendanceStatus,
+  t: ReturnType<typeof useTranslation>["t"],
+) {
+  const labels: Record<StudentAttendanceStatus, string> = {
+    present: t("student.attendance.status.present", "Present"),
+    absent: t("student.attendance.status.absent", "Absent"),
+    late: t("student.attendance.status.late", "Late"),
+    excused: t("student.attendance.status.excused", "Excused"),
+  };
+
+  return labels[status];
+}
+
+function formatRecordDate(value: string, locale: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+function formatMonth(value: string, locale: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat(locale, {
+    month: "long",
+    year: "numeric",
+  }).format(date);
+}
+
+function getStandingLabel(
+  summary: StudentAttendanceSummary,
+  t: ReturnType<typeof useTranslation>["t"],
+) {
+  if (summary.total === 0) {
+    return t("student.attendance.standing.noRecords", "No records yet");
+  }
+
+  if (summary.rate >= 80) {
+    return t("student.attendance.standing.good", "Good standing");
+  }
+
+  if (summary.rate >= 60) {
+    return t(
+      "student.attendance.standing.needsAttention",
+      "Needs attention",
+    );
+  }
+
+  return t("student.attendance.standing.atRisk", "At risk");
+}
+
+function AttendanceRing({
+  summary,
+}: {
+  summary: StudentAttendanceSummary;
+}) {
+  const { t } = useTranslation();
+  const radius = 40;
+  const circumference = 2 * Math.PI * radius;
+  const normalizedRate = Math.max(0, Math.min(summary.rate, 100));
+  const fill = (normalizedRate / 100) * circumference;
+  const stroke =
+    summary.total === 0
+      ? "#94a3b8"
+      : summary.rate >= 80
+        ? "#10b981"
+        : summary.rate >= 60
+          ? "#f59e0b"
+          : "#ef4444";
+
   return (
-    <div className="relative w-24 h-24">
-      <svg className="-rotate-90 w-full h-full">
+    <div className="relative h-24 w-24 shrink-0">
+      <svg className="h-full w-full -rotate-90" aria-hidden="true">
         <circle
           cx="48"
           cy="48"
-          r={r}
+          r={radius}
           fill="none"
           stroke="#f3f4f6"
           strokeWidth="8"
@@ -71,348 +167,499 @@ function AttendanceRing({ rate }: { rate: number }) {
         <circle
           cx="48"
           cy="48"
-          r={r}
+          r={radius}
           fill="none"
-          strokeWidth="8"
-          strokeDasharray={`${fill} ${circ}`}
-          strokeLinecap="round"
           stroke={stroke}
+          strokeDasharray={`${fill} ${circumference}`}
+          strokeLinecap="round"
+          strokeWidth="8"
           className="transition-all duration-700"
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-xl font-black text-gray-900 leading-none">
-          {rate}%
+        <span className="text-xl font-black leading-none text-gray-900">
+          {summary.rate}%
         </span>
-        <span className="text-[10px] text-gray-400 font-medium mt-0.5">
-          rate
+        <span className="mt-0.5 text-[10px] font-medium text-gray-400">
+          {t("student.attendance.rate", "Rate")}
         </span>
       </div>
     </div>
   );
 }
-
-// â”€â”€ stat card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function StatCard({
+  icon: Icon,
   label,
   value,
-  from,
-  accent,
-  icon: Icon,
+  tone,
 }: {
+  icon: ComponentType<{ className?: string }>;
   label: string;
   value: number | string;
-  from: string;
-  accent: string;
-  icon: React.ElementType;
+  tone: string;
 }) {
   return (
-    <div
-      className={`relative bg-linear-to-br ${from} to-white border border-gray-100 rounded-2xl p-4 flex items-center gap-3 overflow-hidden`}
-    >
+    <div className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
       <div
-        className={`w-10 h-10 ${accent} rounded-xl flex items-center justify-center shrink-0 shadow-sm`}
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tone}`}
       >
-        <Icon className="w-5 h-5 text-white" />
+        <Icon className="h-5 w-5" aria-hidden="true" />
       </div>
       <div>
-        <p className="text-2xl font-black text-gray-900 leading-none">
+        <p className="text-2xl font-black leading-none text-gray-900">
           {value}
         </p>
-        <p className="text-xs text-gray-400 mt-0.5 font-medium">{label}</p>
+        <p className="mt-0.5 text-xs font-medium text-gray-400">{label}</p>
       </div>
-      <div
-        className={`absolute -bottom-4 -inset-e-4 w-16 h-16 ${accent} rounded-full opacity-5`}
-      />
     </div>
   );
 }
 
-// â”€â”€ record card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+function RecordCard({ record }: { record: StudentAttendanceRecord }) {
+  const { i18n, t } = useTranslation();
+  const tone = statusTones[record.status];
+  const Icon = tone.icon;
 
-function RecordCard({ record }: { record: AttendanceRecord }) {
-  const cfg = STATUS_CONFIG[record.status] ?? STATUS_CONFIG["present"];
-  const Icon = cfg.icon;
   return (
-    <div
-      className={`bg-white border ${cfg.border} border-l-4 rounded-2xl p-4 flex items-center gap-4 hover:shadow-sm transition-all duration-150`}
+    <article
+      className={`rounded-2xl border border-gray-100 border-s-4 bg-white p-4 shadow-sm transition-all duration-150 hover:shadow-md ${tone.border}`}
     >
-      <div
-        className={`w-10 h-10 ${cfg.bg} rounded-xl flex items-center justify-center shrink-0`}
-      >
-        <Icon className={`w-5 h-5 ${cfg.color}`} />
+      <div className="flex items-start gap-4">
+        <div
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tone.iconBg}`}
+        >
+          <Icon className={`h-5 w-5 ${tone.iconColor}`} aria-hidden="true" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-black text-gray-900">
+              {formatRecordDate(record.date, i18n.language)}
+            </h2>
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-bold ${tone.badge}`}
+            >
+              {statusLabel(record.status, t)}
+            </span>
+          </div>
+          <p className="mt-1 text-xs font-medium text-gray-400">
+            {record.student_name ??
+              t("student.attendance.studentNameMissing", "Student")}
+          </p>
+          {record.notes ? (
+            <p className="mt-3 rounded-xl bg-gray-50 px-3 py-2 text-sm leading-relaxed text-gray-600">
+              {record.notes}
+            </p>
+          ) : null}
+        </div>
       </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-bold text-gray-900 truncate">
-          {record.class_name ?? "Class"}
-        </p>
-        <p className="text-xs text-gray-400 mt-0.5">
-          {record.date
-            ? new Date(record.date).toLocaleDateString(undefined, {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-              })
-            : "â€”"}
-        </p>
-      </div>
-      <span
-        className={`text-xs font-bold px-3 py-1 rounded-full capitalize ${cfg.bg} ${cfg.color}`}
-      >
-        {record.status}
-      </span>
-    </div>
+    </article>
   );
 }
 
-function SkeletonCard() {
+function LoadingState({ rows = 6 }: { rows?: number }) {
   return (
-    <div className="bg-white border border-gray-100 rounded-2xl p-4 flex items-center gap-4 animate-pulse">
-      <div className="w-10 h-10 bg-gray-100 rounded-xl shrink-0" />
-      <div className="flex-1 space-y-2">
-        <div className="h-4 bg-gray-100 rounded w-3/4" />
-        <div className="h-3 bg-gray-100 rounded w-1/3" />
-      </div>
+    <div className="space-y-3">
+      {Array.from({ length: rows }, (_, index) => (
+        <div
+          key={index}
+          className="h-24 animate-pulse rounded-2xl border border-gray-100 bg-white"
+        />
+      ))}
     </div>
   );
 }
 
-// â”€â”€ FILTERS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+function ErrorState({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
 
-const FILTERS = ["all", "present", "absent", "late"] as const;
-type AttFilter = (typeof FILTERS)[number];
+  return (
+    <div className="rounded-2xl border border-red-100 bg-white p-8 text-center shadow-sm">
+      <AlertCircle className="mx-auto h-10 w-10 text-red-400" />
+      <h2 className="mt-3 text-sm font-black text-gray-900">
+        {t(
+          "student.attendance.errorTitle",
+          "Attendance could not be loaded",
+        )}
+      </h2>
+      <p className="mx-auto mt-1 max-w-md text-sm text-gray-500">{message}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-red-700"
+      >
+        <RefreshCw className="h-4 w-4" aria-hidden="true" />
+        {t("common.retry", "Retry")}
+      </button>
+    </div>
+  );
+}
 
-// â”€â”€ MyAttendance â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+function EmptyState({
+  icon: Icon,
+  title,
+  body,
+}: {
+  icon: ComponentType<{ className?: string }>;
+  title: string;
+  body: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-gray-100 bg-white p-10 text-center shadow-sm">
+      <Icon className="mx-auto h-10 w-10 text-gray-200" aria-hidden="true" />
+      <h2 className="mt-3 text-sm font-black text-gray-900">{title}</h2>
+      <p className="mt-1 text-sm text-gray-500">{body}</p>
+    </div>
+  );
+}
 
 function MyAttendance() {
-  const { data: result, isLoading } = useStudentAttendance();
-  const [filter, setFilter] = useState<AttFilter>("all");
+  const { t } = useTranslation();
+  const [filter, setFilter] = useState<AttendanceFilter>("all");
+  const {
+    data: result,
+    error,
+    isError,
+    isLoading,
+    refetch,
+  } = useStudentAttendance();
 
-  const summary = result?.summary;
   const records = result?.data ?? [];
-  const rate = summary?.rate ?? 0;
+  const summary =
+    result?.summary ??
+    ({
+      total: 0,
+      present: 0,
+      absent: 0,
+      late: 0,
+      excused: 0,
+      rate: 100,
+    } satisfies StudentAttendanceSummary);
 
   const filtered = useMemo(
     () =>
-      filter === "all" ? records : records.filter((r) => r.status === filter),
-    [records, filter],
+      filter === "all"
+        ? records
+        : records.filter((record) => record.status === filter),
+    [filter, records],
   );
+
+  const statusCounts = useMemo(
+    () =>
+      records.reduce(
+        (counts, record) => ({
+          ...counts,
+          [record.status]: counts[record.status] + 1,
+        }),
+        {
+          present: 0,
+          absent: 0,
+          late: 0,
+          excused: 0,
+        } satisfies Record<StudentAttendanceStatus, number>,
+      ),
+    [records],
+  );
+
+  const errorMessage =
+    error instanceof Error
+      ? error.message
+      : t(
+          "student.attendance.errorBody",
+          "Please try loading your attendance again.",
+        );
+  const standing = getStandingLabel(summary, t);
+  const StandingIcon =
+    summary.total > 0 && summary.rate >= 80 ? TrendingUp : TrendingDown;
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="p-3 md:p-4 xl:p-6 h-full overflow-y-auto"
+      transition={{ duration: 0.45, type: "spring", bounce: 0.16 }}
+      className="h-full overflow-y-auto p-3 md:p-4 xl:p-6"
     >
-      <div className="max-w-4xl mx-auto space-y-5">
-        {/* Header */}
+      <div className="mx-auto max-w-5xl space-y-5">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-emerald-500 rounded-xl flex items-center justify-center shadow-sm">
-            <UserCheck className="w-5 h-5 text-white" />
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-500 shadow-sm">
+            <UserCheck className="h-5 w-5 text-white" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-lg font-black text-gray-900">My Attendance</h1>
-            <p className="text-xs text-gray-400 mt-0.5">
-              {summary?.total ?? 0} total records
+            <h1 className="text-xl font-black text-gray-900">
+              {t("student.attendance.title", "My Attendance")}
+            </h1>
+            <p className="text-sm text-gray-500">
+              {t("student.attendance.subtitle", "{{count}} total records", {
+                count: summary.total,
+              })}
             </p>
           </div>
         </div>
 
-        {/* Rate + stats row */}
-        {!isLoading && (
-          <div className="bg-linear-to-br from-white to-emerald-50/50 border border-gray-100 rounded-2xl p-5 flex flex-col sm:flex-row items-center gap-6">
-            <div className="flex items-center gap-5">
-              <AttendanceRing rate={rate} />
-              <div>
-                <p className="text-sm font-bold text-gray-900">Overall Rate</p>
-                <div
-                  className={`inline-flex items-center gap-1 mt-1 text-xs font-bold px-2.5 py-1 rounded-full ${rate >= 80 ? "bg-emerald-50 text-emerald-700" : rate >= 60 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}
-                >
-                  {rate >= 80 ? (
-                    <TrendingUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <TrendingDown className="w-3.5 h-3.5" />
-                  )}
-                  {rate >= 80
-                    ? "Good Standing"
-                    : rate >= 60
-                      ? "Needs Improvement"
-                      : "At Risk"}
+        {isLoading ? (
+          <LoadingState rows={5} />
+        ) : isError ? (
+          <ErrorState message={errorMessage} onRetry={() => void refetch()} />
+        ) : (
+          <>
+            <section className="rounded-2xl border border-gray-100 bg-linear-to-br from-white to-emerald-50/50 p-5 shadow-sm">
+              <div className="flex flex-col gap-6 lg:flex-row lg:items-center">
+                <div className="flex items-center gap-5">
+                  <AttendanceRing summary={summary} />
+                  <div>
+                    <p className="text-sm font-black text-gray-900">
+                      {t("student.attendance.overallRate", "Overall rate")}
+                    </p>
+                    <span
+                      className={`mt-2 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-bold ${
+                        summary.total === 0
+                          ? "bg-gray-50 text-gray-600"
+                          : summary.rate >= 80
+                            ? "bg-emerald-50 text-emerald-700"
+                            : summary.rate >= 60
+                              ? "bg-amber-50 text-amber-700"
+                              : "bg-red-50 text-red-700"
+                      }`}
+                    >
+                      <StandingIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      {standing}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <StatCard
+                    icon={CheckCircle2}
+                    label={statusLabel("present", t)}
+                    value={summary.present}
+                    tone="bg-emerald-50 text-emerald-600"
+                  />
+                  <StatCard
+                    icon={XCircle}
+                    label={statusLabel("absent", t)}
+                    value={summary.absent}
+                    tone="bg-red-50 text-red-600"
+                  />
+                  <StatCard
+                    icon={Clock}
+                    label={statusLabel("late", t)}
+                    value={summary.late}
+                    tone="bg-amber-50 text-amber-600"
+                  />
+                  <StatCard
+                    icon={FileText}
+                    label={statusLabel("excused", t)}
+                    value={summary.excused}
+                    tone="bg-sky-50 text-sky-600"
+                  />
                 </div>
               </div>
-            </div>
-            <div className="grid grid-cols-3 gap-3 flex-1 w-full">
-              <StatCard
-                label="Present"
-                value={summary?.present ?? 0}
-                from="from-emerald-50"
-                accent="bg-emerald-500"
-                icon={CheckCircle2}
-              />
-              <StatCard
-                label="Absent"
-                value={summary?.absent ?? 0}
-                from="from-red-50"
-                accent="bg-red-500"
-                icon={XCircle}
-              />
-              <StatCard
-                label="Late"
-                value={summary?.late ?? 0}
-                from="from-amber-50"
-                accent="bg-amber-500"
-                icon={Clock}
-              />
-            </div>
-          </div>
-        )}
+            </section>
 
-        {/* Low attendance alert */}
-        {!isLoading && rate < 75 && rate > 0 && (
-          <div className="bg-red-50 border border-red-200 rounded-2xl px-5 py-4 flex items-center gap-3">
-            <AlertCircle className="w-5 h-5 text-red-500 shrink-0" />
-            <div>
-              <p className="text-sm font-bold text-red-700">
-                Attendance below 75%
-              </p>
-              <p className="text-xs text-red-500">
-                Contact your teacher or school administration
-              </p>
+            {summary.total > 0 && summary.rate < 75 ? (
+              <div className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 px-5 py-4">
+                <AlertCircle className="h-5 w-5 shrink-0 text-red-500" />
+                <div>
+                  <p className="text-sm font-black text-red-700">
+                    {t(
+                      "student.attendance.lowRateTitle",
+                      "Attendance below 75%",
+                    )}
+                  </p>
+                  <p className="text-xs text-red-500">
+                    {t(
+                      "student.attendance.lowRateBody",
+                      "Contact your teacher or school administration for support.",
+                    )}
+                  </p>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {filterOptions.map((option) => {
+                const count =
+                  option === "all" ? records.length : statusCounts[option];
+                const label =
+                  option === "all"
+                    ? t("student.attendance.filter.all", "All")
+                    : statusLabel(option, t);
+
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={filter === option}
+                    onClick={() => setFilter(option)}
+                    className={`whitespace-nowrap rounded-full border px-4 py-1.5 text-xs font-bold transition-all duration-150 ${
+                      filter === option
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-gray-200 bg-white text-gray-500 hover:border-emerald-300"
+                    }`}
+                  >
+                    {t("student.attendance.filter.labelWithCount", "{{label}} ({{count}})", {
+                      label,
+                      count,
+                    })}
+                  </button>
+                );
+              })}
             </div>
-          </div>
-        )}
 
-        {/* Filter chips */}
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {FILTERS.map((f) => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`px-4 py-1.5 rounded-full text-xs font-semibold capitalize whitespace-nowrap border transition-all duration-150 ${
-                filter === f
-                  ? "bg-emerald-600 text-white border-emerald-600"
-                  : "bg-white text-gray-500 border-gray-200 hover:border-emerald-300"
-              }`}
-            >
-              {f === "all"
-                ? `All (${records.length})`
-                : `${f} (${records.filter((r) => r.status === f).length})`}
-            </button>
-          ))}
-        </div>
-
-        {/* Records */}
-        {isLoading ? (
-          <div className="space-y-3">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <SkeletonCard key={i} />
-            ))}
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-            <UserCheck className="w-10 h-10 text-gray-200 mx-auto mb-3" />
-            <p className="text-sm font-medium text-gray-500">
-              No {filter !== "all" ? filter : ""} records found
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {filtered.map((r: AttendanceRecord) => (
-              <RecordCard key={r.id} record={r} />
-            ))}
-          </div>
+            {filtered.length === 0 ? (
+              <EmptyState
+                icon={UserCheck}
+                title={
+                  filter === "all"
+                    ? t("student.attendance.emptyTitle", "No attendance records")
+                    : t(
+                        "student.attendance.emptyFilteredTitle",
+                        "No matching records",
+                      )
+                }
+                body={
+                  filter === "all"
+                    ? t(
+                        "student.attendance.emptyBody",
+                        "Recorded attendance will appear here.",
+                      )
+                    : t(
+                        "student.attendance.emptyFilteredBody",
+                        "Try a different status filter.",
+                      )
+                }
+              />
+            ) : (
+              <div className="space-y-3">
+                {filtered.map((record) => (
+                  <RecordCard key={record.id} record={record} />
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </motion.div>
   );
 }
 
-// â”€â”€ History â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 function History() {
-  const { data: result, isLoading } = useStudentAttendance();
+  const { i18n, t } = useTranslation();
+  const {
+    data: result,
+    error,
+    isError,
+    isLoading,
+    refetch,
+  } = useStudentAttendance();
   const records = result?.data ?? [];
 
-  const byMonth = useMemo(() => {
-    const groups: Record<string, AttendanceRecord[]> = {};
-    records.forEach((r) => {
-      const key = r.date
-        ? new Date(r.date).toLocaleDateString(undefined, {
-            month: "long",
-            year: "numeric",
-          })
-        : "Unknown";
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(r);
-    });
-    return groups;
-  }, [records]);
+  const recordsByMonth = useMemo(() => {
+    const groups = new Map<string, StudentAttendanceRecord[]>();
+
+    for (const record of records) {
+      const key = formatMonth(record.date, i18n.language);
+      groups.set(key, [...(groups.get(key) ?? []), record]);
+    }
+
+    return Array.from(groups.entries());
+  }, [i18n.language, records]);
+
+  const errorMessage =
+    error instanceof Error
+      ? error.message
+      : t(
+          "student.attendance.errorBody",
+          "Please try loading your attendance again.",
+        );
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="p-3 md:p-4 xl:p-6 h-full overflow-y-auto"
+      transition={{ duration: 0.45, type: "spring", bounce: 0.16 }}
+      className="h-full overflow-y-auto p-3 md:p-4 xl:p-6"
     >
-      <div className="max-w-4xl mx-auto space-y-5">
+      <div className="mx-auto max-w-5xl space-y-5">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-indigo-500 rounded-xl flex items-center justify-center shadow-sm">
-            <BarChart2 className="w-5 h-5 text-white" />
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-500 shadow-sm">
+            <BarChart2 className="h-5 w-5 text-white" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-lg font-black text-gray-900">
-              Attendance History
+            <h1 className="text-xl font-black text-gray-900">
+              {t("student.attendance.historyTitle", "Attendance History")}
             </h1>
-            <p className="text-xs text-gray-400 mt-0.5">
-              {records.length} records across {Object.keys(byMonth).length}{" "}
-              months
+            <p className="text-sm text-gray-500">
+              {t(
+                "student.attendance.historySubtitle",
+                "{{count}} records across {{months}} months",
+                {
+                  count: records.length,
+                  months: recordsByMonth.length,
+                },
+              )}
             </p>
           </div>
         </div>
 
         {isLoading ? (
-          <div className="space-y-3">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <SkeletonCard key={i} />
-            ))}
-          </div>
+          <LoadingState rows={8} />
+        ) : isError ? (
+          <ErrorState message={errorMessage} onRetry={() => void refetch()} />
         ) : records.length === 0 ? (
-          <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-            <Calendar className="w-10 h-10 text-gray-200 mx-auto mb-3" />
-            <p className="text-sm font-medium text-gray-500">
-              No history records
-            </p>
-          </div>
+          <EmptyState
+            icon={Calendar}
+            title={t("student.attendance.historyEmptyTitle", "No history")}
+            body={t(
+              "student.attendance.historyEmptyBody",
+              "Attendance history will appear after records are created.",
+            )}
+          />
         ) : (
           <div className="space-y-6">
-            {Object.entries(byMonth).map(([month, monthRecords]) => {
+            {recordsByMonth.map(([month, monthRecords]) => {
               const present = monthRecords.filter(
-                (r) => r.status === "present",
+                (record) => record.status === "present",
               ).length;
-              const monthRate = Math.round(
-                (present / monthRecords.length) * 100,
-              );
+              const monthRate =
+                monthRecords.length > 0
+                  ? Math.round((present / monthRecords.length) * 100)
+                  : 100;
+
               return (
-                <div key={month}>
-                  <div className="flex items-center justify-between mb-3">
-                    <h2 className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                <section key={month}>
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <h2 className="text-xs font-black uppercase tracking-wide text-gray-500">
                       {month}
                     </h2>
                     <span
-                      className={`text-xs font-bold px-2.5 py-1 rounded-full ${monthRate >= 80 ? "bg-emerald-50 text-emerald-700" : monthRate >= 60 ? "bg-amber-50 text-amber-700" : "bg-red-50 text-red-700"}`}
+                      className={`rounded-full px-3 py-1 text-xs font-bold ${
+                        monthRate >= 80
+                          ? "bg-emerald-50 text-emerald-700"
+                          : monthRate >= 60
+                            ? "bg-amber-50 text-amber-700"
+                            : "bg-red-50 text-red-700"
+                      }`}
                     >
-                      {monthRate}% present
+                      {t(
+                        "student.attendance.monthRate",
+                        "{{rate}}% present",
+                        { rate: monthRate },
+                      )}
                     </span>
                   </div>
-                  <div className="space-y-2">
-                    {monthRecords.map((r: AttendanceRecord) => (
-                      <RecordCard key={r.id} record={r} />
+                  <div className="space-y-3">
+                    {monthRecords.map((record) => (
+                      <RecordCard key={record.id} record={record} />
                     ))}
                   </div>
-                </div>
+                </section>
               );
             })}
           </div>
@@ -422,9 +669,21 @@ function History() {
   );
 }
 
-// â”€â”€ router â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+export const studentAttendanceViewKeys = ["my-attendance", "history"] as const;
 
-const componentMap: Record<string, React.ComponentType> = {
+type StudentAttendanceViewKey = (typeof studentAttendanceViewKeys)[number];
+
+const studentAttendanceViewKeySet: ReadonlySet<string> = new Set(
+  studentAttendanceViewKeys,
+);
+
+function isStudentAttendanceViewKey(
+  value: string,
+): value is StudentAttendanceViewKey {
+  return studentAttendanceViewKeySet.has(value);
+}
+
+const componentMap: Record<StudentAttendanceViewKey, ComponentType> = {
   "my-attendance": MyAttendance,
   history: History,
 };
@@ -433,14 +692,19 @@ export default function StudentAttendance() {
   const location = useLocation();
   const navigate = useNavigate();
   const slug = location.pathname.split("/").pop() ?? "";
-  const ActiveComponent = componentMap[slug];
+  const ActiveComponent = isStudentAttendanceViewKey(slug)
+    ? componentMap[slug]
+    : null;
 
   useEffect(() => {
-    if (!componentMap[slug]) {
+    if (!isStudentAttendanceViewKey(slug)) {
       navigate("/s/attendance/my-attendance", { replace: true });
     }
   }, [slug, navigate]);
 
-  if (!ActiveComponent) return null;
+  if (!ActiveComponent) {
+    return null;
+  }
+
   return <ActiveComponent />;
 }

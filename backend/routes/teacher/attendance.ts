@@ -5,6 +5,7 @@ import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
   AttendanceQueryFilters,
+  AttendanceStatus,
   AttendanceReportRecord,
   buildAttendanceQueryFilter,
   buildAttendanceRecordAccessFilter,
@@ -13,6 +14,7 @@ import {
   buildStudentAttendanceSummaries,
   calculateAttendanceSummary,
   isAttendanceStatus,
+  parseAttendanceStatusFilter,
   requireAttendanceSchoolId,
 } from "../../services/attendance-access";
 import { emitAttendanceUpdate } from "../../socket";
@@ -24,7 +26,7 @@ interface AttendanceRow {
   student_id: string;
   student_name: string | null;
   date: string;
-  status: "present" | "absent" | "late" | "excused";
+  status: AttendanceStatus;
   notes: string | null;
   school_id: string;
   created_at: string;
@@ -34,7 +36,7 @@ interface AttendanceRow {
 interface BulkAttendanceEntry {
   student_id: string;
   date: string;
-  status: "present" | "absent" | "late" | "excused";
+  status: AttendanceStatus;
   notes?: string;
 }
 
@@ -60,7 +62,9 @@ function getAttendanceFilters(req: AuthRequest): AttendanceQueryFilters {
       typeof req.query.date_from === "string" ? req.query.date_from : undefined,
     date_to:
       typeof req.query.date_to === "string" ? req.query.date_to : undefined,
-    status: typeof req.query.status === "string" ? req.query.status : undefined,
+    status: parseAttendanceStatusFilter(
+      typeof req.query.status === "string" ? req.query.status : undefined,
+    ),
   };
 }
 
@@ -164,7 +168,9 @@ router.get(
     const date_to =
       typeof req.query.date_to === "string" ? req.query.date_to : undefined;
     const status =
-      typeof req.query.status === "string" ? req.query.status : undefined;
+      parseAttendanceStatusFilter(
+        typeof req.query.status === "string" ? req.query.status : undefined,
+      );
 
     let query = `SELECT ${COLS}
       FROM attendance a
@@ -228,7 +234,7 @@ router.post(
     const { student_id, date, status, notes } = req.body as {
       student_id: string;
       date: string;
-      status: "present" | "absent" | "late" | "excused";
+      status: AttendanceStatus;
       notes?: string;
     };
     assertCanManageStudent(req, student_id);
@@ -330,7 +336,7 @@ router.put(
       return next(new AppError("Attendance record not found", 404));
 
     const { status, notes } = req.body as {
-      status?: "present" | "absent" | "late" | "excused";
+      status?: AttendanceStatus;
       notes?: string;
     };
     if (status && !isAttendanceStatus(status)) {

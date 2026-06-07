@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import toast from "react-hot-toast";
 import { useAuthSession } from "../../lib/auth-session";
 import {
@@ -29,6 +30,7 @@ import {
   useUploadMessageAttachment,
 } from "../../hooks/platform/useMessageThreads";
 import type { MessageCallSession } from "../../types/platform";
+import { getSafeMessageAttachmentUrl } from "../../../shared/platform";
 import CallStudio from "./CallStudio";
 
 interface ThreadWorkspaceProps {
@@ -39,7 +41,7 @@ interface ThreadWorkspaceProps {
   emptySelectionTitle: string;
   emptySelectionDescription: string;
   composerHint: string;
-  allowedRoles?: string[];
+  allowedRoles?: readonly string[];
   defaultCompose?: boolean;
 }
 
@@ -47,20 +49,6 @@ interface PendingAttachment {
   id: string;
   name: string;
   size: number;
-}
-
-function formatRelativeTime(value: string | null): string {
-  if (!value) return "No activity yet";
-  const date = new Date(value);
-  const diffMs = Date.now() - date.getTime();
-  const diffMinutes = Math.floor(diffMs / 60000);
-  if (diffMinutes < 1) return "Just now";
-  if (diffMinutes < 60) return `${diffMinutes}m ago`;
-  const diffHours = Math.floor(diffMinutes / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return date.toLocaleDateString();
 }
 
 function formatMessageTime(value: string): string {
@@ -89,6 +77,7 @@ export default function ThreadWorkspace({
   defaultCompose = false,
 }: ThreadWorkspaceProps) {
   const { user } = useAuthSession();
+  const { t } = useTranslation();
   const [search, setSearch] = useState("");
   const [selectedContactId, setSelectedContactId] = useState<string | null>(
     null,
@@ -174,21 +163,67 @@ export default function ThreadWorkspace({
   const isWorking =
     createThread.isPending || sendMessage.isPending || uploadAttachment.isPending;
 
+  const formatRelativeTimeLabel = (value: string | null): string => {
+    if (!value) {
+      return t("messaging.time.noActivity", "No activity yet");
+    }
+
+    const date = new Date(value);
+    const diffMs = Date.now() - date.getTime();
+    const diffMinutes = Math.floor(diffMs / 60000);
+    if (diffMinutes < 1) {
+      return t("messaging.time.justNow", "Just now");
+    }
+    if (diffMinutes < 60) {
+      return t("messaging.time.minutesAgo", {
+        count: diffMinutes,
+        defaultValue: "{{count}}m ago",
+      });
+    }
+
+    const diffHours = Math.floor(diffMinutes / 60);
+    if (diffHours < 24) {
+      return t("messaging.time.hoursAgo", {
+        count: diffHours,
+        defaultValue: "{{count}}h ago",
+      });
+    }
+
+    const diffDays = Math.floor(diffHours / 24);
+    if (diffDays < 7) {
+      return t("messaging.time.daysAgo", {
+        count: diffDays,
+        defaultValue: "{{count}}d ago",
+      });
+    }
+
+    return date.toLocaleDateString();
+  };
+
+  const getRoleLabel = (role: string): string =>
+    t(`roles.${role}`, roleLabel(role));
+
   const typingSummary = useMemo(() => {
     if (typingUsers.length === 0) {
       return null;
     }
 
     const labels = typingUsers
-      .map((item) => item.user_name || "Someone")
+      .map((item) => item.user_name || t("messaging.typing.someone", "Someone"))
       .filter(Boolean);
 
     if (labels.length === 1) {
-      return `${labels[0]} is typing...`;
+      return t("messaging.typing.single", {
+        name: labels[0],
+        defaultValue: "{{name}} is typing...",
+      });
     }
 
-    return `${labels.length} people are typing...`;
-  }, [typingUsers]);
+    return t("messaging.typing.multiple", {
+      count: labels.length,
+      defaultValue: "{{count}} people are typing...",
+    });
+  }, [t, typingUsers]);
 
   useEffect(() => {
     return () => {
@@ -238,7 +273,12 @@ export default function ThreadWorkspace({
         ]);
       } catch (error) {
         toast.error(
-          error instanceof Error ? error.message : `Unable to upload ${file.name}.`,
+          error instanceof Error
+            ? error.message
+            : t("messaging.attachments.uploadError", {
+                name: file.name,
+                defaultValue: "Unable to upload {{name}}.",
+              }),
         );
       }
     }
@@ -262,7 +302,12 @@ export default function ThreadWorkspace({
 
   const handleStartCall = async (mode: "audio" | "video") => {
     if (!threadId) {
-      toast.error("Open an existing conversation before starting a call.");
+      toast.error(
+        t(
+          "messaging.call.requiresThread",
+          "Open an existing conversation before starting a call.",
+        ),
+      );
       return;
     }
 
@@ -271,7 +316,9 @@ export default function ThreadWorkspace({
       setJoinedCallSession(session);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Unable to start the call.",
+        error instanceof Error
+          ? error.message
+          : t("messaging.call.startError", "Unable to start the call."),
       );
     }
   };
@@ -287,7 +334,9 @@ export default function ThreadWorkspace({
       setJoinedCallSession(session);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Unable to join the call.",
+        error instanceof Error
+          ? error.message
+          : t("messaging.call.joinError", "Unable to join the call."),
       );
     }
   };
@@ -303,18 +352,24 @@ export default function ThreadWorkspace({
       setJoinedCallSession(null);
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Unable to end the call.",
+        error instanceof Error
+          ? error.message
+          : t("messaging.call.endError", "Unable to end the call."),
       );
     }
   };
 
   const handleSend = async () => {
     if (!selectedContactId) {
-      toast.error("Choose a recipient to continue.");
+      toast.error(
+        t("messaging.composer.chooseRecipient", "Choose a recipient to continue."),
+      );
       return;
     }
     if (!draftContent.trim()) {
-      toast.error("Message content is required.");
+      toast.error(
+        t("messaging.composer.contentRequired", "Message content is required."),
+      );
       return;
     }
 
@@ -336,7 +391,9 @@ export default function ThreadWorkspace({
       resetComposer();
     } catch (error) {
       const message =
-        error instanceof Error ? error.message : "Failed to send the message.";
+        error instanceof Error
+          ? error.message
+          : t("messaging.composer.sendError", "Failed to send the message.");
       toast.error(message);
     }
   };
@@ -353,8 +410,14 @@ export default function ThreadWorkspace({
           </div>
           <div className="rounded-2xl bg-slate-950/5 px-3 py-2 text-xs font-semibold text-slate-700">
             {threadsQuery.isError
-              ? "Conversations unavailable"
-              : `${(threadsQuery.data ?? []).length} active conversations`}
+              ? t(
+                  "messaging.threadList.unavailable",
+                  "Conversations unavailable",
+                )
+              : t("messaging.threadList.activeCount", {
+                  count: (threadsQuery.data ?? []).length,
+                  defaultValue: "{{count}} active conversations",
+                })}
           </div>
         </div>
       </div>
@@ -368,7 +431,10 @@ export default function ThreadWorkspace({
                 type="text"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search contacts"
+                placeholder={t(
+                  "messaging.contacts.searchPlaceholder",
+                  "Search contacts",
+                )}
                 className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm outline-none transition focus:border-slate-300 focus:ring-4 focus:ring-slate-100"
               />
             </label>
@@ -392,10 +458,13 @@ export default function ThreadWorkspace({
                   <AlertTriangle className="h-5 w-5" />
                 </div>
                 <p className="mt-3 text-sm font-bold text-slate-800">
-                  Contacts unavailable
+                  {t("messaging.contacts.unavailable", "Contacts unavailable")}
                 </p>
                 <p className="mt-1 text-xs font-medium text-slate-500">
-                  The school messaging directory could not be loaded.
+                  {t(
+                    "messaging.contacts.unavailableDescription",
+                    "The school messaging directory could not be loaded.",
+                  )}
                 </p>
                 <button
                   type="button"
@@ -406,7 +475,7 @@ export default function ThreadWorkspace({
                   <RefreshCw
                     className={`h-3.5 w-3.5 ${contactsRefreshing ? "animate-spin" : ""}`}
                   />
-                  Retry
+                  {t("common.retry", "Retry")}
                 </button>
               </div>
             ) : null}
@@ -436,11 +505,11 @@ export default function ThreadWorkspace({
                           {contact.name || contact.email}
                         </p>
                         <span className="text-[11px] font-medium text-slate-400">
-                          {formatRelativeTime(contact.last_message_at)}
+                          {formatRelativeTimeLabel(contact.last_message_at)}
                         </span>
                       </div>
                       <div className="mt-1 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-                        <span>{roleLabel(contact.role)}</span>
+                        <span>{getRoleLabel(contact.role)}</span>
                         {contact.unread_count > 0 ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] tracking-[0.12em] text-amber-800">
                             <Bell className="h-3 w-3" />
@@ -449,7 +518,11 @@ export default function ThreadWorkspace({
                         ) : null}
                       </div>
                       <p className="mt-2 line-clamp-2 text-xs text-slate-500">
-                        {contact.last_message_preview || "Start a conversation"}
+                        {contact.last_message_preview ||
+                          t(
+                            "messaging.contacts.startConversation",
+                            "Start a conversation",
+                          )}
                       </p>
                     </div>
                   </div>
@@ -461,10 +534,13 @@ export default function ThreadWorkspace({
               <div className="rounded-2xl border border-dashed border-slate-200 bg-white/70 p-6 text-center">
                 <Users className="mx-auto h-8 w-8 text-slate-300" />
                 <p className="mt-3 text-sm font-semibold text-slate-700">
-                  No matching contacts
+                  {t("messaging.contacts.noMatches", "No matching contacts")}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Adjust your search or wait for new school members to appear.
+                  {t(
+                    "messaging.contacts.noMatchesDescription",
+                    "Adjust your search or wait for new school members to appear.",
+                  )}
                 </p>
               </div>
             ) : null}
@@ -492,13 +568,20 @@ export default function ThreadWorkspace({
                       {selectedContact.name || selectedContact.email}
                     </h2>
                     <p className="mt-1 text-sm text-slate-500">
-                      {roleLabel(selectedContact.role)} / {selectedContact.email}
+                      {getRoleLabel(selectedContact.role)} / {selectedContact.email}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="text-right text-xs text-slate-400">
-                      <div>{formatRelativeTime(selectedContact.last_message_at)}</div>
-                      <div>{activeThread?.participant_count ?? 2} participants</div>
+                      <div>
+                        {formatRelativeTimeLabel(selectedContact.last_message_at)}
+                      </div>
+                      <div>
+                        {t("messaging.thread.participants", {
+                          count: activeThread?.participant_count ?? 2,
+                          defaultValue: "{{count}} participants",
+                        })}
+                      </div>
                     </div>
                     {threadId && !currentCall ? (
                       <>
@@ -514,7 +597,7 @@ export default function ThreadWorkspace({
                           ) : (
                             <PhoneCall className="h-3.5 w-3.5" />
                           )}
-                          Audio
+                          {t("messaging.call.audio", "Audio")}
                         </button>
                         <button
                           type="button"
@@ -524,7 +607,7 @@ export default function ThreadWorkspace({
                           className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50"
                         >
                           <Video className="h-3.5 w-3.5" />
-                          Video
+                          {t("messaging.call.video", "Video")}
                         </button>
                       </>
                     ) : null}
@@ -541,7 +624,7 @@ export default function ThreadWorkspace({
                         ) : (
                           <PhoneCall className="h-3.5 w-3.5" />
                         )}
-                        Join
+                        {t("messaging.call.join", "Join")}
                       </button>
                     ) : null}
                     {currentCall ? (
@@ -553,7 +636,7 @@ export default function ThreadWorkspace({
                         className="inline-flex items-center gap-2 rounded-full border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
                       >
                         <X className="h-3.5 w-3.5" />
-                        End
+                        {t("messaging.call.end", "End")}
                       </button>
                     ) : null}
                   </div>
@@ -571,8 +654,11 @@ export default function ThreadWorkspace({
                   </div>
                 ) : activeThread?.active_call ? (
                   <div className="mb-5 rounded-[1.5rem] border border-cyan-200 bg-cyan-50 px-4 py-3 text-sm text-cyan-800">
-                    A {activeThread.active_call.mode} call is in progress. Join to open the
-                    live room and collaborate in real time.
+                    {t("messaging.call.inProgress", {
+                      mode: activeThread.active_call.mode,
+                      defaultValue:
+                        "A {{mode}} call is in progress. Join to open the live room and collaborate in real time.",
+                    })}
                   </div>
                 ) : null}
 
@@ -580,10 +666,16 @@ export default function ThreadWorkspace({
                   <div className="flex h-full flex-col items-center justify-center rounded-[1.75rem] border border-amber-100 bg-white p-8 text-center shadow-sm">
                     <AlertTriangle className="h-10 w-10 text-amber-500" />
                     <p className="mt-4 text-sm font-bold text-slate-800">
-                      Conversation unavailable
+                      {t(
+                        "messaging.thread.unavailable",
+                        "Conversation unavailable",
+                      )}
                     </p>
                     <p className="mt-2 max-w-sm text-sm text-slate-500">
-                      This message thread could not be loaded right now.
+                      {t(
+                        "messaging.thread.unavailableDescription",
+                        "This message thread could not be loaded right now.",
+                      )}
                     </p>
                     <button
                       type="button"
@@ -594,12 +686,15 @@ export default function ThreadWorkspace({
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${threadQuery.isFetching ? "animate-spin" : ""}`}
                       />
-                      Retry
+                      {t("common.retry", "Retry")}
                     </button>
                   </div>
                 ) : threadId && threadQuery.isLoading ? (
                   <div className="flex h-full items-center justify-center text-sm text-slate-400">
-                    Loading conversation...
+                    {t(
+                      "messaging.thread.loading",
+                      "Loading conversation...",
+                    )}
                   </div>
                 ) : threadMessages.length > 0 ? (
                   <div className="space-y-4">
@@ -621,7 +716,7 @@ export default function ThreadWorkspace({
                             <div className="flex items-center justify-between gap-3">
                               <p className="text-xs font-black uppercase tracking-[0.15em] opacity-80">
                                 {isOwn
-                                  ? "You"
+                                  ? t("messaging.thread.you", "You")
                                   : message.sender_name ||
                                     selectedContact.name ||
                                     selectedContact.email}
@@ -638,23 +733,52 @@ export default function ThreadWorkspace({
                             </p>
                             {message.attachments.length > 0 ? (
                               <div className="mt-3 space-y-2">
-                                {message.attachments.map((attachment) => (
-                                  <a
-                                    key={attachment.id}
-                                    data-testid="thread-message-attachment"
-                                    href={attachment.file_url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className={`flex items-center justify-between gap-3 rounded-2xl px-3 py-2 text-xs font-medium ${
-                                      isOwn
-                                        ? "bg-white/15 text-white hover:bg-white/20"
-                                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                                    }`}
-                                  >
-                                    <span className="truncate">{attachment.original_name}</span>
-                                    <span>{(attachment.size / 1024).toFixed(1)}KB</span>
-                                  </a>
-                                ))}
+                                {message.attachments.map((attachment) => {
+                                  const safeAttachmentUrl =
+                                    getSafeMessageAttachmentUrl(
+                                      attachment.file_url,
+                                    );
+                                  const attachmentClassName = `flex items-center justify-between gap-3 rounded-2xl px-3 py-2 text-xs font-medium ${
+                                    isOwn
+                                      ? "bg-white/15 text-white hover:bg-white/20"
+                                      : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                                  }`;
+
+                                  return safeAttachmentUrl ? (
+                                    <a
+                                      key={attachment.id}
+                                      data-testid="thread-message-attachment"
+                                      href={safeAttachmentUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className={attachmentClassName}
+                                    >
+                                      <span className="truncate">
+                                        {attachment.original_name}
+                                      </span>
+                                      <span>
+                                        {(attachment.size / 1024).toFixed(1)}KB
+                                      </span>
+                                    </a>
+                                  ) : (
+                                    <div
+                                      key={attachment.id}
+                                      data-testid="thread-message-attachment-unavailable"
+                                      aria-disabled="true"
+                                      className={`cursor-not-allowed opacity-70 ${attachmentClassName}`}
+                                    >
+                                      <span className="truncate">
+                                        {attachment.original_name}
+                                      </span>
+                                      <span>
+                                        {t(
+                                          "messaging.attachments.unavailable",
+                                          "Unavailable",
+                                        )}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
                               </div>
                             ) : null}
                           </div>
@@ -666,7 +790,7 @@ export default function ThreadWorkspace({
                   <div className="flex h-full flex-col items-center justify-center text-center">
                     <MessageSquare className="h-10 w-10 text-slate-300" />
                     <p className="mt-4 text-sm font-bold text-slate-700">
-                      No messages yet
+                      {t("messaging.thread.noMessages", "No messages yet")}
                     </p>
                     <p className="mt-2 max-w-sm text-sm text-slate-500">
                       {composerHint}
@@ -690,7 +814,10 @@ export default function ThreadWorkspace({
                     type="text"
                     value={draftSubject}
                     onChange={(event) => setDraftSubject(event.target.value)}
-                    placeholder="Subject (optional)"
+                    placeholder={t(
+                      "messaging.composer.subjectPlaceholder",
+                      "Subject (optional)",
+                    )}
                     className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-slate-300 focus:ring-4 focus:ring-slate-100"
                   />
 
@@ -706,6 +833,13 @@ export default function ThreadWorkspace({
                           <span className="max-w-44 truncate">{attachment.name}</span>
                           <button
                             type="button"
+                            aria-label={t(
+                              "messaging.composer.removeAttachment",
+                              {
+                                name: attachment.name,
+                                defaultValue: "Remove {{name}}",
+                              },
+                            )}
                             onClick={() =>
                               setPendingAttachments((current) =>
                                 current.filter((item) => item.id !== attachment.id),
@@ -739,7 +873,7 @@ export default function ThreadWorkspace({
                         className="inline-flex items-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50"
                       >
                         <Paperclip className="h-4 w-4" />
-                        Attach files
+                        {t("messaging.composer.attachFiles", "Attach files")}
                       </button>
                       <button
                         type="button"
@@ -747,7 +881,7 @@ export default function ThreadWorkspace({
                         disabled={isWorking}
                         className="inline-flex items-center gap-2 rounded-full border border-transparent px-3 py-2 text-sm font-semibold text-slate-500 transition hover:bg-slate-100 disabled:opacity-50"
                       >
-                        Clear
+                        {t("common.clear", "Clear")}
                       </button>
                     </div>
                     <button
@@ -758,7 +892,9 @@ export default function ThreadWorkspace({
                       className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-black text-white shadow-sm transition disabled:opacity-50 ${actionClassName}`}
                     >
                       <Send className="h-4 w-4" />
-                      {isWorking ? "Sending..." : "Send message"}
+                      {isWorking
+                        ? t("messaging.composer.sending", "Sending...")
+                        : t("messaging.composer.send", "Send message")}
                     </button>
                   </div>
                 </div>

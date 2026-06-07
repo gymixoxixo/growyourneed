@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import {
   AlertTriangle,
   Bus,
@@ -36,6 +37,7 @@ import type {
   Transportation as TransportationRoute,
   TransportationAssignment,
   TransportationAssignmentStatus,
+  TransportationFilters,
   TransportationStatus,
 } from "../../../../types";
 import AddRouteModal from "./AddRouteModal";
@@ -86,6 +88,13 @@ const ASSIGNMENT_STATUS_STYLES: Record<TransportationAssignmentStatus, string> =
   inactive: "bg-gray-100 text-gray-600 border-gray-200",
 };
 
+function readErrorMessage(error: Error, fallback: string) {
+  if (!isAxiosError<{ message?: string }>(error)) {
+    return fallback;
+  }
+  return error.response?.data?.message || fallback;
+}
+
 function isTransportationAssignmentStatus(
   value: string,
 ): value is TransportationAssignmentStatus {
@@ -103,13 +112,27 @@ const initialAssignmentDraft = {
 
 export default function Transportation() {
   const { t } = useTranslation();
+  const [activeTab, setActiveTab] = useState<"all" | TransportationStatus>("all");
+  const activeRouteFilters = useMemo<TransportationFilters>(() => {
+    if (activeTab === "all") {
+      return {};
+    }
+    return { status: activeTab };
+  }, [activeTab]);
+  const {
+    data: allRoutes,
+    isError: allRoutesError,
+    isFetching: allRoutesFetching,
+    isLoading: allRoutesLoading,
+    refetch: refetchAllRoutes,
+  } = useTransportation();
   const {
     data: routes,
-    isError,
-    isFetching,
-    isLoading,
-    refetch,
-  } = useTransportation();
+    isError: routesError,
+    isFetching: routesFetching,
+    isLoading: routesLoading,
+    refetch: refetchRoutes,
+  } = useTransportation(activeRouteFilters);
   const {
     data: students = [],
     isError: studentsError,
@@ -128,7 +151,6 @@ export default function Transportation() {
   const updateAssignment = useUpdateTransportationAssignment();
   const deleteAssignment = useDeleteTransportationAssignment();
 
-  const [activeTab, setActiveTab] = useState<"all" | TransportationStatus>("all");
   const [search, setSearch] = useState("");
   const [showRouteForm, setShowRouteForm] = useState(false);
   const [routeFormTarget, setRouteFormTarget] =
@@ -152,27 +174,26 @@ export default function Transportation() {
     useState<TransportationAssignment | null>(null);
 
   const filtered = (routes ?? []).filter((r) => {
-    const matchTab = activeTab === "all" || r.status === activeTab;
     const matchSearch =
       !search ||
       r.route_name?.toLowerCase().includes(search.toLowerCase()) ||
       r.driver_name?.toLowerCase().includes(search.toLowerCase()) ||
       r.driver_phone?.toLowerCase().includes(search.toLowerCase()) ||
       r.vehicle_number?.toLowerCase().includes(search.toLowerCase());
-    return matchTab && matchSearch;
+    return matchSearch;
   });
 
   const stats = useMemo(
     () => ({
-      total: routes?.length ?? 0,
-      active: routes?.filter((r) => r.status === "active").length ?? 0,
-      inactive: routes?.filter((r) => r.status === "inactive").length ?? 0,
+      total: allRoutes?.length ?? 0,
+      active: allRoutes?.filter((r) => r.status === "active").length ?? 0,
+      inactive: allRoutes?.filter((r) => r.status === "inactive").length ?? 0,
       maintenance:
-        routes?.filter((r) => r.status === "maintenance").length ?? 0,
+        allRoutes?.filter((r) => r.status === "maintenance").length ?? 0,
       totalCapacity:
-        routes?.reduce((s: number, r) => s + (r.capacity || 0), 0) ?? 0,
+        allRoutes?.reduce((sum, route) => sum + (route.capacity ?? 0), 0) ?? 0,
     }),
-    [routes],
+    [allRoutes],
   );
   const summaryItems = [
     {
@@ -227,8 +248,11 @@ export default function Transportation() {
       }
       toast.success(t("admin_ops.route_deleted", "Route deleted"));
       setDeleteTarget(null);
-    } catch {
-      toast.error(t("admin_ops.route_delete_failed", "Failed to delete route"));
+    } catch (error) {
+      const fallback = t("admin_ops.route_delete_failed", "Failed to delete route");
+      toast.error(
+        error instanceof Error ? readErrorMessage(error, fallback) : fallback,
+      );
     }
   };
 
@@ -318,12 +342,13 @@ export default function Transportation() {
       });
       setDetailItem(updated);
       toast.success(t("admin_ops.live_location_updated", "Live location updated"));
-    } catch {
+    } catch (error) {
+      const fallback = t(
+        "admin_ops.live_location_update_failed",
+        "Failed to update live location",
+      );
       toast.error(
-        t(
-          "admin_ops.live_location_update_failed",
-          "Failed to update live location",
-        ),
+        error instanceof Error ? readErrorMessage(error, fallback) : fallback,
       );
     }
   };
@@ -351,12 +376,13 @@ export default function Transportation() {
       toast.success(
         t("admin_ops.transport_assignment_removed", "Transport assignment removed"),
       );
-    } catch {
+    } catch (error) {
+      const fallback = t(
+        "admin_ops.transport_assignment_remove_failed",
+        "Could not remove transport assignment",
+      );
       toast.error(
-        t(
-          "admin_ops.transport_assignment_remove_failed",
-          "Could not remove transport assignment",
-        ),
+        error instanceof Error ? readErrorMessage(error, fallback) : fallback,
       );
     }
   };
@@ -401,23 +427,32 @@ export default function Transportation() {
       toast.success(
         t("admin_ops.transport_assignment_saved", "Transport assignment saved"),
       );
-    } catch {
+    } catch (error) {
+      const fallback = t(
+        "admin_ops.transport_assignment_failed",
+        "Could not save transport assignment",
+      );
       toast.error(
-        t(
-          "admin_ops.transport_assignment_failed",
-          "Could not save transport assignment",
-        ),
+        error instanceof Error ? readErrorMessage(error, fallback) : fallback,
       );
     }
   };
 
-  if (isLoading)
+  const isRouteLoading =
+    routesLoading || (allRoutesLoading && !allRoutes);
+  const isRouteError = routesError || allRoutesError;
+  const isRouteFetching = routesFetching || allRoutesFetching;
+  const refetchRouteData = async () => {
+    await Promise.all([refetchRoutes(), refetchAllRoutes()]);
+  };
+
+  if (isRouteLoading)
     return (
       <div className="flex-1 flex items-center justify-center">
         <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
       </div>
     );
-  if (isError) {
+  if (isRouteError) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <div className="w-full max-w-xl rounded-2xl border border-amber-100 bg-white p-8 text-center shadow-sm">
@@ -435,11 +470,13 @@ export default function Transportation() {
           </p>
           <button
             type="button"
-            onClick={() => void refetch()}
-            disabled={isFetching}
+            onClick={() => void refetchRouteData()}
+            disabled={isRouteFetching}
             className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-bold text-white transition hover:bg-amber-600 disabled:opacity-60"
           >
-            <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`h-4 w-4 ${isRouteFetching ? "animate-spin" : ""}`}
+            />
             {t("common.retry", "Retry")}
           </button>
         </div>

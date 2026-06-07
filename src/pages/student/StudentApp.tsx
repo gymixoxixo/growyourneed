@@ -60,8 +60,12 @@ import {
   resolveActiveFooterAppTab,
 } from "../../footer-apps/platform";
 import { useUpdateAnyFooterAppPreference } from "../../hooks/footer-apps/useFooterApps";
-import apiClient from "../../lib/api-client";
-import { logoutAuthSession } from "../../lib/auth-session";
+import { useStudentAppearanceSettings } from "../../hooks/student/useStudentAppearance";
+import {
+  useRealtimeStudentNotifications,
+  useStudentNotifications,
+} from "../../hooks/student/useStudentNotifications";
+import { logoutAuthSession, useAuthSession } from "../../lib/auth-session";
 import type { FooterAppId } from "../../types/footer-apps";
 import { applyAppearanceVars } from "../admin-school/SettingsPage/Appearance";
 import StudentAITutor from "./AITutor";
@@ -85,6 +89,7 @@ import StudentQuizzes from "./Quizzes";
 import StudentStandards from "./Standards";
 import StudentSupport from "./Support";
 import StudentTimetable from "./Timetable";
+import StudentNotificationCenterPanel from "./StudentNotificationCenterPanel";
 import StudentTransport from "./Transport";
 import StudentToday from "./Today";
 import StudentVirtualClass from "./VirtualClass";
@@ -125,7 +130,7 @@ export const studentHeaderButtonsConfig: Record<
   ],
   "My Courses": [
     { icon: BookOpen, label: "Enrolled", key: "enrolled" },
-    { icon: FileCheck, label: "Course Detail", key: "course-detail" },
+    { icon: FileCheck, label: "Resources", key: "resources" },
   ],
   Assignments: [
     { icon: ClipboardList, label: "My Assignments", key: "my-assignments" },
@@ -161,6 +166,7 @@ export const studentHeaderButtonsConfig: Record<
   Profile: [
     { icon: User, label: "My Profile", key: "my-profile" },
     { icon: Settings, label: "Preferences", key: "preferences" },
+    { icon: Bell, label: "Notifications", key: "notifications" },
   ],
   Support: [
     { icon: Headphones, label: "Help Center", key: "help-center" },
@@ -230,23 +236,25 @@ const sidebarItems = [
 ];
 
 export default function StudentApp() {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useAuthSession();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const updateFooterAppPreference = useUpdateAnyFooterAppPreference("student");
+  const { data: appearanceSettings } = useStudentAppearanceSettings();
+  const { data: shellNotifications = [] } = useStudentNotifications();
   const profileRef = useRef<HTMLDivElement>(null);
 
+  useRealtimeStudentNotifications();
+
   useEffect(() => {
-    apiClient
-      .get("/settings/appearance")
-      .then((res) => {
-        if (res.data?.data) applyAppearanceVars(res.data.data);
-      })
-      .catch(() => {});
-  }, []);
+    if (appearanceSettings) {
+      applyAppearanceVars(appearanceSettings);
+    }
+  }, [appearanceSettings]);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -261,20 +269,25 @@ export default function StudentApp() {
     return () => document.removeEventListener("mousedown", handler);
   }, [profileOpen]);
 
-  const storedUser = useMemo(() => {
-    try {
-      return JSON.parse(localStorage.getItem("user") || "{}");
-    } catch {
-      return {};
-    }
-  }, []);
-  const userName: string = storedUser.name || storedUser.email || "Student";
+  const userName = user.name || user.email || "Student";
   const userInitials = userName
     .split(" ")
-    .map((w: string) => w[0])
+    .map((word) => word[0])
     .join("")
     .toUpperCase()
     .slice(0, 2);
+  const unreadNotificationCount = shellNotifications.filter(
+    (notification) => !notification.read,
+  ).length;
+  const notificationButtonLabel =
+    unreadNotificationCount > 0
+      ? t("student.notifications.openWithUnread", {
+          defaultValue: `Open notifications (${unreadNotificationCount} unread)`,
+          count: unreadNotificationCount,
+        })
+      : t("student.notifications.open", {
+          defaultValue: "Open notifications",
+        });
 
   const activePage = useMemo(() => {
     const segment = location.pathname.split("/").filter(Boolean)[1];
@@ -503,11 +516,15 @@ export default function StudentApp() {
           <div className="flex items-center gap-2 sm:gap-3 xl:gap-4 shrink-0">
             <button
               onClick={() => setNotificationOpen(true)}
-              aria-label="Open notifications"
+              aria-label={notificationButtonLabel}
               className="relative text-gray-500 hover:text-gray-700 cursor-pointer"
             >
               <Bell className="w-4 h-4 xl:w-5 xl:h-5" aria-hidden="true" />
-              <span className="absolute -top-0.5 -inset-e-0.5 w-1.5 h-1.5 xl:w-2 xl:h-2 bg-red-500 rounded-full border-2 border-[#F4F5F7]" />
+              {unreadNotificationCount > 0 ? (
+                <span className="absolute -top-0.5 -inset-e-0.5 w-1.5 h-1.5 xl:w-2 xl:h-2 bg-red-500 rounded-full border-2 border-[#F4F5F7]">
+                  <span className="sr-only">{notificationButtonLabel}</span>
+                </span>
+              ) : null}
             </button>
 
             <div className="relative" ref={profileRef}>
@@ -542,7 +559,7 @@ export default function StudentApp() {
                       {userName}
                     </p>
                     <p className="text-xs text-gray-500 truncate">
-                      {storedUser.email || ""}
+                      {user.email || ""}
                     </p>
                     <span className="inline-block mt-1 px-2 py-0.5 text-[10px] font-medium rounded-full bg-sky-50 text-sky-600">
                       Student
@@ -737,7 +754,12 @@ export default function StudentApp() {
       <NotificationDrawer
         isOpen={notificationOpen}
         onClose={() => setNotificationOpen(false)}
-      />
+      >
+        <StudentNotificationCenterPanel
+          variant="drawer"
+          onClose={() => setNotificationOpen(false)}
+        />
+      </NotificationDrawer>
     </div>
   );
 }

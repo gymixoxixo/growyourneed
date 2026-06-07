@@ -12,6 +12,9 @@ import type {
   MessageThreadSummary,
   StartCallRequest,
 } from "../../shared/platform";
+import { getSafeMessageAttachmentUrl } from "../../shared/platform";
+import { isParentMessageAllowedRecipientRole } from "../../shared/parent-messages";
+import { isStudentMessageAllowedRecipientRole } from "../../shared/student-messages";
 import config from "../config";
 import { knex } from "../db-query";
 import type { AuthUser } from "../middleware/auth";
@@ -146,6 +149,78 @@ function requireSchoolId(user: AuthUser): string {
   return user.school_id;
 }
 
+function canMessageRole(user: AuthUser, role: string): boolean {
+  if (user.role === "student") {
+    return isStudentMessageAllowedRecipientRole(role);
+  }
+
+  if (user.role === "parent") {
+    return isParentMessageAllowedRecipientRole(role);
+  }
+
+  return true;
+}
+
+function assertMessagePeerRole(user: AuthUser, role: string): void {
+  if (canMessageRole(user, role)) {
+    return;
+  }
+
+  if (user.role === "parent") {
+    throw new AppError(
+      "Parents can message school administrators, teachers, and staff only.",
+      403,
+    );
+  }
+
+  throw new AppError(
+    "Students can message school administrators, teachers, staff, and parents only.",
+    403,
+  );
+}
+
+function findDirectThreadPeer(
+  user: AuthUser,
+  membership: ThreadMembership,
+): MessageThreadParticipant | undefined {
+  return membership.participants.find(
+    (participant) => participant.user_id !== user.id,
+  );
+}
+
+function assertDirectThreadPeerAllowed(
+  user: AuthUser,
+  membership: ThreadMembership,
+): void {
+  if (user.role !== "student" || membership.thread.thread_type !== "direct") {
+    return;
+  }
+
+  const peer = findDirectThreadPeer(user, membership);
+  if (!peer) {
+    throw new AppError(
+      "A direct conversation requires another participant.",
+      400,
+    );
+  }
+
+  assertMessagePeerRole(user, peer.role);
+}
+
+function canAccessThreadSummary(
+  user: AuthUser,
+  summary: MessageThreadSummary,
+): boolean {
+  if (user.role !== "student" || summary.thread_type !== "direct") {
+    return true;
+  }
+
+  const peer = summary.participants.find(
+    (participant) => participant.user_id !== user.id,
+  );
+  return Boolean(peer && canMessageRole(user, peer.role));
+}
+
 function countValue(value: string | number): number {
   return typeof value === "number" ? value : Number(value || 0);
 }
@@ -158,7 +233,7 @@ function mapAttachment(row: AttachmentRow): MessageAttachment {
     size: row.size,
     category: row.category,
     purpose: row.file_purpose,
-    file_url: row.file_url,
+    file_url: getSafeMessageAttachmentUrl(row.file_url),
     storage_key: row.storage_key,
     uploaded_by: row.uploaded_by,
     thread_id: row.thread_id,
@@ -441,6 +516,7 @@ async function findOrCreateDirectThread(
       404,
     );
   }
+  assertMessagePeerRole(user, participant.role);
 
   const existing = (await dbExecutor("message_threads as mt")
     .join("message_thread_participants as me", "me.thread_id", "mt.id")
@@ -769,6 +845,7 @@ async function sendThreadMessageInternal(
   payload: MessageSendRequest,
 ): Promise<SentMessageResult> {
   const schoolId = requireSchoolId(user);
+  assertDirectThreadPeerAllowed(user, membership);
   const peer = membership.participants.find(
     (participant) => participant.user_id !== user.id,
   );
@@ -902,7 +979,8 @@ export async function listMessageThreads(
   user: AuthUser,
 ): Promise<MessageThreadSummary[]> {
   const threadRows = await findThreadRowsForUser(knex, user);
-  return buildThreadSummaries(knex, user, threadRows);
+  const summaries = await buildThreadSummaries(knex, user, threadRows);
+  return summaries.filter((summary) => canAccessThreadSummary(user, summary));
 }
 
 export async function listMessageContacts(
@@ -929,7 +1007,7 @@ export async function listMessageContacts(
     }
   }
 
-  return users.map((row) => {
+  return users.filter((row) => canMessageRole(user, row.role)).map((row) => {
     const thread = threadByPeer.get(row.id);
     return {
       id: row.id,
@@ -952,6 +1030,7 @@ export async function getMessageThread(
 ): Promise<MessageThreadMessagesResponse> {
   return knex.transaction(async (trx) => {
     const membership = await assertDirectThreadMembership(trx, user, threadId);
+    assertDirectThreadPeerAllowed(user, membership);
     await emitReadReceipts(trx, user, threadId);
     const [thread, messages] = await Promise.all([
       buildSingleThreadSummary(trx, user, membership.thread),
@@ -998,6 +1077,7 @@ export async function sendThreadMessage(
 ): Promise<MessageItem> {
   const result = await withTransactionRetry(async (trx) => {
     const membership = await assertDirectThreadMembership(trx, user, threadId);
+    assertDirectThreadPeerAllowed(user, membership);
     return sendThreadMessageInternal(trx, user, membership, payload);
   });
   await deliverSentMessageSideEffects(user, result);
@@ -1008,7 +1088,8 @@ export async function listThreadAttachments(
   user: AuthUser,
   threadId: string,
 ): Promise<MessageAttachment[]> {
-  await assertDirectThreadMembership(knex, user, threadId);
+  const membership = await assertDirectThreadMembership(knex, user, threadId);
+  assertDirectThreadPeerAllowed(user, membership);
   const rows = (await knex("uploaded_files")
     .where({ thread_id: threadId })
     .select<
@@ -1025,6 +1106,7 @@ export async function startThreadCall(
 ): Promise<MessageCallSession> {
   return knex.transaction(async (trx) => {
     const membership = await assertDirectThreadMembership(trx, user, threadId);
+    assertDirectThreadPeerAllowed(user, membership);
     const now = currentTimestamp();
     const callId = uuidv4();
     const roomName = `thread-${threadId}-${Date.now()}`;
@@ -1122,7 +1204,12 @@ export async function joinThreadCall(
       throw new AppError("Call not found.", 404);
     }
 
-    await assertDirectThreadMembership(trx, user, callRow.thread_id);
+    const membership = await assertDirectThreadMembership(
+      trx,
+      user,
+      callRow.thread_id,
+    );
+    assertDirectThreadPeerAllowed(user, membership);
 
     if (callRow.status === "ended") {
       throw new AppError("This call has already ended.", 400);
@@ -1187,7 +1274,12 @@ export async function endThreadCall(
       throw new AppError("Call not found.", 404);
     }
 
-    await assertDirectThreadMembership(trx, user, callRow.thread_id);
+    const membership = await assertDirectThreadMembership(
+      trx,
+      user,
+      callRow.thread_id,
+    );
+    assertDirectThreadPeerAllowed(user, membership);
     const endedAt = currentTimestamp();
 
     await trx("call_sessions").where({ id: callId }).update({

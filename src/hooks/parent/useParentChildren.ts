@@ -1,31 +1,18 @@
-﻿import { useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import type {
+  ParentChild,
+  ParentChildrenListResponse,
+} from "../../../shared/parent-children";
 import apiClient from "../../lib/api-client";
 import {
   SCHOOL_LIVE_REFETCH_INTERVAL_MS,
   useSchoolLiveUpdates,
 } from "../school-live";
 
-export interface ParentChild {
-  id: string;
-  name: string;
-  email: string;
-  grade: string | null;
-  class_name: string | null;
-  photo_url: string | null;
-  card_number: string | null;
-  academic_year: string | null;
-  status: string;
-  date_of_birth: string | null;
-  address: string | null;
-  parent_name: string | null;
-  parent_email: string | null;
-  parent_phone: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+export type { ParentChild, ParentChildrenListResponse };
 
-const PARENT_CHILDREN_QUERY_KEY = ["parent-children"] as const;
+export const PARENT_CHILDREN_QUERY_KEY = ["parent-children"] as const;
+
 const PARENT_CHILDREN_LIVE_EVENTS = [
   "student:created",
   "student:updated",
@@ -38,6 +25,7 @@ const PARENT_CHILDREN_LIVE_EVENTS = [
   "academic-year:deleted",
   "academic-year:rollover",
 ] as const;
+
 const PARENT_CHILDREN_LIVE_QUERY_KEYS = [PARENT_CHILDREN_QUERY_KEY] as const;
 
 export function useParentChildren() {
@@ -49,15 +37,12 @@ export function useParentChildren() {
   return useQuery<ParentChild[]>({
     queryKey: PARENT_CHILDREN_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: ParentChild[];
-      }>("/parent/children");
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<ParentChildrenListResponse>("/parent/children");
+      return data.data;
     },
     staleTime: 5 * 60 * 1000,
     refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,
   });
 }
-

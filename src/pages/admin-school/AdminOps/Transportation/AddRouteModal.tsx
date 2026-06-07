@@ -5,15 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import {
+  type CreateTransportationPayload,
+  type Transportation as TransportationRoute,
+  type TransportationStatus,
+  type UpdateTransportationPayload,
   useCreateTransportation,
   useUpdateTransportation,
 } from "../../../../hooks/admin-school/useAdminOps";
-import type {
-  CreateTransportationPayload,
-  Transportation as TransportationRoute,
-  TransportationStatus,
-  UpdateTransportationPayload,
-} from "../../../../types";
 
 interface AddRouteModalProps {
   isOpen: boolean;
@@ -68,6 +66,8 @@ const initialForm: RouteFormState = {
   status: "active",
 };
 
+const formId = "transport-route-form";
+
 function formFromRoute(route: TransportationRoute | null | undefined): RouteFormState {
   if (!route) return { ...initialForm };
   return {
@@ -110,7 +110,7 @@ export default function AddRouteModal({
   useEffect(() => {
     if (isOpen) {
       setForm(formFromRoute(route));
-      window.setTimeout(() => nameRef.current?.focus(), 100);
+      nameRef.current?.focus();
     }
   }, [isOpen, route]);
 
@@ -125,9 +125,7 @@ export default function AddRouteModal({
     (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       setForm((current) => ({ ...current, [field]: event.target.value }));
 
-  const handleSubmit = async (
-    event: FormEvent | MouseEvent<HTMLButtonElement>,
-  ) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!form.route_name.trim()) {
       toast.error(t("admin_ops.route_name_required", "Route name is required"));
@@ -144,7 +142,7 @@ export default function AddRouteModal({
       toast.error(
         t(
           "admin_ops.capacity_positive_error",
-          "Capacity must be a positive number",
+          "Capacity must be zero or greater",
         ),
       );
       return;
@@ -230,7 +228,11 @@ export default function AddRouteModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
+        <form
+          id={formId}
+          onSubmit={handleSubmit}
+          className="flex-1 overflow-y-auto"
+        >
           <div className="space-y-5 px-6 py-5">
             <div>
               <label className={labelCls}>
@@ -363,8 +365,8 @@ export default function AddRouteModal({
             {t("common.cancel", "Cancel")}
           </button>
           <button
-            type="button"
-            onClick={handleSubmit}
+            type="submit"
+            form={formId}
             disabled={isSubmitting}
             className="flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
           >

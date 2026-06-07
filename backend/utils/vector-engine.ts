@@ -39,7 +39,7 @@ const RERANK_BOOST_TITLE = 0.1;
 const RERANK_PENALTY_SHORT = 0.05;
 
 const TRAINING_JOB_COLUMNS =
-  "id, status, total_docs, processed_docs, total_chunks, embedded_chunks, model_name, school_id, individual_account_id, created_at, completed_at";
+  "id, school_id, individual_account_id, started_by, status, error_message, total_docs, processed_docs, total_chunks, embedded_chunks, model_name, created_at, completed_at";
 
 // ── Timeout & Resilience Config ─────────────────────
 
@@ -526,6 +526,18 @@ export async function ingestDocument(
   schoolId: string,
 ): Promise<ChunkResult> {
   const owner = ownerClause(schoolId);
+  const doc = db
+    .prepare(
+      `SELECT title, type FROM documents WHERE id = ? AND ${owner.clause}`,
+    )
+    .get(documentId, ...owner.params) as
+    | { title?: string; type?: string | null }
+    | undefined;
+
+  if (!doc) {
+    throw new Error("Document not found for the requested ownership scope.");
+  }
+
   // Choose chunking strategy based on document structure
   const chunks = hasStructure(content)
     ? smartChunkText(content)
@@ -541,11 +553,6 @@ export async function ingestDocument(
   );
 
   let embeddedCount = 0;
-
-  // Get document title for metadata
-  const doc = db
-    .prepare("SELECT title, type FROM documents WHERE id = ?")
-    .get(documentId) as { title?: string; type?: string } | undefined;
 
   for (let i = 0; i < chunks.length; i += EMBED_BATCH_SIZE) {
     const batch = chunks.slice(i, i + EMBED_BATCH_SIZE);
@@ -596,8 +603,12 @@ export async function ingestDocument(
 
   // Update document metadata
   db.prepare(
-    "UPDATE documents SET chunk_count = ?, embedded = ? WHERE id = ?",
-  ).run(chunks.length, embeddedCount > 0 ? 1 : 0, documentId);
+    `UPDATE documents
+     SET chunk_count = ?,
+         embedded = ?,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND ${owner.clause}`,
+  ).run(chunks.length, embeddedCount > 0 ? 1 : 0, documentId, ...owner.params);
 
   // Auto-generate document summary (non-blocking)
   generateDocSummary(documentId, content, schoolId).catch((err) => {
@@ -1144,10 +1155,25 @@ export async function runTrainingJob(
       `SELECT id, content FROM documents WHERE ${owner.clause} AND status = 'active'`,
     )
     .all(...owner.params) as { id: string; content: string }[];
+  const qaPairs = db
+    .prepare(
+      `SELECT id, question, answer FROM training_sources WHERE ${owner.clause} AND source_type = 'qa_pair' AND status = 'active'`,
+    )
+    .all(...owner.params) as { id: string; question: string; answer: string }[];
+  const textSources = db
+    .prepare(
+      `SELECT id, title, content FROM training_sources WHERE ${owner.clause} AND source_type = 'text' AND status = 'active'`,
+    )
+    .all(...owner.params) as { id: string; title: string; content: string }[];
+  const totalDocs = docs.length + qaPairs.length + textSources.length;
 
   db.prepare(
-    "UPDATE training_jobs SET status = ?, total_docs = ?, model_name = ? WHERE id = ?",
-  ).run("processing", docs.length, EMBED_MODEL, jobId);
+    `UPDATE training_jobs
+     SET status = ?,
+         total_docs = ?,
+         model_name = ?
+     WHERE id = ? AND ${owner.clause}`,
+  ).run("processing", totalDocs, EMBED_MODEL, jobId, ...owner.params);
 
   let totalChunks = 0;
   let embeddedChunks = 0;
@@ -1169,8 +1195,12 @@ export async function runTrainingJob(
       }
 
       db.prepare(
-        "UPDATE training_jobs SET processed_docs = ?, total_chunks = ?, embedded_chunks = ? WHERE id = ?",
-      ).run(i + 1, totalChunks, embeddedChunks, jobId);
+        `UPDATE training_jobs
+         SET processed_docs = ?,
+             total_chunks = ?,
+             embedded_chunks = ?
+         WHERE id = ? AND ${owner.clause}`,
+      ).run(i + 1, totalChunks, embeddedChunks, jobId, ...owner.params);
     } catch (err) {
       logger.error(`Failed to process doc ${doc.id}:`, {
         error: err instanceof Error ? err.message : String(err),
@@ -1179,12 +1209,6 @@ export async function runTrainingJob(
   }
 
   // Also embed Q&A training sources
-  const qaPairs = db
-    .prepare(
-      `SELECT id, question, answer FROM training_sources WHERE ${owner.clause} AND source_type = 'qa_pair' AND status = 'active'`,
-    )
-    .all(...owner.params) as { id: string; question: string; answer: string }[];
-
   for (const qa of qaPairs) {
     const combined = `Question: ${qa.question}\nAnswer: ${qa.answer}`;
     const qaDocId = `qa_${qa.id}`;
@@ -1203,23 +1227,39 @@ export async function runTrainingJob(
         owner.individualAccountId,
       );
     } else {
-      db.prepare("UPDATE documents SET content = ? WHERE id = ?").run(
+      db.prepare(
+        `UPDATE documents
+         SET title = ?,
+             content = ?,
+             type = 'qa_pair',
+             status = 'active',
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND ${owner.clause}`,
+      ).run(
+        `Q&A: ${qa.question.substring(0, 50)}`,
         combined,
         qaDocId,
+        ...owner.params,
       );
     }
     const result = await ingestDocument(qaDocId, combined, schoolId);
     totalChunks += result.chunkCount;
     embeddedChunks += result.embeddedCount;
+    db.prepare(
+      `UPDATE training_sources
+       SET chunk_count = ?,
+           embedded = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND ${owner.clause}`,
+    ).run(
+      result.chunkCount,
+      result.embeddedCount > 0 ? 1 : 0,
+      qa.id,
+      ...owner.params,
+    );
   }
 
   // Also embed text training sources
-  const textSources = db
-    .prepare(
-      `SELECT id, title, content FROM training_sources WHERE ${owner.clause} AND source_type = 'text' AND status = 'active'`,
-    )
-    .all(...owner.params) as { id: string; title: string; content: string }[];
-
   for (const src of textSources) {
     const srcDocId = `src_${src.id}`;
     const existing = db
@@ -1237,23 +1277,51 @@ export async function runTrainingJob(
         owner.individualAccountId,
       );
     } else {
-      db.prepare("UPDATE documents SET content = ? WHERE id = ?").run(
+      db.prepare(
+        `UPDATE documents
+         SET title = ?,
+             content = ?,
+             type = 'training_text',
+             status = 'active',
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND ${owner.clause}`,
+      ).run(
+        src.title,
         src.content,
         srcDocId,
+        ...owner.params,
       );
     }
     const result = await ingestDocument(srcDocId, src.content || "", schoolId);
     totalChunks += result.chunkCount;
     embeddedChunks += result.embeddedCount;
+    db.prepare(
+      `UPDATE training_sources
+       SET chunk_count = ?,
+           embedded = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND ${owner.clause}`,
+    ).run(
+      result.chunkCount,
+      result.embeddedCount > 0 ? 1 : 0,
+      src.id,
+      ...owner.params,
+    );
   }
 
   db.prepare(
-    "UPDATE training_jobs SET status = ?, total_chunks = ?, embedded_chunks = ?, completed_at = CURRENT_TIMESTAMP WHERE id = ?",
-  ).run("completed", totalChunks, embeddedChunks, jobId);
+    `UPDATE training_jobs
+     SET status = ?,
+         total_docs = ?,
+         total_chunks = ?,
+         embedded_chunks = ?,
+         completed_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND ${owner.clause}`,
+  ).run("completed", totalDocs, totalChunks, embeddedChunks, jobId, ...owner.params);
 
   return {
     jobId,
-    totalDocs: docs.length + qaPairs.length + textSources.length,
+    totalDocs,
     totalChunks,
     embeddedChunks,
     entitiesExtracted,

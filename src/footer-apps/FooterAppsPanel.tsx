@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { useLocation } from "react-router-dom";
 import type { FooterAppId } from "../types/footer-apps";
 import type { FooterAppConfig } from "../pages/individual/footer-apps";
 import { getFooterAppTab } from "../pages/individual/footer-apps";
@@ -13,6 +15,11 @@ export default function FooterAppsPanel({
 }) {
   const app = appConfigs[appId];
   const activeTab = getFooterAppTab(appConfigs, appId, activeTabId);
+  const { search } = useLocation();
+  const selectedSavedItemId = useMemo(() => {
+    const value = new URLSearchParams(search).get("savedItem")?.trim();
+    return value && value.length > 0 ? value : null;
+  }, [search]);
 
   if (!app || !activeTab) {
     return null;
@@ -20,5 +27,11 @@ export default function FooterAppsPanel({
 
   const Component = app.Component;
 
-  return <Component activeTab={activeTab} runtime={app.runtime} />;
+  return (
+    <Component
+      activeTab={activeTab}
+      runtime={app.runtime}
+      selectedSavedItemId={selectedSavedItemId}
+    />
+  );
 }

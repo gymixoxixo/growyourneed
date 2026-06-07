@@ -32,6 +32,7 @@ interface SocketUser {
   email: string;
   role: string;
   school_id: string | null;
+  individual_account_id: string | null;
   name: string | null;
 }
 
@@ -40,6 +41,30 @@ interface AuthSocket extends Socket {
 }
 
 let io: Server | null = null;
+
+interface SocketRoomUser {
+  id: string;
+  role: string;
+  school_id: string | null;
+  individual_account_id: string | null;
+}
+
+export function getSocketRoomsForUser(user: SocketRoomUser): string[] {
+  const rooms = [`user:${user.id}`, `role:${user.role}`];
+
+  if (user.role === "individual") {
+    if (user.individual_account_id) {
+      rooms.push(`individual:${user.individual_account_id}`);
+    }
+    return rooms;
+  }
+
+  if (user.school_id) {
+    rooms.unshift(`school:${user.school_id}`);
+  }
+
+  return rooms;
+}
 
 export function initSocketIO(httpServer: HttpServer) {
   const originValidator = buildCorsOriginValidator({
@@ -74,9 +99,14 @@ export function initSocketIO(httpServer: HttpServer) {
     try {
       const decoded = jwt.verify(token, config.jwtSecret) as JwtPayload;
       const user = db
-        .prepare("SELECT id, email, role, school_id, name FROM users WHERE id = ?")
+        .prepare(
+          "SELECT id, email, role, school_id, individual_account_id, name FROM users WHERE id = ?",
+        )
         .get(decoded.id) as SocketUser | undefined;
       if (!user) return next(new Error("User not found"));
+      if (user.role === "individual" && !user.individual_account_id) {
+        return next(new Error("Individual account not found"));
+      }
       (socket as AuthSocket).user = user;
       next();
     } catch {
@@ -87,14 +117,9 @@ export function initSocketIO(httpServer: HttpServer) {
   io.on("connection", (socket: Socket) => {
     const user = (socket as AuthSocket).user;
 
-    // Join school room for tenant-scoped broadcasts
-    if (user.school_id) {
-      socket.join(`school:${user.school_id}`);
-    }
-    // Join personal room for direct notifications
-    socket.join(`user:${user.id}`);
-    // Join role room for provider-wide fanout and targeted operator updates
-    socket.join(`role:${user.role}`);
+    getSocketRoomsForUser(user).forEach((room) => {
+      socket.join(room);
+    });
 
     socket.on("thread:subscribe", (payload: { threadId?: string }) => {
       const threadId = payload.threadId?.trim();
@@ -266,7 +291,7 @@ export function emitAttendanceUpdate(
   }
 }
 
-/** Emit any event to a school room without persisting to DB */
+/** Emit a named event to a school room without persisting to DB */
 export function emitToSchool(
   schoolId: string,
   event: string,

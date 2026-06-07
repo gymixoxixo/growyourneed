@@ -1,118 +1,131 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../lib/api-client';
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminVisitor,
+  AdminVisitorCreatePayload,
+  AdminVisitorDeleteResponse,
+  AdminVisitorDeleteResult,
+  AdminVisitorFilters,
+  AdminVisitorListResponse,
+  AdminVisitorResponse,
+  AdminVisitorStats,
+  AdminVisitorStatsResponse,
+  AdminVisitorStatus,
+  AdminVisitorUpdatePayload,
+} from "../../../shared/admin-visitors";
+import apiClient from "../../lib/api-client";
 
-export interface Visitor {
-  id: string;
-  name: string;
-  phone: string | null;
-  email: string | null;
-  purpose: string;
-  visiting_whom: string | null;
-  id_type: string | null;
-  id_number: string | null;
-  check_in: string;
-  check_out: string | null;
-  badge_number: string | null;
-  vehicle_number: string | null;
-  status: string;
-  notes: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+export type Visitor = AdminVisitor;
+export type VisitorStatus = AdminVisitorStatus;
+export type VisitorStats = AdminVisitorStats;
+export type CreateVisitorPayload = AdminVisitorCreatePayload;
+export type UpdateVisitorPayload = AdminVisitorUpdatePayload;
+export type DeleteVisitorResult = AdminVisitorDeleteResult;
+
+const VISITORS_QUERY_KEY = ["visitors"] as const;
+const VISITOR_STATS_QUERY_KEY = ["visitor-stats"] as const;
+
+function visitorsKey(filters?: AdminVisitorFilters) {
+  return [
+    ...VISITORS_QUERY_KEY,
+    {
+      status: filters?.status ?? "",
+      date: filters?.date ?? "",
+      purpose: filters?.purpose ?? "",
+    },
+  ] as const;
 }
 
-export interface VisitorStats {
-  total_today: number;
-  currently_in: number;
-  checked_out: number;
+function invalidateVisitors(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: VISITORS_QUERY_KEY });
+  queryClient.invalidateQueries({ queryKey: VISITOR_STATS_QUERY_KEY });
 }
 
-export interface CreateVisitorPayload {
-  name: string;
-  phone?: string;
-  email?: string;
-  purpose?: string;
-  visiting_whom?: string;
-  id_type?: string;
-  id_number?: string;
-  badge_number?: string;
-  vehicle_number?: string;
-  notes?: string;
+function textParam(value?: string | null) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
 }
 
-export function useVisitors(filters?: { status?: string; date?: string; purpose?: string }) {
-  return useQuery({
-    queryKey: ['visitors', filters],
+export function useVisitors(filters?: AdminVisitorFilters) {
+  return useQuery<AdminVisitor[], Error>({
+    queryKey: visitorsKey(filters),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.status) params.set('status', filters.status);
-      if (filters?.date) params.set('date', filters.date);
-      if (filters?.purpose) params.set('purpose', filters.purpose);
-      const q = params.toString();
-      const { data } = await apiClient.get(`/visitors${q ? `?${q}` : ''}`);
-      return data.data as Visitor[];
+      const { data } = await apiClient.get<AdminVisitorListResponse>(
+        "/visitors",
+        {
+          params: {
+            status: filters?.status,
+            date: textParam(filters?.date),
+            purpose: filters?.purpose,
+          },
+        },
+      );
+      return data.data;
     },
   });
 }
 
 export function useCheckInVisitor() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateVisitorPayload) => {
-      const { data } = await apiClient.post('/visitors', payload);
-      return data.data as Visitor;
+  const queryClient = useQueryClient();
+  return useMutation<AdminVisitor, Error, AdminVisitorCreatePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminVisitorResponse>(
+        "/visitors",
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['visitors'] });
-      qc.invalidateQueries({ queryKey: ['visitor-stats'] });
-    },
+    onSuccess: () => invalidateVisitors(queryClient),
   });
 }
 
 export function useCheckOutVisitor() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const { data } = await apiClient.put(`/visitors/${id}/checkout`);
-      return data.data as Visitor;
+  const queryClient = useQueryClient();
+  return useMutation<AdminVisitor, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.put<AdminVisitorResponse>(
+        `/visitors/${id}/checkout`,
+        {},
+      );
+      return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['visitors'] });
-      qc.invalidateQueries({ queryKey: ['visitor-stats'] });
-    },
+    onSuccess: () => invalidateVisitors(queryClient),
   });
 }
 
 export function useUpdateVisitor() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string } & Partial<CreateVisitorPayload>) => {
-      const { data } = await apiClient.put(`/visitors/${id}`, payload);
-      return data.data as Visitor;
+  const queryClient = useQueryClient();
+  return useMutation<AdminVisitor, Error, AdminVisitorUpdatePayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<AdminVisitorResponse>(
+        `/visitors/${id}`,
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['visitors'] }),
+    onSuccess: () => invalidateVisitors(queryClient),
   });
 }
 
 export function useDeleteVisitor() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/visitors/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<AdminVisitorDeleteResult, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminVisitorDeleteResponse>(
+        `/visitors/${id}`,
+      );
+      return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['visitors'] });
-      qc.invalidateQueries({ queryKey: ['visitor-stats'] });
-    },
+    onSuccess: () => invalidateVisitors(queryClient),
   });
 }
 
 export function useVisitorStats() {
-  return useQuery({
-    queryKey: ['visitor-stats'],
+  return useQuery<AdminVisitorStats, Error>({
+    queryKey: VISITOR_STATS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get('/visitors/stats/today');
-      return data.data as VisitorStats;
+      const { data } =
+        await apiClient.get<AdminVisitorStatsResponse>("/visitors/stats/today");
+      return data.data;
     },
   });
 }

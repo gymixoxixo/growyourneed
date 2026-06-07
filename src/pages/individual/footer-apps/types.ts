@@ -33,6 +33,7 @@ export interface FooterAppRuntime {
 export interface FooterAppViewProps {
   activeTab: FooterAppTab;
   runtime: FooterAppRuntime;
+  selectedSavedItemId?: string | null;
 }
 
 export interface FooterAppConfig {

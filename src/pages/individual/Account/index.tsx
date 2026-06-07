@@ -3,13 +3,16 @@ import {
   Camera,
   Loader2,
   Lock,
+  RefreshCw,
   Save,
   Shield,
   User2,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import { useLocation } from "react-router-dom";
 import { z } from "zod";
+import ConfirmModal from "../../../components/ConfirmModal";
 import {
   FormField,
   FormSection,
@@ -23,6 +26,7 @@ import {
   useUpdateIndividualProfile,
   useUploadIndividualAvatar,
 } from "../../../hooks/individual";
+import type { IndividualSecuritySession } from "../../../types/individual";
 import {
   EmptyState,
   MetricCard,
@@ -35,8 +39,8 @@ import {
 
 type AccountTab = "profile" | "security";
 
-const getTab = (): AccountTab => {
-  const slug = window.location.pathname.split("/").filter(Boolean)[2];
+const getTab = (pathname: string): AccountTab => {
+  const slug = pathname.split("/").filter(Boolean)[2];
   return slug === "security" ? "security" : "profile";
 };
 
@@ -60,12 +64,109 @@ const passwordSchema = z
 type ProfileFormValues = z.infer<typeof profileSchema>;
 type PasswordFormValues = z.infer<typeof passwordSchema>;
 
+function RetryButton({
+  label,
+  isBusy,
+  onRetry,
+}: {
+  label: string;
+  isBusy: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onRetry}
+      disabled={isBusy}
+      className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      {isBusy ? (
+        <Loader2 className="h-4 w-4 animate-spin" />
+      ) : (
+        <RefreshCw className="h-4 w-4" />
+      )}
+      {label}
+    </button>
+  );
+}
+
+function getMetricValue({
+  value,
+  isLoading,
+  isError,
+}: {
+  value: number | undefined;
+  isLoading: boolean;
+  isError: boolean;
+}) {
+  if (isLoading) return "Loading";
+  if (isError) return "-";
+  return value ?? 0;
+}
+
+function AccountStatsWarning({
+  isError,
+  isFetching,
+  onRetry,
+}: {
+  isError: boolean;
+  isFetching: boolean;
+  onRetry: () => void;
+}) {
+  if (!isError) {
+    return null;
+  }
+
+  return (
+    <SectionCard className="border-amber-200 bg-amber-50/80">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p className="text-xs font-black uppercase tracking-[0.16em] text-amber-700">
+            Account metrics unavailable
+          </p>
+          <p className="mt-2 text-sm text-slate-600">
+            The profile loaded, but usage and completion metrics could not be
+            refreshed.
+          </p>
+        </div>
+        <RetryButton
+          label="Retry metrics"
+          isBusy={isFetching}
+          onRetry={onRetry}
+        />
+      </div>
+    </SectionCard>
+  );
+}
+
 export default function IndividualAccountPage() {
-  const tab = getTab();
+  const { pathname } = useLocation();
+  const tab = getTab(pathname);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { data, isLoading, isError } = useIndividualProfile();
-  const { data: stats } = useIndividualAccountStats();
-  const { data: securitySessions = [] } = useIndividualSecuritySessions();
+  const [sessionToRevoke, setSessionToRevoke] =
+    useState<IndividualSecuritySession | null>(null);
+  const {
+    data,
+    isLoading,
+    isError,
+    isFetching,
+    refetch: refetchProfile,
+  } = useIndividualProfile();
+  const {
+    data: stats,
+    isLoading: statsLoading,
+    isError: statsError,
+    isFetching: statsFetching,
+    refetch: refetchStats,
+  } = useIndividualAccountStats();
+  const {
+    data: securitySessionsData,
+    isLoading: securitySessionsLoading,
+    isError: securitySessionsError,
+    isFetching: securitySessionsFetching,
+    refetch: refetchSecuritySessions,
+  } = useIndividualSecuritySessions();
+  const securitySessions = securitySessionsData ?? [];
   const revokeSession = useRevokeIndividualSecuritySession();
   const updateProfile = useUpdateIndividualProfile();
   const uploadAvatar = useUploadIndividualAvatar();
@@ -73,6 +174,43 @@ export default function IndividualAccountPage() {
   const activeSessionCount = securitySessions.filter(
     (session) => session.status === "active",
   ).length;
+  const activeSessionsMetric = getMetricValue({
+    value: activeSessionCount,
+    isLoading: securitySessionsLoading,
+    isError: securitySessionsError,
+  });
+  const daysActiveMetric = getMetricValue({
+    value: stats?.days_active,
+    isLoading: statsLoading,
+    isError: statsError,
+  });
+  const documentsMetric = getMetricValue({
+    value: stats?.documents,
+    isLoading: statsLoading,
+    isError: statsError,
+  });
+  const completionMetric =
+    statsLoading
+      ? "Loading"
+      : statsError
+        ? "-"
+        : `${stats?.completion_rate ?? 0}%`;
+  const closeRevokeSessionModal = () => {
+    if (!revokeSession.isPending) {
+      setSessionToRevoke(null);
+    }
+  };
+  const confirmRevokeSession = () => {
+    if (!sessionToRevoke) {
+      return;
+    }
+
+    revokeSession.mutate(sessionToRevoke.id, {
+      onSuccess: () => {
+        setSessionToRevoke(null);
+      },
+    });
+  };
 
   const profileForm = useForm<ProfileFormValues>({
     resolver: zodResolver(profileSchema),
@@ -115,6 +253,15 @@ export default function IndividualAccountPage() {
         <EmptyState
           title="Account settings are unavailable"
           description="We couldn't load your account details right now."
+          action={
+            <RetryButton
+              label="Retry account"
+              isBusy={isFetching}
+              onRetry={() => {
+                void refetchProfile();
+              }}
+            />
+          }
         />
       </div>
     );
@@ -122,42 +269,50 @@ export default function IndividualAccountPage() {
 
   if (tab === "security") {
     return (
-      <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-1 sm:px-2 md:px-4">
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <MetricCard
-            icon={Shield}
-            label="Active Sessions"
-            value={activeSessionCount}
-            hint="Devices currently signed in"
-            tone="indigo"
+      <>
+        <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-1 sm:px-2 md:px-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <MetricCard
+              icon={Shield}
+              label="Active Sessions"
+              value={activeSessionsMetric}
+              hint="Devices currently signed in"
+              tone="indigo"
+            />
+            <MetricCard
+              icon={Lock}
+              label="Days Active"
+              value={daysActiveMetric}
+              hint="How long this workspace has existed"
+              tone="emerald"
+            />
+            <MetricCard
+              icon={Save}
+              label="Documents"
+              value={documentsMetric}
+              hint="Files protected by this account"
+              tone="amber"
+            />
+            <MetricCard
+              icon={User2}
+              label="Completion"
+              value={completionMetric}
+              hint="Workspace completion signal"
+              tone="rose"
+            />
+          </div>
+          <AccountStatsWarning
+            isError={statsError}
+            isFetching={statsFetching}
+            onRetry={() => {
+              void refetchStats();
+            }}
           />
-          <MetricCard
-            icon={Lock}
-            label="Days Active"
-            value={stats?.days_active ?? 0}
-            hint="How long this workspace has existed"
-            tone="emerald"
-          />
-          <MetricCard
-            icon={Save}
-            label="Documents"
-            value={stats?.documents ?? 0}
-            hint="Files protected by this account"
-            tone="amber"
-          />
-          <MetricCard
-            icon={User2}
-            label="Completion"
-            value={`${stats?.completion_rate ?? 0}%`}
-            hint="Workspace completion signal"
-            tone="rose"
-          />
-        </div>
 
-        <FormSection
-          title="Security"
-          description="Update the password used to access this individual workspace."
-        >
+          <FormSection
+            title="Security"
+            description="Update the password used to access this individual workspace."
+          >
           <form
             className="grid grid-cols-1 gap-4 lg:max-w-2xl"
             onSubmit={passwordForm.handleSubmit(async (values) => {
@@ -216,15 +371,36 @@ export default function IndividualAccountPage() {
               </button>
             </div>
           </form>
-        </FormSection>
+          </FormSection>
 
-        <SectionCard>
+          <SectionCard>
           <SectionHeader
             title="Active Sessions"
-            subtitle="Review active devices and revoke any session that no longer belongs in this workspace."
+            subtitle="Review active devices and revoke a session that no longer belongs in this workspace."
           />
 
-          {securitySessions.length === 0 ? (
+          {securitySessionsLoading ? (
+            <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
+              <Loader2 className="h-8 w-8 animate-spin text-indigo-500" />
+              <p className="text-sm font-bold text-slate-600">
+                Loading active sessions...
+              </p>
+            </div>
+          ) : securitySessionsError ? (
+            <EmptyState
+              title="Active sessions are unavailable"
+              description="We couldn't load the device session list right now."
+              action={
+                <RetryButton
+                  label="Retry sessions"
+                  isBusy={securitySessionsFetching}
+                  onRetry={() => {
+                    void refetchSecuritySessions();
+                  }}
+                />
+              }
+            />
+          ) : securitySessions.length === 0 ? (
             <EmptyState
               title="No active sessions found"
               description="Sessions will appear here after you sign in."
@@ -273,7 +449,7 @@ export default function IndividualAccountPage() {
                     ) : (
                       <button
                         type="button"
-                        onClick={() => revokeSession.mutate(session.id)}
+                        onClick={() => setSessionToRevoke(session)}
                         disabled={
                           revokeSession.isPending &&
                           revokeSession.variables === session.id
@@ -291,9 +467,9 @@ export default function IndividualAccountPage() {
               ))}
             </div>
           )}
-        </SectionCard>
+          </SectionCard>
 
-        <SectionCard>
+          <SectionCard>
           <SectionHeader
             title="Security Guidance"
             subtitle="A few reminders for keeping your self-service account safe."
@@ -316,8 +492,18 @@ export default function IndividualAccountPage() {
               </div>
             ))}
           </div>
-        </SectionCard>
-      </div>
+          </SectionCard>
+        </div>
+        <ConfirmModal
+          isOpen={Boolean(sessionToRevoke)}
+          title="Revoke session"
+          message={`Revoke access for "${sessionToRevoke?.user_agent || "this device"}"? The device will need to sign in again.`}
+          confirmLabel="Revoke session"
+          loading={revokeSession.isPending}
+          onConfirm={confirmRevokeSession}
+          onCancel={closeRevokeSessionModal}
+        />
+      </>
     );
   }
 
@@ -327,32 +513,39 @@ export default function IndividualAccountPage() {
         <MetricCard
           icon={Shield}
           label="Active Sessions"
-          value={activeSessionCount}
+          value={activeSessionsMetric}
           hint="Devices currently signed in"
           tone="indigo"
         />
         <MetricCard
           icon={Save}
           label="Documents"
-          value={stats?.documents ?? 0}
+          value={documentsMetric}
           hint="Stored files in your workspace"
           tone="emerald"
         />
         <MetricCard
           icon={Lock}
           label="Days Active"
-          value={stats?.days_active ?? 0}
+          value={daysActiveMetric}
           hint="Workspace membership age"
           tone="amber"
         />
         <MetricCard
           icon={User2}
           label="Completion"
-          value={`${stats?.completion_rate ?? 0}%`}
+          value={completionMetric}
           hint="General workspace completion signal"
           tone="rose"
         />
       </div>
+      <AccountStatsWarning
+        isError={statsError}
+        isFetching={statsFetching}
+        onRetry={() => {
+          void refetchStats();
+        }}
+      />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[300px,1fr]">
         <SectionCard>
@@ -364,8 +557,9 @@ export default function IndividualAccountPage() {
             onChange={(event) => {
               const file = event.target.files?.[0];
               if (file) {
-                void uploadAvatar.mutateAsync(file);
+                uploadAvatar.mutate(file);
               }
+              event.currentTarget.value = "";
             }}
           />
 
@@ -385,6 +579,8 @@ export default function IndividualAccountPage() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
+                disabled={uploadAvatar.isPending}
+                aria-label="Upload profile avatar"
                 className="absolute -bottom-2 -right-2 rounded-2xl bg-white p-3 text-indigo-600 shadow-md transition hover:bg-indigo-50"
               >
                 {uploadAvatar.isPending ? (
@@ -416,7 +612,7 @@ export default function IndividualAccountPage() {
               await updateProfile.mutateAsync({
                 name: values.name,
                 email: values.email,
-                phone: values.phone || undefined,
+                phone: values.phone?.trim() || null,
               });
             })}
           >

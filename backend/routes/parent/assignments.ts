@@ -1,31 +1,15 @@
 import { Response, Router } from "express";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { listGuardianChildIds } from "../../services/guardian-access";
-import { catchAsync } from "../../utils/error-handler";
-
-interface AssignmentRow {
-  id: string;
-  title: string;
-  description: string | null;
-  course_id: string;
-  course_name: string | null;
-  student_id: string;
-  student_name: string | null;
-  due_date: string | null;
-  status: string;
-  max_score: number | null;
-  submission_id: string | null;
-  submission_status: "submitted" | "graded" | "returned" | "late" | null;
-  submitted_at: string | null;
-  submission_score: number | null;
-  submission_feedback: string | null;
-  submission_file_url: string | null;
-  submission_text_content: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+import {
+  getSafeParentAssignmentSubmissionFileUrl,
+  type ParentAssignmentsListResponse,
+  type ParentChildAssignment,
+} from "../../../shared/parent-assignments";
+import { parentAssignmentsListSchema } from "../../validations";
+import { AppError, catchAsync } from "../../utils/error-handler";
 
 const COLS = `a.id, a.title, a.description, a.course_id, c.name AS course_name,
   e.student_id, s.name AS student_name, a.due_date, a.status, a.max_score,
@@ -37,23 +21,41 @@ const COLS = `a.id, a.title, a.description, a.course_id, c.name AS course_name,
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("parent"));
 
-// GET /api/parent/assignments — assignments for all children
+function serializeParentChildAssignment(
+  assignment: ParentChildAssignment,
+): ParentChildAssignment {
+  return {
+    ...assignment,
+    submission_file_url: getSafeParentAssignmentSubmissionFileUrl(
+      assignment.submission_file_url,
+    ),
+  };
+}
+
+// GET /api/parent/assignments - assignments for all children
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const ids = listGuardianChildIds(req.user, "assignments");
+  validate(parentAssignmentsListSchema),
+  catchAsync(
+    async (req: AuthRequest, res: Response<ParentAssignmentsListResponse>) => {
+      if (!req.user.school_id) {
+        throw new AppError("Parent school scope is required.", 403);
+      }
 
-    if (ids.length === 0) {
-      res.json({ status: "success", data: [] });
-      return;
-    }
+      const ids = listGuardianChildIds(req.user, "assignments");
 
-    const placeholders = ids.map(() => "?").join(", ");
+      if (ids.length === 0) {
+        res.json({ status: "success", data: [] });
+        return;
+      }
 
-    const assignments = db
-      .prepare(
-        `SELECT DISTINCT ${COLS}
+      const childIdMarkers = ids.map(() => "?").join(", ");
+
+      const assignments = db
+        .prepare(
+          `SELECT DISTINCT ${COLS}
          FROM assignments a
          LEFT JOIN courses c ON a.course_id = c.id AND c.school_id = a.school_id
          INNER JOIN enrollments e ON e.course_id = a.course_id AND e.school_id = a.school_id AND e.status = 'active'
@@ -69,13 +71,17 @@ router.get(
          )
          WHERE a.school_id = ?
            AND a.status != 'draft'
-           AND e.student_id IN (${placeholders})
+           AND e.student_id IN (${childIdMarkers})
          ORDER BY a.due_date ASC`,
-      )
-      .all(req.user.school_id, ...ids) as AssignmentRow[];
+        )
+        .all(req.user.school_id, ...ids) as ParentChildAssignment[];
 
-    res.json({ status: "success", data: assignments });
-  }),
+      res.json({
+        status: "success",
+        data: assignments.map(serializeParentChildAssignment),
+      });
+    },
+  ),
 );
 
 export default router;

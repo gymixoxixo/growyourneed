@@ -1,86 +1,97 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminTeacherReview,
+  AdminTeacherReviewCreatePayload,
+  AdminTeacherReviewDeleteResponse,
+  AdminTeacherReviewFilters,
+  AdminTeacherReviewListResponse,
+  AdminTeacherReviewResponse,
+  AdminTeacherReviewStatus,
+  AdminTeacherReviewUpdatePayload,
+} from "../../../shared/admin-hr-performance";
 import apiClient from "../../lib/api-client";
 
-interface TeacherReview {
-  id: string;
-  teacher_id: string;
-  school_id: string;
-  reviewer_id: string;
-  review_period: string;
-  categories_json: string;
-  overall_score: number | null;
-  strengths: string | null;
-  areas_for_growth: string | null;
-  goals_json: string;
-  status: "draft" | "submitted" | "acknowledged" | "final";
-  created_at: string;
-  updated_at: string;
-  teacher_name?: string;
-  reviewer_name?: string;
+export type TeacherReview = AdminTeacherReview;
+export type TeacherReviewStatus = AdminTeacherReviewStatus;
+export type CreateReviewPayload = AdminTeacherReviewCreatePayload;
+export type UpdateReviewPayload = AdminTeacherReviewUpdatePayload;
+
+const TEACHER_REVIEWS_QUERY_KEY = ["teacher-reviews"] as const;
+
+function teacherReviewKey(filters?: AdminTeacherReviewFilters) {
+  return [
+    ...TEACHER_REVIEWS_QUERY_KEY,
+    {
+      teacher_id: filters?.teacher_id ?? "",
+      status: filters?.status ?? "",
+      period: filters?.period ?? "",
+    },
+  ] as const;
 }
 
-interface CreateReviewPayload {
-  teacher_id: string;
-  review_period: string;
-  categories?: Record<string, number>;
-  overall_score?: number;
-  strengths?: string;
-  areas_for_growth?: string;
-  goals?: unknown[];
-  status?: "draft" | "submitted" | "acknowledged" | "final";
-}
+export function useTeacherReviews(
+  filtersOrTeacherId?: AdminTeacherReviewFilters | string,
+) {
+  const filters =
+    typeof filtersOrTeacherId === "string"
+      ? { teacher_id: filtersOrTeacherId }
+      : filtersOrTeacherId;
 
-interface UpdateReviewPayload extends Partial<
-  Omit<CreateReviewPayload, "teacher_id">
-> {
-  id: string;
-}
-
-export function useTeacherReviews(teacherId?: string) {
-  const params = new URLSearchParams();
-  if (teacherId) params.set("teacher_id", teacherId);
-  return useQuery({
-    queryKey: ["teacher-reviews", teacherId],
+  return useQuery<AdminTeacherReview[]>({
+    queryKey: teacherReviewKey(filters),
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: TeacherReview[];
-      }>(`/admin/reviews?${params.toString()}`);
-      return data.data ?? [];
+      const { data } = await apiClient.get<AdminTeacherReviewListResponse>(
+        "/admin/reviews",
+        {
+          params: {
+            teacher_id: filters?.teacher_id || undefined,
+            status: filters?.status || undefined,
+            period: filters?.period || undefined,
+          },
+        },
+      );
+      return data.data;
     },
   });
 }
 
 export function useCreateTeacherReview() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateReviewPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>("/admin/reviews", payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminTeacherReview, Error, AdminTeacherReviewCreatePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminTeacherReviewResponse>(
+        "/admin/reviews",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["teacher-reviews"] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TEACHER_REVIEWS_QUERY_KEY }),
   });
 }
 
 export function useUpdateTeacherReview() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: UpdateReviewPayload) => {
-      await apiClient.put(`/admin/reviews/${id}`, payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminTeacherReview, Error, AdminTeacherReviewUpdatePayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<AdminTeacherReviewResponse>(
+        `/admin/reviews/${id}`,
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["teacher-reviews"] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TEACHER_REVIEWS_QUERY_KEY }),
   });
 }
 
 export function useDeleteTeacherReview() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/admin/reviews/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminTeacherReviewDeleteResponse>(
+        `/admin/reviews/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["teacher-reviews"] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TEACHER_REVIEWS_QUERY_KEY }),
   });
 }

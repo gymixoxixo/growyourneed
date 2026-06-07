@@ -1,7 +1,9 @@
-import { CalendarPlus, Loader2, Save, Video } from "lucide-react";
+import { isAxiosError } from "axios";
+import { CalendarPlus, Loader2, MapPin, Save, Video } from "lucide-react";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { type FormEvent, useState } from "react";
 import toast from "react-hot-toast";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useCreateTeacherMeeting } from "../../../../hooks/teacher";
 
@@ -12,7 +14,12 @@ interface MeetingForm {
   time: string;
   type: "video" | "in-person" | "phone";
   link: string;
+  location: string;
   notes: string;
+}
+
+interface ApiErrorResponse {
+  message?: string;
 }
 
 const empty: MeetingForm = {
@@ -22,176 +29,298 @@ const empty: MeetingForm = {
   time: "",
   type: "video",
   link: "",
+  location: "",
   notes: "",
 };
 
+const getApiErrorMessage = (error: unknown, fallback: string) => {
+  if (isAxiosError<ApiErrorResponse>(error)) {
+    return error.response?.data?.message || fallback;
+  }
+
+  return fallback;
+};
+
 export default function ScheduleMeeting() {
+  const { t } = useTranslation();
   const [form, setForm] = useState<MeetingForm>(empty);
   const navigate = useNavigate();
   const createMeeting = useCreateTeacherMeeting();
-  const set = (key: keyof MeetingForm, val: string) =>
-    setForm((p) => ({ ...p, [key]: val }));
 
-  const handleSchedule = () => {
-    if (!form.title || !form.date || !form.time) {
-      toast.error("Title, date, and time are required");
+  const set = <Key extends keyof MeetingForm>(
+    key: Key,
+    value: MeetingForm[Key],
+  ) => setForm((previous) => ({ ...previous, [key]: value }));
+
+  const handleSchedule = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const title = form.title.trim();
+    const meetingDate = form.date.trim();
+    const startTime = form.time.trim();
+    if (!title || !meetingDate || !startTime) {
+      toast.error(
+        t(
+          "teacher.meetings.schedule.required",
+          "Title, date, and time are required",
+        ),
+      );
       return;
     }
+
     createMeeting.mutate(
       {
-        title: form.title.trim(),
+        title,
         with_name: form.with.trim() || undefined,
         meeting_type: form.type,
-        meeting_date: form.date,
-        start_time: form.time,
-        location: form.type === "in-person" ? undefined : undefined,
+        meeting_date: meetingDate,
+        start_time: startTime,
+        location:
+          form.type === "in-person"
+            ? form.location.trim() || undefined
+            : undefined,
         video_link:
           form.type === "video" ? form.link.trim() || undefined : undefined,
         notes: form.notes.trim() || undefined,
       },
       {
         onSuccess: () => {
-          toast.success("Meeting scheduled successfully");
+          toast.success(
+            t(
+              "teacher.meetings.schedule.success",
+              "Meeting scheduled successfully",
+            ),
+          );
           setForm(empty);
           navigate("/t/meetings/upcoming");
         },
-        onError: () => {
-          toast.error("Failed to schedule meeting");
+        onError: (error) => {
+          toast.error(
+            getApiErrorMessage(
+              error,
+              t(
+                "teacher.meetings.schedule.failure",
+                "Failed to schedule meeting",
+              ),
+            ),
+          );
         },
       },
     );
   };
+
+  const meetingTypes: Array<{
+    value: MeetingForm["type"];
+    label: string;
+  }> = [
+    {
+      value: "video",
+      label: t("teacher.meetings.schedule.type_video", "Video Call"),
+    },
+    {
+      value: "in-person",
+      label: t("teacher.meetings.schedule.type_in_person", "In Person"),
+    },
+    {
+      value: "phone",
+      label: t("teacher.meetings.schedule.type_phone", "Phone"),
+    },
+  ];
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="p-3 md:p-4 xl:p-6 h-full overflow-y-auto"
+      className="h-full overflow-y-auto p-3 md:p-4 xl:p-6"
     >
-      <div className="max-w-2xl mx-auto space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-teal-500 flex items-center justify-center shadow-sm">
-              <CalendarPlus className="w-5 h-5 text-white" />
+      <form
+        id="teacher-schedule-meeting-form"
+        onSubmit={handleSchedule}
+        className="mx-auto max-w-2xl space-y-4"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-500 shadow-sm">
+              <CalendarPlus className="h-5 w-5 text-white" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h1 className="text-lg font-black text-gray-900">
-                Schedule Meeting
+                {t("teacher.meetings.schedule.title", "Schedule Meeting")}
               </h1>
-              <p className="text-xs text-gray-400">Set up a new meeting</p>
+              <p className="text-xs text-gray-400">
+                {t(
+                  "teacher.meetings.schedule.subtitle",
+                  "Set up a new meeting",
+                )}
+              </p>
             </div>
           </div>
           <button
-            onClick={handleSchedule}
+            type="submit"
             disabled={createMeeting.isPending}
-            className="flex items-center gap-2 px-4 py-2 bg-teal-600 text-white rounded-xl text-sm font-semibold hover:bg-teal-700 transition-colors cursor-pointer disabled:opacity-60"
+            className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-teal-700 disabled:opacity-60"
           >
             {createMeeting.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Save className="w-4 h-4" />
+              <Save className="h-4 w-4" />
             )}
-            {createMeeting.isPending ? "Scheduling…" : "Schedule"}
+            {createMeeting.isPending
+              ? t("teacher.meetings.schedule.scheduling", "Scheduling...")
+              : t("teacher.meetings.schedule.submit", "Schedule")}
           </button>
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
+        <div className="space-y-4 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
           <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-              Meeting Title *
+            <label
+              htmlFor="teacher-meeting-title"
+              className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+            >
+              {t("teacher.meetings.schedule.meeting_title", "Meeting Title")} *
             </label>
             <input
+              id="teacher-meeting-title"
               type="text"
               value={form.title}
-              onChange={(e) => set("title", e.target.value)}
-              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+              onChange={(event) => set("title", event.target.value)}
+              required
+              className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
           </div>
+
           <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-              Meeting With
+            <label
+              htmlFor="teacher-meeting-with"
+              className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+            >
+              {t("teacher.meetings.schedule.meeting_with", "Meeting With")}
             </label>
             <input
+              id="teacher-meeting-with"
               type="text"
               value={form.with}
-              onChange={(e) => set("with", e.target.value)}
-              placeholder="Parent name, student name, team…"
-              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+              onChange={(event) => set("with", event.target.value)}
+              className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
           </div>
-          <div className="grid grid-cols-2 gap-4">
+
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                Date *
+              <label
+                htmlFor="teacher-meeting-date"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+              >
+                {t("teacher.meetings.schedule.date", "Date")} *
               </label>
               <input
+                id="teacher-meeting-date"
                 type="date"
                 value={form.date}
-                onChange={(e) => set("date", e.target.value)}
-                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                onChange={(event) => set("date", event.target.value)}
+                required
+                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                Time *
+              <label
+                htmlFor="teacher-meeting-time"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+              >
+                {t("teacher.meetings.schedule.time", "Time")} *
               </label>
               <input
+                id="teacher-meeting-time"
                 type="time"
                 value={form.time}
-                onChange={(e) => set("time", e.target.value)}
-                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                onChange={(event) => set("time", event.target.value)}
+                required
+                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
             </div>
           </div>
+
           <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-              Meeting Type
-            </label>
-            <div className="flex gap-3">
-              {[
-                { val: "video", label: "Video Call" },
-                { val: "in-person", label: "In Person" },
-                { val: "phone", label: "Phone" },
-              ].map(({ val, label }) => (
+            <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500">
+              {t("teacher.meetings.schedule.meeting_type", "Meeting Type")}
+            </span>
+            <div className="flex flex-wrap gap-3">
+              {meetingTypes.map((item) => (
                 <button
-                  key={val}
-                  onClick={() => set("type", val)}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${form.type === val ? "bg-teal-600 text-white border-teal-600" : "border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+                  key={item.value}
+                  type="button"
+                  onClick={() => set("type", item.value)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                    form.type === item.value
+                      ? "border-teal-600 bg-teal-600 text-white"
+                      : "border-gray-200 text-gray-600 hover:bg-gray-50"
+                  }`}
                 >
-                  {val === "video" && <Video className="w-3.5 h-3.5" />}
-                  {label}
+                  {item.value === "video" ? (
+                    <Video className="h-3.5 w-3.5" />
+                  ) : item.value === "in-person" ? (
+                    <MapPin className="h-3.5 w-3.5" />
+                  ) : null}
+                  {item.label}
                 </button>
               ))}
             </div>
           </div>
-          {form.type === "video" && (
+
+          {form.type === "video" ? (
             <div>
-              <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                Meeting Link
+              <label
+                htmlFor="teacher-meeting-link"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+              >
+                {t("teacher.meetings.schedule.meeting_link", "Meeting Link")}
               </label>
               <input
+                id="teacher-meeting-link"
                 type="url"
                 value={form.link}
-                onChange={(e) => set("link", e.target.value)}
-                placeholder="https://meet.example.com/…"
-                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+                onChange={(event) => set("link", event.target.value)}
+                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
             </div>
-          )}
+          ) : null}
+
+          {form.type === "in-person" ? (
+            <div>
+              <label
+                htmlFor="teacher-meeting-location"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+              >
+                {t("teacher.meetings.schedule.location", "Location")}
+              </label>
+              <input
+                id="teacher-meeting-location"
+                type="text"
+                value={form.location}
+                onChange={(event) => set("location", event.target.value)}
+                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+            </div>
+          ) : null}
+
           <div>
-            <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-              Notes
+            <label
+              htmlFor="teacher-meeting-notes"
+              className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+            >
+              {t("teacher.meetings.schedule.notes", "Notes")}
             </label>
             <textarea
+              id="teacher-meeting-notes"
               value={form.notes}
-              onChange={(e) => set("notes", e.target.value)}
+              onChange={(event) => set("notes", event.target.value)}
               rows={3}
-              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500 resize-none"
+              className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
             />
           </div>
         </div>
-      </div>
+      </form>
     </motion.div>
   );
 }

@@ -3,15 +3,23 @@ import {
   Clock,
   CreditCard,
   DollarSign,
+  Loader2,
   Plus,
   RefreshCcw,
   X,
   XCircle,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
+import {
+  adminPaymentMethods,
+  adminPaymentStatuses,
+  type AdminPaymentMethod,
+  type AdminPaymentStatus,
+} from "../../../../../shared/admin-payments";
+import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   usePaymentSummary,
@@ -19,77 +27,156 @@ import {
   useRecordPayment,
   useRefundPayment,
 } from "../../../../hooks/admin-school/useAdminPayments";
+import {
+  useInvoices,
+  type Invoice,
+} from "../../../../hooks/admin-school/useInvoices";
+import { useStudents } from "../../../../hooks/admin-school/useStudents";
 
-interface PaymentTransaction {
-  id: string;
-  invoice_id: string;
-  student_id: string;
-  amount: number;
-  currency: string;
-  method: "card" | "ach" | "cash" | "check" | "other";
-  status: "pending" | "completed" | "failed" | "refunded";
-  gateway_ref: string | null;
-  processed_at: string | null;
-  is_autopay: number;
-  student_name?: string;
-}
-
-const STATUS_STYLE: Record<string, string> = {
+const STATUS_STYLE: Record<AdminPaymentStatus, string> = {
   completed: "bg-green-50 text-green-700",
   pending: "bg-amber-50 text-amber-600",
   failed: "bg-red-50 text-red-600",
   refunded: "bg-gray-100 text-gray-500",
 };
 
-const PAYMENT_METHODS = ["card", "ach", "cash", "check", "other"] as const;
+function titleCase(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1).replace(/_/g, " ");
+}
+
+function isPaymentMethod(value: string): value is AdminPaymentMethod {
+  return adminPaymentMethods.some((method) => method === value);
+}
+
+function isPaymentStatus(value: string): value is AdminPaymentStatus {
+  return adminPaymentStatuses.some((status) => status === value);
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
 
 export default function Payments() {
   const { t } = useTranslation();
+  const [showModal, setShowModal] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<AdminPaymentStatus | "">("");
+  const [methodFilter, setMethodFilter] = useState<AdminPaymentMethod | "">("");
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState("");
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [method, setMethod] = useState<AdminPaymentMethod>("card");
+  const [gatewayRef, setGatewayRef] = useState("");
+
+  const paymentFilters = useMemo(
+    () => ({
+      status: statusFilter || undefined,
+      method: methodFilter || undefined,
+    }),
+    [methodFilter, statusFilter],
+  );
+
   const {
     data: transactions = [],
     isLoading,
     isError,
-  } = usePaymentTransactions();
-  const { data: summary } = usePaymentSummary();
+    refetch,
+  } = usePaymentTransactions(paymentFilters);
+  const {
+    data: summary,
+    isError: isSummaryError,
+    refetch: refetchSummary,
+  } = usePaymentSummary();
+  const { data: students = [], isLoading: studentsLoading, isError: studentsError } =
+    useStudents();
+  const { data: invoices = [], isLoading: invoicesLoading, isError: invoicesError } =
+    useInvoices({ type: "sent", limit: 100 });
   const recordPayment = useRecordPayment();
   const refundPayment = useRefundPayment();
 
-  const [showModal, setShowModal] = useState(false);
-  const [statusFilter, setStatusFilter] = useState("");
+  const money = useMemo(
+    () =>
+      new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "USD",
+        maximumFractionDigits: 0,
+      }),
+    [],
+  );
 
-  const [invoiceId, setInvoiceId] = useState("");
-  const [studentId, setStudentId] = useState("");
-  const [amount, setAmount] = useState("");
-  const [method, setMethod] =
-    useState<(typeof PAYMENT_METHODS)[number]>("card");
-  const [gatewayRef, setGatewayRef] = useState("");
+  const invoiceOptions = useMemo(
+    () =>
+      invoices.filter(
+        (invoice) =>
+          invoice.student_id &&
+          invoice.status !== "cancelled" &&
+          (!selectedStudentId || invoice.student_id === selectedStudentId),
+      ),
+    [invoices, selectedStudentId],
+  );
+
+  const selectedInvoice = useMemo(
+    () => invoices.find((invoice) => invoice.id === selectedInvoiceId) ?? null,
+    [invoices, selectedInvoiceId],
+  );
 
   const openCreate = () => {
-    setInvoiceId("");
-    setStudentId("");
+    setSelectedInvoiceId("");
+    setSelectedStudentId("");
     setAmount("");
     setMethod("card");
     setGatewayRef("");
     setShowModal(true);
   };
 
+  const closeCreate = () => {
+    setShowModal(false);
+  };
+
+  const handleStudentChange = (studentId: string) => {
+    setSelectedStudentId(studentId);
+    setSelectedInvoiceId("");
+    setAmount("");
+  };
+
+  const handleInvoiceChange = (invoiceId: string) => {
+    setSelectedInvoiceId(invoiceId);
+    const invoice = invoices.find((item) => item.id === invoiceId);
+    if (invoice?.student_id) {
+      setSelectedStudentId(invoice.student_id);
+      setAmount(String(invoice.amount));
+    } else {
+      setAmount("");
+    }
+  };
+
   const handleRecord = async () => {
-    if (!invoiceId.trim() || !studentId.trim() || !amount) {
+    const parsedAmount = Number(amount);
+    if (!selectedStudentId || !selectedInvoiceId || !Number.isFinite(parsedAmount)) {
       toast.error(t("payments.fill_required", "Fill in all required fields"));
       return;
     }
+    if (parsedAmount <= 0) {
+      toast.error(t("payments.amount_required", "Enter a positive amount"));
+      return;
+    }
+
     try {
       await recordPayment.mutateAsync({
-        invoice_id: invoiceId.trim(),
-        student_id: studentId.trim(),
-        amount: Number(amount),
+        invoice_id: selectedInvoiceId,
+        student_id: selectedStudentId,
+        amount: parsedAmount,
         method,
-        gateway_ref: gatewayRef || undefined,
+        gateway_ref: gatewayRef.trim() || undefined,
       });
       toast.success(t("payments.recorded", "Payment recorded"));
-      setShowModal(false);
-    } catch {
-      toast.error(t("payments.record_error", "Could not record payment"));
+      closeCreate();
+    } catch (error) {
+      toast.error(
+        getErrorMessage(
+          error,
+          t("payments.record_error", "Could not record payment"),
+        ),
+      );
     }
   };
 
@@ -97,16 +184,46 @@ export default function Payments() {
     try {
       await refundPayment.mutateAsync(id);
       toast.success(t("payments.refunded", "Payment refunded"));
-    } catch {
-      toast.error(t("payments.refund_error", "Could not process refund"));
+    } catch (error) {
+      toast.error(
+        getErrorMessage(
+          error,
+          t("payments.refund_error", "Could not process refund"),
+        ),
+      );
     }
   };
 
-  const filtered = statusFilter
-    ? (transactions as PaymentTransaction[]).filter(
-        (t) => t.status === statusFilter,
-      )
-    : (transactions as PaymentTransaction[]);
+  const statusLabel = (status: AdminPaymentStatus) =>
+    t(`payments.status.${status}`, titleCase(status));
+  const methodLabel = (paymentMethod: AdminPaymentMethod) =>
+    t(`payments.method.${paymentMethod}`, titleCase(paymentMethod));
+
+  const formatInvoiceLabel = (invoice: Invoice) => {
+    const student = students.find((item) => item.id === invoice.student_id);
+    const studentLabel = student?.name ?? invoice.student_name ?? invoice.student_id;
+    return `${invoice.invoice_number} - ${studentLabel} - ${money.format(invoice.amount)}`;
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-24">
+        <Loader2
+          className="w-8 h-8 animate-spin text-indigo-500"
+          aria-label={t("common.loading", "Loading")}
+        />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <ErrorState
+        message={t("payments.load_failed", "Failed to load payment data")}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -125,24 +242,44 @@ export default function Payments() {
           </div>
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setStatusFilter(
+                nextValue && isPaymentStatus(nextValue) ? nextValue : "",
+              );
+            }}
             className="rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-sm focus:outline-none"
           >
             <option value="">
               {t("payments.all_statuses", "All Statuses")}
             </option>
-            <option value="completed">
-              {t("payments.status_completed", "Completed")}
+            {adminPaymentStatuses.map((status) => (
+              <option key={status} value={status}>
+                {statusLabel(status)}
+              </option>
+            ))}
+          </select>
+          <select
+            value={methodFilter}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setMethodFilter(
+                nextValue && isPaymentMethod(nextValue) ? nextValue : "",
+              );
+            }}
+            className="rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-sm focus:outline-none"
+          >
+            <option value="">
+              {t("payments.all_methods", "All Methods")}
             </option>
-            <option value="pending">
-              {t("payments.status_pending", "Pending")}
-            </option>
-            <option value="failed">{t("payments.status_failed", "Failed")}</option>
-            <option value="refunded">
-              {t("payments.status_refunded", "Refunded")}
-            </option>
+            {adminPaymentMethods.map((paymentMethod) => (
+              <option key={paymentMethod} value={paymentMethod}>
+                {methodLabel(paymentMethod)}
+              </option>
+            ))}
           </select>
           <button
+            type="button"
             onClick={openCreate}
             className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 cursor-pointer"
           >
@@ -156,7 +293,7 @@ export default function Payments() {
               {
                 key: "collected",
                 label: t("payments.total_collected", "Total Collected"),
-                value: `$${summary.total_collected.toLocaleString()}`,
+                value: money.format(summary.total_collected),
                 icon: DollarSign,
                 surfaceClassName: "border-emerald-100/80",
                 iconContainerClassName:
@@ -166,7 +303,7 @@ export default function Payments() {
               {
                 key: "pending",
                 label: t("payments.total_pending", "Pending"),
-                value: `$${summary.total_pending.toLocaleString()}`,
+                value: money.format(summary.total_pending),
                 icon: Clock,
                 surfaceClassName: "border-amber-100/80",
                 iconContainerClassName:
@@ -198,15 +335,20 @@ export default function Payments() {
         ) : null}
       </div>
 
-      {isLoading ? (
-        <div className="flex justify-center py-24">
-          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+      {isSummaryError && (
+        <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {t("payments.summary_load_failed", "Failed to load payment summary.")}
+          <button
+            type="button"
+            onClick={() => void refetchSummary()}
+            className="ms-2 font-semibold underline"
+          >
+            {t("common.retry", "Retry")}
+          </button>
         </div>
-      ) : isError ? (
-        <div className="text-center py-16 text-red-500">
-          {t("errors.load_failed", "Failed to load data")}
-        </div>
-      ) : filtered.length === 0 ? (
+      )}
+
+      {transactions.length === 0 ? (
         <div className="flex flex-col items-center py-20 text-gray-400 gap-2">
           <CreditCard className="w-10 h-10 text-gray-200" />
           <p className="text-sm">
@@ -223,55 +365,61 @@ export default function Payments() {
                     t("payments.student", "Student"),
                     t("payments.invoice", "Invoice"),
                     t("payments.amount", "Amount"),
-                    t("payments.method", "Method"),
+                    t("payments.method_label", "Method"),
                     t("payments.reference", "Reference"),
-                    t("payments.status", "Status"),
+                    t("payments.status_label", "Status"),
                     t("payments.date", "Date"),
                     t("payments.actions", "Actions"),
-                  ].map((h) => (
+                  ].map((heading) => (
                     <th
-                      key={h}
+                      key={heading}
                       className="px-4 py-3 text-start text-xs font-medium text-gray-500 uppercase"
                     >
-                      {h}
+                      {heading}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {filtered.map((tx) => (
+                {transactions.map((tx) => (
                   <tr key={tx.id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-4 py-3 font-medium text-gray-800">
-                      {tx.student_name || tx.student_id}
+                      {tx.student_name ?? tx.student_id}
                     </td>
-                    <td className="px-4 py-3 text-gray-600">{tx.invoice_id}</td>
+                    <td className="px-4 py-3 text-gray-600">
+                      {tx.invoice_number ??
+                        tx.invoice_id ??
+                        t("common.not_available", "-")}
+                    </td>
                     <td className="px-4 py-3 font-semibold text-gray-800">
-                      ${tx.amount.toLocaleString()}
+                      {money.format(tx.amount)}
                     </td>
-                    <td className="px-4 py-3 text-gray-600 capitalize">
-                      {tx.method.toUpperCase()}
+                    <td className="px-4 py-3 text-gray-600">
+                      {methodLabel(tx.method)}
                     </td>
                     <td className="px-4 py-3 text-gray-500">
-                      {tx.gateway_ref || "—"}
+                      {tx.gateway_ref || t("common.not_available", "-")}
                     </td>
                     <td className="px-4 py-3">
                       <span
-                        className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_STYLE[tx.status] ?? ""}`}
+                        className={`text-xs px-2 py-0.5 rounded-full font-medium ${STATUS_STYLE[tx.status]}`}
                       >
-                        {tx.status.charAt(0).toUpperCase() + tx.status.slice(1)}
+                        {statusLabel(tx.status)}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
                       {tx.processed_at
                         ? new Date(tx.processed_at).toLocaleDateString()
-                        : "—"}
+                        : t("common.not_available", "-")}
                     </td>
                     <td className="px-4 py-3">
                       {tx.status === "completed" && (
                         <button
-                          onClick={() => handleRefund(tx.id)}
+                          type="button"
+                          onClick={() => void handleRefund(tx.id)}
                           disabled={refundPayment.isPending}
                           title={t("payments.refund", "Refund")}
+                          aria-label={t("payments.refund", "Refund")}
                           className="p-1.5 rounded-lg hover:bg-red-50 text-red-400 cursor-pointer disabled:opacity-50"
                         >
                           <RefreshCcw className="w-3.5 h-3.5" />
@@ -286,7 +434,6 @@ export default function Payments() {
         </div>
       )}
 
-      {/* Record Payment Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
@@ -295,60 +442,107 @@ export default function Payments() {
                 {t("payments.record_payment", "Record Payment")}
               </h3>
               <button
-                onClick={() => setShowModal(false)}
+                type="button"
+                onClick={closeCreate}
                 className="text-gray-400 hover:text-gray-600 cursor-pointer"
+                aria-label={t("common.close", "Close")}
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="p-6 flex flex-col gap-4">
+              {(studentsError || invoicesError) && (
+                <div className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  {t(
+                    "payments.selectors_load_failed",
+                    "Failed to load students or invoices.",
+                  )}
+                </div>
+              )}
               <div>
                 <label className="text-xs font-medium text-gray-500 mb-1 block">
-                  {t("payments.invoice_id", "Invoice ID")} *
+                  {t("payments.student", "Student")} *
                 </label>
-                <input
-                  value={invoiceId}
-                  onChange={(e) => setInvoiceId(e.target.value)}
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
-                />
+                <select
+                  value={selectedStudentId}
+                  disabled={studentsLoading || students.length === 0}
+                  onChange={(event) => handleStudentChange(event.target.value)}
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500 disabled:opacity-60"
+                >
+                  <option value="">
+                    {studentsLoading
+                      ? t("common.loading", "Loading...")
+                      : t("payments.select_student", "Select student")}
+                  </option>
+                  {students.map((student) => (
+                    <option key={student.id} value={student.id}>
+                      {student.name}
+                      {student.grade ? ` - ${student.grade}` : ""}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="text-xs font-medium text-gray-500 mb-1 block">
-                  {t("payments.student_id", "Student ID")} *
+                  {t("payments.invoice", "Invoice")} *
                 </label>
-                <input
-                  value={studentId}
-                  onChange={(e) => setStudentId(e.target.value)}
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
-                />
+                <select
+                  value={selectedInvoiceId}
+                  disabled={invoicesLoading || invoiceOptions.length === 0}
+                  onChange={(event) => handleInvoiceChange(event.target.value)}
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500 disabled:opacity-60"
+                >
+                  <option value="">
+                    {invoicesLoading
+                      ? t("common.loading", "Loading...")
+                      : t("payments.select_invoice", "Select invoice")}
+                  </option>
+                  {invoiceOptions.map((invoice) => (
+                    <option key={invoice.id} value={invoice.id}>
+                      {formatInvoiceLabel(invoice)}
+                    </option>
+                  ))}
+                </select>
+                {selectedStudentId && invoiceOptions.length === 0 && (
+                  <p className="mt-1 text-xs text-gray-400">
+                    {t(
+                      "payments.no_student_invoices",
+                      "No payable invoices for this student.",
+                    )}
+                  </p>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-medium text-gray-500 mb-1 block">
-                    {t("payments.amount", "Amount ($)")} *
+                    {t("payments.amount", "Amount")} *
                   </label>
                   <input
                     type="number"
                     min={0}
+                    step="0.01"
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
+                    onChange={(event) => setAmount(event.target.value)}
                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
+                    placeholder="0.00"
                   />
                 </div>
                 <div>
                   <label className="text-xs font-medium text-gray-500 mb-1 block">
-                    {t("payments.method", "Method")}
+                    {t("payments.method_label", "Method")}
                   </label>
                   <select
                     value={method}
-                    onChange={(e) => setMethod(e.target.value as typeof method)}
+                    onChange={(event) => {
+                      if (isPaymentMethod(event.target.value)) {
+                        setMethod(event.target.value);
+                      }
+                    }}
                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
                   >
-                    {PAYMENT_METHODS.map((m) => (
-                      <option key={m} value={m}>
-                        {m
-                          .replace("_", " ")
-                          .replace(/\b\w/g, (c) => c.toUpperCase())}
+                    {adminPaymentMethods.map((paymentMethod) => (
+                      <option key={paymentMethod} value={paymentMethod}>
+                        {methodLabel(paymentMethod)}
                       </option>
                     ))}
                   </select>
@@ -360,24 +554,41 @@ export default function Payments() {
                 </label>
                 <input
                   value={gatewayRef}
-                  onChange={(e) => setGatewayRef(e.target.value)}
+                  onChange={(event) => setGatewayRef(event.target.value)}
                   className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
                 />
               </div>
+              {selectedInvoice && (
+                <p className="rounded-xl border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+                  {t("payments.selected_invoice_amount", {
+                    defaultValue: "Invoice amount: {{amount}}",
+                    amount: money.format(selectedInvoice.amount),
+                  })}
+                </p>
+              )}
             </div>
             <div className="flex justify-end gap-2 px-6 pb-5">
               <button
-                onClick={() => setShowModal(false)}
+                type="button"
+                onClick={closeCreate}
                 className="px-4 py-2 rounded-xl border border-gray-200 text-sm text-gray-600 hover:bg-gray-50 cursor-pointer"
               >
                 {t("common.cancel", "Cancel")}
               </button>
               <button
-                onClick={handleRecord}
-                disabled={recordPayment.isPending}
+                type="button"
+                onClick={() => void handleRecord()}
+                disabled={
+                  recordPayment.isPending ||
+                  !selectedInvoiceId ||
+                  !selectedStudentId ||
+                  !amount
+                }
                 className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
               >
-                {t("payments.save_payment", "Save Payment")}
+                {recordPayment.isPending
+                  ? t("common.saving", "Saving...")
+                  : t("payments.save_payment", "Save Payment")}
               </button>
             </div>
           </div>

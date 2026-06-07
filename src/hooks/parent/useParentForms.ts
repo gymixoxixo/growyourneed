@@ -1,82 +1,102 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  ParentPermissionForm,
+  ParentPermissionFormRespondPayload,
+  ParentPermissionFormRespondResponse,
+  ParentPermissionFormResponse,
+  ParentPermissionFormResponsesResponse,
+  ParentPermissionFormsResponse,
+  ParentPermissionFormStatus,
+  ParentPermissionResponseValue,
+} from "../../../shared/parent-forms";
 import apiClient from "../../lib/api-client";
+import {
+  SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+  useSchoolLiveUpdates,
+} from "../school-live";
 
-export interface PermissionForm {
-  id: string;
-  title: string;
-  description: string | null;
-  due_date: string | null;
-  target_grade: string | null;
-  status: "active" | "closed" | "archived";
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-  my_response: "approved" | "declined" | null;
-  my_signature: string | null;
-  my_response_id: string | null;
-}
+export type {
+  ParentPermissionForm,
+  ParentPermissionFormRespondPayload,
+  ParentPermissionFormResponse,
+  ParentPermissionFormStatus,
+  ParentPermissionResponseValue,
+};
 
-export interface PermissionFormResponse {
-  id: string;
-  form_id: string;
-  form_title: string | null;
-  parent_id: string;
-  student_id: string;
-  student_name: string | null;
-  response: "approved" | "declined";
-  signature_name: string;
-  notes: string | null;
-  school_id: string;
-  created_at: string;
-}
+export const PARENT_FORMS_QUERY_KEY = ["parent-forms"] as const;
+export const PARENT_FORM_RESPONSES_QUERY_KEY = [
+  "parent-form-responses",
+] as const;
 
-interface RespondToFormPayload {
-  form_id: string;
-  student_id: string;
-  response: "approved" | "declined";
-  signature_name: string;
-  notes?: string;
+const PARENT_FORMS_LIVE_EVENTS = [
+  "permission-form:created",
+  "permission-form:updated",
+  "permission-form:deleted",
+  "permission-form-response:created",
+] as const;
+
+const PARENT_FORMS_LIVE_QUERY_KEYS = [
+  PARENT_FORMS_QUERY_KEY,
+  PARENT_FORM_RESPONSES_QUERY_KEY,
+] as const;
+
+function useParentFormLiveUpdates() {
+  useSchoolLiveUpdates(PARENT_FORMS_LIVE_EVENTS, PARENT_FORMS_LIVE_QUERY_KEYS);
 }
 
 export function useParentForms() {
-  return useQuery({
-    queryKey: ["parent-forms"],
+  useParentFormLiveUpdates();
+
+  return useQuery<ParentPermissionForm[]>({
+    queryKey: PARENT_FORMS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: PermissionForm[];
-      }>("/parent/forms");
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<ParentPermissionFormsResponse>("/parent/forms");
+      return data.data;
     },
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
 export function useParentFormResponses() {
-  return useQuery({
-    queryKey: ["parent-form-responses"],
+  useParentFormLiveUpdates();
+
+  return useQuery<ParentPermissionFormResponse[]>({
+    queryKey: PARENT_FORM_RESPONSES_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: PermissionFormResponse[];
-      }>("/parent/forms/responses");
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<ParentPermissionFormResponsesResponse>(
+          "/parent/forms/responses",
+        );
+      return data.data;
     },
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
 export function useRespondToForm() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: RespondToFormPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>("/parent/forms/respond", payload);
+
+  return useMutation<
+    ParentPermissionFormResponse,
+    Error,
+    ParentPermissionFormRespondPayload
+  >({
+    mutationFn: async (payload) => {
+      const { data } =
+        await apiClient.post<ParentPermissionFormRespondResponse>(
+          "/parent/forms/respond",
+          payload,
+        );
       return data.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["parent-forms"] });
-      queryClient.invalidateQueries({ queryKey: ["parent-form-responses"] });
+      void queryClient.invalidateQueries({ queryKey: PARENT_FORMS_QUERY_KEY });
+      void queryClient.invalidateQueries({
+        queryKey: PARENT_FORM_RESPONSES_QUERY_KEY,
+      });
     },
   });
 }

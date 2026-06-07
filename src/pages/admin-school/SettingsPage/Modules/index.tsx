@@ -1,4 +1,5 @@
 import { Loader2, Puzzle, ToggleLeft, ToggleRight } from "lucide-react";
+import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
 import {
@@ -6,28 +7,41 @@ import {
   useModuleConfig,
   useUpdateModuleConfig,
 } from "../../../../hooks/admin-school/useModuleConfig";
-
-// Group order for display
-const CATEGORY_ORDER = [
-  "Core",
-  "Academic",
-  "Operations",
-  "Communication",
-  "AI",
-  "Management",
-  "Analytics",
-  "Platform",
-] as const;
-
-type Category = (typeof CATEGORY_ORDER)[number];
+import {
+  moduleCategoryOrder,
+  type ModuleCategory,
+  type PlatformModuleKey,
+} from "../../../../../shared/modules";
 
 interface ModuleRowProps {
   module: ModuleConfig;
-  onToggle: (key: string, enabled: boolean) => void;
+  onToggle: (key: PlatformModuleKey, enabled: boolean) => void;
   isMutating: boolean;
 }
 
-function ModuleRow({ module, onToggle, isMutating }: ModuleRowProps) {
+function createEmptyModuleGroups(): Record<ModuleCategory, ModuleConfig[]> {
+  return {
+    Core: [],
+    Academic: [],
+    Operations: [],
+    Communication: [],
+    AI: [],
+    Management: [],
+    Analytics: [],
+    Platform: [],
+  };
+}
+
+function ModuleRow({
+  module,
+  onToggle,
+  isMutating,
+}: ModuleRowProps): ReactElement {
+  const { t } = useTranslation();
+  const actionLabel = module.is_enabled
+    ? t("settings.disable_module", "Disable module")
+    : t("settings.enable_module", "Enable module");
+
   return (
     <div className="flex items-center gap-4 py-3 px-4 rounded-xl hover:bg-gray-50 transition-colors group">
       <div className="flex-1 min-w-0">
@@ -44,14 +58,18 @@ function ModuleRow({ module, onToggle, isMutating }: ModuleRowProps) {
             module.is_enabled ? "text-emerald-600" : "text-gray-400"
           }`}
         >
-          {module.is_enabled ? "Enabled" : "Disabled"}
+          {module.is_enabled
+            ? t("common.enabled", "Enabled")
+            : t("common.disabled", "Disabled")}
         </span>
         {isMutating ? (
           <Loader2 className="w-5 h-5 text-indigo-500 animate-spin" />
         ) : (
           <button
+            type="button"
             onClick={() => onToggle(module.key, !module.is_enabled)}
-            title={module.is_enabled ? "Disable module" : "Enable module"}
+            title={actionLabel}
+            aria-label={`${actionLabel}: ${module.label}`}
             className="text-gray-400 hover:text-indigo-600 transition-colors"
           >
             {module.is_enabled ? (
@@ -68,10 +86,10 @@ function ModuleRow({ module, onToggle, isMutating }: ModuleRowProps) {
 
 export default function Modules() {
   const { t } = useTranslation();
-  const { data: modules, isLoading, isError } = useModuleConfig();
+  const { data: modules, isLoading, isError, refetch } = useModuleConfig();
   const updateMutation = useUpdateModuleConfig();
 
-  function handleToggle(key: string, enabled: boolean) {
+  function handleToggle(key: PlatformModuleKey, enabled: boolean) {
     updateMutation.mutate({ key, payload: { is_enabled: enabled } });
   }
 
@@ -83,20 +101,19 @@ export default function Modules() {
     );
   }
 
-  if (isError) return <ErrorState />;
+  if (isError) {
+    return (
+      <ErrorState
+        message={t("settings.modules_load_failed", "Failed to load modules.")}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
-  // Group modules by category, preserving CATEGORY_ORDER
-  const grouped = CATEGORY_ORDER.reduce<Record<Category, ModuleConfig[]>>(
-    (acc, cat) => {
-      acc[cat] = (modules ?? []).filter((m) => m.category === cat);
-      return acc;
-    },
-    {} as Record<Category, ModuleConfig[]>,
-  );
-
-  // Modules with unknown categories fall into "Other"
-  const known = new Set(CATEGORY_ORDER as ReadonlyArray<string>);
-  const other = (modules ?? []).filter((m) => !known.has(m.category));
+  const grouped = createEmptyModuleGroups();
+  for (const module of modules ?? []) {
+    grouped[module.category].push(module);
+  }
 
   return (
     <div className="space-y-6">
@@ -116,13 +133,15 @@ export default function Modules() {
 
       <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4">
         <p className="text-xs text-blue-800 font-medium leading-relaxed">
-          Disabling a module hides it from the navigation but does not delete
-          any data. You can re-enable it at any time.
+          {t(
+            "settings.modules_hint",
+            "Disabling a module hides it from the navigation but does not delete any data. You can re-enable it at any time.",
+          )}
         </p>
       </div>
 
       {/* Category sections */}
-      {CATEGORY_ORDER.map((category) => {
+      {moduleCategoryOrder.map((category) => {
         const items = grouped[category];
         if (!items || items.length === 0) return null;
         return (
@@ -143,8 +162,7 @@ export default function Modules() {
                   onToggle={handleToggle}
                   isMutating={
                     updateMutation.isPending &&
-                    (updateMutation.variables as { key: string } | undefined)
-                      ?.key === mod.key
+                    updateMutation.variables?.key === mod.key
                   }
                 />
               ))}
@@ -153,30 +171,6 @@ export default function Modules() {
         );
       })}
 
-      {/* Catch-all for uncategorised modules */}
-      {other.length > 0 && (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          <div className="px-4 py-3 bg-gray-50 border-b border-gray-100">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-gray-500">
-              Other
-            </h2>
-          </div>
-          <div className="divide-y divide-gray-50">
-            {other.map((mod) => (
-              <ModuleRow
-                key={mod.key}
-                module={mod}
-                onToggle={handleToggle}
-                isMutating={
-                  updateMutation.isPending &&
-                  (updateMutation.variables as { key: string } | undefined)
-                    ?.key === mod.key
-                }
-              />
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,9 +1,28 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminMedicalRecord,
+  AdminMedicalRecordBase,
+  AdminMedicalRecordCreatePayload,
+  AdminMedicalRecordDeleteResponse,
+  AdminMedicalRecordFilters,
+  AdminMedicalRecordListResponse,
+  AdminMedicalRecordResponse,
+  AdminMedicalRecordStudentResponse,
+  AdminMedicalRecordUpdatePayload,
+} from "../../../shared/admin-student-support";
 import apiClient from "../../lib/api-client";
 import {
   HEALTH_LIVE_REFETCH_INTERVAL_MS,
   useHealthLiveUpdates,
 } from "../health-live";
+
+export type MedicalRecord = AdminMedicalRecord;
+export type MedicalRecordBase = AdminMedicalRecordBase;
+export type MedicalRecordPayload = Omit<
+  AdminMedicalRecordUpdatePayload,
+  "id"
+>;
+export type CreateMedicalRecordPayload = AdminMedicalRecordCreatePayload;
 
 const MEDICAL_RECORDS_QUERY_KEY = ["medical-records"] as const;
 const PARENT_HEALTH_QUERY_KEY = ["parent-health"] as const;
@@ -16,58 +35,37 @@ const HEALTH_RELATED_QUERY_KEYS = [
   TEACHER_HEALTH_QUERY_KEY,
 ] as const;
 
-export interface MedicalRecordBase {
-  id: string;
-  student_id: string;
-  school_id: string;
-  blood_type: string | null;
-  allergies: string | null;
-  medications: string | null;
-  conditions: string | null;
-  immunizations_json: string;
-  emergency_contact: string | null;
-  insurance_provider: string | null;
-  insurance_number: string | null;
-  notes: string | null;
-  last_clinic_visit: string | null;
-  created_at: string;
-  updated_at: string;
+function medicalRecordListKey(filters?: AdminMedicalRecordFilters) {
+  return [
+    ...MEDICAL_RECORDS_QUERY_KEY,
+    {
+      search: filters?.search ?? "",
+    },
+  ] as const;
 }
 
-export interface MedicalRecord extends MedicalRecordBase {
-  student_name: string | null;
-  student_number: string;
-  grade: string | null;
+function invalidateHealthQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: MEDICAL_RECORDS_QUERY_KEY });
+  queryClient.invalidateQueries({ queryKey: PARENT_HEALTH_QUERY_KEY });
+  queryClient.invalidateQueries({ queryKey: STUDENT_HEALTH_QUERY_KEY });
+  queryClient.invalidateQueries({ queryKey: TEACHER_HEALTH_QUERY_KEY });
 }
 
-interface MedicalRecordPayload {
-  blood_type?: string;
-  allergies?: string;
-  medications?: string;
-  conditions?: string;
-  immunizations_json?: string;
-  emergency_contact?: string;
-  insurance_provider?: string;
-  insurance_number?: string;
-  last_clinic_visit?: string;
-  notes?: string;
-}
-
-interface CreateMedicalRecordPayload extends MedicalRecordPayload {
-  student_id: string;
-}
-
-export function useMedicalRecords() {
+export function useMedicalRecords(filters?: AdminMedicalRecordFilters) {
   useHealthLiveUpdates(HEALTH_RELATED_QUERY_KEYS);
 
-  return useQuery({
-    queryKey: MEDICAL_RECORDS_QUERY_KEY,
+  return useQuery<AdminMedicalRecord[]>({
+    queryKey: medicalRecordListKey(filters),
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: MedicalRecord[];
-      }>("/admin/medical");
-      return data.data ?? [];
+      const { data } = await apiClient.get<AdminMedicalRecordListResponse>(
+        "/admin/medical",
+        {
+          params: {
+            search: filters?.search || undefined,
+          },
+        },
+      );
+      return data.data;
     },
     refetchInterval: HEALTH_LIVE_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,
@@ -77,14 +75,13 @@ export function useMedicalRecords() {
 export function useStudentMedicalRecord(studentId: string) {
   useHealthLiveUpdates(HEALTH_RELATED_QUERY_KEYS);
 
-  return useQuery({
-    queryKey: [...MEDICAL_RECORDS_QUERY_KEY, studentId],
+  return useQuery<AdminMedicalRecordBase | null>({
+    queryKey: [...MEDICAL_RECORDS_QUERY_KEY, "student", studentId],
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: MedicalRecordBase | null;
-      }>(`/admin/medical/student/${studentId}`);
-      return data.data ?? null;
+      const { data } = await apiClient.get<AdminMedicalRecordStudentResponse>(
+        `/admin/medical/student/${studentId}`,
+      );
+      return data.data;
     },
     enabled: !!studentId,
     refetchInterval: HEALTH_LIVE_REFETCH_INTERVAL_MS,
@@ -93,59 +90,57 @@ export function useStudentMedicalRecord(studentId: string) {
 }
 
 export function useCreateMedicalRecord() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateMedicalRecordPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: MedicalRecord;
-      }>("/admin/medical", payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminMedicalRecord, Error, AdminMedicalRecordCreatePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminMedicalRecordResponse>(
+        "/admin/medical",
+        payload,
+      );
       return data.data;
     },
     onSuccess: (record) => {
-      qc.invalidateQueries({ queryKey: MEDICAL_RECORDS_QUERY_KEY });
-      qc.invalidateQueries({ queryKey: [...MEDICAL_RECORDS_QUERY_KEY, record.student_id] });
-      qc.invalidateQueries({ queryKey: PARENT_HEALTH_QUERY_KEY });
-      qc.invalidateQueries({ queryKey: STUDENT_HEALTH_QUERY_KEY });
-      qc.invalidateQueries({ queryKey: TEACHER_HEALTH_QUERY_KEY });
+      invalidateHealthQueries(queryClient);
+      queryClient.invalidateQueries({
+        queryKey: [...MEDICAL_RECORDS_QUERY_KEY, "student", record.student_id],
+      });
     },
   });
 }
 
 export function useUpdateMedicalRecord() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      id,
-      ...payload
-    }: MedicalRecordPayload & { id: string }) => {
-      const { data } = await apiClient.put<{
-        status: string;
-        data: MedicalRecord;
-      }>(`/admin/medical/${id}`, payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminMedicalRecord, Error, AdminMedicalRecordUpdatePayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<AdminMedicalRecordResponse>(
+        `/admin/medical/${id}`,
+        payload,
+      );
       return data.data;
     },
     onSuccess: (record) => {
-      qc.invalidateQueries({ queryKey: MEDICAL_RECORDS_QUERY_KEY });
-      qc.invalidateQueries({ queryKey: [...MEDICAL_RECORDS_QUERY_KEY, record.student_id] });
-      qc.invalidateQueries({ queryKey: PARENT_HEALTH_QUERY_KEY });
-      qc.invalidateQueries({ queryKey: STUDENT_HEALTH_QUERY_KEY });
-      qc.invalidateQueries({ queryKey: TEACHER_HEALTH_QUERY_KEY });
+      invalidateHealthQueries(queryClient);
+      queryClient.invalidateQueries({
+        queryKey: [...MEDICAL_RECORDS_QUERY_KEY, "student", record.student_id],
+      });
     },
   });
 }
 
 export function useDeleteMedicalRecord() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/admin/medical/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminMedicalRecordDeleteResponse>(
+        `/admin/medical/${id}`,
+      );
+      return data.data.student_id;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: MEDICAL_RECORDS_QUERY_KEY });
-      qc.invalidateQueries({ queryKey: PARENT_HEALTH_QUERY_KEY });
-      qc.invalidateQueries({ queryKey: STUDENT_HEALTH_QUERY_KEY });
-      qc.invalidateQueries({ queryKey: TEACHER_HEALTH_QUERY_KEY });
+    onSuccess: (studentId) => {
+      invalidateHealthQueries(queryClient);
+      queryClient.invalidateQueries({
+        queryKey: [...MEDICAL_RECORDS_QUERY_KEY, "student", studentId],
+      });
     },
   });
 }

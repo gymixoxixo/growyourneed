@@ -30,6 +30,7 @@ import {
   useTeacherAssignmentStudents,
 } from "../../../../hooks/teacher/useTeacherAssignments";
 import type { Assignment, Student } from "../../../../types";
+import { getSafeInternalOrHttpUrl } from "../../../../../shared/platform";
 
 function formatDate(value: string | null | undefined): string {
   if (!value) return "No due date";
@@ -199,11 +200,17 @@ export default function Differentiated() {
 
     const trimmedDescription = description.trim();
     const trimmedFileUrl = fileUrl.trim();
+    const safeFileUrl = getSafeInternalOrHttpUrl(trimmedFileUrl);
+    if (trimmedFileUrl && !safeFileUrl) {
+      toast.error("Attachment URL must be an internal path or http(s) URL");
+      return;
+    }
+
     const payload = {
       variant_label: label.trim(),
       description: trimmedDescription || null,
       student_ids: selectedStudentIds,
-      file_url: trimmedFileUrl || null,
+      file_url: safeFileUrl,
     };
 
     if (editingVariant) {
@@ -229,7 +236,7 @@ export default function Differentiated() {
         variant_label: payload.variant_label,
         description: trimmedDescription || undefined,
         student_ids: selectedStudentIds,
-        file_url: trimmedFileUrl || undefined,
+        file_url: safeFileUrl ?? undefined,
       },
       {
         onSuccess: () => {
@@ -539,11 +546,17 @@ export default function Differentiated() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {variants.map((variant) => (
-              <div
-                key={variant.id}
-                className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-3"
-              >
+            {variants.map((variant) => {
+              const safeFileUrl = getSafeInternalOrHttpUrl(variant.file_url);
+              const fileUrlUnavailable = Boolean(
+                variant.file_url && !safeFileUrl,
+              );
+
+              return (
+                <div
+                  key={variant.id}
+                  className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 space-y-3"
+                >
                 <div className="flex justify-between items-start gap-3">
                   <div className="min-w-0">
                     <p className="font-semibold text-gray-900 text-sm truncate">
@@ -583,9 +596,9 @@ export default function Differentiated() {
                   </p>
                 )}
 
-                {variant.file_url ? (
+                {safeFileUrl ? (
                   <a
-                    href={variant.file_url}
+                    href={safeFileUrl}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-xl bg-gray-50 px-3 py-2 text-xs font-bold text-gray-600 hover:bg-gray-100"
@@ -594,8 +607,18 @@ export default function Differentiated() {
                     Open attachment
                   </a>
                 ) : null}
+                {fileUrlUnavailable ? (
+                  <div
+                    data-testid="differentiated-attachment-unavailable"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-700"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5" />
+                    Attachment unavailable
+                  </div>
+                ) : null}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

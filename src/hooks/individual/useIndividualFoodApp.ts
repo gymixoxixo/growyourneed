@@ -1,18 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import apiClient from "../../lib/api-client";
-import type { IndividualFoodAppData } from "../../types/individual";
-import { individualQueryKeys } from "../../types/individual";
+import { useFooterAppQuery } from "../footer-apps/useFooterApps";
 
 export type FoodTab = "restaurants" | "groceries" | "offers" | "favorites";
 
 export function useIndividualFoodApp() {
-  return useQuery<IndividualFoodAppData>({
-    queryKey: individualQueryKeys.footerApp("food"),
-    queryFn: async () => {
-      const { data } = await apiClient.get("/individual/apps/food");
-      return data.data as IndividualFoodAppData;
-    },
-  });
+  return useFooterAppQuery("individual", "food");
 }
 
 export function useFoodRestaurants(tab: FoodTab) {
@@ -43,5 +34,6 @@ export function useFoodOrders() {
     data: query.data?.orders ?? [],
     providerStatus: query.data?.provider_status ?? null,
     metrics: query.data?.metrics ?? [],
+    savedItems: query.data?.saved_items ?? [],
   };
 }

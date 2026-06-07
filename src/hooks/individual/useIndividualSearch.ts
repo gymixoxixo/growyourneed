@@ -1,21 +1,54 @@
-import { useQuery } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
-import type { SearchResultItem } from "../../types";
-import { individualQueryKeys } from "../../types/individual";
+import {
+  individualQueryKeys,
+  individualSearchQueryMaxLength,
+  type IndividualSearchResultItem,
+} from "../../types/individual";
+import { invalidateIndividualSearchAnalyticsCaches } from "./cache";
 
-export async function searchIndividualWorkspace(query: string) {
-  const { data } = await apiClient.get("/search", {
-    params: { q: query.trim() },
-  });
-  return (data.data ?? []) as SearchResultItem[];
+interface IndividualSearchResponse {
+  status: "success";
+  data: IndividualSearchResultItem[];
 }
 
-export function useIndividualSearch(query: string) {
-  const normalizedQuery = query.trim();
+export const normalizeIndividualSearchQuery = (query: string) =>
+  query.trim().slice(0, individualSearchQueryMaxLength);
 
-  return useQuery<SearchResultItem[]>({
+export async function searchIndividualWorkspace(
+  query: string,
+): Promise<IndividualSearchResultItem[]> {
+  const normalizedQuery = normalizeIndividualSearchQuery(query);
+
+  if (normalizedQuery.length < 2) {
+    return [];
+  }
+
+  const { data } = await apiClient.get<IndividualSearchResponse>("/search", {
+    params: { q: normalizedQuery },
+  });
+
+  return data.data;
+}
+
+export function useIndividualSearch(
+  query: string,
+): UseQueryResult<IndividualSearchResultItem[], Error> {
+  const normalizedQuery = normalizeIndividualSearchQuery(query);
+  const queryClient = useQueryClient();
+
+  return useQuery<IndividualSearchResultItem[]>({
     queryKey: individualQueryKeys.search(normalizedQuery),
-    queryFn: async () => searchIndividualWorkspace(normalizedQuery),
+    queryFn: async () => {
+      const results = await searchIndividualWorkspace(normalizedQuery);
+      invalidateIndividualSearchAnalyticsCaches(queryClient);
+      return results;
+    },
     enabled: normalizedQuery.length >= 2,
+    staleTime: 1000 * 30,
   });
 }

@@ -1,13 +1,15 @@
 import { DataTable } from "./DataTable";
 import type { IndividualInvoice } from "../../types/individual";
-import { EmptyState, formatDate, formatDateTime } from "../../pages/individual/ui";
+import {
+  EmptyState,
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+} from "../../pages/individual/ui";
 
 const formatMoney = (amount: number | null, currency: string | null) => {
-  if (amount == null || !currency) return "—";
-  return (amount / 100).toLocaleString(undefined, {
-    style: "currency",
-    currency,
-  });
+  if (amount == null || !currency) return "-";
+  return formatCurrency(amount, currency);
 };
 
 export function InvoiceList({ invoices }: { invoices: IndividualInvoice[] }) {
@@ -27,8 +29,12 @@ export function InvoiceList({ invoices }: { invoices: IndividualInvoice[] }) {
           header: "Invoice",
           cell: (invoice) => (
             <div>
-              <p className="font-semibold text-slate-900">{invoice.provider_invoice_id}</p>
-              <p className="mt-1 text-xs text-slate-500">{formatDate(invoice.created_at)}</p>
+              <p className="font-semibold text-slate-900">
+                {invoice.provider_invoice_id}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                {formatDate(invoice.created_at)}
+              </p>
             </div>
           ),
         },
@@ -56,9 +62,13 @@ export function InvoiceList({ invoices }: { invoices: IndividualInvoice[] }) {
           header: "Status",
           cell: (invoice) => (
             <div>
-              <p className="font-semibold capitalize text-slate-900">{invoice.status}</p>
+              <p className="font-semibold capitalize text-slate-900">
+                {invoice.status}
+              </p>
               <p className="text-xs text-slate-500">
-                {invoice.paid_at ? `Paid ${formatDateTime(invoice.paid_at)}` : "Awaiting payment"}
+                {invoice.paid_at
+                  ? `Paid ${formatDateTime(invoice.paid_at)}`
+                  : "Awaiting payment"}
               </p>
             </div>
           ),

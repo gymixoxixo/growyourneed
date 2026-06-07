@@ -4,6 +4,7 @@ import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { emitToSchool } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import { getSafeInternalOrHttpUrl } from "../../../shared/platform";
 
 interface DiffAssignmentRow {
   id: string;
@@ -77,7 +78,7 @@ function getAccessibleAssignment(
 
 function parseStoredStudentIds(value: string): string[] {
   try {
-    const parsed = JSON.parse(value) as unknown;
+    const parsed: unknown = JSON.parse(value);
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (id): id is string => typeof id === "string" && id.length > 0,
@@ -97,6 +98,7 @@ function toVariant(
   const studentIds = parseStoredStudentIds(row.student_ids_json);
   return {
     ...row,
+    file_url: getSafeInternalOrHttpUrl(row.file_url),
     student_ids: studentIds,
     student_count: studentIds.length,
   };
@@ -124,6 +126,23 @@ function parseOptionalText(
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function parseOptionalFileUrl(value: unknown): string | null | undefined {
+  const parsed = parseOptionalText(value, "file_url");
+  if (parsed === undefined || parsed === null) {
+    return parsed;
+  }
+
+  const safeUrl = getSafeInternalOrHttpUrl(parsed);
+  if (!safeUrl) {
+    throw new AppError(
+      "file_url must be an internal path or http(s) URL.",
+      400,
+    );
+  }
+
+  return safeUrl;
 }
 
 function parseStudentIds(value: unknown): string[] {
@@ -277,7 +296,7 @@ router.post(
     );
     const description =
       parseOptionalText(payload?.description, "description") ?? null;
-    const fileUrl = parseOptionalText(payload?.file_url, "file_url") ?? null;
+    const fileUrl = parseOptionalFileUrl(payload?.file_url) ?? null;
     const studentIds = parseStudentIds(payload?.student_ids);
     const assignment = getAccessibleAssignment(req, assignmentId);
     validateStudentEnrollment(schoolId, assignment, studentIds);
@@ -323,7 +342,7 @@ router.put(
     const fileUrl =
       payload?.file_url === undefined
         ? existing.file_url
-        : parseOptionalText(payload.file_url, "file_url");
+        : parseOptionalFileUrl(payload.file_url);
     const studentIds =
       payload?.student_ids === undefined
         ? existing.student_ids

@@ -1,8 +1,8 @@
 import {
-  AlertCircle,
   Archive,
   CheckCircle,
   Clock,
+  Edit2,
   Eye,
   Inbox,
   Loader2,
@@ -13,11 +13,14 @@ import {
   Search,
   Trash2,
   X,
+  type LucideIcon,
 } from "lucide-react";
+import { isAxiosError } from "axios";
 import { motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
+import { adminInquiryStatuses } from "../../../../../shared/admin-inquiries";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
@@ -25,80 +28,170 @@ import {
   useCreateInquiry,
   useDeleteInquiry,
   useInquiries,
+  useUpdateInquiry,
   useUpdateInquiryStatus,
+  type CreateInquiryPayload,
+  type Inquiry,
+  type InquiryStatus,
+  type UpdateInquiryPayload,
 } from "../../../../hooks/admin-school/useInquiries";
-import type { Inquiry } from "../../../../types";
 
-const STATUS_COLORS: Record<string, string> = {
-  new: "bg-blue-50 text-blue-700 border-blue-200",
-  pending: "bg-amber-50 text-amber-700 border-amber-200",
-  "in-progress": "bg-purple-50 text-purple-700 border-purple-200",
-  responded: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  closed: "bg-gray-100 text-gray-500 border-gray-200",
-  archived: "bg-gray-100 text-gray-400 border-gray-200",
+type InquiryTab = "all" | InquiryStatus;
+
+const STATUS_CONFIG: Record<
+  InquiryStatus,
+  {
+    label: string;
+    icon: LucideIcon;
+    color: string;
+    bg: string;
+    border: string;
+  }
+> = {
+  pending: {
+    label: "Pending",
+    icon: Clock,
+    color: "text-amber-700",
+    bg: "bg-amber-50",
+    border: "border-amber-200",
+  },
+  responded: {
+    label: "Responded",
+    icon: CheckCircle,
+    color: "text-emerald-700",
+    bg: "bg-emerald-50",
+    border: "border-emerald-200",
+  },
+  converted: {
+    label: "Converted",
+    icon: MessageSquare,
+    color: "text-indigo-700",
+    bg: "bg-indigo-50",
+    border: "border-indigo-200",
+  },
+  closed: {
+    label: "Closed",
+    icon: Archive,
+    color: "text-gray-600",
+    bg: "bg-gray-100",
+    border: "border-gray-200",
+  },
 };
 
-const TABS = [
+const TABS: ReadonlyArray<{
+  key: InquiryTab;
+  label: string;
+  icon: LucideIcon;
+}> = [
   { key: "all", label: "All", icon: Inbox },
-  { key: "new", label: "New", icon: AlertCircle },
   { key: "pending", label: "Pending", icon: Clock },
-  { key: "in-progress", label: "In Progress", icon: MessageSquare },
   { key: "responded", label: "Responded", icon: CheckCircle },
+  { key: "converted", label: "Converted", icon: MessageSquare },
   { key: "closed", label: "Closed", icon: Archive },
 ];
 
-interface FormData {
+interface InquiryFormData {
   name: string;
   email: string;
   phone: string;
   message: string;
   source: string;
-  grade_interested: string;
 }
-const emptyForm: FormData = {
+
+const emptyForm: InquiryFormData = {
   name: "",
   email: "",
   phone: "",
   message: "",
   source: "website",
-  grade_interested: "",
 };
+
+function createEmptyForm(): InquiryFormData {
+  return { ...emptyForm };
+}
+
+function getErrorMessage(error: Error, fallback: string) {
+  if (isAxiosError<{ message?: string }>(error)) {
+    return error.response?.data?.message ?? fallback;
+  }
+  return error.message || fallback;
+}
+
+function buildInquiryPayload(form: InquiryFormData): CreateInquiryPayload {
+  return {
+    name: form.name.trim(),
+    email: form.email.trim(),
+    phone: form.phone.trim(),
+    message: form.message.trim(),
+    source: form.source.trim(),
+  };
+}
+
+function buildUpdateInquiryPayload(
+  id: string,
+  form: InquiryFormData,
+): UpdateInquiryPayload {
+  return {
+    id,
+    ...buildInquiryPayload(form),
+  };
+}
 
 export default function Inquiries() {
   const { t } = useTranslation();
-  const { data: inquiries, isLoading, isError } = useInquiries();
+  const [activeTab, setActiveTab] = useState<InquiryTab>("all");
+  const [search, setSearch] = useState("");
+  const inquiryFilters = useMemo(
+    () => ({
+      status: activeTab === "all" ? undefined : activeTab,
+      search: search.trim().length > 0 ? search.trim() : undefined,
+    }),
+    [activeTab, search],
+  );
+
+  const {
+    data: allInquiries,
+    isLoading: isSummaryLoading,
+    isError: isSummaryError,
+    refetch: refetchSummary,
+  } = useInquiries();
+  const {
+    data: visibleInquiries,
+    isLoading: isListLoading,
+    isError: isListError,
+    refetch: refetchList,
+  } = useInquiries(inquiryFilters);
   const createInquiry = useCreateInquiry();
+  const updateInquiry = useUpdateInquiry();
   const updateStatus = useUpdateInquiryStatus();
   const deleteInquiry = useDeleteInquiry();
 
-  const [activeTab, setActiveTab] = useState("all");
-  const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState<FormData>(emptyForm);
+  const [editingInquiry, setEditingInquiry] = useState<Inquiry | null>(null);
+  const [form, setForm] = useState<InquiryFormData>(createEmptyForm);
   const [detailItem, setDetailItem] = useState<Inquiry | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
-  const filtered = (inquiries ?? []).filter((i) => {
-    const matchTab = activeTab === "all" || i.status === activeTab;
-    const matchSearch =
-      !search ||
-      i.name?.toLowerCase().includes(search.toLowerCase()) ||
-      i.email?.toLowerCase().includes(search.toLowerCase());
-    return matchTab && matchSearch;
-  });
+  const inquiries = allInquiries ?? [];
+  const filtered = visibleInquiries ?? [];
+  const isLoading = isSummaryLoading || isListLoading;
+  const isError = isSummaryError || isListError;
 
   const stats = useMemo(
     () => ({
-      total: inquiries?.length ?? 0,
-      new: inquiries?.filter((i) => i.status === "new").length ?? 0,
-      pending: inquiries?.filter((i) => i.status === "pending").length ?? 0,
+      total: inquiries.length,
+      pending: inquiries.filter((i) => i.status === "pending").length,
+      responded: inquiries.filter((i) => i.status === "responded").length,
+      converted: inquiries.filter((i) => i.status === "converted").length,
+      closed: inquiries.filter((i) => i.status === "closed").length,
     }),
     [inquiries],
   );
+
   const summaryItems = [
     {
       key: "all",
-      label: "All Inquiries",
+      label: t("admissions.inquiries_all", "All inquiries"),
       value: stats.total,
       icon: Inbox,
       iconClassName: "text-indigo-600",
@@ -106,17 +199,8 @@ export default function Inquiries() {
       surfaceClassName: "ring-indigo-100",
     },
     {
-      key: "new",
-      label: "New",
-      value: stats.new,
-      icon: AlertCircle,
-      iconClassName: "text-blue-600",
-      iconContainerClassName: "bg-blue-50",
-      surfaceClassName: "ring-blue-100",
-    },
-    {
       key: "pending",
-      label: "Pending",
+      label: t("admissions.inquiry_status.pending", "Pending"),
       value: stats.pending,
       icon: Clock,
       iconClassName: "text-amber-600",
@@ -124,37 +208,111 @@ export default function Inquiries() {
       surfaceClassName: "ring-amber-100",
     },
     {
-      key: "response-rate",
-      label: "Response Rate",
-      value: `${stats.total > 0 ? Math.round(((stats.total - stats.new - stats.pending) / stats.total) * 100) : 0}%`,
+      key: "responded",
+      label: t("admissions.inquiry_status.responded", "Responded"),
+      value: stats.responded,
       icon: CheckCircle,
+      iconClassName: "text-emerald-600",
+      iconContainerClassName: "bg-emerald-50",
+      surfaceClassName: "ring-emerald-100",
+    },
+    {
+      key: "converted",
+      label: t("admissions.inquiry_status.converted", "Converted"),
+      value: stats.converted,
+      icon: MessageSquare,
       iconClassName: "text-violet-600",
       iconContainerClassName: "bg-violet-50",
       surfaceClassName: "ring-violet-100",
     },
-  ] as const;
+  ];
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const responseRate =
+    stats.total > 0
+      ? Math.round(
+          ((stats.responded + stats.converted + stats.closed) / stats.total) *
+            100,
+        )
+      : 0;
+
+  const statusLabel = (status: InquiryStatus) =>
+    t(`admissions.inquiry_status.${status}`, STATUS_CONFIG[status].label);
+
+  const tabLabel = (tab: InquiryTab) =>
+    tab === "all"
+      ? t("common.all", "All")
+      : statusLabel(tab);
+
+  const closeForm = () => {
+    setShowCreate(false);
+    setEditingInquiry(null);
+    setForm(createEmptyForm());
+  };
+
+  const openCreate = () => {
+    setEditingInquiry(null);
+    setForm(createEmptyForm());
+    setShowCreate(true);
+  };
+
+  const openEdit = (inquiry: Inquiry) => {
+    setEditingInquiry(inquiry);
+    setForm({
+      name: inquiry.name,
+      email: inquiry.email,
+      phone: inquiry.phone ?? "",
+      message: inquiry.message,
+      source: inquiry.source ?? "",
+    });
+    setDetailItem(null);
+    setShowCreate(true);
+  };
+
+  const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      await createInquiry.mutateAsync(form);
-      toast.success("Inquiry created");
-      setShowCreate(false);
-      setForm(emptyForm);
+      if (editingInquiry) {
+        const updated = await updateInquiry.mutateAsync(
+          buildUpdateInquiryPayload(editingInquiry.id, form),
+        );
+        setDetailItem((current) =>
+          current?.id === updated.id ? updated : current,
+        );
+        toast.success(t("admissions.inquiry_updated", "Inquiry updated"));
+      } else {
+        await createInquiry.mutateAsync(buildInquiryPayload(form));
+        toast.success(t("admissions.inquiry_created", "Inquiry created"));
+      }
+      closeForm();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to create inquiry",
+        err instanceof Error
+          ? getErrorMessage(
+              err,
+              t("admissions.inquiry_save_error", "Failed to save inquiry"),
+            )
+          : t("admissions.inquiry_save_error", "Failed to save inquiry"),
       );
     }
   };
 
-  const handleStatusChange = async (id: string, status: string) => {
+  const handleStatusChange = async (id: string, status: InquiryStatus) => {
     try {
-      await updateStatus.mutateAsync({ id, status });
-      toast.success(`Status → ${status}`);
+      const updated = await updateStatus.mutateAsync({ id, status });
+      setDetailItem((current) => (current?.id === id ? updated : current));
+      toast.success(
+        t("admissions.inquiry_status_updated", "Status updated to {{status}}", {
+          status: statusLabel(status),
+        }),
+      );
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to update status",
+        err instanceof Error
+          ? getErrorMessage(
+              err,
+              t("admissions.inquiry_status_error", "Failed to update status"),
+            )
+          : t("admissions.inquiry_status_error", "Failed to update status"),
       );
     }
   };
@@ -163,22 +321,45 @@ export default function Inquiries() {
     if (!deleteTarget) return;
     try {
       await deleteInquiry.mutateAsync(deleteTarget);
-      toast.success("Deleted");
+      toast.success(t("admissions.inquiry_deleted", "Inquiry deleted"));
       setDeleteTarget(null);
+      if (detailItem?.id === deleteTarget) setDetailItem(null);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to delete inquiry",
+        err instanceof Error
+          ? getErrorMessage(
+              err,
+              t("admissions.inquiry_delete_error", "Failed to delete inquiry"),
+            )
+          : t("admissions.inquiry_delete_error", "Failed to delete inquiry"),
       );
     }
   };
 
-  if (isLoading)
+  const saving = createInquiry.isPending || updateInquiry.isPending;
+
+  if (isLoading) {
     return (
       <div className="flex-1 flex items-center justify-center">
         <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
       </div>
     );
-  if (isError) return <ErrorState />;
+  }
+
+  if (isError) {
+    return (
+      <ErrorState
+        message={t(
+          "admissions.inquiries_load_error",
+          "Failed to load inquiries.",
+        )}
+        onRetry={() => {
+          void refetchSummary();
+          void refetchList();
+        }}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -189,7 +370,6 @@ export default function Inquiries() {
     >
       <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
-      {/* Inline Pill Tabs */}
       <div className="flex items-center gap-2 flex-wrap">
         {TABS.map((tab) => (
           <button
@@ -202,12 +382,11 @@ export default function Inquiries() {
             }`}
           >
             <tab.icon className="w-4 h-4" />
-            {tab.label}
+            {tabLabel(tab.key)}
           </button>
         ))}
       </div>
 
-      {/* Content Card */}
       <div className="flex-1 bg-white rounded-2xl p-4 md:p-6 xl:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5 shrink-0">
           <div>
@@ -215,15 +394,23 @@ export default function Inquiries() {
               {t("admissions.inquiries", "Inquiries")}
             </h2>
             <p className="text-sm text-gray-500 mt-0.5">
-              {stats.total} inquiries &middot; {stats.new} new &middot;{" "}
-              {stats.pending} pending
+              {t(
+                "admissions.inquiries_summary",
+                "{{total}} inquiries - {{pending}} pending - {{rate}}% response rate",
+                {
+                  total: stats.total,
+                  pending: stats.pending,
+                  rate: responseRate,
+                },
+              )}
             </p>
           </div>
           <button
-            onClick={() => setShowCreate(true)}
+            onClick={openCreate}
             className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-indigo-700 flex items-center gap-2 cursor-pointer shrink-0 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all"
           >
-            <Plus className="w-4 h-4" /> New Inquiry
+            <Plus className="w-4 h-4" />{" "}
+            {t("admissions.new_inquiry", "New inquiry")}
           </button>
         </div>
 
@@ -231,7 +418,10 @@ export default function Inquiries() {
           <Search className="absolute inset-s-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text"
-            placeholder="Search by name or email..."
+            placeholder={t(
+              "admissions.search_inquiries",
+              "Search inquiries...",
+            )}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full ps-10 pe-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -240,75 +430,80 @@ export default function Inquiries() {
 
         <div className="flex-1 min-h-0 overflow-auto space-y-3">
           {filtered.length > 0 ? (
-            filtered.map((inq) => (
-              <div
-                key={inq.id}
-                className="border border-gray-100 rounded-xl p-4 hover:shadow-md transition-shadow"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1 flex-wrap">
-                      <h3 className="font-semibold text-gray-900 text-sm">
-                        {inq.name}
-                      </h3>
-                      <span
-                        className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium border ${STATUS_COLORS[inq.status] || "bg-gray-50 text-gray-600 border-gray-200"}`}
-                      >
-                        {inq.status}
-                      </span>
-                      {inq.grade_interested && (
-                        <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full">
-                          Grade {inq.grade_interested}
+            filtered.map((inq) => {
+              const cfg = STATUS_CONFIG[inq.status];
+              return (
+                <div
+                  key={inq.id}
+                  className="border border-gray-100 rounded-xl p-4 hover:shadow-md transition-shadow"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap">
+                        <h3 className="font-semibold text-gray-900 text-sm">
+                          {inq.name}
+                        </h3>
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium border ${cfg.bg} ${cfg.color} ${cfg.border}`}
+                        >
+                          {statusLabel(inq.status)}
                         </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-4 text-xs text-gray-400 mb-2">
-                      {inq.email && (
+                      </div>
+                      <div className="flex items-center gap-4 text-xs text-gray-400 mb-2">
                         <span className="flex items-center gap-1">
                           <Mail className="w-3 h-3" /> {inq.email}
                         </span>
-                      )}
-                      {inq.phone && (
-                        <span className="flex items-center gap-1">
-                          <Phone className="w-3 h-3" /> {inq.phone}
-                        </span>
-                      )}
-                      {inq.source && (
-                        <span className="capitalize">{inq.source}</span>
-                      )}
-                    </div>
-                    {inq.message && (
+                        {inq.phone && (
+                          <span className="flex items-center gap-1">
+                            <Phone className="w-3 h-3" /> {inq.phone}
+                          </span>
+                        )}
+                        {inq.source && (
+                          <span className="capitalize">{inq.source}</span>
+                        )}
+                      </div>
                       <p className="text-sm text-gray-600 line-clamp-2">
                         {inq.message}
                       </p>
-                    )}
-                  </div>
-                  <div className="flex gap-1 shrink-0">
-                    <button
-                      onClick={() => setDetailItem(inq)}
-                      className="p-1.5 hover:bg-gray-100 rounded-lg"
-                    >
-                      <Eye className="w-4 h-4 text-gray-500" />
-                    </button>
-                    <button
-                      onClick={() => setDeleteTarget(inq.id)}
-                      className="p-1.5 hover:bg-red-50 rounded-lg"
-                    >
-                      <Trash2 className="w-4 h-4 text-red-400" />
-                    </button>
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setDetailItem(inq)}
+                        className="p-1.5 hover:bg-gray-100 rounded-lg"
+                        title={t("common.view", "View")}
+                      >
+                        <Eye className="w-4 h-4 text-gray-500" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(inq)}
+                        className="p-1.5 hover:bg-gray-100 rounded-lg"
+                        title={t("common.edit", "Edit")}
+                      >
+                        <Edit2 className="w-4 h-4 text-gray-500" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(inq.id)}
+                        className="p-1.5 hover:bg-red-50 rounded-lg"
+                        title={t("common.delete", "Delete")}
+                      >
+                        <Trash2 className="w-4 h-4 text-red-400" />
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           ) : (
             <div className="flex items-center justify-center h-full text-gray-400 text-sm">
-              No inquiries found
+              {t("admissions.no_inquiries", "No inquiries found.")}
             </div>
           )}
         </div>
       </div>
 
-      {/* Detail slide-over */}
       {detailItem && (
         <div
           className="fixed inset-0 bg-black/30 z-50 flex justify-end"
@@ -320,10 +515,14 @@ export default function Inquiries() {
           >
             <div className="p-6 border-b bg-linear-to-r from-indigo-600 to-purple-600 text-white">
               <div className="flex items-center justify-between mb-2">
-                <h2 className="text-lg font-bold">Inquiry Details</h2>
+                <h2 className="text-lg font-bold">
+                  {t("admissions.inquiryDetail", "Inquiry Detail")}
+                </h2>
                 <button
+                  type="button"
                   onClick={() => setDetailItem(null)}
                   className="p-2 hover:bg-white/10 rounded-xl"
+                  aria-label={t("common.close", "Close")}
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -334,97 +533,114 @@ export default function Inquiries() {
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div>
                   <label className="text-gray-400 text-xs uppercase block mb-1">
-                    Email
+                    {t("common.email", "Email")}
                   </label>
-                  <span className="font-medium">{detailItem.email || "—"}</span>
+                  <span className="font-medium">{detailItem.email}</span>
                 </div>
                 <div>
                   <label className="text-gray-400 text-xs uppercase block mb-1">
-                    Phone
-                  </label>
-                  <span className="font-medium">{detailItem.phone || "—"}</span>
-                </div>
-                <div>
-                  <label className="text-gray-400 text-xs uppercase block mb-1">
-                    Grade Interest
+                    {t("common.phone", "Phone")}
                   </label>
                   <span className="font-medium">
-                    {detailItem.grade_interested || "—"}
+                    {detailItem.phone || "-"}
                   </span>
                 </div>
                 <div>
                   <label className="text-gray-400 text-xs uppercase block mb-1">
-                    Source
+                    {t("admissions.source", "Source")}
                   </label>
                   <span className="font-medium capitalize">
-                    {detailItem.source || "—"}
+                    {detailItem.source || "-"}
+                  </span>
+                </div>
+                <div>
+                  <label className="text-gray-400 text-xs uppercase block mb-1">
+                    {t("common.status", "Status")}
+                  </label>
+                  <span className="font-medium">
+                    {statusLabel(detailItem.status)}
                   </span>
                 </div>
               </div>
-              {detailItem.message && (
+
+              <div>
+                <label className="text-gray-400 text-xs uppercase block mb-1">
+                  {t("admissions.message", "Message")}
+                </label>
+                <div className="bg-gray-50 p-4 rounded-xl text-sm text-gray-700 whitespace-pre-wrap">
+                  {detailItem.message}
+                </div>
+              </div>
+
+              {detailItem.notes && (
                 <div>
                   <label className="text-gray-400 text-xs uppercase block mb-1">
-                    Message
+                    {t("common.notes", "Notes")}
                   </label>
                   <div className="bg-gray-50 p-4 rounded-xl text-sm text-gray-700 whitespace-pre-wrap">
-                    {detailItem.message}
+                    {detailItem.notes}
                   </div>
                 </div>
               )}
+
               <div>
                 <label className="text-xs text-gray-400 uppercase block mb-2">
-                  Change Status
+                  {t("admissions.change_status", "Change status")}
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  {(
-                    [
-                      "new",
-                      "pending",
-                      "in-progress",
-                      "responded",
-                      "closed",
-                      "archived",
-                    ] as const
-                  )
-                    .filter((s) => s !== detailItem.status)
-                    .map((s) => (
-                      <button
-                        key={s}
-                        onClick={() => {
-                          handleStatusChange(detailItem.id, s);
-                          setDetailItem({ ...detailItem, status: s });
-                        }}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${STATUS_COLORS[s] || "bg-gray-100 text-gray-600 border-gray-200"} hover:opacity-80 cursor-pointer capitalize`}
-                      >
-                        {s}
-                      </button>
-                    ))}
+                  {adminInquiryStatuses
+                    .filter((status) => status !== detailItem.status)
+                    .map((status) => {
+                      const cfg = STATUS_CONFIG[status];
+                      return (
+                        <button
+                          key={status}
+                          onClick={() => {
+                            void handleStatusChange(detailItem.id, status);
+                          }}
+                          disabled={updateStatus.isPending}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${cfg.bg} ${cfg.color} ${cfg.border} hover:opacity-80 cursor-pointer`}
+                        >
+                          {statusLabel(status)}
+                        </button>
+                      );
+                    })}
                 </div>
               </div>
               <div className="text-xs text-gray-400">
-                Created:{" "}
-                {detailItem.created_at
-                  ? new Date(detailItem.created_at).toLocaleDateString()
-                  : "—"}
+                {t("common.created", "Created")}:{" "}
+                {new Date(detailItem.created_at).toLocaleDateString()}
               </div>
+              <button
+                type="button"
+                onClick={() => openEdit(detailItem)}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+              >
+                <Edit2 className="h-4 w-4" />
+                {t("common.edit", "Edit")}
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Create modal */}
       {showCreate && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
           <form
-            onSubmit={handleCreate}
+            onSubmit={handleSave}
             className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-auto"
           >
             <div className="flex items-center justify-between p-5 border-b sticky top-0 bg-white rounded-t-2xl">
-              <h3 className="font-bold text-lg">New Inquiry</h3>
+              <h3 className="font-bold text-lg">
+                {editingInquiry
+                  ? t("admissions.edit_inquiry", "Edit inquiry")
+                  : t("admissions.new_inquiry", "New inquiry")}
+              </h3>
               <button
                 type="button"
-                onClick={() => setShowCreate(false)}
+                onClick={closeForm}
                 className="p-1 hover:bg-gray-100 rounded-lg"
+                aria-label={t("common.close", "Close")}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -432,13 +648,16 @@ export default function Inquiries() {
             <div className="p-5 space-y-4">
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">
-                  Name *
+                  {t("common.name", "Name")} *
                 </label>
                 <input
                   required
                   value={form.name}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, name: e.target.value }))
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      name: event.target.value,
+                    }))
                   }
                   className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
@@ -446,76 +665,82 @@ export default function Inquiries() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">
-                    Email
+                    {t("common.email", "Email")} *
                   </label>
                   <input
                     type="email"
+                    required
                     value={form.email}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, email: e.target.value }))
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        email: event.target.value,
+                      }))
                     }
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">
-                    Phone
+                    {t("common.phone", "Phone")}
                   </label>
                   <input
                     value={form.phone}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, phone: e.target.value }))
-                    }
-                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
-                    Source
-                  </label>
-                  <select
-                    value={form.source}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, source: e.target.value }))
-                    }
-                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer"
-                  >
-                    <option value="website">Website</option>
-                    <option value="referral">Referral</option>
-                    <option value="social">Social Media</option>
-                    <option value="walk-in">Walk-in</option>
-                    <option value="phone">Phone</option>
-                    <option value="other">Other</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
-                    Grade Interested
-                  </label>
-                  <input
-                    value={form.grade_interested}
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        grade_interested: e.target.value,
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        phone: event.target.value,
                       }))
                     }
-                    placeholder="e.g. 5th, 10th"
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">
-                  Message
+                  {t("admissions.source", "Source")}
+                </label>
+                <select
+                  value={form.source}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      source: event.target.value,
+                    }))
+                  }
+                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer"
+                >
+                  <option value="website">
+                    {t("admissions.source_website", "Website")}
+                  </option>
+                  <option value="referral">
+                    {t("admissions.source_referral", "Referral")}
+                  </option>
+                  <option value="social">
+                    {t("admissions.source_social", "Social media")}
+                  </option>
+                  <option value="walk-in">
+                    {t("admissions.source_walk_in", "Walk-in")}
+                  </option>
+                  <option value="phone">
+                    {t("admissions.source_phone", "Phone")}
+                  </option>
+                  <option value="other">{t("common.other", "Other")}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-600 mb-1">
+                  {t("admissions.message", "Message")} *
                 </label>
                 <textarea
+                  required
                   rows={4}
                   value={form.message}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, message: e.target.value }))
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      message: event.target.value,
+                    }))
                   }
                   className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
@@ -524,20 +749,21 @@ export default function Inquiries() {
             <div className="flex justify-end gap-3 p-5 border-t sticky bottom-0 bg-white rounded-b-2xl">
               <button
                 type="button"
-                onClick={() => setShowCreate(false)}
-                className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-xl"
+                onClick={closeForm}
+                disabled={saving}
+                className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-xl disabled:opacity-50"
               >
-                Cancel
+                {t("common.cancel", "Cancel")}
               </button>
               <button
                 type="submit"
-                disabled={createInquiry.isPending}
+                disabled={saving}
                 className="bg-indigo-600 text-white px-6 py-2 rounded-xl text-sm font-medium hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2"
               >
-                {createInquiry.isPending && (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                )}{" "}
-                Create
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                {editingInquiry
+                  ? t("common.update", "Update")
+                  : t("common.create", "Create")}
               </button>
             </div>
           </form>
@@ -546,8 +772,11 @@ export default function Inquiries() {
 
       <ConfirmModal
         isOpen={!!deleteTarget}
-        title="Delete Inquiry"
-        message="This will permanently remove this inquiry."
+        title={t("admissions.delete_inquiry", "Delete inquiry")}
+        message={t(
+          "admissions.delete_inquiry_message",
+          "This will permanently remove this inquiry.",
+        )}
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
         loading={deleteInquiry.isPending}

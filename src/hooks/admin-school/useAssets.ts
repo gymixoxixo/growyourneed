@@ -1,130 +1,143 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../lib/api-client';
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminAsset,
+  AdminAssetAssignPayload,
+  AdminAssetCreatePayload,
+  AdminAssetDeleteResponse,
+  AdminAssetFilters,
+  AdminAssetListResponse,
+  AdminAssetResponse,
+  AdminAssetStats,
+  AdminAssetStatsResponse,
+  AdminAssetUpdatePayload,
+  AdminAssetCategory,
+  AdminAssetCondition,
+  AdminAssetStatus,
+} from "../../../shared/admin-assets";
+import apiClient from "../../lib/api-client";
 
-export interface Asset {
-  id: string;
-  name: string;
-  asset_tag: string;
-  category: string;
-  brand: string;
-  model: string;
-  serial_number: string;
-  purchase_date: string;
-  purchase_cost: number;
-  warranty_expiry: string;
-  condition: string;
-  assigned_to: string | null;
-  assigned_to_name: string | null;
-  location: string;
-  status: string;
-  notes: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+const ASSETS_QUERY_KEY = ["assets"] as const;
+const ASSET_STATS_QUERY_KEY = ["asset-stats"] as const;
+
+export type Asset = AdminAsset;
+export type AssetCategory = AdminAssetCategory;
+export type AssetCondition = AdminAssetCondition;
+export type AssetStatus = AdminAssetStatus;
+export type CreateAssetPayload = AdminAssetCreatePayload;
+export type UpdateAssetPayload = AdminAssetUpdatePayload;
+export type AssignAssetPayload = AdminAssetAssignPayload;
+export type AssetStats = AdminAssetStats;
+
+function assetFiltersKey(filters?: AdminAssetFilters) {
+  return {
+    category: filters?.category ?? null,
+    status: filters?.status ?? null,
+    condition: filters?.condition ?? null,
+    search: filters?.search ?? null,
+  };
 }
 
-export interface CreateAssetPayload {
-  name: string;
-  asset_tag?: string;
-  category?: string;
-  brand?: string;
-  model?: string;
-  serial_number?: string;
-  purchase_date?: string;
-  purchase_cost?: number;
-  warranty_expiry?: string;
-  condition?: string;
-  location?: string;
-  status?: string;
-  notes?: string;
+function assetParams(filters?: AdminAssetFilters) {
+  return {
+    category: filters?.category || undefined,
+    status: filters?.status || undefined,
+    condition: filters?.condition || undefined,
+    search: filters?.search || undefined,
+  };
 }
 
-export function useAssets(filters?: { category?: string; status?: string; condition?: string }) {
-  return useQuery({
-    queryKey: ['assets', filters],
+function invalidateAssetQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: ASSETS_QUERY_KEY });
+  queryClient.invalidateQueries({ queryKey: ASSET_STATS_QUERY_KEY });
+}
+
+export function useAssets(filters?: AdminAssetFilters) {
+  return useQuery<AdminAsset[]>({
+    queryKey: [...ASSETS_QUERY_KEY, assetFiltersKey(filters)],
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.category) params.set('category', filters.category);
-      if (filters?.status) params.set('status', filters.status);
-      if (filters?.condition) params.set('condition', filters.condition);
-      const q = params.toString();
-      const { data } = await apiClient.get(`/assets${q ? `?${q}` : ''}`);
-      return data.data as Asset[];
+      const { data } = await apiClient.get<AdminAssetListResponse>("/assets", {
+        params: assetParams(filters),
+      });
+      return data.data;
     },
   });
 }
 
 export function useCreateAsset() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateAssetPayload) => {
-      const { data } = await apiClient.post('/assets', payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminAsset, Error, AdminAssetCreatePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminAssetResponse>(
+        "/assets",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['assets'] }),
+    onSuccess: () => invalidateAssetQueries(queryClient),
   });
 }
 
 export function useUpdateAsset() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string } & Partial<CreateAssetPayload>) => {
-      const { data } = await apiClient.put(`/assets/${id}`, payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminAsset, Error, AdminAssetUpdatePayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<AdminAssetResponse>(
+        `/assets/${id}`,
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['assets'] }),
+    onSuccess: () => invalidateAssetQueries(queryClient),
   });
 }
 
 export function useDeleteAsset() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/assets/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminAssetDeleteResponse>(
+        `/assets/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['assets'] }),
+    onSuccess: () => invalidateAssetQueries(queryClient),
   });
 }
 
 export function useAssignAsset() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, assigned_to, assigned_to_name }: { id: string; assigned_to: string; assigned_to_name: string }) => {
-      const { data } = await apiClient.post(`/assets/${id}/assign`, { assigned_to, assigned_to_name });
+  const queryClient = useQueryClient();
+  return useMutation<AdminAsset, Error, AdminAssetAssignPayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.post<AdminAssetResponse>(
+        `/assets/${id}/assign`,
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['assets'] });
-      qc.invalidateQueries({ queryKey: ['asset-stats'] });
-    },
+    onSuccess: () => invalidateAssetQueries(queryClient),
   });
 }
 
 export function useUnassignAsset() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const { data } = await apiClient.post(`/assets/${id}/unassign`);
+  const queryClient = useQueryClient();
+  return useMutation<AdminAsset, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.post<AdminAssetResponse>(
+        `/assets/${id}/unassign`,
+      );
       return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['assets'] });
-      qc.invalidateQueries({ queryKey: ['asset-stats'] });
-    },
+    onSuccess: () => invalidateAssetQueries(queryClient),
   });
 }
 
 export function useAssetStats() {
-  return useQuery({
-    queryKey: ['asset-stats'],
+  return useQuery<AdminAssetStats>({
+    queryKey: ASSET_STATS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get('/assets/stats/summary');
-      return data.data as {
-        total_assets: number;
-        assigned_assets: number;
-        total_value: number;
-        by_category: Array<{ category: string; count: number }>;
-      };
+      const { data } =
+        await apiClient.get<AdminAssetStatsResponse>("/assets/stats/summary");
+      return data.data;
     },
   });
 }

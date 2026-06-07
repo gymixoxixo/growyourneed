@@ -3,35 +3,83 @@ import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
+import type {
+  AdminExportHistoryItem,
+  AdminExportType,
+} from "../../../../../shared/admin-exports";
 import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
-import { useExportLogs } from "../../../../hooks/admin-school/useActivityLogs";
-import type { AuditLog } from "../../../../types";
+import {
+  useDownloadAdminExport,
+  useExportLogs,
+} from "../../../../hooks/admin-school/useActivityLogs";
 
-const tabs = [
-  { key: "download" as const, icon: Download, label: "Download" },
-  { key: "reports" as const, icon: FileText, label: "Reports" },
-  { key: "share" as const, icon: Share, label: "Share" },
+type ExportView = "download" | "reports" | "share";
+
+const downloadTypes: AdminExportType[] = [
+  "students",
+  "users",
+  "invoices",
+  "attendance",
+  "grades",
+  "all",
 ];
+
+const reportTypes: Array<{ type: AdminExportType; label: string }> = [
+  { type: "all", label: "Full Activity Report" },
+  { type: "students", label: "Student Report" },
+  { type: "attendance", label: "Attendance Report" },
+  { type: "grades", label: "Grades Report" },
+];
+
+const exportTypeLabels: Record<AdminExportType, string> = {
+  students: "Students",
+  users: "Users",
+  invoices: "Invoices",
+  attendance: "Attendance",
+  grades: "Grades",
+  courses: "Courses",
+  payroll: "Payroll",
+  all: "Full Export",
+};
 
 export default function Export() {
   const { t } = useTranslation();
   const { data: exportHistory, isLoading, isError } = useExportLogs();
-  const [activeView, setActiveView] = useState<
-    "download" | "reports" | "share"
-  >("download");
+  const downloadExport = useDownloadAdminExport();
+  const [activeView, setActiveView] = useState<ExportView>("download");
+  const [downloadingType, setDownloadingType] =
+    useState<AdminExportType | null>(null);
+
+  const tabs = [
+    {
+      key: "download" as const,
+      icon: Download,
+      label: t("exports.download_tab", "Download"),
+    },
+    {
+      key: "reports" as const,
+      icon: FileText,
+      label: t("exports.reports_tab", "Reports"),
+    },
+    {
+      key: "share" as const,
+      icon: Share,
+      label: t("exports.share_tab", "Share"),
+    },
+  ];
 
   const exportStats = useMemo(() => {
     const all = exportHistory ?? [];
     return {
       total: all.length,
-      types: new Set(all.map((l: AuditLog) => l.action)).size,
+      types: new Set(all.map((log: AdminExportHistoryItem) => log.entity_type)).size,
     };
   }, [exportHistory]);
   const summaryItems = [
     {
       key: "history",
-      label: "Export History",
+      label: t("exports.history", "Export History"),
       value: exportStats.total,
       icon: Download,
       iconClassName: "text-indigo-600",
@@ -40,7 +88,7 @@ export default function Export() {
     },
     {
       key: "formats",
-      label: "Export Formats",
+      label: t("exports.formats", "Export Formats"),
       value: exportStats.types,
       icon: FileText,
       iconClassName: "text-violet-600",
@@ -49,15 +97,31 @@ export default function Export() {
     },
   ] as const;
 
-  const handleExport = (type: string) => {
-    window.location.href = `/api/exports/${type}`;
+  const getExportTypeLabel = (type: AdminExportType) =>
+    t(`exports.types.${type}`, exportTypeLabels[type]);
+
+  const handleExport = (type: AdminExportType) => {
+    setDownloadingType(type);
+    const promise = downloadExport
+      .mutateAsync({ type })
+      .finally(() => setDownloadingType(null));
+
+    toast.promise(promise, {
+      loading: t("exports.downloading", "Preparing export..."),
+      success: t("exports.downloaded", "Export downloaded"),
+      error: t("exports.download_failed", "Failed to download export"),
+    });
   };
 
   const handleShare = () => {
-    const url = `${window.location.origin}/api/exports/all`;
-    navigator.clipboard.writeText(url).then(
-      () => toast.success("Export link copied to clipboard"),
-      () => toast.error("Failed to copy link"),
+    if (!navigator.clipboard) {
+      toast.error(t("exports.copy_failed", "Failed to copy link"));
+      return;
+    }
+
+    navigator.clipboard.writeText(window.location.href).then(
+      () => toast.success(t("exports.page_link_copied", "Export page link copied")),
+      () => toast.error(t("exports.copy_failed", "Failed to copy link")),
     );
   };
 
@@ -95,30 +159,33 @@ export default function Export() {
         {activeView === "download" && (
           <>
             <h1 className="text-2xl md:text-3xl font-black text-gray-900 mb-2 md:mb-3 shrink-0">
-              Export
+              {t("exports.title", "Export")}
             </h1>
             <p className="text-gray-500 mb-6 md:mb-8 text-sm md:text-base shrink-0">
-              Export logs and generate compliance reports.
+              {t(
+                "exports.description",
+                "Export logs and generate compliance reports.",
+              )}
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
-              {[
-                "students",
-                "users",
-                "invoices",
-                "attendance",
-                "grades",
-                "all",
-              ].map((type) => (
+              {downloadTypes.map((type) => (
                 <button
                   key={type}
                   onClick={() => handleExport(type)}
+                  disabled={downloadingType === type}
                   className="p-4 border border-gray-100 rounded-xl hover:bg-indigo-50 hover:border-indigo-200 transition-colors text-start"
                 >
-                  <Download className="w-5 h-5 text-indigo-600 mb-2" />
+                  {downloadingType === type ? (
+                    <Loader2 className="w-5 h-5 text-indigo-600 mb-2 animate-spin" />
+                  ) : (
+                    <Download className="w-5 h-5 text-indigo-600 mb-2" />
+                  )}
                   <p className="text-sm font-semibold text-gray-900 capitalize">
-                    {type === "all" ? "Full Export" : type}
+                    {getExportTypeLabel(type)}
                   </p>
-                  <p className="text-xs text-gray-400 mt-1">Download as CSV</p>
+                  <p className="text-xs text-gray-400 mt-1">
+                    {t("exports.download_csv", "Download as CSV")}
+                  </p>
                 </button>
               ))}
             </div>
@@ -128,29 +195,32 @@ export default function Export() {
         {activeView === "reports" && (
           <>
             <h1 className="text-2xl md:text-3xl font-black text-gray-900 mb-2 md:mb-3 shrink-0">
-              Reports
+              {t("exports.reports", "Reports")}
             </h1>
             <p className="text-gray-500 mb-6 md:mb-8 text-sm md:text-base shrink-0">
-              Generate compliance and summary reports from your activity logs.
+              {t(
+                "exports.reports_description",
+                "Generate compliance and summary reports from your activity logs.",
+              )}
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {[
-                { type: "all", label: "Full Activity Report" },
-                { type: "students", label: "Student Report" },
-                { type: "attendance", label: "Attendance Report" },
-                { type: "grades", label: "Grades Report" },
-              ].map((r) => (
+              {reportTypes.map((r) => (
                 <button
                   key={r.type}
                   onClick={() => handleExport(r.type)}
+                  disabled={downloadingType === r.type}
                   className="p-5 border border-gray-100 rounded-xl hover:bg-indigo-50 hover:border-indigo-200 transition-colors text-start"
                 >
-                  <FileText className="w-5 h-5 text-indigo-600 mb-2" />
+                  {downloadingType === r.type ? (
+                    <Loader2 className="w-5 h-5 text-indigo-600 mb-2 animate-spin" />
+                  ) : (
+                    <FileText className="w-5 h-5 text-indigo-600 mb-2" />
+                  )}
                   <p className="text-sm font-semibold text-gray-900">
-                    {r.label}
+                    {t(`exports.reports.${r.type}`, r.label)}
                   </p>
                   <p className="text-xs text-gray-400 mt-1">
-                    Generate & Download
+                    {t("exports.generate_download", "Generate and download")}
                   </p>
                 </button>
               ))}
@@ -161,17 +231,20 @@ export default function Export() {
         {activeView === "share" && (
           <>
             <h1 className="text-2xl md:text-3xl font-black text-gray-900 mb-2 md:mb-3 shrink-0">
-              Share
+              {t("exports.share", "Share")}
             </h1>
             <p className="text-gray-500 mb-6 md:mb-8 text-sm md:text-base shrink-0">
-              Copy export links to share with colleagues.
+              {t(
+                "exports.share_description",
+                "Copy this admin page link so signed-in colleagues can generate their own exports.",
+              )}
             </p>
             <button
               onClick={handleShare}
               className="inline-flex items-center gap-2 bg-indigo-600 text-white px-5 py-3 rounded-xl text-sm font-medium hover:bg-indigo-700 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all"
             >
               <Share className="w-4 h-4" />
-              Copy Full Export Link
+              {t("exports.copy_page_link", "Copy export page link")}
             </button>
           </>
         )}
@@ -182,9 +255,11 @@ export default function Export() {
           </div>
         ) : exportHistory && exportHistory.length > 0 ? (
           <div className="mt-8">
-            <h3 className="font-semibold text-gray-900 mb-3">Export History</h3>
+            <h3 className="font-semibold text-gray-900 mb-3">
+              {t("exports.history", "Export History")}
+            </h3>
             <div className="space-y-2">
-              {exportHistory.map((exp: AuditLog) => (
+              {exportHistory.map((exp: AdminExportHistoryItem) => (
                 <div
                   key={exp.id}
                   className="flex items-center justify-between py-3 px-4 bg-gray-50 rounded-xl text-sm"
@@ -194,7 +269,11 @@ export default function Export() {
                       {exp.entity_type || exp.action}
                     </span>
                     <span className="text-gray-400 ms-2 text-xs">
-                      by {exp.user_id?.slice(0, 8)}
+                      {t("exports.by_user", "by {{user}}", {
+                        user: exp.user_id
+                          ? exp.user_id.slice(0, 8)
+                          : t("exports.system_user", "system"),
+                      })}
                     </span>
                   </div>
                   <span className="text-xs text-gray-400">

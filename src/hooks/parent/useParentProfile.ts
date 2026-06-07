@@ -1,33 +1,46 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  ParentProfile,
+  ParentProfileResponse,
+  UpdateParentProfilePayload,
+} from "../../../shared/parent-profile";
 import apiClient from "../../lib/api-client";
+import { mergeStoredUser } from "../../lib/auth-session";
+import type { StoredAuthUser } from "../../lib/auth-routing";
 
-export interface ParentUser {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-  phone: string | null;
-  avatar_url: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+export type {
+  ParentProfile,
+  ParentProfileResponse,
+  UpdateParentProfilePayload,
+} from "../../../shared/parent-profile";
+
+export type ParentUser = ParentProfile;
+
+export const PARENT_PROFILE_QUERY_KEY = ["parent-profile"] as const;
+
+export function buildParentProfileAuthUserPatch(
+  profile: ParentUser,
+): Partial<StoredAuthUser> {
+  return {
+    id: profile.id,
+    name: profile.name,
+    email: profile.email,
+    role: profile.role,
+    school_id: profile.school_id,
+    avatar_url: profile.avatar_url,
+  };
 }
 
-export interface UpdateParentProfilePayload {
-  name?: string;
-  email?: string;
-  phone?: string;
-  avatar_url?: string;
+export function syncParentProfileAuthSession(profile: ParentUser) {
+  mergeStoredUser(buildParentProfileAuthUserPatch(profile));
 }
 
 export function useParentProfile() {
   return useQuery<ParentUser>({
-    queryKey: ["parent-profile"],
+    queryKey: PARENT_PROFILE_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: ParentUser;
-      }>("/parent/profile");
+      const { data } =
+        await apiClient.get<ParentProfileResponse>("/parent/profile");
       return data.data;
     },
   });
@@ -37,14 +50,16 @@ export function useUpdateParentProfile() {
   const queryClient = useQueryClient();
   return useMutation<ParentUser, Error, UpdateParentProfilePayload>({
     mutationFn: async (payload) => {
-      const { data } = await apiClient.put<{
-        status: string;
-        data: ParentUser;
-      }>("/parent/profile", payload);
+      const { data } = await apiClient.put<ParentProfileResponse>(
+        "/parent/profile",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["parent-profile"] });
+    onSuccess: (profile) => {
+      queryClient.setQueryData(PARENT_PROFILE_QUERY_KEY, profile);
+      syncParentProfileAuthSession(profile);
+      queryClient.invalidateQueries({ queryKey: PARENT_PROFILE_QUERY_KEY });
     },
   });
 }

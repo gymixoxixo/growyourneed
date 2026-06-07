@@ -7,7 +7,7 @@ import {
   useTeacherOfficeHours,
 } from "../../../../hooks/teacher";
 
-const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
+const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"] as const;
 
 interface DaySlot {
   enabled: boolean;
@@ -156,7 +156,6 @@ export default function OfficeHours() {
                         onChange={(e) =>
                           setDay(day, "location", e.target.value)
                         }
-                        placeholder="Room / Online"
                         className="w-full border border-gray-200 rounded-xl px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
                       />
                     </div>

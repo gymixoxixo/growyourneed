@@ -1,140 +1,255 @@
-import { NextFunction, Response, Router } from "express";
+import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import db from "../../db";
 import { AuthRequest, protect } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { parentCanAccessStudent } from "../../services/guardian-access";
+import {
+  parentPermissionNotesMaxLength,
+  parentPermissionResponseValues,
+  parentPermissionSignatureMaxLength,
+  parentPermissionSignatureMinLength,
+  type ParentPermissionForm,
+  type ParentPermissionFormRespondPayload,
+  type ParentPermissionFormRespondResponse,
+  type ParentPermissionFormResponse,
+  type ParentPermissionFormResponsesResponse,
+  type ParentPermissionFormsResponse,
+} from "../../../shared/parent-forms";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 const router = Router();
 router.use(protect);
 
-interface PermissionFormRow {
-  id: string;
-  title: string;
-  description: string | null;
-  due_date: string | null;
-  target_grade: string | null;
-  status: "active" | "closed" | "archived";
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-  // joined
-  my_response: string | null;
-  my_signature: string | null;
-  my_response_id: string | null;
-}
-
-interface PermissionResponseRow {
-  id: string;
-  form_id: string;
-  form_title: string | null;
-  parent_id: string;
-  student_id: string;
-  student_name: string | null;
-  response: "approved" | "declined";
-  signature_name: string;
-  notes: string | null;
-  school_id: string;
-  created_at: string;
-}
-
 const respondBodySchema = z.object({
-  form_id: z.string().min(1),
-  student_id: z.string().min(1),
-  response: z.enum(["approved", "declined"]),
-  signature_name: z.string().min(2).max(100),
-  notes: z.string().max(500).optional(),
+  form_id: z.string().trim().min(1),
+  student_id: z.string().trim().min(1),
+  response: z.enum(parentPermissionResponseValues),
+  signature_name: z
+    .string()
+    .trim()
+    .min(parentPermissionSignatureMinLength)
+    .max(parentPermissionSignatureMaxLength),
+  notes: z.string().trim().max(parentPermissionNotesMaxLength).optional(),
 });
+
 const respondSchema = z.object({ body: respondBodySchema });
 
-// GET /api/parent/forms — all active forms with my response status
+interface ParentFormScope {
+  parentId: string;
+  schoolId: string;
+}
+
+function getParentFormScope(req: AuthRequest): ParentFormScope {
+  if (req.user.role !== "parent" || !req.user.school_id) {
+    throw new AppError("Parent access required", 403);
+  }
+
+  return {
+    parentId: req.user.id,
+    schoolId: req.user.school_id,
+  };
+}
+
+const responseColumns = `
+  pfr.id,
+  pfr.form_id,
+  pf.title AS form_title,
+  pfr.parent_id,
+  pfr.student_id,
+  s.name AS student_name,
+  pfr.response,
+  pfr.signature_name,
+  pfr.notes,
+  pfr.school_id,
+  pfr.created_at
+`;
+
+function listFormResponses(
+  parentId: string,
+  schoolId: string,
+): ParentPermissionFormResponse[] {
+  return db
+    .prepare(
+      `SELECT ${responseColumns}
+       FROM permission_form_responses pfr
+       LEFT JOIN permission_forms pf
+         ON pf.id = pfr.form_id
+        AND pf.school_id = pfr.school_id
+       LEFT JOIN students s
+         ON s.id = pfr.student_id
+        AND s.school_id = pfr.school_id
+       WHERE pfr.parent_id = ?
+         AND pfr.school_id = ?
+       ORDER BY pfr.created_at DESC`,
+    )
+    .all(parentId, schoolId) as ParentPermissionFormResponse[];
+}
+
+function getFormResponse(
+  responseId: string,
+  parentId: string,
+  schoolId: string,
+): ParentPermissionFormResponse {
+  const response = db
+    .prepare(
+      `SELECT ${responseColumns}
+       FROM permission_form_responses pfr
+       LEFT JOIN permission_forms pf
+         ON pf.id = pfr.form_id
+        AND pf.school_id = pfr.school_id
+       LEFT JOIN students s
+         ON s.id = pfr.student_id
+        AND s.school_id = pfr.school_id
+       WHERE pfr.id = ?
+         AND pfr.parent_id = ?
+         AND pfr.school_id = ?`,
+    )
+    .get(responseId, parentId, schoolId) as
+    | ParentPermissionFormResponse
+    | undefined;
+
+  if (!response) {
+    throw new AppError("Form response not found", 404);
+  }
+
+  return response;
+}
+
+function normalizeOptionalText(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  catchAsync(async (req: AuthRequest, res: Response<ParentPermissionFormsResponse>) => {
+    const { parentId, schoolId } = getParentFormScope(req);
     const forms = db
       .prepare(
-        `SELECT pf.id, pf.title, pf.description, pf.due_date, pf.target_grade, pf.status, pf.school_id, pf.created_at, pf.updated_at,
-                MAX(pfr.response) as my_response,
-                MAX(pfr.signature_name) as my_signature,
-                MAX(pfr.id) as my_response_id
+        `SELECT
+           pf.id,
+           pf.title,
+           pf.description,
+           pf.due_date,
+           pf.target_grade,
+           pf.status,
+           pf.school_id,
+           pf.created_at,
+           pf.updated_at,
+           MAX(pfr.response) AS my_response,
+           MAX(pfr.signature_name) AS my_signature,
+           MAX(pfr.id) AS my_response_id
          FROM permission_forms pf
          LEFT JOIN permission_form_responses pfr
-           ON pfr.form_id = pf.id AND pfr.parent_id = ?
-         WHERE pf.school_id = ? AND pf.status IN ('active','closed')
+           ON pfr.form_id = pf.id
+          AND pfr.parent_id = ?
+          AND pfr.school_id = pf.school_id
+         WHERE pf.school_id = ?
+           AND pf.status IN ('active', 'closed')
          GROUP BY pf.id
          ORDER BY pf.created_at DESC`,
       )
-      .all(req.user.id, req.user.school_id) as PermissionFormRow[];
+      .all(parentId, schoolId) as ParentPermissionForm[];
+
     res.json({ status: "success", data: forms });
   }),
 );
 
-// GET /api/parent/forms/responses — parent's submitted responses
 router.get(
   "/responses",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const rows = db
-      .prepare(
-        `SELECT pfr.*, pf.title as form_title, s.name as student_name
-         FROM permission_form_responses pfr
-         LEFT JOIN permission_forms pf ON pfr.form_id = pf.id
-         LEFT JOIN students s ON pfr.student_id = s.id
-         WHERE pfr.parent_id = ? AND pfr.school_id = ?
-         ORDER BY pfr.created_at DESC`,
-      )
-      .all(req.user.id, req.user.school_id) as PermissionResponseRow[];
-    res.json({ status: "success", data: rows });
-  }),
+  catchAsync(
+    async (
+      req: AuthRequest,
+      res: Response<ParentPermissionFormResponsesResponse>,
+    ) => {
+      const { parentId, schoolId } = getParentFormScope(req);
+      res.json({
+        status: "success",
+        data: listFormResponses(parentId, schoolId),
+      });
+    },
+  ),
 );
 
-// POST /api/parent/forms/respond — sign/decline a form
 router.post(
   "/respond",
   validate(respondSchema),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const { form_id, student_id, response, signature_name, notes } =
-      req.body as z.infer<typeof respondBodySchema>;
+  catchAsync(
+    async (
+      req: AuthRequest,
+      res: Response<ParentPermissionFormRespondResponse>,
+    ) => {
+      const { parentId, schoolId } = getParentFormScope(req);
+      const payload: ParentPermissionFormRespondPayload =
+        respondBodySchema.parse(req.body);
 
-    const form = db
-      .prepare(
-        `SELECT id, title, description, due_date, target_grade, status, school_id, created_at, updated_at FROM permission_forms WHERE id = ? AND school_id = ? AND status = 'active'`,
-      )
-      .get(form_id, req.user.school_id);
-    if (!form)
-      return next(new AppError("Form not found or already closed", 404));
+      const form = db
+        .prepare(
+          `SELECT id
+           FROM permission_forms
+           WHERE id = ?
+             AND school_id = ?
+             AND status = 'active'`,
+        )
+        .get(payload.form_id, schoolId) as { id: string } | undefined;
 
-    if (!parentCanAccessStudent(req.user, student_id, "forms")) {
-      return next(new AppError("Student not found or not your child", 403));
-    }
+      if (!form) {
+        throw new AppError("Form not found or already closed", 404);
+      }
 
-    // Prevent duplicate response for same form + student
-    const existing = db
-      .prepare(
-        `SELECT id FROM permission_form_responses WHERE form_id = ? AND parent_id = ? AND student_id = ? AND school_id = ?`,
-      )
-      .get(form_id, req.user.id, student_id, req.user.school_id);
-    if (existing)
-      return next(new AppError("Already responded to this form", 409));
+      if (!parentCanAccessStudent(req.user, payload.student_id, "forms")) {
+        throw new AppError("Student not found or not your child", 403);
+      }
 
-    const id = uuidv4();
-    db.prepare(
-      `INSERT INTO permission_form_responses (id, form_id, parent_id, student_id, response, signature_name, notes, school_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      form_id,
-      req.user.id,
-      student_id,
-      response,
-      signature_name,
-      notes ?? null,
-      req.user.school_id,
-    );
+      const existing = db
+        .prepare(
+          `SELECT id
+           FROM permission_form_responses
+           WHERE form_id = ?
+             AND parent_id = ?
+             AND student_id = ?
+             AND school_id = ?`,
+        )
+        .get(payload.form_id, parentId, payload.student_id, schoolId) as
+        | { id: string }
+        | undefined;
 
-    res.status(201).json({ status: "success", data: { id } });
-  }),
+      if (existing) {
+        throw new AppError("Already responded to this form", 409);
+      }
+
+      const id = uuidv4();
+      db.prepare(
+        `INSERT INTO permission_form_responses (
+           id,
+           form_id,
+           parent_id,
+           student_id,
+           response,
+           signature_name,
+           notes,
+           school_id
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        payload.form_id,
+        parentId,
+        payload.student_id,
+        payload.response,
+        payload.signature_name.trim(),
+        normalizeOptionalText(payload.notes),
+        schoolId,
+      );
+
+      res.status(201).json({
+        status: "success",
+        data: getFormResponse(id, parentId, schoolId),
+      });
+    },
+  ),
 );
 
 export default router;

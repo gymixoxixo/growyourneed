@@ -1,26 +1,68 @@
-import { NextFunction, Response, Router } from "express";
+import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  AdminFacility,
+  AdminFacilityCreatePayload,
+  AdminFacilityUpdatePayload,
+} from "../../shared/admin-physical-ops";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
-import { facilitySchema } from "../validations";
+import {
+  facilityCreateSchema,
+  facilityIdSchema,
+  facilityListSchema,
+  facilityUpdateSchema,
+} from "../validations";
 
 const COLS =
   "id, name, type, capacity, location, status, school_id, created_at, updated_at";
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("admin"));
+
+function requireSchoolId(req: AuthRequest) {
+  if (!req.user.school_id) {
+    throw new AppError("School-scoped admin access required", 403);
+  }
+  return req.user.school_id;
+}
+
+function normalizeOptionalText(value: string | undefined) {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function nextOptionalText(value: string | undefined, fallback: string | null) {
+  const normalized = normalizeOptionalText(value);
+  return normalized === undefined ? fallback : normalized;
+}
+
+function nextRequiredText(value: string | undefined, fallback: string) {
+  return value === undefined ? fallback : value.trim();
+}
+
+function getFacility(id: string, schoolId: string) {
+  return db
+    .prepare(`SELECT ${COLS} FROM facilities WHERE id = ? AND school_id = ?`)
+    .get(id, schoolId) as AdminFacility | undefined;
+}
 
 router.get(
   "/",
+  validate(facilityListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const type =
-      typeof req.query.type === "string" ? req.query.type : undefined;
+    const schoolId = requireSchoolId(req);
+    const type = typeof req.query.type === "string" ? req.query.type.trim() : "";
     const status =
-      typeof req.query.status === "string" ? req.query.status : undefined;
+      typeof req.query.status === "string" ? req.query.status : "";
+
     let query = `SELECT ${COLS} FROM facilities WHERE school_id = ?`;
-    const params: (string | number)[] = [req.user.school_id];
+    const params: (string | number)[] = [schoolId];
+
     if (type) {
       query += " AND type = ?";
       params.push(type);
@@ -29,89 +71,102 @@ router.get(
       query += " AND status = ?";
       params.push(status);
     }
+
     query += " ORDER BY name ASC";
-    const data = db.prepare(query).all(...params);
-    res.json({ status: "success", results: data.length, data });
+    const data = db.prepare(query).all(...params) as AdminFacility[];
+    res.json({ status: "success", data });
   }),
 );
 
 router.get(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const data = db
-      .prepare(`SELECT ${COLS} FROM facilities WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, req.user.school_id);
-    if (!data) return next(new AppError("Facility not found", 404));
+  validate(facilityIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const data = getFacility(req.params.id, schoolId);
+    if (!data) throw new AppError("Facility not found", 404);
     res.json({ status: "success", data });
   }),
 );
 
 router.post(
   "/",
-  restrictTo("admin"),
-  validate(facilitySchema),
+  validate(facilityCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { name, type, capacity, location, status } = req.body;
+    const schoolId = requireSchoolId(req);
+    const { name, type, capacity, location, status } =
+      req.body as AdminFacilityCreatePayload;
     const id = uuidv4();
+
     db.prepare(
-      "INSERT INTO facilities (id, name, type, capacity, location, status, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      `INSERT INTO facilities (
+         id, name, type, capacity, location, status, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
-      name,
-      type || null,
-      capacity || 0,
-      location || null,
-      status || "available",
-      req.user.school_id,
+      name.trim(),
+      normalizeOptionalText(type) ?? null,
+      capacity ?? 0,
+      normalizeOptionalText(location) ?? null,
+      status ?? "available",
+      schoolId,
     );
-    const facility = db
-      .prepare(`SELECT ${COLS} FROM facilities WHERE id = ? AND school_id = ?`)
-      .get(id, req.user.school_id);
+
+    const facility = getFacility(id, schoolId);
+    if (!facility) throw new AppError("Facility could not be loaded", 500);
     res.status(201).json({ status: "success", data: facility });
   }),
 );
 
 router.put(
   "/:id",
-  restrictTo("admin"),
-  validate(facilitySchema),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare("SELECT id FROM facilities WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id);
-    if (!existing) return next(new AppError("Facility not found", 404));
-    const { name, type, capacity, location, status } = req.body;
+  validate(facilityUpdateSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const existing = getFacility(req.params.id, schoolId);
+    if (!existing) throw new AppError("Facility not found", 404);
+
+    const { name, type, capacity, location, status } =
+      req.body as Omit<AdminFacilityUpdatePayload, "id">;
+
     db.prepare(
-      "UPDATE facilities SET name = ?, type = ?, capacity = ?, location = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
+      `UPDATE facilities SET
+         name = ?,
+         type = ?,
+         capacity = ?,
+         location = ?,
+         status = ?,
+         updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ?`,
     ).run(
-      name,
-      type || null,
-      capacity || 0,
-      location || null,
-      status || "available",
+      nextRequiredText(name, existing.name),
+      nextOptionalText(type, existing.type),
+      capacity ?? existing.capacity,
+      nextOptionalText(location, existing.location),
+      status ?? existing.status,
       req.params.id,
-      req.user.school_id,
+      schoolId,
     );
-    const data = db
-      .prepare(`SELECT ${COLS} FROM facilities WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, req.user.school_id);
+
+    const data = getFacility(req.params.id, schoolId);
+    if (!data) throw new AppError("Facility could not be loaded", 500);
     res.json({ status: "success", data });
   }),
 );
 
 router.delete(
   "/:id",
-  restrictTo("admin"),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare("SELECT id FROM facilities WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id);
-    if (!existing) return next(new AppError("Facility not found", 404));
+  validate(facilityIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const existing = getFacility(req.params.id, schoolId);
+    if (!existing) throw new AppError("Facility not found", 404);
+
     db.prepare("DELETE FROM facilities WHERE id = ? AND school_id = ?").run(
       req.params.id,
-      req.user.school_id,
+      schoolId,
     );
-    res.json({ status: "success", message: "Facility deleted" });
+    res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 

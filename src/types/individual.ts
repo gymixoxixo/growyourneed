@@ -7,15 +7,56 @@ export type {
   IndividualChatMessage,
   IndividualConversation,
   IndividualConversationExport,
+  CreateIndividualSupportTicketPayload,
+  IndividualHelpCategorySummary,
   IndividualKnowledgeEntity,
   IndividualKnowledgeGraph,
   IndividualKnowledgeRelation,
+  IndividualKnowledgeStats,
+  IndividualKnowledgeVaultData,
+  IndividualKnowledgeVaultDocument,
+  IndividualKnowledgeVaultEntity,
+  IndividualKnowledgeVaultOverview,
+  IndividualKnowledgeVaultSearch,
+  IndividualKnowledgeVaultTrainingJob,
+  IndividualKnowledgeVaultTrainingSource,
   IndividualSearchAnalyticsRecord,
   IndividualSearchAnalyticsSummary,
+  IndividualSearchResultItem,
+  IndividualSearchResultType,
   IndividualSupportCategory,
   IndividualSupportPriority,
+  IndividualSupportTicket,
+  IndividualSupportTicketListFilters,
+  IndividualSupportTicketListResponse,
+  IndividualTrainingJob,
+  IndividualTrainingJobStartResult,
+  IndividualTrainingJobStatus,
+  IndividualTrainingSource,
+  IndividualTrainingSourceStatus,
+  IndividualTrainingSourceType,
+  SupportTicketPagination,
   SupportTicketStatus,
+  UpdateIndividualTrainingSourcePayload,
+  UpdateIndividualSupportTicketPayload,
+  UpdateIndividualSupportTicketStatusPayload,
+  CreateIndividualTrainingSourcePayload,
 } from "../../shared/individual";
+export type {
+  IndividualDigitalTwinData,
+  IndividualTwinPrediction,
+  IndividualTwinPredictionId,
+  IndividualTwinPredictionUnit,
+  IndividualTwinRecommendation,
+  IndividualTwinRecommendationCategory,
+  IndividualTwinRecommendationPriority,
+  IndividualTwinScore,
+  IndividualTwinScoreId,
+  IndividualTwinScoreStatus,
+  IndividualTwinSignals,
+  IndividualTwinTimelineItem,
+  IndividualTwinTodayItem,
+} from "../../shared/individual-digital-twin";
 export type {
   IndividualBookingAppData,
   IndividualFoodAppData,
@@ -38,11 +79,31 @@ export type {
 } from "../../shared/individual-footer-apps";
 export {
   assistantFeedbackRatings,
+  individualFinanceImportCsvMaxLength,
+  individualFinanceImportSourceNameMaxLength,
+  individualFinanceImportTemplateCsv,
+  individualHelpArticleCategoryMaxLength,
+  individualHelpArticleQueryMaxLength,
+  individualSearchQueryMaxLength,
+  individualSearchResultTypes,
   individualSupportCategories,
   individualSupportPriorities,
+  individualTrainingJobStatuses,
+  individualTrainingSourceStatuses,
+  individualTrainingSourceTypes,
   supportTicketStatuses,
 } from "../../shared/individual";
 export { individualFooterAppIds } from "../../shared/individual-footer-apps";
+export {
+  individualTwinPredictionIds,
+  individualTwinPredictionUnits,
+  individualTwinRecommendationCategories,
+  individualTwinRecommendationPriorities,
+  individualTwinScoreIds,
+  individualTwinScoreStatuses,
+} from "../../shared/individual-digital-twin";
+import type { IndividualSupportTicketListFilters } from "../../shared/individual";
+import type { NotificationItem } from "../../shared/notifications";
 import type { SessionRegistryEntry } from "./platform";
 
 export type TenantType = "school" | "individual";
@@ -297,6 +358,39 @@ export interface IndividualFinanceTemplate {
   created_at: string;
 }
 
+export type IndividualFinanceTemplatePreviewSource =
+  | "selected_invoice"
+  | "latest_invoice"
+  | "account_only";
+
+export interface IndividualFinanceTemplatePreviewRequest {
+  template_id?: string | null;
+  invoice_id?: string | null;
+  subject?: string | null;
+  body_html?: string | null;
+  config?: IndividualFinanceTemplateConfig;
+}
+
+export interface IndividualFinanceTemplatePreviewContext {
+  source: IndividualFinanceTemplatePreviewSource;
+  account_name: string;
+  billing_email: string;
+  invoice_id: string | null;
+  invoice_number: string | null;
+  client_id: string | null;
+  client_name: string | null;
+  recipient_email: string | null;
+}
+
+export interface IndividualFinanceTemplatePreview {
+  recipient_email: string;
+  subject: string;
+  body_html: string;
+  text: string;
+  template_id: string | null;
+  context: IndividualFinanceTemplatePreviewContext;
+}
+
 export type IndividualFinancePaymentEntryType = "payment" | "refund";
 
 export type IndividualFinanceDeliveryStatus = "recorded" | "sent" | "failed";
@@ -311,6 +405,22 @@ export interface IndividualFinancePayment {
   reference: string | null;
   note: string | null;
   created_at: string;
+}
+
+export interface IndividualFinancePaymentInput {
+  entry_type?: IndividualFinancePaymentEntryType;
+  amount: number;
+  payment_date?: string | null;
+  reference?: string | null;
+  note?: string | null;
+}
+
+export interface IndividualFinancePaymentPatch {
+  entry_type?: IndividualFinancePaymentEntryType;
+  amount?: number;
+  payment_date?: string | null;
+  reference?: string | null;
+  note?: string | null;
 }
 
 export interface IndividualFinanceInvoiceDelivery {
@@ -494,9 +604,19 @@ export interface IndividualFinanceSendInvoiceResult {
   message: string;
 }
 
+export interface IndividualFinanceSendInvoicePayload {
+  id: string;
+  template_id?: string | null;
+}
+
 export interface IndividualFinanceRecordPaymentResult {
   invoice: IndividualFinanceInvoiceDetail;
   payment: IndividualFinancePayment;
+  message: string;
+}
+
+export interface IndividualFinanceDeletePaymentResult {
+  invoice: IndividualFinanceInvoiceDetail;
   message: string;
 }
 
@@ -594,43 +714,27 @@ export interface HelpArticle {
   updated_at: string;
 }
 
-export interface IndividualSupportTicket {
-  id: string;
-  user_id: string;
-  subject: string;
-  category: import("../../shared/individual").IndividualSupportCategory | string;
-  priority: import("../../shared/individual").IndividualSupportPriority | string;
-  message: string;
-  status: import("../../shared/individual").SupportTicketStatus;
-  school_id: string | null;
-  individual_account_id: string | null;
-  created_at: string;
-  updated_at: string;
-  user_name?: string | null;
-  user_email?: string | null;
-  user_role?: string | null;
+export interface IndividualHelpArticleFilters {
+  q?: string;
+  category?: string;
 }
 
-export interface IndividualNotification {
-  id: string;
-  title: string;
-  message: string;
-  type: "info" | "warning" | "success" | "error";
-  read: boolean;
-  link?: string | null;
-  created_at: string;
-}
+export interface IndividualNotification extends NotificationItem {}
 
 export interface IndividualSecuritySession extends SessionRegistryEntry {}
 
 export const individualQueryKeys = {
   root: ["individual"] as const,
   overview: () => ["individual", "overview"] as const,
+  digitalTwin: () => ["individual", "digital-twin"] as const,
   billing: () => ["individual", "billing", "summary"] as const,
   billingPlans: () => ["individual", "billing", "plans"] as const,
   subscription: () => ["individual", "billing", "subscription"] as const,
-  helpArticles: (filters?: { q?: string; category?: string }) =>
+  helpArticles: (filters?: IndividualHelpArticleFilters) =>
     ["individual", "help", "articles", filters ?? {}] as const,
+  helpArticle: (slug: string | null) =>
+    ["individual", "help", "articles", "detail", slug] as const,
+  helpCategories: () => ["individual", "help", "categories"] as const,
   accountProfile: () => ["individual", "account", "profile"] as const,
   accountStats: () => ["individual", "account", "stats"] as const,
   assistantConversations: () => ["individual", "assistant", "conversations"] as const,
@@ -642,10 +746,22 @@ export const individualQueryKeys = {
   assistantGraph: () => ["individual", "assistant", "graph"] as const,
   assistantAnalytics: () =>
     ["individual", "assistant", "analytics"] as const,
-  supportTickets: (filters?: { status?: string; page?: number }) =>
+  trainingSources: () => ["individual", "assistant", "training", "sources"] as const,
+  trainingJobs: () => ["individual", "assistant", "training", "jobs"] as const,
+  trainingJob: (jobId: string | null) =>
+    ["individual", "assistant", "training", "jobs", jobId] as const,
+  knowledgeStats: () => ["individual", "assistant", "knowledge", "stats"] as const,
+  documentsRoot: () => ["individual", "documents"] as const,
+  libraryDocuments: () => ["individual", "documents", "library"] as const,
+  knowledgeDocuments: () => ["individual", "documents", "knowledge"] as const,
+  knowledgeVault: () => ["individual", "documents", "knowledge-vault"] as const,
+  supportTickets: (filters?: IndividualSupportTicketListFilters) =>
     ["individual", "support", "tickets", filters ?? {}] as const,
+  supportTicket: (ticketId: string | null) =>
+    ["individual", "support", "tickets", "detail", ticketId] as const,
   notifications: () => ["individual", "notifications"] as const,
   securitySessions: () => ["individual", "security", "sessions"] as const,
+  searchRoot: () => ["individual", "search"] as const,
   search: (query: string) => ["individual", "search", query] as const,
   financeClientsRoot: () => ["individual", "finance", "clients"] as const,
   financeClients: (filters?: IndividualFinanceClientListParams) =>
@@ -658,6 +774,9 @@ export const individualQueryKeys = {
   financeInvoice: (invoiceId: string | null) =>
     ["individual", "finance", "invoices", invoiceId] as const,
   financeTemplates: () => ["individual", "finance", "templates"] as const,
+  financeTemplatePreview: (
+    payload: IndividualFinanceTemplatePreviewRequest,
+  ) => ["individual", "finance", "templates", "preview", payload] as const,
   financeImportHistory: () => ["individual", "finance", "import-history"] as const,
   financeReportsRoot: () => ["individual", "finance", "reports"] as const,
   financeReports: (filters?: IndividualFinanceReportFilters) =>

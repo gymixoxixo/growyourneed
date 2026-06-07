@@ -2,12 +2,13 @@ import {
   AlertTriangle,
   Calendar,
   CheckCircle,
-  CheckSquare,
   Clock,
   Loader2,
+  Pencil,
   Plus,
   Search,
   Shield,
+  Trash2,
   X,
   XCircle,
 } from "lucide-react";
@@ -22,38 +23,46 @@ import {
   useDeleteLeave,
   useLeaveRequests,
   useRequestLeave,
+  useUpdateLeave,
   useUpdateLeaveStatus,
+  type LeaveRequest,
 } from "../../../../hooks/admin-school/useStaff";
-import type { LeaveRequest, LeaveStatus, LeaveType } from "../../../../types";
+import {
+  adminLeaveStatuses,
+  adminLeaveTypes,
+  type AdminLeaveStatus,
+  type AdminLeaveType,
+} from "../../../../../shared/admin-leave";
 
-const LEAVE_TYPES: LeaveType[] = [
-  "sick",
-  "vacation",
-  "personal",
-  "maternity",
-  "other",
-];
-const STATUS_STYLES: Record<LeaveStatus, string> = {
+const STATUS_STYLES: Record<AdminLeaveStatus, string> = {
   pending: "bg-amber-50 text-amber-700 border-amber-200",
   approved: "bg-emerald-50 text-emerald-700 border-emerald-200",
   rejected: "bg-rose-50 text-rose-700 border-rose-200",
-  cancelled: "bg-gray-100 text-gray-500 border-gray-200",
 };
+
+function titleCase(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function isAdminLeaveType(value: string): value is AdminLeaveType {
+  return adminLeaveTypes.some((type) => type === value);
+}
 
 export default function Leave() {
   const { t } = useTranslation();
-  const { data: requests, isLoading, isError } = useLeaveRequests();
   const requestLeave = useRequestLeave();
+  const updateLeave = useUpdateLeave();
   const updateStatus = useUpdateLeaveStatus();
   const deleteLeave = useDeleteLeave();
 
   const [search, setSearch] = useState("");
-  const [filterStatus, setFilterStatus] = useState<string>("");
+  const [filterStatus, setFilterStatus] = useState<AdminLeaveStatus | "">("");
   const [showCreate, setShowCreate] = useState(false);
+  const [editTarget, setEditTarget] = useState<LeaveRequest | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
   // Create form state
-  const [formType, setFormType] = useState<LeaveType>("sick");
+  const [formType, setFormType] = useState<AdminLeaveType>("sick");
   const [formStart, setFormStart] = useState("");
   const [formEnd, setFormEnd] = useState("");
   const [formReason, setFormReason] = useState("");
@@ -61,48 +70,68 @@ export default function Leave() {
   const overlayRef = useRef<HTMLDivElement>(null);
   const firstInputRef = useRef<HTMLSelectElement>(null);
 
+  const leaveFilters = useMemo(
+    () => ({
+      status: filterStatus || undefined,
+      search: search.trim() || undefined,
+    }),
+    [filterStatus, search],
+  );
+
+  const {
+    data: requests,
+    isLoading,
+    isError,
+    refetch,
+  } = useLeaveRequests(leaveFilters);
+  const {
+    data: allRequests,
+    isLoading: allRequestsLoading,
+    isError: allRequestsError,
+    refetch: refetchAllRequests,
+  } = useLeaveRequests();
+
+  const formOpen = showCreate || editTarget !== null;
+  const isSaving = requestLeave.isPending || updateLeave.isPending;
+
   useEffect(() => {
     if (showCreate) {
       setFormType("sick");
       setFormStart("");
       setFormEnd("");
       setFormReason("");
-      setTimeout(() => firstInputRef.current?.focus(), 100);
+      firstInputRef.current?.focus();
     }
   }, [showCreate]);
 
-  const filtered = (requests ?? []).filter((req: LeaveRequest) => {
-    if (filterStatus && req.status !== filterStatus) return false;
-    if (search) {
-      const q = search.toLowerCase();
-      return (
-        req.type.toLowerCase().includes(q) ||
-        req.reason?.toLowerCase().includes(q) ||
-        req.user_id.toLowerCase().includes(q)
-      );
+  useEffect(() => {
+    if (editTarget) {
+      setFormType(editTarget.type);
+      setFormStart(editTarget.start_date.slice(0, 10));
+      setFormEnd(editTarget.end_date.slice(0, 10));
+      setFormReason(editTarget.reason ?? "");
+      firstInputRef.current?.focus();
     }
-    return true;
-  });
+  }, [editTarget]);
+
+  const filtered = requests ?? [];
 
   const stats = useMemo(
-    () => ({
-      total: requests?.length ?? 0,
-      pending:
-        requests?.filter((r: LeaveRequest) => r.status === "pending").length ??
-        0,
-      approved:
-        requests?.filter((r: LeaveRequest) => r.status === "approved").length ??
-        0,
-      rejected:
-        requests?.filter((r: LeaveRequest) => r.status === "rejected").length ??
-        0,
-    }),
-    [requests],
+    () => {
+      const source = allRequests ?? [];
+      return {
+        total: source.length,
+        pending: source.filter((r) => r.status === "pending").length,
+        approved: source.filter((r) => r.status === "approved").length,
+        rejected: source.filter((r) => r.status === "rejected").length,
+      };
+    },
+    [allRequests],
   );
   const summaryItems = [
     {
       key: "requests",
-      label: "Requests",
+      label: t("hr.leave_requests", "Requests"),
       value: stats.total,
       icon: Shield,
       iconClassName: "text-indigo-600",
@@ -111,7 +140,7 @@ export default function Leave() {
     },
     {
       key: "pending",
-      label: "Pending",
+      label: t("hr.leave_status.pending", "Pending"),
       value: stats.pending,
       icon: AlertTriangle,
       iconClassName: "text-amber-600",
@@ -120,7 +149,7 @@ export default function Leave() {
     },
     {
       key: "approved",
-      label: "Approved",
+      label: t("hr.leave_status.approved", "Approved"),
       value: stats.approved,
       icon: CheckCircle,
       iconClassName: "text-emerald-600",
@@ -129,7 +158,7 @@ export default function Leave() {
     },
     {
       key: "rejected",
-      label: "Rejected",
+      label: t("hr.leave_status.rejected", "Rejected"),
       value: stats.rejected,
       icon: XCircle,
       iconClassName: "text-rose-600",
@@ -138,40 +167,102 @@ export default function Leave() {
     },
   ] as const;
 
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formStart || !formEnd) {
-      toast.error("Start and end dates are required");
-      return;
-    }
-    requestLeave.mutate(
-      {
-        type: formType,
-        start_date: formStart,
-        end_date: formEnd,
-        reason: formReason || undefined,
-      },
-      {
-        onSuccess: () => {
-          setShowCreate(false);
-          toast.success("Leave request submitted");
-        },
-        onError: () => toast.error("Failed to submit leave request"),
-      },
-    );
+  const closeForm = () => {
+    setShowCreate(false);
+    setEditTarget(null);
   };
 
-  const handleStatusChange = (id: string, status: string) => {
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formStart || !formEnd) {
+      toast.error(t("hr.leave_dates_required", "Start and end dates are required"));
+      return;
+    }
+    if (formEnd < formStart) {
+      toast.error(
+        t(
+          "hr.leave_end_after_start",
+          "End date must be on or after start date",
+        ),
+      );
+      return;
+    }
+
+    const payload = {
+      type: formType,
+      start_date: formStart,
+      end_date: formEnd,
+      reason: formReason || undefined,
+    };
+
+    if (editTarget) {
+      updateLeave.mutate(
+        {
+          id: editTarget.id,
+          ...payload,
+        },
+        {
+          onSuccess: () => {
+            closeForm();
+            toast.success(t("hr.leave_updated", "Leave request updated"));
+          },
+          onError: () =>
+            toast.error(t("hr.leave_update_failed", "Failed to update leave request")),
+        },
+      );
+      return;
+    }
+
+    requestLeave.mutate(payload, {
+      onSuccess: () => {
+        closeForm();
+        toast.success(t("hr.leave_submitted", "Leave request submitted"));
+      },
+      onError: () =>
+        toast.error(t("hr.leave_submit_failed", "Failed to submit leave request")),
+    });
+  };
+
+  const handleStatusChange = (id: string, status: "approved" | "rejected") => {
     updateStatus.mutate(
       { id, status },
       {
-        onSuccess: () => toast.success(`Leave ${status}`),
-        onError: () => toast.error("Failed to update status"),
+        onSuccess: () =>
+          toast.success(
+            t("hr.leave_status_updated", {
+              defaultValue: `Leave ${status}`,
+              status,
+            }),
+          ),
+        onError: () =>
+          toast.error(t("hr.leave_status_failed", "Failed to update status")),
       },
     );
   };
 
-  if (isError) return <ErrorState />;
+  const statusFilters = useMemo<Array<{ key: AdminLeaveStatus | ""; label: string }>>(
+    () => [
+      { key: "", label: t("common.all", "All") },
+      ...adminLeaveStatuses.map((status) => ({
+        key: status,
+        label: t(`hr.leave_status.${status}`, titleCase(status)),
+      })),
+    ],
+    [t],
+  );
+
+  const retryLeaveRequests = async () => {
+    await Promise.all([refetch(), refetchAllRequests()]);
+  };
+
+  if (isError || allRequestsError) {
+    return (
+      <ErrorState
+        message={t("hr.leave_load_failed", "Failed to load leave requests.")}
+        onRetry={() => void retryLeaveRequests()}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -196,19 +287,14 @@ export default function Leave() {
             onClick={() => setShowCreate(true)}
             className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-indigo-700 transition-all flex items-center gap-2 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5"
           >
-            <Plus className="w-4 h-4" /> Request Leave
+            <Plus className="w-4 h-4" />{" "}
+            {t("hr.request_leave", "Request Leave")}
           </button>
         </div>
 
         {/* Status Filter Pills */}
         <div className="flex gap-1.5 mb-4 shrink-0 flex-wrap">
-          {[
-            { key: "", label: "All" },
-            { key: "pending", label: "Pending" },
-            { key: "approved", label: "Approved" },
-            { key: "rejected", label: "Rejected" },
-            { key: "cancelled", label: "Cancelled" },
-          ].map((f) => (
+          {statusFilters.map((f) => (
             <button
               key={f.key}
               onClick={() => setFilterStatus(f.key)}
@@ -226,14 +312,17 @@ export default function Leave() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by type, reason, or user..."
+            placeholder={t(
+              "hr.leave_search_placeholder",
+              "Search by type, reason, or user...",
+            )}
             className="w-full ps-10 pe-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
           />
         </div>
 
         {/* List */}
         <div className="flex-1 overflow-y-auto">
-          {isLoading ? (
+          {isLoading || (allRequestsLoading && !allRequests) ? (
             <div className="flex justify-center py-20">
               <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
             </div>
@@ -256,10 +345,12 @@ export default function Leave() {
                       </div>
                       <div>
                         <h4 className="font-bold text-gray-900 uppercase text-xs tracking-widest">
-                          {req.type} {t("subnav.leave")}
+                          {t(`hr.leave_type.${req.type}`, titleCase(req.type))}{" "}
+                          {t("subnav.leave")}
                         </h4>
                         <p className="text-sm text-gray-600 font-medium">
-                          {t("finance.user_id")}: {req.user_id.slice(0, 8)}
+                          {req.user_name ??
+                            `${t("finance.user_id")}: ${req.user_id.slice(0, 8)}`}
                         </p>
                       </div>
                     </div>
@@ -275,16 +366,13 @@ export default function Leave() {
                       {req.status === "rejected" && (
                         <XCircle className="w-3 h-3" />
                       )}
-                      {req.status === "cancelled" && (
-                        <CheckSquare className="w-3 h-3" />
-                      )}
-                      {req.status}
+                      {t(`hr.leave_status.${req.status}`, titleCase(req.status))}
                     </span>
                   </div>
                   <div className="flex items-center gap-6 text-sm text-gray-500 mb-4">
                     <div className="flex items-center gap-2">
-                      <Clock className="w-4 h-4" /> {req.start_date} to{" "}
-                      {req.end_date}
+                      <Clock className="w-4 h-4" /> {req.start_date}{" "}
+                      {t("common.to", "to")} {req.end_date}
                     </div>
                   </div>
                   {req.reason && (
@@ -293,32 +381,45 @@ export default function Leave() {
                     </p>
                   )}
 
-                  {/* Action Buttons */}
-                  {req.status === "pending" && (
-                    <div className="flex items-center gap-2 pt-3 border-t border-gray-100">
+                  <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-gray-100">
+                    {req.status === "pending" && (
+                      <>
                       <button
                         onClick={() => handleStatusChange(req.id, "approved")}
                         disabled={updateStatus.isPending}
                         className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-lg text-xs font-medium hover:bg-emerald-100 transition-colors border border-emerald-200"
                       >
-                        <CheckCircle className="w-3.5 h-3.5" /> Approve
+                        <CheckCircle className="w-3.5 h-3.5" />{" "}
+                        {t("common.approve", "Approve")}
                       </button>
                       <button
                         onClick={() => handleStatusChange(req.id, "rejected")}
                         disabled={updateStatus.isPending}
                         className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 text-rose-700 rounded-lg text-xs font-medium hover:bg-rose-100 transition-colors border border-rose-200"
                       >
-                        <XCircle className="w-3.5 h-3.5" /> Reject
+                        <XCircle className="w-3.5 h-3.5" />{" "}
+                        {t("common.reject", "Reject")}
                       </button>
-                      <div className="flex-1" />
-                      <button
-                        onClick={() => setDeleteTarget(req.id)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg text-xs font-medium transition-colors"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  )}
+                      </>
+                    )}
+                    <div className="flex-1 min-w-4" />
+                    <button
+                      onClick={() => setEditTarget(req)}
+                      disabled={isSaving}
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-gray-500 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />{" "}
+                      {t("common.edit", "Edit")}
+                    </button>
+                    <button
+                      onClick={() => setDeleteTarget(req.id)}
+                      disabled={deleteLeave.isPending}
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />{" "}
+                      {t("common.delete", "Delete")}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -326,39 +427,45 @@ export default function Leave() {
         </div>
       </div>
 
-      {/* Create Leave Modal */}
-      {showCreate && (
+      {/* Leave Form Modal */}
+      {formOpen && (
         <div
           ref={overlayRef}
-          onClick={(e) =>
-            e.target === overlayRef.current && setShowCreate(false)
-          }
+          onClick={(e) => e.target === overlayRef.current && closeForm()}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
         >
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="flex items-center justify-between p-6 border-b border-gray-100">
-              <h2 className="text-lg font-bold text-gray-900">Request Leave</h2>
+              <h2 className="text-lg font-bold text-gray-900">
+                {editTarget
+                  ? t("hr.edit_leave_request", "Edit Leave Request")
+                  : t("hr.request_leave", "Request Leave")}
+              </h2>
               <button
-                onClick={() => setShowCreate(false)}
+                onClick={closeForm}
                 className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleCreate} className="p-6 space-y-4">
+            <form onSubmit={handleFormSubmit} className="p-6 space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Leave Type
+                  {t("hr.leave_type_label", "Leave Type")}
                 </label>
                 <select
                   ref={firstInputRef}
                   value={formType}
-                  onChange={(e) => setFormType(e.target.value as LeaveType)}
+                  onChange={(e) => {
+                    if (isAdminLeaveType(e.target.value)) {
+                      setFormType(e.target.value);
+                    }
+                  }}
                   className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
                 >
-                  {LEAVE_TYPES.map((lt) => (
+                  {adminLeaveTypes.map((lt) => (
                     <option key={lt} value={lt}>
-                      {lt.charAt(0).toUpperCase() + lt.slice(1)}
+                      {t(`hr.leave_type.${lt}`, titleCase(lt))}
                     </option>
                   ))}
                 </select>
@@ -366,7 +473,7 @@ export default function Leave() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    Start Date
+                    {t("hr.start_date", "Start Date")}
                   </label>
                   <input
                     type="date"
@@ -378,7 +485,7 @@ export default function Leave() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    End Date
+                    {t("hr.end_date", "End Date")}
                   </label>
                   <input
                     type="date"
@@ -391,33 +498,38 @@ export default function Leave() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Reason
+                  {t("hr.reason", "Reason")}
                 </label>
                 <textarea
                   value={formReason}
                   onChange={(e) => setFormReason(e.target.value)}
                   rows={3}
-                  placeholder="Optional reason for leave..."
+                  placeholder={t(
+                    "hr.leave_reason_placeholder",
+                    "Optional reason for leave...",
+                  )}
                   className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all resize-none"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowCreate(false)}
+                  onClick={closeForm}
                   className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200 transition-colors"
                 >
-                  Cancel
+                  {t("common.cancel", "Cancel")}
                 </button>
                 <button
                   type="submit"
-                  disabled={requestLeave.isPending}
+                  disabled={isSaving}
                   className="px-4 py-2.5 text-sm font-medium text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition-colors flex items-center gap-2 disabled:opacity-50"
                 >
-                  {requestLeave.isPending && (
+                  {isSaving && (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   )}{" "}
-                  Submit Request
+                  {editTarget
+                    ? t("common.save", "Save")
+                    : t("hr.submit_request", "Submit Request")}
                 </button>
               </div>
             </form>
@@ -428,17 +540,25 @@ export default function Leave() {
       {/* Delete Confirm */}
       <ConfirmModal
         isOpen={!!deleteTarget}
-        title="Delete Leave Request"
-        message="Are you sure you want to delete this leave request? This action cannot be undone."
-        confirmLabel="Delete"
+        title={t("hr.delete_leave_request", "Delete Leave Request")}
+        message={t(
+          "hr.delete_leave_message",
+          "Are you sure you want to delete this leave request? This action cannot be undone.",
+        )}
+        confirmLabel={t("common.delete", "Delete")}
         variant="danger"
+        loading={deleteLeave.isPending}
         onConfirm={() => {
           if (deleteTarget)
             deleteLeave.mutate(deleteTarget, {
               onSuccess: () => {
                 setDeleteTarget(null);
-                toast.success("Leave request deleted");
+                toast.success(t("hr.leave_deleted", "Leave request deleted"));
               },
+              onError: () =>
+                toast.error(
+                  t("hr.leave_delete_failed", "Failed to delete leave request"),
+                ),
             });
         }}
         onCancel={() => setDeleteTarget(null)}

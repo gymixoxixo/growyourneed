@@ -1,187 +1,496 @@
-import { BarChart2, Flag, Plus, Trash2, X } from "lucide-react";
-import { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import {
+  BarChart2,
+  CalendarDays,
+  Flag,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
 import { motion } from "motion/react";
+import { useEffect, useMemo, useState } from "react";
+import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
-import { useLocation } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router-dom";
+import { z } from "zod";
+import ConfirmModal from "../../../components/ConfirmModal";
 import {
   useCreateStudentGoal,
   useDeleteStudentGoal,
   useStudentGoals,
   useUpdateStudentGoal,
 } from "../../../hooks/student/useStudentGoals";
+import type {
+  StudentGoal,
+  StudentGoalCreatePayload,
+  StudentGoalStatus,
+  StudentGoalUpdatePayload,
+} from "../../../hooks/student/useStudentGoals";
+import {
+  studentGoalDescriptionMaxLength,
+  studentGoalStatuses,
+  studentGoalTitleMaxLength,
+} from "../../../../shared/student-goals";
 
-type GoalStatus = "active" | "completed" | "paused";
+const optionalTextSchema = (maxLength: number) =>
+  z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim().length === 0
+        ? undefined
+        : value,
+    z.string().trim().max(maxLength).optional(),
+  );
 
-const statusConfig: Record<GoalStatus, { label: string; color: string }> = {
-  active: { label: "Active", color: "bg-sky-100 text-sky-700" },
-  completed: { label: "Completed", color: "bg-green-100 text-green-700" },
-  paused: { label: "Paused", color: "bg-gray-100 text-gray-600" },
-};
+const optionalDateSchema = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim().length === 0
+      ? undefined
+      : value,
+  z
+    .string()
+    .trim()
+    .refine((value) => !Number.isNaN(Date.parse(value)), {
+      message: "Enter a valid date",
+    })
+    .optional(),
+);
 
-interface StudentGoalItem {
-  id: string;
-  title: string;
-  description?: string;
-  target_date?: string;
-  progress: number;
-  status: GoalStatus;
-  created_at: string;
+const goalFormSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(1, "Title is required")
+    .max(studentGoalTitleMaxLength),
+  description: optionalTextSchema(studentGoalDescriptionMaxLength),
+  target_date: optionalDateSchema,
+});
+
+type GoalFormValues = z.infer<typeof goalFormSchema>;
+
+function emptyGoalDefaults(): GoalFormValues {
+  return {
+    title: "",
+    description: "",
+    target_date: "",
+  };
 }
 
-// ── New Goal Modal ────────────────────────────────────────────────────────────
+function goalDefaults(goal: StudentGoal): GoalFormValues {
+  return {
+    title: goal.title,
+    description: goal.description ?? "",
+    target_date: goal.target_date ?? "",
+  };
+}
+
+function toGoalPayload(values: GoalFormValues): StudentGoalCreatePayload {
+  const payload: StudentGoalCreatePayload = {
+    title: values.title.trim(),
+  };
+  const description = values.description?.trim();
+  const targetDate = values.target_date?.trim();
+
+  if (description) {
+    payload.description = description;
+  }
+  if (targetDate) {
+    payload.target_date = targetDate;
+  }
+
+  return payload;
+}
+
+function toGoalUpdatePayload(values: GoalFormValues): StudentGoalUpdatePayload {
+  const payload: StudentGoalUpdatePayload = {
+    title: values.title.trim(),
+  };
+  const description = values.description?.trim() ?? "";
+  const targetDate = values.target_date?.trim() ?? "";
+
+  payload.description = description ? description : null;
+  payload.target_date = targetDate ? targetDate : null;
+
+  return payload;
+}
+
+function statusLabel(
+  status: StudentGoalStatus,
+  t: (key: string, fallback: string) => string,
+) {
+  const labels: Record<StudentGoalStatus, string> = {
+    active: t("student.goals.status.active", "Active"),
+    completed: t("student.goals.status.completed", "Completed"),
+    paused: t("student.goals.status.paused", "Paused"),
+  };
+  return labels[status];
+}
+
+function statusClass(status: StudentGoalStatus) {
+  switch (status) {
+    case "active":
+      return "bg-sky-100 text-sky-700";
+    case "completed":
+      return "bg-green-100 text-green-700";
+    case "paused":
+      return "bg-gray-100 text-gray-600";
+  }
+}
+
+function formatDate(value: string | null) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return <p className="mt-1 text-xs font-medium text-red-600">{message}</p>;
+}
 
 function NewGoalModal({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
   const createGoal = useCreateStudentGoal();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [targetDate, setTargetDate] = useState("");
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<GoalFormValues>({
+    resolver: zodResolver(goalFormSchema),
+    defaultValues: emptyGoalDefaults(),
+  });
+  const isSaving = createGoal.isPending || isSubmitting;
 
-  const handleSubmit = async () => {
-    if (!title.trim()) {
-      toast.error("Title is required");
-      return;
-    }
+  const onSubmit = handleSubmit(async (values) => {
     try {
-      await createGoal.mutateAsync({
-        title: title.trim(),
-        description: description.trim() || undefined,
-        target_date: targetDate || undefined,
-      });
-      toast.success("Goal created");
+      await createGoal.mutateAsync(toGoalPayload(values));
+      toast.success(t("student.goals.created", "Goal created"));
+      reset(emptyGoalDefaults());
       onClose();
     } catch {
-      toast.error("Could not create goal");
+      toast.error(t("student.goals.create_failed", "Could not create goal"));
     }
-  };
+  });
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="font-semibold text-gray-800">New Goal</h3>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+      >
+        <div className="mb-5 flex items-center justify-between">
+          <h3 className="font-semibold text-gray-800">
+            {t("student.goals.new_goal", "New goal")}
+          </h3>
           <button
+            type="button"
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 cursor-pointer"
+            aria-label={t("common.close", "Close")}
+            className="text-gray-400 hover:text-gray-600"
           >
-            <X className="w-5 h-5" />
+            <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="flex flex-col gap-3">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="What's your goal? *"
-            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
-          />
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Describe your goal…"
-            rows={3}
-            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400 resize-none"
-          />
+
+        <form className="flex flex-col gap-3" onSubmit={onSubmit}>
           <div>
-            <label className="text-xs text-gray-500 mb-1 block">
-              Target Date
+            <label className="mb-1 block text-xs font-semibold text-gray-600">
+              {t("student.goals.form.title", "Title")}
+            </label>
+            <input
+              {...register("title")}
+              placeholder={t(
+                "student.goals.form.title_placeholder",
+                "Improve math score, finish reading plan",
+              )}
+              className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
+            />
+            <FieldError message={errors.title?.message} />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-600">
+              {t("student.goals.form.description", "Description")}
+            </label>
+            <textarea
+              {...register("description")}
+              placeholder={t(
+                "student.goals.form.description_placeholder",
+                "Describe what success looks like",
+              )}
+              rows={3}
+              className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
+            />
+            <FieldError message={errors.description?.message} />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-600">
+              {t("student.goals.form.target_date", "Target date")}
             </label>
             <input
               type="date"
-              value={targetDate}
-              onChange={(e) => setTargetDate(e.target.value)}
-              min={new Date().toISOString().split("T")[0]}
-              className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
+              {...register("target_date")}
+              className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
             />
+            <FieldError message={errors.target_date?.message} />
           </div>
-          <div className="flex gap-2 justify-end pt-1">
+
+          <div className="flex justify-end gap-2 pt-1">
             <button
+              type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700 cursor-pointer"
+              disabled={isSaving}
+              className="rounded-xl px-4 py-2 text-sm font-semibold text-gray-500 hover:text-gray-700 disabled:opacity-60"
             >
-              Cancel
+              {t("common.cancel", "Cancel")}
             </button>
             <button
-              onClick={handleSubmit}
-              disabled={createGoal.isPending}
-              className="px-4 py-2 rounded-xl bg-sky-500 text-white text-sm font-medium hover:bg-sky-600 disabled:opacity-60 cursor-pointer"
+              type="submit"
+              disabled={isSaving}
+              className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-600 disabled:opacity-60"
             >
-              {createGoal.isPending ? "Saving…" : "Create"}
+              {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+              {isSaving
+                ? t("common.saving", "Saving")
+                : t("student.goals.create", "Create")}
             </button>
           </div>
-        </div>
+        </form>
       </div>
     </div>
   );
 }
 
-// ── Goal Card ─────────────────────────────────────────────────────────────────
+function EditGoalModal({
+  goal,
+  onClose,
+}: {
+  goal: StudentGoal;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const updateGoal = useUpdateStudentGoal();
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<GoalFormValues>({
+    resolver: zodResolver(goalFormSchema),
+    defaultValues: goalDefaults(goal),
+  });
+  const isSaving = updateGoal.isPending || isSubmitting;
+
+  useEffect(() => {
+    reset(goalDefaults(goal));
+  }, [goal, reset]);
+
+  const onSubmit = handleSubmit(async (values) => {
+    try {
+      await updateGoal.mutateAsync({
+        id: goal.id,
+        ...toGoalUpdatePayload(values),
+      });
+      toast.success(t("student.goals.updated", "Goal updated"));
+      onClose();
+    } catch {
+      toast.error(t("student.goals.update_failed", "Could not update goal"));
+    }
+  });
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+      >
+        <div className="mb-5 flex items-center justify-between">
+          <h3 className="font-semibold text-gray-800">
+            {t("student.goals.edit_goal", "Edit goal")}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSaving}
+            aria-label={t("common.close", "Close")}
+            className="text-gray-400 hover:text-gray-600 disabled:opacity-60"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form className="flex flex-col gap-3" onSubmit={onSubmit}>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-600">
+              {t("student.goals.form.title", "Title")}
+            </label>
+            <input
+              {...register("title")}
+              placeholder={t(
+                "student.goals.form.title_placeholder",
+                "Improve math score, finish reading plan",
+              )}
+              className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
+            />
+            <FieldError message={errors.title?.message} />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-600">
+              {t("student.goals.form.description", "Description")}
+            </label>
+            <textarea
+              {...register("description")}
+              placeholder={t(
+                "student.goals.form.description_placeholder",
+                "Describe what success looks like",
+              )}
+              rows={3}
+              className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
+            />
+            <FieldError message={errors.description?.message} />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-600">
+              {t("student.goals.form.target_date", "Target date")}
+            </label>
+            <input
+              type="date"
+              {...register("target_date")}
+              className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
+            />
+            <FieldError message={errors.target_date?.message} />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSaving}
+              className="rounded-xl px-4 py-2 text-sm font-semibold text-gray-500 hover:text-gray-700 disabled:opacity-60"
+            >
+              {t("common.cancel", "Cancel")}
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving}
+              className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-600 disabled:opacity-60"
+            >
+              {isSaving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="h-4 w-4" />
+              )}
+              {isSaving ? t("common.saving", "Saving") : t("common.save", "Save")}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
 
 function GoalCard({
   goal,
+  onEdit,
   onDelete,
 }: {
-  goal: StudentGoalItem;
-  onDelete: (id: string) => void;
+  goal: StudentGoal;
+  onEdit: (goal: StudentGoal) => void;
+  onDelete: (goal: StudentGoal) => void;
 }) {
+  const { t } = useTranslation();
   const updateGoal = useUpdateStudentGoal();
   const [editing, setEditing] = useState(false);
   const [progress, setProgress] = useState(goal.progress);
+  const dueDate = formatDate(goal.target_date);
+
+  useEffect(() => {
+    setProgress(goal.progress);
+  }, [goal.progress]);
 
   const handleProgressSave = async () => {
     try {
       await updateGoal.mutateAsync({ id: goal.id, progress });
-      toast.success("Progress updated");
+      toast.success(t("student.goals.progress_updated", "Progress updated"));
       setEditing(false);
     } catch {
-      toast.error("Could not update");
+      toast.error(t("student.goals.update_failed", "Could not update goal"));
     }
   };
 
-  const handleStatusChange = async (status: GoalStatus) => {
+  const handleStatusChange = async (status: StudentGoalStatus) => {
     try {
       await updateGoal.mutateAsync({ id: goal.id, status });
-      toast.success("Status updated");
+      toast.success(t("student.goals.status_updated", "Status updated"));
     } catch {
-      toast.error("Could not update");
+      toast.error(t("student.goals.update_failed", "Could not update goal"));
     }
   };
 
-  const cfg = statusConfig[goal.status] ?? statusConfig.active;
-
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 p-4 hover:shadow-sm transition-shadow">
-      <div className="flex items-start justify-between mb-3">
-        <div className="flex-1 min-w-0">
-          <h3 className="font-semibold text-sm text-gray-800">{goal.title}</h3>
+    <div className="rounded-2xl border border-gray-100 bg-white p-4 transition-shadow hover:shadow-sm">
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold text-gray-800">{goal.title}</h3>
           {goal.description && (
-            <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">
+            <p className="mt-0.5 line-clamp-2 text-xs text-gray-500">
               {goal.description}
             </p>
           )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0 ml-3">
+        <div className="flex shrink-0 items-center gap-1.5">
           <span
-            className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${cfg.color}`}
+            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusClass(
+              goal.status,
+            )}`}
           >
-            {cfg.label}
+            {statusLabel(goal.status, t)}
           </span>
           <button
-            onClick={() => onDelete(goal.id)}
-            className="text-gray-300 hover:text-red-500 transition-colors"
+            type="button"
+            onClick={() => onEdit(goal)}
+            aria-label={t("student.goals.edit_goal", "Edit goal")}
+            className="rounded-lg p-1 text-gray-300 transition-colors hover:bg-sky-50 hover:text-sky-500"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Pencil className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(goal)}
+            aria-label={t("student.goals.delete_goal", "Delete goal")}
+            className="rounded-lg p-1 text-gray-300 transition-colors hover:bg-red-50 hover:text-red-500"
+          >
+            <Trash2 className="h-4 w-4" />
           </button>
         </div>
       </div>
 
-      {/* Progress bar */}
       <div className="mb-3">
-        <div className="flex items-center justify-between mb-1">
-          <span className="text-xs text-gray-500">Progress</span>
+        <div className="mb-1 flex items-center justify-between">
+          <span className="text-xs text-gray-500">
+            {t("student.goals.progress", "Progress")}
+          </span>
           <button
-            onClick={() => setEditing((v) => !v)}
-            className="text-xs text-sky-500 hover:text-sky-700 cursor-pointer"
+            type="button"
+            onClick={() => setEditing((value) => !value)}
+            className="text-xs font-semibold text-sky-500 hover:text-sky-700"
           >
-            {editing ? "Cancel" : "Edit"}
+            {editing ? t("common.cancel", "Cancel") : t("common.edit", "Edit")}
           </button>
         </div>
         {editing ? (
@@ -191,52 +500,64 @@ function GoalCard({
               min={0}
               max={100}
               value={progress}
-              onChange={(e) => setProgress(Number(e.target.value))}
-              className="flex-1 h-2 accent-sky-500"
+              onChange={(event) => setProgress(Number(event.target.value))}
+              className="h-2 flex-1 accent-sky-500"
+              aria-label={t("student.goals.progress", "Progress")}
             />
-            <span className="text-xs font-bold text-sky-600 w-8">
+            <span className="w-9 text-xs font-bold text-sky-600">
               {progress}%
             </span>
             <button
-              onClick={handleProgressSave}
+              type="button"
+              onClick={() => void handleProgressSave()}
               disabled={updateGoal.isPending}
-              className="px-2 py-0.5 text-xs rounded-lg bg-sky-500 text-white hover:bg-sky-600 disabled:opacity-60 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg bg-sky-500 px-2 py-1 text-xs font-semibold text-white hover:bg-sky-600 disabled:opacity-60"
             >
-              Save
+              {updateGoal.isPending ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Save className="h-3 w-3" />
+              )}
+              {t("common.save", "Save")}
             </button>
           </div>
         ) : (
           <div className="flex items-center gap-2">
-            <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden">
+            <div className="h-2 flex-1 overflow-hidden rounded-full bg-gray-100">
               <div
-                className="h-full bg-sky-500 rounded-full transition-all duration-300"
+                className="h-full rounded-full bg-sky-500 transition-all duration-300"
                 style={{ width: `${goal.progress}%` }}
               />
             </div>
-            <span className="text-xs font-bold text-sky-600 w-8">
+            <span className="w-9 text-xs font-bold text-sky-600">
               {goal.progress}%
             </span>
           </div>
         )}
       </div>
 
-      {/* Status actions */}
-      <div className="flex items-center gap-2 flex-wrap">
-        {(["active", "completed", "paused"] as GoalStatus[])
-          .filter((s) => s !== goal.status)
-          .map((s) => (
+      <div className="flex flex-wrap items-center gap-2">
+        {studentGoalStatuses
+          .filter((status) => status !== goal.status)
+          .map((status) => (
             <button
-              key={s}
-              onClick={() => handleStatusChange(s)}
+              key={status}
+              type="button"
+              onClick={() => void handleStatusChange(status)}
               disabled={updateGoal.isPending}
-              className={`text-[10px] px-2.5 py-0.5 rounded-full border cursor-pointer transition-opacity hover:opacity-100 opacity-60 ${statusConfig[s].color}`}
+              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold opacity-70 transition-opacity hover:opacity-100 disabled:opacity-50 ${statusClass(
+                status,
+              )}`}
             >
-              Mark {statusConfig[s].label}
+              {t("student.goals.mark_status", "Mark {{status}}", {
+                status: statusLabel(status, t),
+              })}
             </button>
           ))}
-        {goal.target_date && (
-          <span className="text-[11px] text-gray-400 ms-auto">
-            Due {new Date(goal.target_date).toLocaleDateString()}
+        {dueDate && (
+          <span className="ms-auto inline-flex items-center gap-1 text-[11px] text-gray-400">
+            <CalendarDays className="h-3 w-3" />
+            {t("student.goals.due", "Due {{date}}", { date: dueDate })}
           </span>
         )}
       </div>
@@ -244,189 +565,337 @@ function GoalCard({
   );
 }
 
-// ── My Goals View ─────────────────────────────────────────────────────────────
-
-function MyGoalsView() {
-  const { data: goals = [], isLoading } = useStudentGoals();
-  const deleteGoal = useDeleteStudentGoal();
-  const [showModal, setShowModal] = useState(false);
-
-  const handleDelete = async (id: string) => {
-    try {
-      await deleteGoal.mutateAsync(id);
-      toast.success("Goal deleted");
-    } catch {
-      toast.error("Could not delete goal");
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <div className="flex justify-center py-20">
-        <div className="w-8 h-8 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
-
+function GoalsSkeleton() {
   return (
-    <div className="p-4">
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2">
-          <Flag className="w-5 h-5 text-sky-500" />
-          <h2 className="font-semibold text-gray-800">My Goals</h2>
-          <span className="text-xs text-gray-400">({goals.length})</span>
-        </div>
-        <button
-          onClick={() => setShowModal(true)}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500 text-white text-sm font-medium hover:bg-sky-600 cursor-pointer"
+    <div className="space-y-3">
+      {Array.from({ length: 4 }).map((_, index) => (
+        <div
+          key={index}
+          className="rounded-2xl border border-gray-100 bg-white p-4"
         >
-          <Plus className="w-4 h-4" />
-          New Goal
-        </button>
-      </div>
-
-      {goals.length === 0 && (
-        <div className="flex flex-col items-center py-16 text-gray-400 gap-2">
-          <Flag className="w-10 h-10 text-sky-200" />
-          <p className="text-sm">Set a goal and start achieving!</p>
+          <div className="h-4 w-2/3 animate-pulse rounded bg-gray-100" />
+          <div className="mt-2 h-3 w-1/2 animate-pulse rounded bg-gray-100" />
+          <div className="mt-4 h-2 w-full animate-pulse rounded bg-gray-100" />
         </div>
-      )}
-
-      <div className="flex flex-col gap-3">
-        {(goals as StudentGoalItem[]).map((g) => (
-          <GoalCard key={g.id} goal={g} onDelete={handleDelete} />
-        ))}
-      </div>
-      {showModal && <NewGoalModal onClose={() => setShowModal(false)} />}
+      ))}
     </div>
   );
 }
 
-// ── Progress View ─────────────────────────────────────────────────────────────
+function MyGoalsView() {
+  const { t } = useTranslation();
+  const {
+    data: goals = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useStudentGoals();
+  const deleteGoal = useDeleteStudentGoal();
+  const [showModal, setShowModal] = useState(false);
+  const [editTarget, setEditTarget] = useState<StudentGoal | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<StudentGoal | null>(null);
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteGoal.mutateAsync(deleteTarget.id);
+      toast.success(t("student.goals.deleted", "Goal deleted"));
+      setDeleteTarget(null);
+    } catch {
+      toast.error(t("student.goals.delete_failed", "Could not delete goal"));
+    }
+  };
+
+  return (
+    <div className="p-4">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <Flag className="h-5 w-5 text-sky-500" />
+          <div>
+            <h2 className="font-semibold text-gray-800">
+              {t("student.goals.title", "My goals")}
+            </h2>
+            <p className="text-xs text-gray-400">
+              {t("student.goals.count", "{{count}} goal(s)", {
+                count: goals.length,
+              })}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowModal(true)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-sm font-semibold text-white hover:bg-sky-600"
+        >
+          <Plus className="h-4 w-4" />
+          {t("student.goals.new_goal", "New goal")}
+        </button>
+      </div>
+
+      {isLoading ? (
+        <GoalsSkeleton />
+      ) : isError ? (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-red-100 bg-red-50 px-6 py-14 text-center">
+          <Flag className="h-10 w-10 text-red-300" />
+          <p className="text-sm font-semibold text-red-800">
+            {t("student.goals.load_failed", "Could not load goals")}
+          </p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="inline-flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm font-semibold text-red-700 shadow-sm hover:bg-red-100"
+          >
+            <RefreshCw className="h-4 w-4" />
+            {t("common.retry", "Retry")}
+          </button>
+        </div>
+      ) : goals.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-gray-100 bg-white px-6 py-16 text-center text-gray-400">
+          <Flag className="h-10 w-10 text-sky-200" />
+          <div>
+            <p className="text-sm font-semibold text-gray-600">
+              {t("student.goals.empty_title", "No goals yet")}
+            </p>
+            <p className="mt-1 text-xs text-gray-400">
+              {t(
+                "student.goals.empty_hint",
+                "Set a goal and start tracking progress.",
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowModal(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-600"
+          >
+            <Plus className="h-4 w-4" />
+            {t("student.goals.create_first", "Create first goal")}
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {goals.map((goal) => (
+            <GoalCard
+              key={goal.id}
+              goal={goal}
+              onEdit={setEditTarget}
+              onDelete={setDeleteTarget}
+            />
+          ))}
+        </div>
+      )}
+
+      {showModal && <NewGoalModal onClose={() => setShowModal(false)} />}
+      {editTarget ? (
+        <EditGoalModal
+          goal={editTarget}
+          onClose={() => setEditTarget(null)}
+        />
+      ) : null}
+      <ConfirmModal
+        isOpen={deleteTarget !== null}
+        title={t("student.goals.confirm_delete_title", "Delete goal")}
+        message={t(
+          "student.goals.confirm_delete_message",
+          "This goal and its progress will be removed.",
+        )}
+        confirmLabel={t("student.goals.confirm_delete", "Delete goal")}
+        loading={deleteGoal.isPending}
+        onConfirm={() => void handleDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </div>
+  );
+}
 
 function ProgressView() {
-  const { data: goals = [], isLoading } = useStudentGoals();
+  const { t } = useTranslation();
+  const {
+    data: goals = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useStudentGoals();
 
-  if (isLoading) {
-    return (
-      <div className="flex justify-center py-20">
-        <div className="w-8 h-8 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
+  const byStatus = useMemo(
+    () =>
+      studentGoalStatuses.reduce(
+        (acc, status) => ({
+          ...acc,
+          [status]: goals.filter((goal) => goal.status === status).length,
+        }),
+        { active: 0, completed: 0, paused: 0 } as Record<
+          StudentGoalStatus,
+          number
+        >,
+      ),
+    [goals],
+  );
 
-  const byStatus = (s: GoalStatus) =>
-    (goals as StudentGoalItem[]).filter((g) => g.status === s);
   const avgProgress =
     goals.length > 0
       ? Math.round(
-          (goals as StudentGoalItem[]).reduce((acc, g) => acc + g.progress, 0) /
-            goals.length,
+          goals.reduce((acc, goal) => acc + goal.progress, 0) / goals.length,
         )
       : 0;
 
   return (
     <div className="p-4">
-      <div className="flex items-center gap-2 mb-5">
-        <BarChart2 className="w-5 h-5 text-sky-500" />
-        <h2 className="font-semibold text-gray-800">Goals Progress Overview</h2>
+      <div className="mb-5 flex items-center gap-2">
+        <BarChart2 className="h-5 w-5 text-sky-500" />
+        <h2 className="font-semibold text-gray-800">
+          {t("student.goals.progress_overview", "Goals progress overview")}
+        </h2>
       </div>
 
-      {/* Summary */}
-      <div className="grid grid-cols-4 gap-3 mb-6">
-        {[
-          {
-            label: "Total",
-            value: goals.length,
-            color: "text-gray-800",
-            bg: "bg-white",
-          },
-          {
-            label: "Active",
-            value: byStatus("active").length,
-            color: "text-sky-700",
-            bg: "bg-sky-50",
-          },
-          {
-            label: "Done",
-            value: byStatus("completed").length,
-            color: "text-green-700",
-            bg: "bg-green-50",
-          },
-          {
-            label: "Avg Progress",
-            value: `${avgProgress}%`,
-            color: "text-purple-700",
-            bg: "bg-purple-50",
-          },
-        ].map((item) => (
-          <div
-            key={item.label}
-            className={`${item.bg} rounded-2xl border border-gray-100 p-4 text-center`}
-          >
-            <p className={`text-xl font-bold ${item.color}`}>{item.value}</p>
-            <p className="text-xs text-gray-500 mt-0.5">{item.label}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Progress list */}
-      <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-        <div className="px-5 py-3 border-b border-gray-50">
-          <p className="text-sm font-semibold text-gray-700">All Goals</p>
-        </div>
-        {goals.length === 0 && (
-          <p className="text-sm text-gray-400 text-center py-10">
-            No goals yet
+      {isLoading ? (
+        <GoalsSkeleton />
+      ) : isError ? (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-red-100 bg-red-50 px-6 py-14 text-center">
+          <BarChart2 className="h-10 w-10 text-red-300" />
+          <p className="text-sm font-semibold text-red-800">
+            {t("student.goals.load_failed", "Could not load goals")}
           </p>
-        )}
-        <ul className="divide-y divide-gray-50">
-          {(goals as StudentGoalItem[]).map((g) => {
-            const cfg = statusConfig[g.status] ?? statusConfig.active;
-            return (
-              <li key={g.id} className="px-5 py-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <p className="text-sm font-medium text-gray-800 truncate">
-                        {g.title}
-                      </p>
-                      <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${cfg.color}`}
-                      >
-                        {cfg.label}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-sky-500 rounded-full"
-                          style={{ width: `${g.progress}%` }}
-                        />
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className="inline-flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm font-semibold text-red-700 shadow-sm hover:bg-red-100"
+          >
+            <RefreshCw className="h-4 w-4" />
+            {t("common.retry", "Retry")}
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+            {[
+              {
+                label: t("student.goals.summary.total", "Total"),
+                value: goals.length,
+                color: "text-gray-800",
+                bg: "bg-white",
+              },
+              {
+                label: t("student.goals.summary.active", "Active"),
+                value: byStatus.active,
+                color: "text-sky-700",
+                bg: "bg-sky-50",
+              },
+              {
+                label: t("student.goals.summary.completed", "Completed"),
+                value: byStatus.completed,
+                color: "text-green-700",
+                bg: "bg-green-50",
+              },
+              {
+                label: t("student.goals.summary.avg_progress", "Average"),
+                value: `${avgProgress}%`,
+                color: "text-purple-700",
+                bg: "bg-purple-50",
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className={`${item.bg} rounded-2xl border border-gray-100 p-4 text-center`}
+              >
+                <p className={`text-xl font-bold ${item.color}`}>
+                  {item.value}
+                </p>
+                <p className="mt-0.5 text-xs text-gray-500">{item.label}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white">
+            <div className="border-b border-gray-50 px-5 py-3">
+              <p className="text-sm font-semibold text-gray-700">
+                {t("student.goals.all_goals", "All goals")}
+              </p>
+            </div>
+            {goals.length === 0 ? (
+              <div className="px-5 py-12 text-center">
+                <Flag className="mx-auto mb-3 h-10 w-10 text-sky-200" />
+                <p className="text-sm font-semibold text-gray-600">
+                  {t("student.goals.empty_title", "No goals yet")}
+                </p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-gray-50">
+                {goals.map((goal) => (
+                  <li key={goal.id} className="px-5 py-3">
+                    <div className="flex items-center gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="mb-1 flex items-center gap-2">
+                          <p className="truncate text-sm font-medium text-gray-800">
+                            {goal.title}
+                          </p>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusClass(
+                              goal.status,
+                            )}`}
+                          >
+                            {statusLabel(goal.status, t)}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100">
+                            <div
+                              className="h-full rounded-full bg-sky-500"
+                              style={{ width: `${goal.progress}%` }}
+                            />
+                          </div>
+                          <span className="w-9 text-xs font-bold text-sky-600">
+                            {goal.progress}%
+                          </span>
+                        </div>
                       </div>
-                      <span className="text-xs font-bold text-sky-600 w-8">
-                        {g.progress}%
-                      </span>
                     </div>
-                  </div>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-// ── Entry point ───────────────────────────────────────────────────────────────
+export const studentGoalsViewKeys = ["my-goals", "progress"] as const;
+type StudentGoalsViewKey = (typeof studentGoalsViewKeys)[number];
+
+const studentGoalsViewKeySet: ReadonlySet<string> = new Set(
+  studentGoalsViewKeys,
+);
+
+function isStudentGoalsViewKey(value: string): value is StudentGoalsViewKey {
+  return studentGoalsViewKeySet.has(value);
+}
 
 export default function StudentGoals() {
   const location = useLocation();
-  const sub = location.pathname.split("/").pop() ?? "my-goals";
+  const navigate = useNavigate();
+  const slug = location.pathname.split("/").pop() ?? "";
+  const activeView = isStudentGoalsViewKey(slug) ? slug : null;
+
+  useEffect(() => {
+    if (!isStudentGoalsViewKey(slug)) {
+      navigate("/s/goals/my-goals", { replace: true });
+    }
+  }, [slug, navigate]);
+
   return (
-    <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, type: "spring", bounce: 0.18 }} className="h-full">
-      {sub === "progress" ? <ProgressView /> : <MyGoalsView />}
+    <motion.div
+      initial={{ opacity: 0, y: 24 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
+      className="h-full"
+    >
+      {activeView === "progress" ? (
+        <ProgressView />
+      ) : activeView === "my-goals" ? (
+        <MyGoalsView />
+      ) : null}
     </motion.div>
   );
 }

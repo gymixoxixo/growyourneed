@@ -1,26 +1,13 @@
 import { Response, Router } from "express";
+import type {
+  TeacherHealthRecord,
+  TeacherHealthResponse,
+} from "../../../shared/teacher-health";
 import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import { schoolRoleStudentQuerySchema } from "../../validations";
-
-interface TeacherHealthRow {
-  id: string;
-  student_id: string;
-  student_name: string | null;
-  grade: string | null;
-  allergies: string | null;
-  medications: string | null;
-  conditions: string | null;
-  immunizations_json: string | null;
-  emergency_contact: string | null;
-  blood_type: string | null;
-  last_clinic_visit: string | null;
-  notes: string | null;
-  school_id: string;
-  updated_at: string;
-}
 
 const router = Router();
 router.use(protect);
@@ -29,7 +16,7 @@ router.use(restrictTo("teacher"));
 router.get(
   "/",
   validate(schoolRoleStudentQuerySchema),
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  catchAsync(async (req: AuthRequest, res: Response<TeacherHealthResponse>) => {
     if (!req.user.school_id) {
       throw new AppError("School-scoped access required", 403);
     }
@@ -62,9 +49,14 @@ router.get(
     }
 
     sql += " ORDER BY s.name ASC";
-    const rows = db.prepare(sql).all(...params) as TeacherHealthRow[];
+    const rows = db.prepare(sql).all(...params) as TeacherHealthRecord[];
 
-    res.json({ status: "success", results: rows.length, data: rows });
+    const response: TeacherHealthResponse = {
+      status: "success",
+      results: rows.length,
+      data: rows,
+    };
+    res.json(response);
   }),
 );
 

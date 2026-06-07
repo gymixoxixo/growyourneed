@@ -1,28 +1,52 @@
 import { useQuery } from "@tanstack/react-query";
+import type {
+  StudentStandardMastery,
+  StudentStandardMasteryLevel,
+  StudentStandardsListResponse,
+} from "../../../shared/student-standards";
 import apiClient from "../../lib/api-client";
+import {
+  SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+  useSchoolLiveUpdates,
+} from "../school-live";
 
-interface StandardMastery {
-  course_id: string;
-  course_name: string | null;
-  avg_score: number | null;
-  mastery_level:
-    | "mastered"
-    | "proficient"
-    | "developing"
-    | "needs-improvement"
-    | "not-started";
-  grade_count: number;
-}
+export type {
+  StudentStandardMastery,
+  StudentStandardMasteryLevel,
+  StudentStandardsListResponse,
+};
+
+export const STUDENT_STANDARDS_QUERY_KEY = ["student-standards"] as const;
+
+const STUDENT_STANDARDS_LIVE_EVENTS = [
+  "grade:created",
+  "grade:updated",
+  "grade:deleted",
+  "grade:published",
+  "grade:finalized",
+  "grade:reopened",
+] as const;
+
+const STUDENT_STANDARDS_LIVE_QUERY_KEYS = [
+  STUDENT_STANDARDS_QUERY_KEY,
+] as const;
 
 export function useStudentStandards() {
-  return useQuery<StandardMastery[]>({
-    queryKey: ["student-standards"],
+  useSchoolLiveUpdates(
+    STUDENT_STANDARDS_LIVE_EVENTS,
+    STUDENT_STANDARDS_LIVE_QUERY_KEYS,
+  );
+
+  return useQuery<StudentStandardMastery[]>({
+    queryKey: STUDENT_STANDARDS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: StandardMastery[];
-      }>("/student/standards");
-      return data.data ?? [];
+      const { data } = await apiClient.get<StudentStandardsListResponse>(
+        "/student/standards",
+      );
+      return data.data;
     },
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }

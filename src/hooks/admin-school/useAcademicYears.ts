@@ -1,64 +1,58 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminAcademicYear,
+  AdminAcademicYearCreatePayload,
+  AdminAcademicYearDeleteResponse,
+  AdminAcademicYearListResponse,
+  AdminAcademicYearResponse,
+  AdminAcademicYearRolloverAction,
+  AdminAcademicYearRolloverLog,
+  AdminAcademicYearRolloverLogListResponse,
+  AdminAcademicYearRolloverResponse,
+  AdminAcademicYearUpdatePayload,
+  AdminCurrentAcademicYearResponse,
+} from "../../../shared/admin-academic-years";
 import apiClient from "../../lib/api-client";
 
-export interface AcademicYear {
-  id: string;
-  name: string;
-  start_date: string;
-  end_date: string;
-  is_current: number;
-  status: "planning" | "active" | "completed" | "archived";
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+export type AcademicYear = AdminAcademicYear;
+export type RolloverLog = AdminAcademicYearRolloverLog;
+export type CreateAcademicYearPayload = AdminAcademicYearCreatePayload;
+export type UpdateAcademicYearPayload = AdminAcademicYearUpdatePayload;
 
-export interface RolloverLog {
-  id: string;
-  from_year_id: string;
-  to_year_id: string;
-  action: string;
-  affected_students: number;
-  affected_sections: number;
-  status: string;
-  performed_by: string;
-  details: string;
-  school_id: string;
-  created_at: string;
-  // joined
-  from_year_name?: string;
-  to_year_name?: string;
-}
+export const adminAcademicYearQueryKeys = {
+  root: ["academic-years"] as const,
+  list: ["academic-years", "list"] as const,
+  current: ["academic-years", "current"] as const,
+  rolloverLogs: ["academic-years", "rollover-logs"] as const,
+};
 
-export interface CreateAcademicYearPayload {
-  name: string;
-  start_date: string;
-  end_date: string;
-  is_current?: boolean;
-  status?: AcademicYear["status"];
+function invalidateAcademicYearQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: adminAcademicYearQueryKeys.root });
+  queryClient.invalidateQueries({ queryKey: adminAcademicYearQueryKeys.current });
+  queryClient.invalidateQueries({
+    queryKey: adminAcademicYearQueryKeys.rolloverLogs,
+  });
 }
 
 export function useAcademicYears() {
-  return useQuery<AcademicYear[]>({
-    queryKey: ["academic-years"],
+  return useQuery({
+    queryKey: adminAcademicYearQueryKeys.list,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: AcademicYear[];
-      }>("/academic-years");
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<AdminAcademicYearListResponse>("/academic-years");
+      return data.data;
     },
   });
 }
 
 export function useCurrentAcademicYear() {
-  return useQuery<AcademicYear | null>({
-    queryKey: ["academic-years", "current"],
+  return useQuery({
+    queryKey: adminAcademicYearQueryKeys.current,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: AcademicYear | null;
-      }>("/academic-years/current");
+      const { data } =
+        await apiClient.get<AdminCurrentAcademicYearResponse>(
+          "/academic-years/current",
+        );
       return data.data;
     },
   });
@@ -67,28 +61,31 @@ export function useCurrentAcademicYear() {
 export function useCreateAcademicYear() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: CreateAcademicYearPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: AcademicYear;
-      }>("/academic-years", payload);
+    mutationFn: async (payload: AdminAcademicYearCreatePayload) => {
+      const { data } = await apiClient.post<AdminAcademicYearResponse>(
+        "/academic-years",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["academic-years"] }),
+    onSuccess: () => invalidateAcademicYearQueries(qc),
   });
 }
 
 export function useUpdateAcademicYear() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string } & Partial<CreateAcademicYearPayload>) => {
-      const { data } = await apiClient.put<{
-        status: string;
-        data: AcademicYear;
-      }>(`/academic-years/${id}`, payload);
+    mutationFn: async ({
+      id,
+      ...payload
+    }: { id: string } & AdminAcademicYearUpdatePayload) => {
+      const { data } = await apiClient.put<AdminAcademicYearResponse>(
+        `/academic-years/${id}`,
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["academic-years"] }),
+    onSuccess: () => invalidateAcademicYearQueries(qc),
   });
 }
 
@@ -96,42 +93,50 @@ export function useDeleteAcademicYear() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      await apiClient.delete(`/academic-years/${id}`);
+      const { data } = await apiClient.delete<AdminAcademicYearDeleteResponse>(
+        `/academic-years/${id}`,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["academic-years"] }),
+    onSuccess: () => invalidateAcademicYearQueries(qc),
   });
 }
 
 export function useRolloverAcademicYear() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ fromYearId, toYearId }: { fromYearId: string; toYearId: string }) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: {
-          id: string;
-          affected_students: number;
-          affected_sections: number;
-        };
-      }>("/academic-years/rollover", { from_year_id: fromYearId, to_year_id: toYearId });
+    mutationFn: async ({
+      fromYearId,
+      toYearId,
+      action,
+    }: {
+      fromYearId: string;
+      toYearId: string;
+      action?: AdminAcademicYearRolloverAction;
+    }) => {
+      const { data } = await apiClient.post<AdminAcademicYearRolloverResponse>(
+        "/academic-years/rollover",
+        {
+          from_year_id: fromYearId,
+          to_year_id: toYearId,
+          action,
+        },
+      );
       return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["academic-years"] });
-      qc.invalidateQueries({ queryKey: ["rollover-logs"] });
-    },
+    onSuccess: () => invalidateAcademicYearQueries(qc),
   });
 }
 
 export function useRolloverLogs() {
-  return useQuery<RolloverLog[]>({
-    queryKey: ["rollover-logs"],
+  return useQuery({
+    queryKey: adminAcademicYearQueryKeys.rolloverLogs,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: RolloverLog[];
-      }>("/academic-years/rollover/logs");
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<AdminAcademicYearRolloverLogListResponse>(
+          "/academic-years/rollover/logs",
+        );
+      return data.data;
     },
   });
 }

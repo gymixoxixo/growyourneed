@@ -1,35 +1,42 @@
 import { Response, Router } from "express";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { catchAsync } from "../../utils/error-handler";
+import {
+  getActiveStudentIdentity,
+  requireStudentSchoolId,
+} from "../../utils/student-identity";
+import { studentCourseListQuerySchema } from "../../validations";
+import type {
+  StudentCourse,
+  StudentCourseListResponse,
+} from "../../../shared/student-courses";
 
-interface CourseRow {
-  id: string;
-  name: string;
-  code: string | null;
-  teacher_id: string | null;
-  teacher_name: string | null;
-  description: string | null;
-  credits: number;
-  status: string;
-  school_id: string;
-  enrollment_status: string;
-  created_at: string;
-}
+const COURSE_COLS = `c.id,
+  c.name,
+  c.code,
+  c.teacher_id,
+  u.name AS teacher_name,
+  c.description,
+  c.credits,
+  c.status,
+  c.school_id,
+  e.status AS enrollment_status,
+  c.created_at,
+  c.updated_at`;
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("student"));
 
-// GET /api/student/courses — courses the student is enrolled in
+// GET /api/student/courses - courses the signed-in student is enrolled in
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const student = db
-      .prepare(
-        "SELECT id FROM students WHERE email = ? AND school_id = ? AND status = 'active'",
-      )
-      .get(req.user.email, req.user.school_id) as { id: string } | undefined;
-
+  validate(studentCourseListQuerySchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentCourseListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       res.json({ status: "success", data: [] });
       return;
@@ -37,16 +44,26 @@ router.get(
 
     const courses = db
       .prepare(
-        `SELECT c.id, c.name, c.code, c.teacher_id, u.name AS teacher_name,
-          c.description, c.credits, c.status, c.school_id, c.created_at,
-          e.status AS enrollment_status
+        `SELECT ${COURSE_COLS}
          FROM enrollments e
-         JOIN courses c ON e.course_id = c.id
-         LEFT JOIN users u ON c.teacher_id = u.id
-         WHERE e.student_id = ? AND c.school_id = ?
-         ORDER BY c.name ASC`,
+         INNER JOIN courses c
+           ON c.id = e.course_id
+          AND c.school_id = e.school_id
+         LEFT JOIN users u
+           ON u.id = c.teacher_id
+          AND u.school_id = c.school_id
+         WHERE e.student_id = ?
+           AND e.school_id = ?
+         ORDER BY CASE e.status
+                    WHEN 'active' THEN 0
+                    WHEN 'completed' THEN 1
+                    WHEN 'suspended' THEN 2
+                    WHEN 'dropped' THEN 3
+                    ELSE 4
+                  END,
+                  c.name ASC`,
       )
-      .all(student.id, req.user.school_id) as CourseRow[];
+      .all(student.id, schoolId) as StudentCourse[];
 
     res.json({ status: "success", data: courses });
   }),

@@ -54,7 +54,7 @@ router.get(
       (
         db
           .prepare(
-            "SELECT COUNT(*) as count FROM notifications WHERE individual_account_id = ? AND user_id = ? AND read = 0",
+            "SELECT COUNT(*) as count FROM notifications WHERE individual_account_id = ? AND (user_id = ? OR user_id IS NULL) AND read = 0",
           )
           .get(accountId, req.user.id) as CountRow | undefined
       )?.count ?? 0;

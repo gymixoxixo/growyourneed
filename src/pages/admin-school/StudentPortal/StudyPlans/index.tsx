@@ -20,7 +20,8 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
-import { useStudents } from "../../../../hooks/admin-school/useStudents";
+import type { AdminStudyPlanStatus } from "../../../../../shared/admin-student-growth";
+import { useStudentOptions } from "../../../../hooks/admin-school/useStudents";
 import {
   useCreateStudyPlan,
   useDeleteStudyPlan,
@@ -31,32 +32,50 @@ import {
 import type {
   CreateStudyPlanPayload,
   GenerateStudyPlanPayload,
+  Student,
   StudyPlan,
 } from "../../../../types";
+import { StudentSelector } from "../StudentSelector";
 
-const statusColors: Record<string, string> = {
-  draft: "bg-gray-100 text-gray-700",
+const statusColors: Record<AdminStudyPlanStatus, string> = {
   active: "bg-blue-100 text-blue-700",
   completed: "bg-emerald-100 text-emerald-700",
   paused: "bg-amber-100 text-amber-700",
+  archived: "bg-gray-100 text-gray-700",
 };
 
-const statusIcons: Record<string, React.ReactNode> = {
-  draft: <Clock className="w-3.5 h-3.5" />,
+const statusIcons: Record<AdminStudyPlanStatus, React.ReactNode> = {
   active: <Play className="w-3.5 h-3.5" />,
   completed: <CheckCircle2 className="w-3.5 h-3.5" />,
   paused: <Pause className="w-3.5 h-3.5" />,
+  archived: <Clock className="w-3.5 h-3.5" />,
 };
 
 type PlanTab = "all" | "active" | "completed" | "generate";
+
+function optionalText(value: string | undefined): string | undefined {
+  const trimmed = value?.trim() ?? "";
+  return trimmed.length > 0 ? trimmed : undefined;
+}
 
 export default function StudyPlansPage() {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<PlanTab>("all");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const { data: plans, isLoading, isError } = useStudyPlans();
-  const { data: students } = useStudents();
+  const {
+    data: plans,
+    isLoading,
+    isError,
+    refetch,
+  } = useStudyPlans();
+  const {
+    data: students,
+    isLoading: isStudentsLoading,
+    isError: isStudentsError,
+    refetch: refetchStudents,
+  } = useStudentOptions();
+  const studentOptions = students ?? [];
 
   const filtered = (plans ?? []).filter((p: StudyPlan) => {
     if (activeTab === "active" && p.status !== "active") return false;
@@ -91,7 +110,7 @@ export default function StudyPlansPage() {
   );
 
   const getStudentName = (studentId: string) => {
-    const student = students?.find((s) => s.id === studentId);
+    const student = studentOptions.find((s) => s.id === studentId);
     return student ? student.name : studentId.slice(0, 8);
   };
 
@@ -138,7 +157,7 @@ export default function StudyPlansPage() {
     },
   ];
 
-  if (isError) return <ErrorState />;
+  if (isError) return <ErrorState onRetry={() => void refetch()} />;
 
   return (
     <motion.div
@@ -212,7 +231,12 @@ export default function StudyPlansPage() {
 
         {/* AI Generate View */}
         {activeTab === "generate" ? (
-          <AIGenerateView />
+          <AIGenerateView
+            students={studentOptions}
+            isStudentsLoading={isStudentsLoading}
+            isStudentsError={isStudentsError}
+            onRetryStudents={() => void refetchStudents()}
+          />
         ) : (
           <>
             {/* Search */}
@@ -259,7 +283,13 @@ export default function StudyPlansPage() {
       </div>
 
       {showCreateModal && (
-        <CreatePlanModal onClose={() => setShowCreateModal(false)} />
+        <CreatePlanModal
+          students={studentOptions}
+          isStudentsLoading={isStudentsLoading}
+          isStudentsError={isStudentsError}
+          onRetryStudents={() => void refetchStudents()}
+          onClose={() => setShowCreateModal(false)}
+        />
       )}
     </motion.div>
   );
@@ -375,7 +405,11 @@ function StudyPlanCard({
                   { id: plan.id, progress: newProgress },
                   {
                     onSuccess: () => {
-                      toast.success("Progress updated");
+                      toast.success(
+                        t("studyplans.progress_updated", {
+                          defaultValue: "Progress updated",
+                        }),
+                      );
                       setEditProgress(false);
                     },
                   },
@@ -387,14 +421,14 @@ function StudyPlanCard({
               {updateProgress.isPending ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
               ) : (
-                "Save"
+                t("common.save", "Save")
               )}
             </button>
             <button
               onClick={() => setEditProgress(false)}
               className="px-3 py-1 bg-gray-100 text-gray-600 rounded-lg text-xs font-medium hover:bg-gray-200"
             >
-              Cancel
+              {t("common.cancel", "Cancel")}
             </button>
           </div>
         )}
@@ -462,17 +496,18 @@ function StudyPlanCard({
           {plan.start_date && (
             <span className="flex items-center gap-1">
               <Calendar className="w-3 h-3" />
-              {new Date(plan.start_date).toLocaleDateString()} —{" "}
+              {new Date(plan.start_date).toLocaleDateString()} -{" "}
               {plan.end_date
                 ? new Date(plan.end_date).toLocaleDateString()
-                : "Ongoing"}
+                : t("studyplans.ongoing", "Ongoing")}
             </span>
           )}
         </div>
         <button
           onClick={() =>
             deletePlan.mutate(plan.id, {
-              onSuccess: () => toast.success("Plan deleted"),
+              onSuccess: () =>
+                toast.success(t("studyplans.deleted", "Plan deleted")),
             })
           }
           disabled={deletePlan.isPending}
@@ -485,7 +520,19 @@ function StudyPlanCard({
   );
 }
 
-function AIGenerateView() {
+type StudentBackedFormProps = {
+  students: Student[];
+  isStudentsLoading: boolean;
+  isStudentsError: boolean;
+  onRetryStudents: () => void;
+};
+
+function AIGenerateView({
+  students,
+  isStudentsLoading,
+  isStudentsError,
+  onRetryStudents,
+}: StudentBackedFormProps) {
   const { t } = useTranslation();
   const generatePlan = useGenerateStudyPlan();
   const [form, setForm] = useState<GenerateStudyPlanPayload>({
@@ -498,15 +545,26 @@ function AIGenerateView() {
   const handleGenerate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.student_id.trim()) {
-      toast.error("Student ID is required");
+      toast.error(t("studyplans.student_required", "Student is required"));
       return;
     }
     if (!form.subject.trim()) {
-      toast.error("Subject is required");
+      toast.error(t("studyplans.subject_required", "Subject is required"));
+      return;
+    }
+    if (!form.goals.trim()) {
+      toast.error(t("studyplans.goals_required", "Goals are required"));
       return;
     }
 
-    generatePlan.mutate(form, {
+    const payload: GenerateStudyPlanPayload = {
+      student_id: form.student_id,
+      subject: form.subject.trim(),
+      goals: form.goals.trim(),
+      duration_weeks: form.duration_weeks,
+    };
+
+    generatePlan.mutate(payload, {
       onSuccess: () =>
         toast.success(
           t("studyplans.generated", "Study plan generated successfully!"),
@@ -569,21 +627,19 @@ function AIGenerateView() {
 
       {/* Generate Form */}
       <form onSubmit={handleGenerate} className="max-w-xl mx-auto space-y-5">
-        <div>
-          <label className="block text-xs font-semibold text-gray-600 mb-1.5">
-            Student ID *
-          </label>
-          <input
-            type="text"
-            value={form.student_id}
-            onChange={(e) =>
-              setForm((prev) => ({ ...prev, student_id: e.target.value }))
-            }
-            className={inputCls}
-            required
-            placeholder="Enter student ID"
-          />
-        </div>
+        <StudentSelector
+          value={form.student_id}
+          students={students}
+          isLoading={isStudentsLoading}
+          isError={isStudentsError}
+          label={t("studyplans.student", "Student")}
+          inputClassName={inputCls}
+          required
+          onChange={(studentId) =>
+            setForm((prev) => ({ ...prev, student_id: studentId }))
+          }
+          onRetry={onRetryStudents}
+        />
         <div>
           <label className="block text-xs font-semibold text-gray-600 mb-1.5">
             Subject *
@@ -657,7 +713,13 @@ function AIGenerateView() {
   );
 }
 
-function CreatePlanModal({ onClose }: { onClose: () => void }) {
+function CreatePlanModal({
+  students,
+  isStudentsLoading,
+  isStudentsError,
+  onRetryStudents,
+  onClose,
+}: StudentBackedFormProps & { onClose: () => void }) {
   const { t } = useTranslation();
   const createPlan = useCreateStudyPlan();
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -667,26 +729,43 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
     title: "",
     description: "",
     goals: "",
-    status: "draft",
-    progress: 0,
+    start_date: "",
+    end_date: "",
   });
 
   useEffect(() => {
-    setTimeout(() => titleRef.current?.focus(), 100);
+    titleRef.current?.focus();
   }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.student_id.trim()) {
-      toast.error("Student ID is required");
+      toast.error(t("studyplans.student_required", "Student is required"));
       return;
     }
     if (!form.title.trim()) {
-      toast.error("Title is required");
+      toast.error(t("studyplans.title_required", "Title is required"));
+      return;
+    }
+    if (!form.goals.trim()) {
+      toast.error(t("studyplans.goals_required", "Goals are required"));
+      return;
+    }
+    if (!form.start_date.trim()) {
+      toast.error(t("studyplans.start_date_required", "Start date is required"));
       return;
     }
 
-    createPlan.mutate(form, {
+    const payload: CreateStudyPlanPayload = {
+      student_id: form.student_id,
+      title: form.title.trim(),
+      description: optionalText(form.description),
+      goals: form.goals.trim(),
+      start_date: form.start_date,
+      end_date: optionalText(form.end_date),
+    };
+
+    createPlan.mutate(payload, {
       onSuccess: () => {
         toast.success(t("studyplans.created", "Study plan created"));
         onClose();
@@ -728,21 +807,19 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
           <div className="px-6 py-5 space-y-5">
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1.5">
-                Student ID *
-              </label>
-              <input
-                type="text"
-                value={form.student_id}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, student_id: e.target.value }))
-                }
-                className={inputCls}
-                required
-                placeholder="Enter student ID"
-              />
-            </div>
+            <StudentSelector
+              value={form.student_id}
+              students={students}
+              isLoading={isStudentsLoading}
+              isError={isStudentsError}
+              label={t("studyplans.student", "Student")}
+              inputClassName={inputCls}
+              required
+              onChange={(studentId) =>
+                setForm((prev) => ({ ...prev, student_id: studentId }))
+              }
+              onRetry={onRetryStudents}
+            />
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1.5">
                 Title *
@@ -799,6 +876,7 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
                     setForm((prev) => ({ ...prev, start_date: e.target.value }))
                   }
                   className={inputCls}
+                  required
                 />
               </div>
               <div>
@@ -824,7 +902,7 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
             onClick={onClose}
             className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
           >
-            Cancel
+            {t("common.cancel", "Cancel")}
           </button>
           <button
             onClick={handleSubmit}
@@ -834,7 +912,7 @@ function CreatePlanModal({ onClose }: { onClose: () => void }) {
             {createPlan.isPending && (
               <Loader2 className="w-4 h-4 animate-spin" />
             )}
-            Create Plan
+            {t("studyplans.create_plan", "Create Plan")}
           </button>
         </div>
       </motion.div>

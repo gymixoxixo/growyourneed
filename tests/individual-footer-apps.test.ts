@@ -69,6 +69,14 @@ describe("Individual footer apps", () => {
     expect(preferenceRes.status).toBe(200);
     expect(preferenceRes.body.data.last_tab_id).toBe("series");
 
+    const readPreferenceRes = await request(app)
+      .get("/api/individual/apps/media/preferences")
+      .set("Authorization", `Bearer ${workspace.token}`);
+
+    expect(readPreferenceRes.status).toBe(200);
+    expect(readPreferenceRes.body.status).toBe("success");
+    expect(readPreferenceRes.body.data.last_tab_id).toBe("series");
+
     const saveRes = await request(app)
       .post("/api/individual/apps/media/saved-items")
       .set("Authorization", `Bearer ${workspace.token}`)
@@ -98,6 +106,48 @@ describe("Individual footer apps", () => {
 
     expect(removeRes.status).toBe(200);
     expect(removeRes.body.data).toHaveLength(0);
+  });
+
+  it("rejects impossible footer app tabs before writing individual state", async () => {
+    const workspace = createIndividualTestWorkspace({
+      email: `footer-invalid-tab-${Date.now()}@example.com`,
+    });
+    createdAccountIds.add(workspace.individual_account_id);
+
+    const invalidPreferenceRes = await request(app)
+      .put("/api/individual/apps/media/preferences")
+      .set("Authorization", `Bearer ${workspace.token}`)
+      .send({ last_tab_id: "not-a-media-tab" });
+
+    expect(invalidPreferenceRes.status).toBe(400);
+    expect(invalidPreferenceRes.body.message).toContain("last_tab_id");
+
+    const invalidSaveRes = await request(app)
+      .post("/api/individual/apps/media/saved-items")
+      .set("Authorization", `Bearer ${workspace.token}`)
+      .send({
+        tab_id: "not-a-media-tab",
+        external_id: "movie_404",
+        title: "Invalid saved item",
+      });
+
+    expect(invalidSaveRes.status).toBe(400);
+    expect(invalidSaveRes.body.message).toContain("tab_id");
+
+    const mediaRes = await request(app)
+      .get("/api/individual/apps/media")
+      .set("Authorization", `Bearer ${workspace.token}`);
+
+    expect(mediaRes.status).toBe(200);
+    expect(mediaRes.body.data.preference).toBeNull();
+    expect(mediaRes.body.data.saved_items).toHaveLength(0);
+
+    const preferenceRes = await request(app)
+      .get("/api/individual/apps/media/preferences")
+      .set("Authorization", `Bearer ${workspace.token}`);
+
+    expect(preferenceRes.status).toBe(200);
+    expect(preferenceRes.body.data).toBeNull();
   });
 
   it("returns wallet data from the real individual billing and finance records", async () => {
@@ -196,6 +246,19 @@ describe("Individual footer apps", () => {
        VALUES (?, NULL, ?, 'plan_change', 'starter', 'starter', 29, 'USD', 'Wallet test event', ?)`,
     ).run(uuidv4(), workspace.individual_account_id, workspace.id);
 
+    const saveWalletCardRes = await request(app)
+      .post("/api/individual/apps/wallet/saved-items")
+      .set("Authorization", `Bearer ${workspace.token}`)
+      .send({
+        tab_id: "cards",
+        external_id: "wallet-card-payment-method",
+        title: "Saved payment method",
+        subtitle: "Wallet card",
+      });
+
+    expect(saveWalletCardRes.status).toBe(201);
+    expect(saveWalletCardRes.body.data).toHaveLength(1);
+
     const res = await request(app)
       .get("/api/individual/apps/wallet")
       .set("Authorization", `Bearer ${workspace.token}`);
@@ -206,6 +269,11 @@ describe("Individual footer apps", () => {
     expect(res.body.data.provider_status.state).toBe("ready");
     expect(res.body.data.featured.title.toLowerCase()).toContain("starter");
     expect(res.body.data.cards[0].title.toLowerCase()).toContain("4242");
+    expect(res.body.data.cards[0].saved).toBe(true);
+    expect(res.body.data.saved_items).toHaveLength(1);
+    expect(res.body.data.saved_items[0].external_id).toBe(
+      "wallet-card-payment-method",
+    );
     expect(res.body.data.bills).toHaveLength(1);
     expect(
       res.body.data.history.some((row: { title: string }) =>

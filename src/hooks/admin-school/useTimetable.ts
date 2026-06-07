@@ -1,92 +1,111 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../lib/api-client';
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminTimetableCreatePayload,
+  AdminTimetableDeleteResponse,
+  AdminTimetableFilters,
+  AdminTimetableGridResponse,
+  AdminTimetableListResponse,
+  AdminTimetableSlot,
+  AdminTimetableSlotResponse,
+  AdminTimetableUpdatePayload,
+} from "../../../shared/admin-timetable";
+import apiClient from "../../lib/api-client";
 
-export interface TimetableSlot {
-  id: string;
-  course_id: string | null;
-  teacher_id: string | null;
-  room: string | null;
-  day_of_week: string;
-  period: number;
-  start_time: string;
-  end_time: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+export type TimetableSlot = AdminTimetableSlot;
+export type CreateTimetableSlotPayload = AdminTimetableCreatePayload;
+export type UpdateTimetableSlotPayload = AdminTimetableUpdatePayload;
+export type TimetableFilters = AdminTimetableFilters;
+
+const adminTimetableKeys = {
+  all: ["timetable"] as const,
+  list: (filters?: TimetableFilters) =>
+    [
+      ...adminTimetableKeys.all,
+      "list",
+      {
+        day_of_week: filters?.day_of_week ?? null,
+        teacher_id: filters?.teacher_id ?? null,
+        room: filters?.room ?? null,
+      },
+    ] as const,
+  grid: () => [...adminTimetableKeys.all, "grid"] as const,
+};
+
+function timetableParams(filters?: TimetableFilters): TimetableFilters {
+  const params: TimetableFilters = {};
+  if (filters?.day_of_week) params.day_of_week = filters.day_of_week;
+  if (filters?.teacher_id) params.teacher_id = filters.teacher_id;
+  if (filters?.room) params.room = filters.room;
+  return params;
 }
 
-export interface CreateTimetableSlotPayload {
-  course_id?: string;
-  teacher_id?: string;
-  room?: string;
-  day_of_week: string;
-  period: number;
-  start_time: string;
-  end_time: string;
-}
-
-export function useTimetable(filters?: { day_of_week?: string | number; teacher_id?: string; room?: string }) {
-  return useQuery({
-    queryKey: ['timetable', filters],
+export function useTimetable(filters?: TimetableFilters) {
+  return useQuery<TimetableSlot[]>({
+    queryKey: adminTimetableKeys.list(filters),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.day_of_week !== undefined) params.set('day_of_week', String(filters.day_of_week));
-      if (filters?.teacher_id) params.set('teacher_id', filters.teacher_id);
-      if (filters?.room) params.set('room', filters.room);
-      const q = params.toString();
-      const { data } = await apiClient.get(`/timetable${q ? `?${q}` : ''}`);
-      return data.data as TimetableSlot[];
+      const { data } = await apiClient.get<AdminTimetableListResponse>(
+        "/timetable",
+        { params: timetableParams(filters) },
+      );
+      return data.data;
     },
   });
 }
 
 export function useTimetableGrid() {
   return useQuery({
-    queryKey: ['timetable-grid'],
+    queryKey: adminTimetableKeys.grid(),
     queryFn: async () => {
-      const { data } = await apiClient.get('/timetable/grid/view');
-      return data.data as Record<string, TimetableSlot[]>;
+      const { data } =
+        await apiClient.get<AdminTimetableGridResponse>("/timetable/grid/view");
+      return data.data;
     },
   });
 }
 
 export function useCreateTimetableSlot() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateTimetableSlotPayload) => {
-      const { data } = await apiClient.post('/timetable', payload);
-      return data.data as TimetableSlot;
+  const queryClient = useQueryClient();
+  return useMutation<TimetableSlot, Error, CreateTimetableSlotPayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminTimetableSlotResponse>(
+        "/timetable",
+        payload,
+      );
+      return data.data;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['timetable'] });
-      qc.invalidateQueries({ queryKey: ['timetable-grid'] });
+      queryClient.invalidateQueries({ queryKey: adminTimetableKeys.all });
     },
   });
 }
 
 export function useUpdateTimetableSlot() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string } & Partial<CreateTimetableSlotPayload>) => {
-      const { data } = await apiClient.put(`/timetable/${id}`, payload);
-      return data.data as TimetableSlot;
+  const queryClient = useQueryClient();
+  return useMutation<TimetableSlot, Error, UpdateTimetableSlotPayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<AdminTimetableSlotResponse>(
+        `/timetable/${id}`,
+        payload,
+      );
+      return data.data;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['timetable'] });
-      qc.invalidateQueries({ queryKey: ['timetable-grid'] });
+      queryClient.invalidateQueries({ queryKey: adminTimetableKeys.all });
     },
   });
 }
 
 export function useDeleteTimetableSlot() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/timetable/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<{ id: string }, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminTimetableDeleteResponse>(
+        `/timetable/${id}`,
+      );
+      return data.data;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['timetable'] });
-      qc.invalidateQueries({ queryKey: ['timetable-grid'] });
+      queryClient.invalidateQueries({ queryKey: adminTimetableKeys.all });
     },
   });
 }

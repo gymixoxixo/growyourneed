@@ -1,87 +1,193 @@
 import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { z } from "zod";
-import { qAll, qRun } from "../db-query";
+import type {
+  NotificationItem,
+  NotificationRealtimePayload,
+  NotificationType,
+} from "../../shared/notifications";
+import { qAll, qGet, qRun } from "../db-query";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import { catchAsync } from "../utils/error-handler";
-import { getOwnershipScope, isIndividualRole } from "../utils/ownership";
+import { AppError, catchAsync } from "../utils/error-handler";
+import logger from "../utils/logger";
+import {
+  getOwnershipScope,
+  isIndividualRole,
+  type OwnershipScope,
+} from "../utils/ownership";
+import {
+  createNotificationSchema,
+  notificationCreateBodySchema,
+  notificationIdParamSchema,
+  notificationListSchema,
+  notificationReadAllSchema,
+} from "../validations";
+
+type NotificationScopeColumn = "individual_account_id" | "school_id";
+
+interface NotificationRow {
+  id: string;
+  user_id: string | null;
+  title: string;
+  message: string;
+  type: NotificationType;
+  read: number | boolean;
+  link: string | null;
+  school_id: string | null;
+  individual_account_id: string | null;
+  created_at: string;
+}
+
+interface NotificationIdentityRow {
+  id: string;
+}
+
+interface NotificationScope {
+  ownership: OwnershipScope;
+  scopeColumn: NotificationScopeColumn;
+  scopeId: string;
+  broadcastRoom: string;
+}
 
 const COLS =
-  "id, user_id, title, message, type, read, link, school_id, created_at";
-
-const createNotificationSchema = z.object({
-  body: z.object({
-    title: z.string().min(1).max(200),
-    message: z.string().min(1).max(2000),
-    type: z.enum(["info", "warning", "success", "error"]).default("info"),
-    user_id: z.string().uuid().optional(),
-    link: z.string().max(500).optional(),
-  }),
-});
+  "id, user_id, title, message, type, read, link, school_id, individual_account_id, created_at";
 
 const router = Router();
 router.use(protect);
 
-const getNotificationScope = (req: AuthRequest) => {
+const mapNotificationRow = (row: NotificationRow): NotificationItem => ({
+  ...row,
+  read: row.read === true || row.read === 1,
+});
+
+const getNotificationScope = (req: AuthRequest): NotificationScope => {
   const ownership = getOwnershipScope(req.user);
   const isIndividual = isIndividualRole(req.user.role);
+  const scopeId = ownership.scopeId;
+
+  if (!scopeId) {
+    throw new AppError("Tenant-scoped notification access required.", 403);
+  }
+
   return {
     ownership,
     scopeColumn: isIndividual ? "individual_account_id" : "school_id",
+    scopeId,
+    broadcastRoom: isIndividual ? `individual:${scopeId}` : `school:${scopeId}`,
   };
 };
 
-// Get notifications for the current user (personal + school-wide)
+const getVisibleNotification = async (
+  scope: NotificationScope,
+  userId: string,
+  notificationId: string,
+) =>
+  qGet<NotificationIdentityRow>(
+    `SELECT id
+     FROM notifications
+     WHERE id = ?
+       AND ${scope.scopeColumn} = ?
+       AND (user_id = ? OR user_id IS NULL)`,
+    [notificationId, scope.scopeId, userId],
+  );
+
+const getScopedNotificationRecipient = async (
+  scope: NotificationScope,
+  userId: string,
+) =>
+  qGet<NotificationIdentityRow>(
+    `SELECT id
+     FROM users
+     WHERE id = ? AND ${scope.scopeColumn} = ?`,
+    [userId, scope.scopeId],
+  );
+
 router.get(
   "/",
+  validate(notificationListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { ownership, scopeColumn } = getNotificationScope(req);
-    const data = await qAll(
-      `SELECT ${COLS} FROM notifications 
-     WHERE ${scopeColumn} = ? AND (user_id = ? OR user_id IS NULL) 
-     ORDER BY created_at DESC LIMIT 50`,
-      [ownership.scopeId, req.user.id],
+    const scope = getNotificationScope(req);
+    const rows = await qAll<NotificationRow>(
+      `SELECT ${COLS}
+       FROM notifications
+       WHERE ${scope.scopeColumn} = ? AND (user_id = ? OR user_id IS NULL)
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [scope.scopeId, req.user.id],
     );
-    res.json({ status: "success", data });
+
+    res.json({ status: "success", data: rows.map(mapNotificationRow) });
   }),
 );
 
-// Mark a single notification as read
 router.patch(
   "/:id/read",
+  validate(notificationIdParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { ownership, scopeColumn } = getNotificationScope(req);
-    await qRun(
-      `UPDATE notifications SET read = 1 WHERE id = ? AND ${scopeColumn} = ?`,
-      [req.params.id, ownership.scopeId],
+    const scope = getNotificationScope(req);
+    const notification = await getVisibleNotification(
+      scope,
+      req.user.id,
+      req.params.id,
     );
-    res.json({ status: "success" });
+
+    if (!notification) {
+      throw new AppError("Notification not found.", 404);
+    }
+
+    await qRun(
+      `UPDATE notifications
+       SET read = 1
+       WHERE id = ?
+         AND ${scope.scopeColumn} = ?
+         AND (user_id = ? OR user_id IS NULL)`,
+      [req.params.id, scope.scopeId, req.user.id],
+    );
+
+    res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 
-// Mark all notifications as read for current user
 router.patch(
   "/read-all",
+  validate(notificationReadAllSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { ownership, scopeColumn } = getNotificationScope(req);
+    const scope = getNotificationScope(req);
     await qRun(
-      `UPDATE notifications SET read = 1 WHERE ${scopeColumn} = ? AND (user_id = ? OR user_id IS NULL)`,
-      [ownership.scopeId, req.user.id],
+      `UPDATE notifications
+       SET read = 1
+       WHERE ${scope.scopeColumn} = ?
+         AND (user_id = ? OR user_id IS NULL)`,
+      [scope.scopeId, req.user.id],
     );
-    res.json({ status: "success" });
+
+    res.json({ status: "success", data: { updated: true } });
   }),
 );
 
-// Create a notification (admin/staff only)
 router.post(
   "/",
   restrictTo("admin", "staff"),
   validate(createNotificationSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { ownership } = getNotificationScope(req);
-    const { title, message, type, user_id, link } = req.body;
+    const scope = getNotificationScope(req);
+    const { ownership } = scope;
+    const {
+      title,
+      message,
+      type = "info",
+      user_id: userId,
+      link,
+    } = notificationCreateBodySchema.parse(req.body);
     const id = uuidv4();
+
+    if (userId) {
+      const recipient = await getScopedNotificationRecipient(scope, userId);
+      if (!recipient) {
+        throw new AppError("Notification recipient not found.", 404);
+      }
+    }
+
     await qRun(
       `INSERT INTO notifications (
          id,
@@ -95,50 +201,82 @@ router.post(
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
-        user_id || null,
+        userId ?? null,
         title,
         message,
-        type || "info",
-        link || null,
+        type,
+        link ?? null,
         ownership.schoolId,
         ownership.individualAccountId,
       ],
     );
-    // Broadcast via Socket.IO — school-wide if no user_id, else targeted
+
+    const created = await qGet<NotificationRow>(
+      `SELECT ${COLS}
+       FROM notifications
+       WHERE id = ? AND ${scope.scopeColumn} = ?`,
+      [id, scope.scopeId],
+    );
+    if (!created) {
+      throw new AppError("Notification could not be loaded.", 500);
+    }
+
     try {
       const { getIO } = await import("../socket");
       const io = getIO();
-      const payload = {
+      const payload: NotificationRealtimePayload = {
         id,
         title,
         message,
-        type: type || "info",
+        type,
         read: false,
-        link: link || null,
+        link: link ?? null,
         created_at: new Date().toISOString(),
       };
-      if (user_id) {
-        io.to(`user:${user_id}`).emit("notification", payload);
+
+      if (userId) {
+        io.to(`user:${userId}`).emit("notification", payload);
       } else {
-        io.to(`school:${ownership.scopeId}`).emit("notification", payload);
+        io.to(scope.broadcastRoom).emit("notification", payload);
       }
-    } catch {
-      // Socket.IO may not be initialized in tests — silently skip
+    } catch (error) {
+      logger.debug("Notification websocket delivery skipped", {
+        notificationId: id,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
-    res.status(201).json({ status: "success", data: { id } });
+
+    res.status(201).json({
+      status: "success",
+      data: mapNotificationRow(created),
+    });
   }),
 );
 
-// Delete a notification
 router.delete(
   "/:id",
+  validate(notificationIdParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { ownership, scopeColumn } = getNotificationScope(req);
-    await qRun(`DELETE FROM notifications WHERE id = ? AND ${scopeColumn} = ?`, [
+    const scope = getNotificationScope(req);
+    const notification = await getVisibleNotification(
+      scope,
+      req.user.id,
       req.params.id,
-      ownership.scopeId,
-    ]);
-    res.json({ status: "success" });
+    );
+
+    if (!notification) {
+      throw new AppError("Notification not found.", 404);
+    }
+
+    await qRun(
+      `DELETE FROM notifications
+       WHERE id = ?
+         AND ${scope.scopeColumn} = ?
+         AND (user_id = ? OR user_id IS NULL)`,
+      [req.params.id, scope.scopeId, req.user.id],
+    );
+
+    res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 

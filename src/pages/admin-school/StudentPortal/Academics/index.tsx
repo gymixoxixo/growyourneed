@@ -3,353 +3,503 @@ import {
   BookOpen,
   ChevronRight,
   Clock,
-  FileText,
-  Globe,
   GraduationCap,
   Library,
   Loader2,
   TrendingUp,
+  Users,
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type {
+  AdminAcademicCourseOverview,
+  AdminAcademicGradeDistribution,
+} from "../../../../../shared/admin-academics";
 import ErrorState from "../../../../components/ErrorState";
-import { useCourses } from "../../../../hooks/admin-school/useCourses";
-import { useGrades } from "../../../../hooks/admin-school/useGrades";
-import type { Course, Grade } from "../../../../types";
+import { useAcademicsOverview } from "../../../../hooks/admin-school/useAcademics";
+
+type AcademicsTab = "overview" | "programs" | "resources";
+
+const STATUS_COLORS: Record<AdminAcademicCourseOverview["status"], string> = {
+  active: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  inactive: "border-gray-200 bg-gray-100 text-gray-600",
+  archived: "border-slate-200 bg-slate-100 text-slate-600",
+};
+
+function formatNumber(value: number | null, fallback: string) {
+  return value === null ? fallback : value.toFixed(1);
+}
+
+function weightedGradeAverage(rows: AdminAcademicGradeDistribution[]) {
+  const totalGrades = rows.reduce((sum, row) => sum + row.total_grades, 0);
+  if (totalGrades === 0) {
+    return null;
+  }
+  const weighted = rows.reduce(
+    (sum, row) => sum + (row.average_grade ?? 0) * row.total_grades,
+    0,
+  );
+  return weighted / totalGrades;
+}
 
 export default function Academics() {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState("Overview");
-  const { data: courses, isLoading: coursesLoading, isError } = useCourses();
-  const { data: grades, isLoading: gradesLoading } = useGrades();
-  const [syllabusModal, setSyllabusModal] = useState<Course | null>(null);
+  const [activeTab, setActiveTab] = useState<AcademicsTab>("overview");
+  const [syllabusModal, setSyllabusModal] =
+    useState<AdminAcademicCourseOverview | null>(null);
+  const {
+    data: overview,
+    isLoading,
+    isError,
+    refetch,
+  } = useAcademicsOverview();
+
+  const courses = overview?.courses ?? [];
+  const gradeDistribution = overview?.grade_distribution ?? [];
+  const attendanceSummary = overview?.attendance_summary ?? [];
+
+  const stats = useMemo(() => {
+    const totalCredits = courses.reduce(
+      (sum, course) => sum + course.credits,
+      0,
+    );
+    const totalEnrollments = courses.reduce(
+      (sum, course) => sum + course.enrolled_count,
+      0,
+    );
+    const totalGradeRecords = gradeDistribution.reduce(
+      (sum, row) => sum + row.total_grades,
+      0,
+    );
+    const totalAttendance = attendanceSummary.reduce(
+      (sum, row) => sum + row.count,
+      0,
+    );
+    const presentAttendance =
+      attendanceSummary.find((row) => row.status === "present")?.count ?? 0;
+    const attendanceRate =
+      totalAttendance > 0 ? (presentAttendance / totalAttendance) * 100 : null;
+
+    return {
+      averageGrade: weightedGradeAverage(gradeDistribution),
+      totalCredits,
+      totalEnrollments,
+      totalGradeRecords,
+      attendanceRate,
+    };
+  }, [attendanceSummary, courses, gradeDistribution]);
+
+  if (isLoading) {
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-indigo-500" />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <ErrorState
+        message={t("academics.load_failed", "Failed to load academics")}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
+
+  const tabs: Array<{
+    key: AcademicsTab;
+    label: string;
+    icon: typeof GraduationCap;
+  }> = [
+    {
+      key: "overview",
+      label: t("subnav.overview", "Overview"),
+      icon: GraduationCap,
+    },
+    {
+      key: "programs",
+      label: t("subnav.courses", "Courses"),
+      icon: BookOpen,
+    },
+    {
+      key: "resources",
+      label: t("academics.resources", "Resources"),
+      icon: Library,
+    },
+  ];
+
+  const renderOverview = () => (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-4">
+      <h2 className="mb-6 shrink-0 text-xl font-bold text-gray-900">
+        {t("academics.overview", "Overview")}
+      </h2>
+
+      <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-4">
+        <div className="rounded-2xl bg-linear-to-br from-indigo-500 to-purple-600 p-5 text-white shadow-md">
+          <div className="mb-3 flex items-center gap-3">
+            <div className="rounded-xl bg-white/20 p-2">
+              <TrendingUp className="h-5 w-5 text-white" />
+            </div>
+            <span className="font-medium text-indigo-100">
+              {t("academics.grades_avg", "Average Grade")}
+            </span>
+          </div>
+          <div className="text-3xl font-bold">
+            {formatNumber(stats.averageGrade, t("common.not_available", "-"))}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center gap-3">
+            <div className="rounded-xl bg-emerald-50 p-2">
+              <Award className="h-5 w-5 text-emerald-600" />
+            </div>
+            <span className="font-medium text-gray-600">
+              {t("academics.credits_earned", "Credits")}
+            </span>
+          </div>
+          <div className="text-3xl font-bold text-gray-900">
+            {stats.totalCredits}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center gap-3">
+            <div className="rounded-xl bg-sky-50 p-2">
+              <Users className="h-5 w-5 text-sky-600" />
+            </div>
+            <span className="font-medium text-gray-600">
+              {t("academics.enrollments", "Enrollments")}
+            </span>
+          </div>
+          <div className="text-3xl font-bold text-gray-900">
+            {stats.totalEnrollments}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex items-center gap-3">
+            <div className="rounded-xl bg-amber-50 p-2">
+              <Clock className="h-5 w-5 text-amber-600" />
+            </div>
+            <span className="font-medium text-gray-600">
+              {t("academics.attendance_rate", "Attendance")}
+            </span>
+          </div>
+          <div className="text-3xl font-bold text-gray-900">
+            {stats.attendanceRate === null
+              ? t("common.not_available", "-")
+              : `${stats.attendanceRate.toFixed(1)}%`}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid min-h-0 gap-4 xl:grid-cols-[1.35fr_0.65fr]">
+        <div className="overflow-hidden rounded-2xl border border-gray-100 bg-white">
+          <div className="border-b border-gray-100 px-5 py-4">
+            <h3 className="text-lg font-bold text-gray-900">
+              {t("academics.grade_distribution", "Grade Distribution")}
+            </h3>
+            <p className="text-sm text-gray-500">
+              {t(
+                "academics.grade_distribution_desc",
+                "Course-level averages from recorded grades.",
+              )}
+            </p>
+          </div>
+          <div className="divide-y divide-gray-100">
+            {gradeDistribution.length === 0 ? (
+              <div className="p-10 text-center text-gray-500">
+                {t("academics.no_records", "No academic records found")}
+              </div>
+            ) : (
+              gradeDistribution.map((row) => (
+                <div
+                  key={row.course_id}
+                  className="flex items-center justify-between gap-4 p-4"
+                >
+                  <div className="flex min-w-0 items-center gap-4">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+                      <Award className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-gray-900">
+                        {row.course_name ?? t("academics.unnamed_course", "Unnamed Course")}
+                      </div>
+                      <div className="text-sm text-gray-500">
+                        {t("academics.grade_records_count", {
+                          defaultValue: "{{count}} grade records",
+                          count: row.total_grades,
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <span className="text-sm font-semibold text-gray-900">
+                      {formatNumber(
+                        row.average_grade,
+                        t("common.not_available", "-"),
+                      )}
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-gray-300" />
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-gray-100 bg-white p-5">
+          <h3 className="mb-1 text-lg font-bold text-gray-900">
+            {t("academics.attendance_summary", "Attendance Summary")}
+          </h3>
+          <p className="mb-4 text-sm text-gray-500">
+            {t(
+              "academics.attendance_summary_desc",
+              "Attendance records from the last 30 days.",
+            )}
+          </p>
+          <div className="space-y-3">
+            {attendanceSummary.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500">
+                {t("academics.no_attendance_records", "No attendance records found")}
+              </div>
+            ) : (
+              attendanceSummary.map((row) => (
+                <div
+                  key={row.status}
+                  className="flex items-center justify-between rounded-xl bg-gray-50 px-4 py-3"
+                >
+                  <span className="text-sm font-medium capitalize text-gray-700">
+                    {t(`attendance.status.${row.status}`, row.status)}
+                  </span>
+                  <span className="text-sm font-bold text-gray-900">
+                    {row.count}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderPrograms = () => (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <h2 className="mb-6 shrink-0 text-xl font-bold text-gray-900">
+        {t("academics.programs", "Programs")}
+      </h2>
+      <div className="grid grid-cols-1 gap-4 overflow-y-auto pb-4 md:grid-cols-2">
+        {courses.length === 0 ? (
+          <div className="col-span-full rounded-3xl border-2 border-dashed border-gray-100 py-12 text-center text-gray-500">
+            {t("academics.no_courses", "No courses found")}
+          </div>
+        ) : (
+          courses.map((course) => (
+            <div
+              key={course.id}
+              className="group rounded-2xl border border-gray-200 bg-white p-5 transition-all hover:border-indigo-300 hover:shadow-md"
+            >
+              <div className="mb-4 flex items-start justify-between">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                  <BookOpen className="h-5 w-5" />
+                </div>
+                <span
+                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium uppercase tracking-wider ${STATUS_COLORS[course.status]}`}
+                >
+                  {t(`courses.status.${course.status}`, course.status)}
+                </span>
+              </div>
+              <h3 className="mb-1 text-lg font-bold text-gray-900">
+                {course.name}
+              </h3>
+              <p className="mb-4 text-sm text-gray-500">
+                {course.code ?? t("common.not_available", "-")}
+              </p>
+              <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-gray-400">
+                    {t("academics.credits", "Credits")}
+                  </span>
+                  <span className="font-medium text-gray-900">
+                    {t("academics.credit_units", {
+                      defaultValue: "{{count}} units",
+                      count: course.credits,
+                    })}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-xs font-semibold uppercase text-gray-400">
+                    {t("academics.enrolled", "Enrolled")}
+                  </span>
+                  <span className="font-medium text-gray-900">
+                    {course.enrolled_count}
+                  </span>
+                </div>
+                <div className="col-span-2">
+                  <span className="block text-xs font-semibold uppercase text-gray-400">
+                    {t("courses.teacher", "Teacher")}
+                  </span>
+                  <span className="font-medium text-gray-900">
+                    {course.teacher_name ?? t("common.not_available", "-")}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSyllabusModal(course)}
+                className="mt-5 w-full rounded-xl bg-indigo-50 py-2 text-sm font-medium text-indigo-600 transition-colors hover:bg-indigo-100"
+              >
+                {t("academics.view_syllabus", "View syllabus")}
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+
+  const renderResources = () => (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center py-16 text-center">
+      <div className="mb-5 rounded-3xl bg-indigo-50 p-5">
+        <Library className="h-10 w-10 text-indigo-400" />
+      </div>
+      <h2 className="mb-2 text-xl font-bold text-gray-900">
+        {t("academics.resources", "Resources")}
+      </h2>
+      <p className="max-w-md text-sm text-gray-500">
+        {t(
+          "academics.resources_unavailable",
+          "Academic resource catalog is not configured in the current Academics API.",
+        )}
+      </p>
+    </div>
+  );
 
   const renderContent = () => {
-    switch (activeTab) {
-      case "Programs":
-        return (
-          <div className="flex-1 flex flex-col min-h-0">
-            <h2 className="text-xl font-bold text-gray-900 mb-6 shrink-0">
-              {t("academics.programs")}
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 overflow-y-auto pb-4">
-              {coursesLoading ? (
-                <div className="col-span-full py-20 flex justify-center">
-                  <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
-                </div>
-              ) : courses?.length === 0 ? (
-                <div className="col-span-full py-12 text-center text-gray-500 border-2 border-dashed border-gray-100 rounded-3xl">
-                  {t("academics.no_courses")}
-                </div>
-              ) : (
-                courses?.map((course: Course, _i: number) => (
-                  <div
-                    key={course.id}
-                    className="p-5 border border-gray-200 rounded-2xl hover:border-indigo-300 hover:shadow-md transition-all bg-white group"
-                  >
-                    <div className="flex justify-between items-start mb-4">
-                      <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                        <BookOpen className="w-5 h-5" />
-                      </div>
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 uppercase tracking-wider">
-                        {course.status || "Active"}
-                      </span>
-                    </div>
-                    <h3 className="text-lg font-bold text-gray-900 mb-1">
-                      {course.name}
-                    </h3>
-                    <p className="text-sm text-gray-500 mb-4">{course.code}</p>
-                    <div className="mt-4">
-                      <div className="flex justify-between text-sm mb-1.5">
-                        <span className="text-gray-500">Credits</span>
-                        <span className="font-medium text-gray-900">
-                          {course.credits} Units
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => setSyllabusModal(course)}
-                      className="mt-5 w-full py-2 bg-indigo-50 text-indigo-600 rounded-xl text-sm font-medium hover:bg-indigo-100 transition-colors"
-                    >
-                      {t("academics.view_syllabus")}
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        );
-      case "Resources":
-        const resourceItems = [
-          {
-            title: t("academics.resource_library") || "Academic Library",
-            desc:
-              t("academics.resource_library_desc") ||
-              "Access academic journals, books, and research databases.",
-            icon: Library,
-            color: "text-blue-600",
-            bg: "bg-blue-50",
-          },
-          {
-            title: t("academics.resource_materials") || "Course Materials",
-            desc:
-              t("academics.resource_materials_desc") ||
-              "Download lecture notes, slides, and supplementary materials.",
-            icon: FileText,
-            color: "text-emerald-600",
-            bg: "bg-emerald-50",
-          },
-          {
-            title: t("academics.resource_online") || "Online Resources",
-            desc:
-              t("academics.resource_online_desc") ||
-              "Access online learning platforms and digital tools.",
-            icon: Globe,
-            color: "text-purple-600",
-            bg: "bg-purple-50",
-          },
-        ];
-        return (
-          <div className="flex-1 flex flex-col min-h-0">
-            <h2 className="text-xl font-bold text-gray-900 mb-6 shrink-0">
-              {t("academics.resources")}
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 overflow-y-auto pb-4">
-              {resourceItems.map((resource, i) => (
-                <div
-                  key={i}
-                  className="p-5 border border-gray-200 rounded-2xl hover:border-indigo-300 hover:shadow-md transition-all bg-white group flex flex-col"
-                >
-                  <div
-                    className={`w-10 h-10 rounded-xl ${resource.bg} ${resource.color} flex items-center justify-center mb-4`}
-                  >
-                    <resource.icon className="w-5 h-5" />
-                  </div>
-                  <h3 className="text-lg font-bold text-gray-900 mb-2">
-                    {resource.title}
-                  </h3>
-                  <p className="text-sm text-gray-500 mb-4 flex-1">
-                    {resource.desc}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        );
-      case "Overview":
-      default:
-        const avgGrade =
-          (grades?.length ?? 0) > 0
-            ? (
-                grades!.reduce(
-                  (acc: number, g: Grade) => acc + (parseFloat(g.grade) || 0),
-                  0,
-                ) / grades!.length
-              ).toFixed(1)
-            : "N/A";
-
-        return (
-          <div className="flex-1 flex flex-col min-h-0 overflow-y-auto pb-4">
-            <h2 className="text-xl font-bold text-gray-900 mb-6 shrink-0">
-              {t("academics.overview")}
-            </h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-              <div className="bg-linear-to-br from-indigo-500 to-purple-600 rounded-2xl p-5 text-white shadow-md">
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="p-2 bg-white/20 rounded-xl">
-                    <TrendingUp className="w-5 h-5 text-white" />
-                  </div>
-                  <span className="font-medium text-indigo-100">
-                    {t("academics.grades_avg")}
-                  </span>
-                </div>
-                <div className="text-3xl font-bold">{avgGrade}</div>
-              </div>
-
-              <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="p-2 bg-emerald-50 rounded-xl">
-                    <Award className="w-5 h-5 text-emerald-600" />
-                  </div>
-                  <span className="font-medium text-gray-600">
-                    {t("academics.credits_earned")}
-                  </span>
-                </div>
-                <div className="text-3xl font-bold text-gray-900">
-                  {courses?.reduce(
-                    (acc: number, c: Course) => acc + (c.credits || 0),
-                    0,
-                  ) || 0}
-                </div>
-              </div>
-
-              <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm">
-                <div className="flex items-center gap-3 mb-3">
-                  <div className="p-2 bg-amber-50 rounded-xl">
-                    <Clock className="w-5 h-5 text-amber-600" />
-                  </div>
-                  <span className="font-medium text-gray-600">
-                    {t("academics.recent_records")}
-                  </span>
-                </div>
-                <div className="text-3xl font-bold text-gray-900">
-                  {grades?.length || 0}
-                </div>
-              </div>
-            </div>
-
-            <h3 className="text-lg font-bold text-gray-900 mb-4">
-              {t("academics.recent_records")}
-            </h3>
-            <div className="bg-white border border-gray-100 rounded-2xl overflow-hidden">
-              <div className="divide-y divide-gray-100">
-                {gradesLoading ? (
-                  <div className="p-10 flex justify-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
-                  </div>
-                ) : grades?.length === 0 ? (
-                  <div className="p-10 text-center text-gray-500 italic">
-                    {t("academics.no_records")}
-                  </div>
-                ) : (
-                  grades?.map((grade: Grade) => (
-                    <div
-                      key={grade.id}
-                      className="p-4 hover:bg-gray-50 transition-colors flex items-center justify-between group cursor-pointer"
-                    >
-                      <div className="flex items-center gap-4">
-                        <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                          <Award className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <div className="font-medium text-gray-900">
-                            Grade Posted: {grade.grade}
-                          </div>
-                          <div className="text-sm text-gray-500">
-                            Course ID: {grade.course_id.slice(0, 8)}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-4">
-                        <span className="text-sm text-gray-400">
-                          {new Date(grade.created_at).toLocaleDateString()}
-                        </span>
-                        <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-gray-500" />
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-        );
+    if (activeTab === "programs") {
+      return renderPrograms();
     }
+    if (activeTab === "resources") {
+      return renderResources();
+    }
+    return renderOverview();
   };
-
-  if (isError) return <ErrorState />;
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
+      className="flex min-h-0 flex-1 flex-col gap-4 px-1 sm:px-2 md:gap-6 md:px-4"
     >
-      {/* Inline Pill Tabs */}
-      <div className="flex flex-wrap items-center gap-2 shrink-0">
-        {[
-          { key: "Overview", label: t("subnav.overview"), icon: GraduationCap },
-          { key: "Programs", label: t("subnav.courses"), icon: BookOpen },
-          { key: "Resources", label: t("academics.resources"), icon: Library },
-        ].map((tab) => (
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {tabs.map((tab) => (
           <button
             key={tab.key}
+            type="button"
             onClick={() => setActiveTab(tab.key)}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${
+            className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all ${
               activeTab === tab.key
                 ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
-                : "bg-white text-gray-600 hover:bg-gray-100 border border-gray-200"
+                : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"
             }`}
           >
-            <tab.icon className="w-4 h-4" />
+            <tab.icon className="h-4 w-4" />
             {tab.label}
           </button>
         ))}
       </div>
 
-      {/* Content Card */}
-      <div className="flex-1 bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white p-6 shadow-sm md:p-8">
         {renderContent()}
       </div>
 
-      {/* Syllabus Modal */}
       {syllabusModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-sm"
           onClick={() => setSyllabusModal(null)}
         >
           <div
-            className="bg-white rounded-2xl shadow-xl max-w-lg w-full mx-4 p-8"
-            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl bg-white p-8 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
           >
-            <div className="flex items-center justify-between mb-6">
+            <div className="mb-6 flex items-center justify-between">
               <h2 className="text-xl font-bold text-gray-900">
-                {t("academics.view_syllabus")}
+                {t("academics.view_syllabus", "View syllabus")}
               </h2>
               <button
+                type="button"
                 onClick={() => setSyllabusModal(null)}
-                className="p-2 text-gray-400 hover:text-gray-600 rounded-lg"
+                className="rounded-lg p-2 text-gray-400 hover:text-gray-600"
+                aria-label={t("common.close", "Close")}
               >
-                <X className="w-5 h-5" />
+                <X className="h-5 w-5" />
               </button>
             </div>
             <div className="space-y-4">
-              <div className="p-4 bg-indigo-50 rounded-xl">
-                <p className="text-xs font-semibold text-indigo-500 uppercase tracking-wider mb-1">
-                  {t("common.name")}
+              <div className="rounded-xl bg-indigo-50 p-4">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-indigo-500">
+                  {t("common.name", "Name")}
                 </p>
                 <p className="text-lg font-bold text-gray-900">
                   {syllabusModal.name}
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-4">
-                <div className="p-4 bg-gray-50 rounded-xl">
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">
-                    Code
+                <div className="rounded-xl bg-gray-50 p-4">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-400">
+                    {t("courses.code", "Code")}
                   </p>
                   <p className="font-semibold text-gray-900">
-                    {syllabusModal.code}
+                    {syllabusModal.code ?? t("common.not_available", "-")}
                   </p>
                 </div>
-                <div className="p-4 bg-gray-50 rounded-xl">
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">
-                    Credits
+                <div className="rounded-xl bg-gray-50 p-4">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-400">
+                    {t("academics.credits", "Credits")}
                   </p>
                   <p className="font-semibold text-gray-900">
-                    {syllabusModal.credits} Units
+                    {t("academics.credit_units", {
+                      defaultValue: "{{count}} units",
+                      count: syllabusModal.credits,
+                    })}
                   </p>
                 </div>
               </div>
               {syllabusModal.description && (
-                <div className="p-4 bg-gray-50 rounded-xl">
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">
-                    {t("common.description")}
+                <div className="rounded-xl bg-gray-50 p-4">
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-400">
+                    {t("common.description", "Description")}
                   </p>
                   <p className="text-sm text-gray-700">
                     {syllabusModal.description}
                   </p>
                 </div>
               )}
-              <div className="p-4 bg-gray-50 rounded-xl">
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">
-                  {t("common.status")}
+              <div className="rounded-xl bg-gray-50 p-4">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-400">
+                  {t("common.status", "Status")}
                 </p>
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-100">
-                  {syllabusModal.status || "Active"}
+                <span
+                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS_COLORS[syllabusModal.status]}`}
+                >
+                  {t(
+                    `courses.status.${syllabusModal.status}`,
+                    syllabusModal.status,
+                  )}
                 </span>
+              </div>
+              <div className="rounded-xl bg-gray-50 p-4">
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gray-400">
+                  {t("courses.teacher", "Teacher")}
+                </p>
+                <p className="font-semibold text-gray-900">
+                  {syllabusModal.teacher_name ?? t("common.not_available", "-")}
+                </p>
               </div>
             </div>
           </div>

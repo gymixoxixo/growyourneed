@@ -3,7 +3,6 @@ import {
   CalendarDays,
   Megaphone,
   PenSquare,
-  Pin,
   Trash2,
   Users,
 } from "lucide-react";
@@ -15,12 +14,16 @@ import {
   useDeleteTeacherAnnouncement,
   useTeacherAnnouncements,
 } from "../../../../hooks/teacher/useTeacherAnnouncements";
-import type { Announcement } from "../../../../types";
+import type {
+  Announcement,
+  AnnouncementAudience,
+  AnnouncementPriority,
+} from "../../../../types";
 
 // â”€â”€ helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const PRIORITY_META: Record<
-  string,
+  AnnouncementPriority,
   { bg: string; text: string; dot: string; border: string; glow: string }
 > = {
   urgent: {
@@ -54,7 +57,7 @@ const PRIORITY_META: Record<
 };
 
 const AUDIENCE_META: Record<
-  string,
+  AnnouncementAudience,
   { label: string; bg: string; text: string }
 > = {
   all: { label: "Everyone", bg: "bg-purple-50", text: "text-purple-700" },
@@ -98,13 +101,10 @@ interface CardProps {
 }
 
 function AnnouncementCard({ ann, onDelete }: CardProps) {
-  const priority =
-    (ann as Announcement & { priority?: string }).priority ?? "normal";
-  const audience =
-    (ann as Announcement & { audience?: string }).audience ?? "all";
+  const priority = ann.priority || "normal";
+  const audience = ann.target_audience || "all";
   const meta = PRIORITY_META[priority] ?? PRIORITY_META.normal;
   const aud = AUDIENCE_META[audience] ?? AUDIENCE_META.all;
-  const pinned = (ann as Announcement & { pinned?: number }).pinned === 1;
   const todayBadge = isToday(ann.created_at);
 
   return (
@@ -127,9 +127,6 @@ function AnnouncementCard({ ann, onDelete }: CardProps) {
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap mb-0.5">
-            {pinned && (
-              <Pin className="w-3 h-3 text-amber-500 rotate-45 shrink-0" />
-            )}
             <h3 className="text-sm font-bold text-gray-900 leading-snug truncate">
               {ann.title}
             </h3>
@@ -163,6 +160,7 @@ function AnnouncementCard({ ann, onDelete }: CardProps) {
           </span>
           <button
             onClick={() => onDelete(ann.id)}
+            aria-label={`Delete announcement ${ann.title}`}
             className="ms-2 p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors cursor-pointer opacity-0 group-hover:opacity-100"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -191,22 +189,25 @@ function SkeletonCard() {
 
 // â”€â”€ page â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-type AudFilter = "all" | "students" | "parents" | "teachers";
+type AudFilter = AnnouncementAudience;
 
 export default function AnnounceFeed() {
   const navigate = useNavigate();
-  const { data: announcements, isLoading } = useTeacherAnnouncements();
+  const {
+    data: announcements,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useTeacherAnnouncements();
   const deleteAnn = useDeleteTeacherAnnouncement();
   const [audFilter, setAudFilter] = useState<AudFilter>("all");
   const [search, setSearch] = useState("");
 
   const list = useMemo(() => {
-    let items = (announcements as Announcement[] | undefined) ?? [];
+    let items = announcements ?? [];
     if (audFilter !== "all") {
-      items = items.filter(
-        (a) =>
-          (a as Announcement & { audience?: string }).audience === audFilter,
-      );
+      items = items.filter((a) => a.target_audience === audFilter);
     }
     if (search) {
       const q = search.toLowerCase();
@@ -224,13 +225,11 @@ export default function AnnounceFeed() {
   }, [announcements, audFilter, search]);
 
   const stats = useMemo(() => {
-    const all = (announcements as Announcement[] | undefined) ?? [];
+    const all = announcements ?? [];
     return {
       total: all.length,
       today: all.filter((a) => isToday(a.created_at)).length,
-      pinned: all.filter(
-        (a) => (a as Announcement & { pinned?: number }).pinned === 1,
-      ).length,
+      published: all.filter((a) => a.status === "published").length,
     };
   }, [announcements]);
 
@@ -288,10 +287,10 @@ export default function AnnounceFeed() {
               bg: "bg-indigo-50",
             },
             {
-              label: "Pinned",
-              value: stats.pinned,
-              icon: <Pin className="w-4 h-4 rotate-45 text-amber-500" />,
-              bg: "bg-amber-50",
+              label: "Published",
+              value: stats.published,
+              icon: <Users className="w-4 h-4 text-emerald-500" />,
+              bg: "bg-emerald-50",
             },
           ].map((s) => (
             <div
@@ -324,22 +323,40 @@ export default function AnnounceFeed() {
             />
           </div>
           <div className="flex gap-1.5 flex-wrap">
-            {(["all", "students", "parents", "teachers"] as AudFilter[]).map(
-              (a) => (
-                <button
-                  key={a}
-                  onClick={() => setAudFilter(a)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-medium capitalize transition-colors cursor-pointer ${audFilter === a ? "bg-pink-500 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}
-                >
-                  {a === "all" ? "All" : AUDIENCE_META[a]?.label}
-                </button>
-              ),
-            )}
+            {(
+              ["all", "students", "parents", "teachers", "staff"] as AudFilter[]
+            ).map((a) => (
+              <button
+                key={a}
+                onClick={() => setAudFilter(a)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium capitalize transition-colors cursor-pointer ${audFilter === a ? "bg-pink-500 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}
+              >
+                {a === "all" ? "All" : AUDIENCE_META[a].label}
+              </button>
+            ))}
           </div>
         </div>
 
         {/* Feed */}
-        {isLoading ? (
+        {isError ? (
+          <div className="text-center py-20 bg-white rounded-2xl border border-red-100">
+            <Megaphone className="w-10 h-10 text-red-200 mx-auto mb-3" />
+            <p className="text-gray-700 font-semibold">
+              Announcements could not be loaded
+            </p>
+            <p className="text-xs text-gray-400 mt-1">
+              Retry when the school announcements service is reachable.
+            </p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              disabled={isFetching}
+              className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-pink-500 text-white rounded-xl text-sm font-semibold hover:bg-pink-600 disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              {isFetching ? "Retrying..." : "Retry"}
+            </button>
+          </div>
+        ) : isLoading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
               <SkeletonCard key={i} />

@@ -1,85 +1,114 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../lib/api-client';
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  BulkNotification,
+  BulkNotificationDeleteResponse,
+  BulkNotificationFilters,
+  BulkNotificationListResponse,
+  BulkNotificationMutationResponse,
+  BulkNotificationSendResult,
+  BulkNotificationSendResponse,
+  CreateBulkNotificationPayload,
+  UpdateBulkNotificationPayload,
+} from "../../../shared/bulk-notifications";
+import apiClient from "../../lib/api-client";
 
-export interface BulkNotification {
-  id: string;
-  title: string;
-  message: string;
-  channel: string;
-  target_audience: string;
-  recipient_count: number;
-  delivered_count: number;
-  failed_count: number;
-  status: string;
-  scheduled_at: string | null;
-  sent_at: string | null;
-  created_by: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+export type {
+  BulkNotification,
+  BulkNotificationAudience,
+  BulkNotificationChannel,
+  BulkNotificationEditableStatus,
+  BulkNotificationFilters,
+  BulkNotificationSendResult,
+  BulkNotificationStatus,
+  CreateBulkNotificationPayload,
+  UpdateBulkNotificationPayload,
+} from "../../../shared/bulk-notifications";
+
+export const bulkNotificationsQueryKey = ["bulk-notifications"] as const;
+
+function bulkNotificationFiltersKey(filters?: BulkNotificationFilters) {
+  return {
+    status: filters?.status ?? null,
+    channel: filters?.channel ?? null,
+  };
 }
 
-export interface CreateBulkNotificationPayload {
-  title: string;
-  message: string;
-  channel?: string;
-  target_audience?: string;
-  scheduled_at?: string;
-}
-
-export function useBulkNotifications(filters?: { status?: string; channel?: string }) {
-  return useQuery({
-    queryKey: ['bulk-notifications', filters],
+export function useBulkNotifications(filters?: BulkNotificationFilters) {
+  return useQuery<BulkNotification[]>({
+    queryKey: [...bulkNotificationsQueryKey, bulkNotificationFiltersKey(filters)],
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.status) params.set('status', filters.status);
-      if (filters?.channel) params.set('channel', filters.channel);
-      const q = params.toString();
-      const { data } = await apiClient.get(`/bulk-notifications${q ? `?${q}` : ''}`);
-      return data.data as BulkNotification[];
+      const { data } = await apiClient.get<BulkNotificationListResponse>(
+        "/bulk-notifications",
+        {
+          params: {
+            status: filters?.status,
+            channel: filters?.channel,
+          },
+        },
+      );
+      return data.data;
     },
   });
 }
 
 export function useCreateBulkNotification() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateBulkNotificationPayload) => {
-      const { data } = await apiClient.post('/bulk-notifications', payload);
+  const queryClient = useQueryClient();
+  return useMutation<{ id: string }, Error, CreateBulkNotificationPayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<BulkNotificationMutationResponse>(
+        "/bulk-notifications",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['bulk-notifications'] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: bulkNotificationsQueryKey }),
   });
 }
 
 export function useUpdateBulkNotification() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string } & Partial<CreateBulkNotificationPayload>) => {
-      const { data } = await apiClient.put(`/bulk-notifications/${id}`, payload);
+  const queryClient = useQueryClient();
+  return useMutation<
+    { id: string },
+    Error,
+    { id: string } & UpdateBulkNotificationPayload
+  >({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<BulkNotificationMutationResponse>(
+        `/bulk-notifications/${id}`,
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['bulk-notifications'] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: bulkNotificationsQueryKey }),
   });
 }
 
 export function useDeleteBulkNotification() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/bulk-notifications/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<BulkNotificationDeleteResponse>(
+        `/bulk-notifications/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['bulk-notifications'] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: bulkNotificationsQueryKey }),
   });
 }
 
 export function useSendBulkNotification() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const { data } = await apiClient.post(`/bulk-notifications/${id}/send`);
+  const queryClient = useQueryClient();
+  return useMutation<BulkNotificationSendResult, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.post<BulkNotificationSendResponse>(
+        `/bulk-notifications/${id}/send`,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['bulk-notifications'] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: bulkNotificationsQueryKey }),
   });
 }

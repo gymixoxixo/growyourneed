@@ -1,6 +1,7 @@
 import { Loader2, Send, X } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
+import { useTranslation } from "react-i18next";
 import { useSendMessage } from "../../../../hooks/admin-school/useMessages";
 import { useUsers } from "../../../../hooks/admin-school/useUsers";
 import type { User } from "../../../../types";
@@ -20,16 +21,17 @@ export default function ComposeMessageModal({
   isOpen,
   onClose,
 }: ComposeMessageModalProps) {
+  const { t } = useTranslation();
   const [form, setForm] = useState(initialForm);
   const sendMessage = useSendMessage();
-  const { data: users } = useUsers();
+  const { data: users, isLoading: usersLoading, isError: usersError } = useUsers();
   const overlayRef = useRef<HTMLDivElement>(null);
   const receiverRef = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
     if (isOpen) {
       setForm(initialForm);
-      setTimeout(() => receiverRef.current?.focus(), 100);
+      receiverRef.current?.focus();
     }
   }, [isOpen]);
 
@@ -38,11 +40,13 @@ export default function ComposeMessageModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.receiver_id) {
-      toast.error("Please select a recipient");
+      toast.error(t("messages.select_recipient", "Please select a recipient"));
       return;
     }
     if (!form.content.trim()) {
-      toast.error("Message content is required");
+      toast.error(
+        t("messages.content_required", "Message content is required"),
+      );
       return;
     }
     try {
@@ -51,10 +55,14 @@ export default function ComposeMessageModal({
         subject: form.subject.trim() || undefined,
         content: form.content.trim(),
       });
-      toast.success("Message sent successfully");
+      toast.success(t("messages.sent_success", "Message sent successfully"));
       onClose();
-    } catch {
-      toast.error("Failed to send message");
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t("messages.send_failed", "Failed to send message"),
+      );
     }
   };
 
@@ -75,9 +83,11 @@ export default function ComposeMessageModal({
               <Send className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-gray-900">New Message</h2>
+              <h2 className="text-lg font-bold text-gray-900">
+                {t("messages.new_message", "New Message")}
+              </h2>
               <p className="text-sm text-gray-500">
-                Compose and send a message
+                {t("messages.compose_subtitle", "Compose and send a message")}
               </p>
             </div>
           </div>
@@ -85,6 +95,7 @@ export default function ComposeMessageModal({
             type="button"
             onClick={onClose}
             className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-xl transition-colors"
+            aria-label={t("common.close", "Close")}
           >
             <X className="w-5 h-5" />
           </button>
@@ -95,7 +106,7 @@ export default function ComposeMessageModal({
           {/* Recipient */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">
-              To <span className="text-rose-500">*</span>
+              {t("messages.to", "To")} <span className="text-rose-500">*</span>
             </label>
             <select
               ref={receiverRef}
@@ -105,7 +116,13 @@ export default function ComposeMessageModal({
               }
               className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
             >
-              <option value="">Select recipient...</option>
+              <option value="">
+                {usersLoading
+                  ? t("messages.loading_recipients", "Loading recipients...")
+                  : usersError
+                    ? t("messages.recipients_unavailable", "Recipients unavailable")
+                    : t("messages.select_recipient_option", "Select recipient...")}
+              </option>
               {users?.data?.map((user: User) => (
                 <option key={user.id} value={user.id}>
                   {user.name || user.email} ({user.role})
@@ -117,7 +134,7 @@ export default function ComposeMessageModal({
           {/* Subject */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">
-              Subject
+              {t("messages.subject", "Subject")}
             </label>
             <input
               type="text"
@@ -125,7 +142,10 @@ export default function ComposeMessageModal({
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, subject: e.target.value }))
               }
-              placeholder="Message subject..."
+              placeholder={t(
+                "messages.subject_placeholder",
+                "Message subject...",
+              )}
               className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all"
             />
           </div>
@@ -133,14 +153,18 @@ export default function ComposeMessageModal({
           {/* Content */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1.5">
-              Message <span className="text-rose-500">*</span>
+              {t("messages.message", "Message")}{" "}
+              <span className="text-rose-500">*</span>
             </label>
             <textarea
               value={form.content}
               onChange={(e) =>
                 setForm((prev) => ({ ...prev, content: e.target.value }))
               }
-              placeholder="Write your message..."
+              placeholder={t(
+                "messages.content_placeholder",
+                "Write your message...",
+              )}
               rows={6}
               className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all resize-none"
             />
@@ -154,7 +178,7 @@ export default function ComposeMessageModal({
             onClick={onClose}
             className="px-5 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors"
           >
-            Cancel
+            {t("common.cancel", "Cancel")}
           </button>
           <button
             type="submit"
@@ -165,7 +189,7 @@ export default function ComposeMessageModal({
               <Loader2 className="w-4 h-4 animate-spin" />
             )}
             <Send className="w-4 h-4" />
-            Send Message
+            {t("messages.send_message", "Send Message")}
           </button>
         </div>
       </form>

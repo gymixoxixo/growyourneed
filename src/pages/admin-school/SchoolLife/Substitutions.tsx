@@ -1,4 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { isAxiosError } from "axios";
 import {
   ArrowRightLeft,
   Calendar,
@@ -15,37 +16,145 @@ import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import * as z from "zod";
+import {
+  adminSubstitutionStatuses,
+  type AdminSubstitutionFilters,
+} from "../../../../shared/admin-substitutions";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ErrorState from "../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../components/SummaryChipStrip";
+import { useCourses } from "../../../hooks/admin-school/useCourses";
 import {
   useCreateSubstitution,
   useDeleteSubstitution,
   useSubstitutions,
   useUpdateSubstitution,
+  type CreateSubstitutionPayload,
   type Substitution,
+  type SubstitutionStatus,
+  type UpdateSubstitutionPayload,
 } from "../../../hooks/admin-school/useSubstitutions";
+import { useTeacherDirectory } from "../../../hooks/admin-school/useStaff";
+
+const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const subFormSchema = z.object({
   date: z.string().min(1, "Date is required"),
-  original_teacher_id: z.string().min(1, "Original teacher ID is required"),
-  substitute_teacher_id: z.string().default(""),
-  course_id: z.string().default(""),
-  start_time: z.string().min(1, "Start time is required"),
-  end_time: z.string().min(1, "End time is required"),
-  reason: z.string().default(""),
+  original_teacher_id: z.string().uuid("Original teacher is required"),
+  substitute_teacher_id: z.string().uuid("Substitute teacher is required"),
+  course_id: z.union([z.literal(""), z.string().uuid("Invalid course")]),
+  start_time: z
+    .string()
+    .regex(timePattern, "Start time must use HH:MM format"),
+  end_time: z.string().regex(timePattern, "End time must use HH:MM format"),
+  reason: z.string().max(1000).default(""),
 });
 
 type SubFormValues = z.infer<typeof subFormSchema>;
 
+interface ApiErrorResponse {
+  message?: string;
+}
+
+function getApiErrorMessage(error: unknown, fallback: string): string {
+  if (isAxiosError<ApiErrorResponse>(error)) {
+    return error.response?.data?.message ?? fallback;
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function isSubstitutionStatus(value: string): value is SubstitutionStatus {
+  return (adminSubstitutionStatuses as readonly string[]).includes(value);
+}
+
+function teacherDisplayName(user: { name: string | null; email: string }) {
+  return user.name?.trim() || user.email;
+}
+
+function textField(value: string) {
+  return value.trim();
+}
+
+function optionalCourseId(value: string) {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function nullableCourseId(value: string) {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function buildCreateSubstitutionPayload(
+  formData: SubFormValues,
+): CreateSubstitutionPayload {
+  return {
+    date: formData.date,
+    original_teacher_id: formData.original_teacher_id,
+    substitute_teacher_id: formData.substitute_teacher_id,
+    course_id: optionalCourseId(formData.course_id),
+    start_time: formData.start_time,
+    end_time: formData.end_time,
+    reason: textField(formData.reason),
+  };
+}
+
+function buildUpdateSubstitutionPayload(
+  id: string,
+  formData: SubFormValues,
+): UpdateSubstitutionPayload {
+  return {
+    id,
+    date: formData.date,
+    original_teacher_id: formData.original_teacher_id,
+    substitute_teacher_id: formData.substitute_teacher_id,
+    course_id: nullableCourseId(formData.course_id),
+    start_time: formData.start_time,
+    end_time: formData.end_time,
+    reason: textField(formData.reason),
+  };
+}
+
 export default function SubstitutionsPage() {
   const { t } = useTranslation();
-  const [filterStatus, setFilterStatus] = useState("");
+  const [filterStatus, setFilterStatus] = useState<SubstitutionStatus | "">("");
+  const [filterDate, setFilterDate] = useState("");
+  const [filterOriginalTeacherId, setFilterOriginalTeacherId] = useState("");
+  const [filterSubstituteTeacherId, setFilterSubstituteTeacherId] =
+    useState("");
+  const substitutionFilters = useMemo<AdminSubstitutionFilters>(
+    () => ({
+      date: filterDate,
+      status: filterStatus || undefined,
+      original_teacher_id: filterOriginalTeacherId,
+      substitute_teacher_id: filterSubstituteTeacherId,
+    }),
+    [
+      filterDate,
+      filterOriginalTeacherId,
+      filterStatus,
+      filterSubstituteTeacherId,
+    ],
+  );
   const {
     data: substitutions,
     isLoading,
+    isFetching,
     isError,
-  } = useSubstitutions(filterStatus ? { status: filterStatus } : undefined);
+    refetch,
+  } = useSubstitutions(substitutionFilters);
+  const {
+    data: teachers = [],
+    isLoading: isTeachersLoading,
+    isError: isTeachersError,
+    refetch: refetchTeachers,
+  } = useTeacherDirectory();
+  const {
+    data: courses,
+    isLoading: isCoursesLoading,
+    isError: isCoursesError,
+    refetch: refetchCourses,
+  } = useCourses();
   const createSub = useCreateSubstitution();
   const updateSub = useUpdateSubstitution();
   const deleteSub = useDeleteSubstitution();
@@ -53,6 +162,12 @@ export default function SubstitutionsPage() {
   const [editing, setEditing] = useState<Substitution | null>(null);
   const [search, setSearch] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+
+  const courseOptions = courses ?? [];
+  const defaultOriginalTeacherId = teachers[0]?.id ?? "";
+  const defaultSubstituteTeacherId =
+    teachers.find((teacher) => teacher.id !== defaultOriginalTeacherId)?.id ??
+    defaultOriginalTeacherId;
 
   const {
     register,
@@ -73,79 +188,102 @@ export default function SubstitutionsPage() {
   });
 
   useEffect(() => {
-    if (showModal) {
-      reset(
-        editing
-          ? {
-              date: editing.date?.slice(0, 10) ?? "",
-              original_teacher_id: editing.original_teacher_id ?? "",
-              substitute_teacher_id: editing.substitute_teacher_id ?? "",
-              course_id: editing.course_id ?? "",
-              start_time: editing.start_time ?? "",
-              end_time: editing.end_time ?? "",
-              reason: editing.reason ?? "",
-            }
-          : {
-              date: "",
-              original_teacher_id: "",
-              substitute_teacher_id: "",
-              course_id: "",
-              start_time: "",
-              end_time: "",
-              reason: "",
-            },
-      );
-    }
-  }, [showModal, editing, reset]);
-
-  const filtered = (substitutions ?? []).filter((s) => {
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return (
-      s.original_teacher_id?.toLowerCase().includes(q) ||
-      s.substitute_teacher_id?.toLowerCase().includes(q) ||
-      s.reason?.toLowerCase().includes(q)
+    if (!showModal) return;
+    reset(
+      editing
+        ? {
+            date: editing.date?.slice(0, 10) ?? "",
+            original_teacher_id: editing.original_teacher_id,
+            substitute_teacher_id: editing.substitute_teacher_id ?? "",
+            course_id: editing.course_id ?? "",
+            start_time: editing.start_time ?? "",
+            end_time: editing.end_time ?? "",
+            reason: editing.reason ?? "",
+          }
+        : {
+            date: "",
+            original_teacher_id: defaultOriginalTeacherId,
+            substitute_teacher_id: defaultSubstituteTeacherId,
+            course_id: "",
+            start_time: "",
+            end_time: "",
+            reason: "",
+          },
     );
+  }, [
+    defaultOriginalTeacherId,
+    defaultSubstituteTeacherId,
+    editing,
+    reset,
+    showModal,
+  ]);
+
+  const teacherNameById = useMemo(() => {
+    return new Map(
+      teachers.map((teacher) => [teacher.id, teacherDisplayName(teacher)]),
+    );
+  }, [teachers]);
+
+  const courseNameById = useMemo(() => {
+    return new Map(
+      courseOptions.map((course) => [
+        course.id,
+        `${course.code} - ${course.name}`,
+      ]),
+    );
+  }, [courseOptions]);
+
+  const filtered = (substitutions ?? []).filter((substitution) => {
+    if (!search) return true;
+    const query = search.toLowerCase();
+    const values = [
+      substitution.original_teacher_name,
+      substitution.substitute_teacher_name,
+      substitution.original_teacher_id,
+      substitution.substitute_teacher_id,
+      substitution.course_name,
+      substitution.course_code,
+      substitution.course_id,
+      substitution.reason,
+    ];
+    return values.some((value) => value?.toLowerCase().includes(query));
   });
 
   const openCreate = () => {
     setEditing(null);
     setShowModal(true);
   };
-  const openEdit = (s: Substitution) => {
-    setEditing(s);
+
+  const openEdit = (substitution: Substitution) => {
+    setEditing(substitution);
     setShowModal(true);
   };
 
+  const closeModal = () => {
+    if (saving) return;
+    setShowModal(false);
+    setEditing(null);
+  };
+
   const onSubmit = async (formData: SubFormValues) => {
-    const payload = {
-      date: formData.date,
-      original_teacher_id: formData.original_teacher_id,
-      substitute_teacher_id: formData.substitute_teacher_id,
-      course_id: formData.course_id || undefined,
-      start_time: formData.start_time,
-      end_time: formData.end_time,
-      reason: formData.reason || undefined,
-    };
     try {
       if (editing) {
-        await updateSub.mutateAsync({ id: editing.id, ...payload });
+        await updateSub.mutateAsync(
+          buildUpdateSubstitutionPayload(editing.id, formData),
+        );
         toast.success(t("school_life.substitution_updated"));
       } else {
-        await createSub.mutateAsync(payload);
+        await createSub.mutateAsync(buildCreateSubstitutionPayload(formData));
         toast.success(t("school_life.substitution_created"));
       }
-      setShowModal(false);
+      closeModal();
     } catch (err) {
       toast.error(
-        err instanceof Error
-          ? err.message
-          : t("school_life.substitution_save_error"),
+        getApiErrorMessage(err, t("school_life.substitution_save_error")),
       );
     }
   };
 
-  const handleDelete = (id: string) => setDeleteTarget(id);
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
@@ -153,40 +291,94 @@ export default function SubstitutionsPage() {
       toast.success(t("common.deleted"));
     } catch (err) {
       toast.error(
-        err instanceof Error
-          ? err.message
-          : t("school_life.substitution_delete_error"),
+        getApiErrorMessage(err, t("school_life.substitution_delete_error")),
       );
     } finally {
       setDeleteTarget(null);
     }
   };
 
-  const statusColors: Record<string, string> = {
+  const statusColors: Record<SubstitutionStatus, string> = {
     pending: "bg-yellow-50 text-yellow-700 border-yellow-200",
     confirmed: "bg-emerald-50 text-emerald-700 border-emerald-100",
     cancelled: "bg-red-50 text-red-700 border-red-100",
     completed: "bg-blue-50 text-blue-700 border-blue-100",
   };
 
+  const statusLabel = (status: SubstitutionStatus) => {
+    if (status === "confirmed") return t("school_life.confirmed");
+    if (status === "cancelled") return t("school_life.cancelled");
+    if (status === "completed") return t("common.completed");
+    return t("common.pending");
+  };
+
+  const teacherName = (
+    teacherId: string | null,
+    joinedName: string | null,
+  ) => {
+    if (!teacherId) return t("common.none");
+    return joinedName ?? teacherNameById.get(teacherId) ?? teacherId;
+  };
+
+  const courseName = (substitution: Substitution) => {
+    if (!substitution.course_id) return t("common.none");
+    return (
+      substitution.course_name ??
+      (substitution.course_code
+        ? `${substitution.course_code} - ${substitution.course_id}`
+        : courseNameById.get(substitution.course_id)) ??
+      substitution.course_id
+    );
+  };
+
   const subStats = useMemo(() => {
     const total = substitutions?.length ?? 0;
     const pending =
-      substitutions?.filter((s) => s.status === "pending").length ?? 0;
+      substitutions?.filter((substitution) => substitution.status === "pending")
+        .length ?? 0;
     const confirmed =
       substitutions?.filter(
-        (s) => s.status === "confirmed" || s.status === "completed",
+        (substitution) =>
+          substitution.status === "confirmed" ||
+          substitution.status === "completed",
       ).length ?? 0;
     return { total, pending, confirmed };
   }, [substitutions]);
 
-  if (isLoading)
+  const saving = createSub.isPending || updateSub.isPending;
+  const hasActiveFilters =
+    !!filterDate ||
+    !!filterStatus ||
+    !!filterOriginalTeacherId ||
+    !!filterSubstituteTeacherId;
+
+  const clearFilters = () => {
+    setFilterDate("");
+    setFilterStatus("");
+    setFilterOriginalTeacherId("");
+    setFilterSubstituteTeacherId("");
+  };
+
+  if (isLoading || isTeachersLoading || isCoursesLoading) {
     return (
       <div className="flex-1 flex items-center justify-center">
         <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
       </div>
     );
-  if (isError) return <ErrorState />;
+  }
+
+  if (isError || isTeachersError || isCoursesError) {
+    return (
+      <ErrorState
+        message={t("common.error_loading")}
+        onRetry={() => {
+          void refetch();
+          void refetchTeachers();
+          void refetchCourses();
+        }}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -197,21 +389,24 @@ export default function SubstitutionsPage() {
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex items-center gap-3">
           <h2 className="flex items-center gap-2 text-xl font-bold text-gray-900">
-            <ArrowRightLeft className="w-5 h-5 text-indigo-500" />{" "}
+            <ArrowRightLeft className="w-5 h-5 text-indigo-500" />
             {t("school_life.substitutions")}
           </h2>
           <button
             onClick={openCreate}
-            className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 cursor-pointer"
+            disabled={teachers.length === 0}
+            title={teachers.length === 0 ? t("users.no_users") : undefined}
+            className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Plus className="w-4 h-4" /> {t("school_life.add_substitution")}
+            <Plus className="w-4 h-4" />
+            {t("school_life.add_substitution")}
           </button>
         </div>
         <SummaryChipStrip
           items={[
             {
               key: "total",
-              label: "Total",
+              label: t("common.total"),
               value: subStats.total,
               icon: ArrowRightLeft,
               surfaceClassName: "border-indigo-100/80",
@@ -221,7 +416,7 @@ export default function SubstitutionsPage() {
             },
             {
               key: "pending",
-              label: "Pending",
+              label: t("common.pending"),
               value: subStats.pending,
               icon: Calendar,
               surfaceClassName: "border-amber-100/80",
@@ -231,7 +426,7 @@ export default function SubstitutionsPage() {
             },
             {
               key: "confirmed",
-              label: "Confirmed",
+              label: t("school_life.confirmed"),
               value: subStats.confirmed,
               icon: ArrowRightLeft,
               surfaceClassName: "border-violet-100/80",
@@ -243,28 +438,83 @@ export default function SubstitutionsPage() {
         />
       </div>
 
-      <div className="flex gap-3 mb-6 shrink-0">
+      <div className="flex flex-wrap gap-3 mb-6 shrink-0">
         <div className="relative flex-1">
           <Search className="absolute inset-s-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text"
+            aria-label={t("school_life.search_substitutions")}
             placeholder={t("school_life.search_substitutions")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full ps-10 pe-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
+        <input
+          type="date"
+          aria-label={t("common.date")}
+          value={filterDate}
+          onChange={(event) => setFilterDate(event.target.value)}
+          className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm"
+        />
         <select
+          aria-label={t("school_life.original_teacher")}
+          value={filterOriginalTeacherId}
+          onChange={(event) => setFilterOriginalTeacherId(event.target.value)}
+          className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm cursor-pointer"
+        >
+          <option value="">
+            {t("common.all")} {t("school_life.original_teacher")}
+          </option>
+          {teachers.map((teacher) => (
+            <option key={teacher.id} value={teacher.id}>
+              {teacherDisplayName(teacher)}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label={t("school_life.substitute")}
+          value={filterSubstituteTeacherId}
+          onChange={(event) => setFilterSubstituteTeacherId(event.target.value)}
+          className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm cursor-pointer"
+        >
+          <option value="">
+            {t("common.all")} {t("school_life.substitute")}
+          </option>
+          {teachers.map((teacher) => (
+            <option key={teacher.id} value={teacher.id}>
+              {teacherDisplayName(teacher)}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label={t("credentials.status")}
           value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
+          onChange={(event) => {
+            const value = event.target.value;
+            setFilterStatus(isSubstitutionStatus(value) ? value : "");
+          }}
           className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm cursor-pointer"
         >
           <option value="">{t("common.all_status")}</option>
-          <option value="pending">{t("common.pending")}</option>
-          <option value="confirmed">{t("school_life.confirmed")}</option>
-          <option value="completed">{t("common.completed")}</option>
-          <option value="cancelled">{t("school_life.cancelled")}</option>
+          {adminSubstitutionStatuses.map((status) => (
+            <option key={status} value={status}>
+              {statusLabel(status)}
+            </option>
+          ))}
         </select>
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-xl cursor-pointer"
+          >
+            {t("common.clear_filter")}
+          </button>
+        )}
+        {isFetching && !isLoading && (
+          <Loader2 className="w-5 h-5 text-indigo-500 animate-spin shrink-0 mt-2" />
+        )}
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto bg-white border border-gray-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl">
@@ -284,6 +534,9 @@ export default function SubstitutionsPage() {
                 {t("school_life.substitute")}
               </th>
               <th className="py-3 px-6 text-xs font-semibold text-gray-500 uppercase border-b">
+                {t("courses.course_details")}
+              </th>
+              <th className="py-3 px-6 text-xs font-semibold text-gray-500 uppercase border-b">
                 {t("school_life.reason")}
               </th>
               <th className="py-3 px-6 text-xs font-semibold text-gray-500 uppercase border-b">
@@ -295,40 +548,53 @@ export default function SubstitutionsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {filtered.map((s) => (
-              <tr key={s.id} className="hover:bg-gray-50/50">
+            {filtered.map((substitution) => (
+              <tr key={substitution.id} className="hover:bg-gray-50/50">
                 <td className="py-3 px-6 text-sm text-gray-900">
-                  {new Date(s.date).toLocaleDateString()}
+                  {new Date(`${substitution.date}T00:00:00`).toLocaleDateString()}
                 </td>
                 <td className="py-3 px-6 text-sm text-gray-600">
-                  {s.start_time} – {s.end_time}
+                  {substitution.start_time} - {substitution.end_time}
                 </td>
                 <td className="py-3 px-6 text-sm text-gray-900 font-medium">
-                  {s.original_teacher_id}
+                  {teacherName(
+                    substitution.original_teacher_id,
+                    substitution.original_teacher_name,
+                  )}
                 </td>
                 <td className="py-3 px-6 text-sm text-gray-600">
-                  {s.substitute_teacher_id || "–"}
+                  {teacherName(
+                    substitution.substitute_teacher_id,
+                    substitution.substitute_teacher_name,
+                  )}
+                </td>
+                <td className="py-3 px-6 text-sm text-gray-600">
+                  {courseName(substitution)}
                 </td>
                 <td className="py-3 px-6 text-sm text-gray-500 max-w-40 truncate">
-                  {s.reason || "–"}
+                  {substitution.reason || t("common.none")}
                 </td>
                 <td className="py-3 px-6">
                   <span
-                    className={`px-2 py-0.5 rounded-full text-xs font-medium border capitalize ${statusColors[s.status] ?? "bg-gray-50 text-gray-600 border-gray-200"}`}
+                    className={`px-2 py-0.5 rounded-full text-xs font-medium border capitalize ${statusColors[substitution.status]}`}
                   >
-                    {s.status}
+                    {statusLabel(substitution.status)}
                   </span>
                 </td>
                 <td className="py-3 px-6 text-end">
                   <div className="flex items-center justify-end gap-1">
                     <button
-                      onClick={() => openEdit(s)}
+                      type="button"
+                      aria-label={t("school_life.edit_substitution")}
+                      onClick={() => openEdit(substitution)}
                       className="p-1.5 hover:bg-gray-100 rounded-lg cursor-pointer"
                     >
                       <Edit2 className="w-4 h-4 text-gray-500" />
                     </button>
                     <button
-                      onClick={() => handleDelete(s.id)}
+                      type="button"
+                      aria-label={t("school_life.delete_substitution_title")}
+                      onClick={() => setDeleteTarget(substitution.id)}
                       className="p-1.5 hover:bg-red-50 rounded-lg cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4 text-red-500" />
@@ -339,7 +605,7 @@ export default function SubstitutionsPage() {
             ))}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-16 text-center">
+                <td colSpan={8} className="py-16 text-center">
                   <div className="flex flex-col items-center gap-3">
                     <div className="p-3 bg-gray-50 rounded-2xl">
                       <ArrowRightLeft className="w-8 h-8 text-gray-300" />
@@ -369,8 +635,9 @@ export default function SubstitutionsPage() {
               </h3>
               <button
                 type="button"
-                onClick={() => setShowModal(false)}
-                className="p-1 hover:bg-gray-100 rounded-lg cursor-pointer"
+                onClick={closeModal}
+                disabled={saving}
+                className="p-1 hover:bg-gray-100 rounded-lg cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -391,15 +658,22 @@ export default function SubstitutionsPage() {
                   </p>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">
-                    {t("school_life.original_teacher_id")} *
+                    {t("school_life.original_teacher")} *
                   </label>
-                  <input
+                  <select
                     {...register("original_teacher_id")}
                     className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.original_teacher_id ? "border-red-500" : "border-gray-200"}`}
-                  />
+                  >
+                    <option value="">{t("school_life.original_teacher")}</option>
+                    {teachers.map((teacher) => (
+                      <option key={teacher.id} value={teacher.id}>
+                        {teacherDisplayName(teacher)}
+                      </option>
+                    ))}
+                  </select>
                   {errors.original_teacher_id && (
                     <p className="text-xs text-red-500 mt-1">
                       {errors.original_teacher_id.message}
@@ -408,24 +682,48 @@ export default function SubstitutionsPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">
-                    {t("school_life.substitute_teacher_id")}
+                    {t("school_life.substitute")} *
                   </label>
-                  <input
+                  <select
                     {...register("substitute_teacher_id")}
-                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
-                  />
+                    className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.substitute_teacher_id ? "border-red-500" : "border-gray-200"}`}
+                  >
+                    <option value="">{t("school_life.substitute")}</option>
+                    {teachers.map((teacher) => (
+                      <option key={teacher.id} value={teacher.id}>
+                        {teacherDisplayName(teacher)}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.substitute_teacher_id && (
+                    <p className="text-xs text-red-500 mt-1">
+                      {errors.substitute_teacher_id.message}
+                    </p>
+                  )}
                 </div>
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">
-                  {t("school_life.course_id")}
+                  {t("courses.course_details")}
                 </label>
-                <input
+                <select
                   {...register("course_id")}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
-                />
+                  className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.course_id ? "border-red-500" : "border-gray-200"}`}
+                >
+                  <option value="">{t("common.none")}</option>
+                  {courseOptions.map((course) => (
+                    <option key={course.id} value={course.id}>
+                      {course.code} - {course.name}
+                    </option>
+                  ))}
+                </select>
+                {errors.course_id && (
+                  <p className="text-xs text-red-500 mt-1">
+                    {errors.course_id.message}
+                  </p>
+                )}
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t("school_life.start_time")} *
@@ -435,6 +733,11 @@ export default function SubstitutionsPage() {
                     type="time"
                     className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.start_time ? "border-red-500" : "border-gray-200"}`}
                   />
+                  {errors.start_time && (
+                    <p className="text-xs text-red-500 mt-1">
+                      {errors.start_time.message}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">
@@ -445,6 +748,11 @@ export default function SubstitutionsPage() {
                     type="time"
                     className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.end_time ? "border-red-500" : "border-gray-200"}`}
                   />
+                  {errors.end_time && (
+                    <p className="text-xs text-red-500 mt-1">
+                      {errors.end_time.message}
+                    </p>
+                  )}
                 </div>
               </div>
               <div>
@@ -454,23 +762,30 @@ export default function SubstitutionsPage() {
                 <textarea
                   {...register("reason")}
                   rows={2}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none"
+                  className={`w-full px-3 py-2 border rounded-xl text-sm resize-none ${errors.reason ? "border-red-500" : "border-gray-200"}`}
                 />
+                {errors.reason && (
+                  <p className="text-xs text-red-500 mt-1">
+                    {errors.reason.message}
+                  </p>
+                )}
               </div>
             </div>
             <div className="flex justify-end gap-3 p-5 border-t">
               <button
                 type="button"
-                onClick={() => setShowModal(false)}
-                className="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-xl cursor-pointer"
+                onClick={closeModal}
+                disabled={saving}
+                className="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-xl cursor-pointer disabled:opacity-50"
               >
                 {t("common.cancel")}
               </button>
               <button
                 type="submit"
-                disabled={createSub.isPending || updateSub.isPending}
-                className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl cursor-pointer disabled:opacity-50"
+                disabled={saving || teachers.length === 0}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl cursor-pointer disabled:opacity-50"
               >
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 {editing ? t("common.save") : t("common.create")}
               </button>
             </div>
@@ -481,8 +796,11 @@ export default function SubstitutionsPage() {
         isOpen={!!deleteTarget}
         title={t("school_life.delete_substitution_title")}
         message={t("school_life.delete_substitution_message")}
+        loading={deleteSub.isPending}
         onConfirm={confirmDelete}
-        onCancel={() => setDeleteTarget(null)}
+        onCancel={() => {
+          if (!deleteSub.isPending) setDeleteTarget(null);
+        }}
       />
     </motion.div>
   );

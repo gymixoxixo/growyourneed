@@ -10,6 +10,8 @@ import { ComponentType, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
+  getParentFeeBalance,
+  getParentPaymentRecordedAt,
   useParentFeePayments,
   useParentFees,
   type ParentFee,
@@ -17,14 +19,7 @@ import {
 } from "../../../hooks/parent/useParentFees";
 import ParentDataErrorState from "../components/ParentDataErrorState";
 
-type FeeStatus =
-  | "paid"
-  | "pending"
-  | "overdue"
-  | "completed"
-  | "failed"
-  | "refunded"
-  | string;
+type FeeStatus = ParentFee["status"] | ParentFeePayment["status"];
 
 interface StatusStyle {
   bg: string;
@@ -33,7 +28,7 @@ interface StatusStyle {
 }
 
 function statusStyle(status: FeeStatus): StatusStyle {
-  const map: Record<string, StatusStyle> = {
+  const map: Record<FeeStatus, StatusStyle> = {
     paid: {
       bg: "bg-emerald-50",
       text: "text-emerald-700",
@@ -64,15 +59,14 @@ function statusStyle(status: FeeStatus): StatusStyle {
       text: "text-slate-600",
       badge: "bg-slate-100 text-slate-600",
     },
+    cancelled: {
+      bg: "bg-slate-50",
+      text: "text-slate-600",
+      badge: "bg-slate-100 text-slate-600",
+    },
   };
 
-  return (
-    map[status] ?? {
-      bg: "bg-gray-50",
-      text: "text-gray-500",
-      badge: "bg-gray-100 text-gray-500",
-    }
-  );
+  return map[status];
 }
 
 function formatMoney(amount: number, currency = "USD"): string {
@@ -82,18 +76,10 @@ function formatMoney(amount: number, currency = "USD"): string {
   }).format(amount);
 }
 
-function feeBalance(fee: ParentFee): number {
-  return Math.max(0, Number(fee.balance_due ?? fee.amount ?? 0));
-}
-
 function daysOverdue(dueDate: string | null): number {
   if (!dueDate) return 0;
   const diff = Date.now() - new Date(dueDate).getTime();
   return Math.max(0, Math.ceil(diff / 86_400_000));
-}
-
-function paymentDate(payment: ParentFeePayment): string {
-  return payment.processed_at ?? payment.created_at;
 }
 
 function Outstanding() {
@@ -103,12 +89,12 @@ function Outstanding() {
   const navigate = useNavigate();
 
   const pending = useMemo(
-    () => fees.filter((fee) => feeBalance(fee) > 0),
+    () => fees.filter((fee) => getParentFeeBalance(fee) > 0),
     [fees],
   );
 
   const totalOwed = useMemo(
-    () => pending.reduce((sum, fee) => sum + feeBalance(fee), 0),
+    () => pending.reduce((sum, fee) => sum + getParentFeeBalance(fee), 0),
     [pending],
   );
 
@@ -288,7 +274,7 @@ function Outstanding() {
                         </div>
                         <div className="text-end shrink-0">
                           <p className="text-base font-black text-gray-900">
-                            {formatMoney(feeBalance(fee))}
+                            {formatMoney(getParentFeeBalance(fee))}
                           </p>
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${sty.badge}`}
@@ -332,8 +318,8 @@ function FeeHistory() {
     () =>
       [...payments].sort(
         (a, b) =>
-          new Date(paymentDate(b)).getTime() -
-          new Date(paymentDate(a)).getTime(),
+          new Date(getParentPaymentRecordedAt(b)).getTime() -
+          new Date(getParentPaymentRecordedAt(a)).getTime(),
       ),
     [payments],
   );
@@ -458,7 +444,9 @@ function FeeHistory() {
                         </span>
                       </td>
                       <td className="px-3 py-3 text-end text-xs text-gray-400">
-                        {new Date(paymentDate(payment)).toLocaleDateString()}
+                        {new Date(
+                          getParentPaymentRecordedAt(payment),
+                        ).toLocaleDateString()}
                       </td>
                       <td className="px-5 py-3 text-end font-black text-gray-900">
                         {formatMoney(Number(payment.amount || 0), payment.currency)}

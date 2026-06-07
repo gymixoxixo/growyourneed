@@ -4,14 +4,20 @@ import {
   BookOpen,
   Calendar,
   Clock,
+  Filter,
   Hash,
   Search,
+  X,
 } from "lucide-react";
 import { motion } from "motion/react";
+import type { ComponentType } from "react";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import type {
   LibraryBook,
+  LibraryBookFilters,
+  LibraryBookStatus,
   LibraryTransaction,
 } from "../../../hooks/student/useStudentLibrary";
 import {
@@ -87,6 +93,36 @@ function daysUntil(dateStr: string | null): number | null {
 
 // â”€â”€ skeleton â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+const libraryBookStatuses: LibraryBookStatus[] = [
+  "available",
+  "low-stock",
+  "unavailable",
+];
+
+type TranslationFn = ReturnType<typeof useTranslation>["t"];
+
+function bookStatusLabel(status: LibraryBookStatus, t: TranslationFn) {
+  const labels: Record<LibraryBookStatus, string> = {
+    available: t("student.library.status.available", "Available"),
+    "low-stock": t("student.library.status.low_stock", "Low stock"),
+    unavailable: t("student.library.status.unavailable", "Unavailable"),
+  };
+  return labels[status];
+}
+
+function transactionStatusLabel(
+  status: LibraryTransaction["status"],
+  t: TranslationFn,
+) {
+  const labels: Record<LibraryTransaction["status"], string> = {
+    issued: t("student.library.transaction_status.issued", "Issued"),
+    returned: t("student.library.transaction_status.returned", "Returned"),
+    overdue: t("student.library.transaction_status.overdue", "Overdue"),
+    lost: t("student.library.transaction_status.lost", "Lost"),
+  };
+  return labels[status];
+}
+
 function BookSkeleton() {
   return (
     <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden animate-pulse">
@@ -107,15 +143,44 @@ function BookSkeleton() {
 // â”€â”€ sub-pages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function Books() {
+  const { t } = useTranslation();
   const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const { data: books, isLoading } = useLibraryBooks(query || undefined);
+  const [category, setCategory] = useState("");
+  const [status, setStatus] = useState<LibraryBookStatus | "">("");
+  const [filters, setFilters] = useState<LibraryBookFilters>({});
+  const {
+    data: books,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useLibraryBooks(filters);
 
   const available = useMemo(
     () => (books ?? []).filter((b) => b.available_copies > 0).length,
     [books],
   );
+  const unavailable = useMemo(
+    () => (books ?? []).filter((b) => b.available_copies <= 0).length,
+    [books],
+  );
   const total = books?.length ?? 0;
+  const hasFilters = Object.values(filters).some(Boolean);
+
+  const applyFilters = () => {
+    setFilters({
+      search: search.trim() || undefined,
+      category: category.trim() || undefined,
+      status: status || undefined,
+    });
+  };
+
+  const clearFilters = () => {
+    setSearch("");
+    setCategory("");
+    setStatus("");
+    setFilters({});
+  };
 
   return (
     <motion.div
@@ -126,43 +191,100 @@ function Books() {
     >
       <div className="max-w-7xl mx-auto space-y-5">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 bg-teal-500 rounded-xl flex items-center justify-center shadow-sm">
               <BookOpen className="w-5 h-5 text-white" />
             </div>
             <div>
               <h1 className="text-lg font-black text-gray-900">
-                Library Books
+                {t("student.library.books_title", "Library Books")}
               </h1>
               <p className="text-xs text-gray-400 mt-0.5">
-                {total} books · {available} available now
+                {t(
+                  "student.library.books_summary",
+                  "{{total}} books / {{available}} available now",
+                  { total, available },
+                )}
               </p>
             </div>
           </div>
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              setQuery(search);
+              applyFilters();
             }}
-            className="flex items-center gap-2"
+            className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[220px_180px_170px_auto_auto]"
           >
-            <div className="relative">
-              <Search className="absolute inset-s-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <label className="relative block">
+              <span className="mb-1 block text-xs font-semibold text-gray-500">
+                {t("student.library.filters.search", "Search")}
+              </span>
+              <Search className="absolute inset-s-3 top-[34px] w-4 h-4 text-gray-400" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search books…"
-                className="border border-gray-200 rounded-xl ps-9 pe-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400 w-52"
+                placeholder={t(
+                  "student.library.filters.search_placeholder",
+                  "Title, author, or ISBN",
+                )}
+                className="w-full border border-gray-200 rounded-xl ps-9 pe-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
               />
-            </div>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold text-gray-500">
+                {t("student.library.filters.category", "Category")}
+              </span>
+              <input
+                type="text"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder={t(
+                  "student.library.filters.category_placeholder",
+                  "math",
+                )}
+                className="w-full border border-gray-200 rounded-xl px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold text-gray-500">
+                {t("student.library.filters.status", "Status")}
+              </span>
+              <select
+                value={status}
+                onChange={(e) =>
+                  setStatus(e.target.value as LibraryBookStatus | "")
+                }
+                className="w-full border border-gray-200 rounded-xl px-4 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-400"
+              >
+                <option value="">
+                  {t("student.library.filters.all_statuses", "All statuses")}
+                </option>
+                {libraryBookStatuses.map((item) => (
+                  <option key={item} value={item}>
+                    {bookStatusLabel(item, t)}
+                  </option>
+                ))}
+              </select>
+            </label>
             <button
               type="submit"
-              className="px-4 py-2 bg-teal-500 text-white text-sm rounded-xl font-medium hover:bg-teal-600 transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-500 text-white text-sm rounded-xl font-medium hover:bg-teal-600 transition-colors lg:mt-6"
             >
-              Search
+              <Filter className="w-4 h-4" />
+              {t("student.library.filters.apply", "Apply")}
             </button>
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 border border-gray-200 text-gray-600 text-sm rounded-xl font-medium hover:bg-gray-50 transition-colors lg:mt-6"
+              >
+                <X className="w-4 h-4" />
+                {t("student.library.filters.clear", "Clear")}
+              </button>
+            )}
           </form>
         </div>
 
@@ -170,20 +292,23 @@ function Books() {
         <div className="grid grid-cols-3 gap-3">
           {[
             {
-              label: "Total Books",
+              label: t("student.library.stats.total_books", "Total Books"),
               value: total,
               accent: "bg-teal-500",
               from: "from-teal-50",
             },
             {
-              label: "Available",
+              label: t("student.library.stats.available", "Available"),
               value: available,
               accent: "bg-emerald-500",
               from: "from-emerald-50",
             },
             {
-              label: "All Borrowed",
-              value: total - available,
+              label: t(
+                "student.library.stats.no_copies_available",
+                "No Copies Available",
+              ),
+              value: unavailable,
               accent: "bg-rose-500",
               from: "from-rose-50",
             },
@@ -212,11 +337,42 @@ function Books() {
               <BookSkeleton key={i} />
             ))}
           </div>
+        ) : isError ? (
+          <div className="bg-white rounded-2xl border border-red-100 p-10 text-center">
+            <AlertCircle className="w-10 h-10 text-red-300 mx-auto mb-3" />
+            <p className="text-sm font-semibold text-gray-700">
+              {t(
+                "student.library.books_error_title",
+                "Library books could not be loaded",
+              )}
+            </p>
+            <p className="text-xs text-gray-400 mt-1">
+              {t(
+                "student.library.books_error_detail",
+                "Retry the student library endpoint before searching again.",
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              disabled={isFetching}
+              className="mt-4 px-4 py-2 bg-teal-500 text-white text-sm rounded-xl font-medium hover:bg-teal-600 transition-colors disabled:opacity-60"
+            >
+              {isFetching
+                ? t("common.retrying", "Retrying...")
+                : t("common.retry", "Retry")}
+            </button>
+          </div>
         ) : !books || books.length === 0 ? (
           <div className="bg-white rounded-2xl border border-gray-100 p-16 text-center">
             <BookOpen className="w-10 h-10 text-gray-200 mx-auto mb-3" />
             <p className="text-sm font-medium text-gray-500">
-              {query ? "No books match your search" : "No books in library"}
+              {hasFilters
+                ? t(
+                    "student.library.empty_filtered",
+                    "No books match these filters",
+                  )
+                : t("student.library.empty", "No books in library")}
             </p>
           </div>
         ) : (
@@ -229,6 +385,16 @@ function Books() {
                       (book.available_copies / book.total_copies) * 100,
                     )
                   : 0;
+              const stockClass =
+                book.available_copies <= 0 || book.status === "unavailable"
+                  ? "bg-red-50 text-red-700"
+                  : book.status === "low-stock"
+                    ? "bg-amber-50 text-amber-700"
+                    : "bg-green-50 text-green-700";
+              const stockLabel =
+                book.available_copies <= 0
+                  ? t("student.library.copy_status.no_copies", "No copies")
+                  : bookStatusLabel(book.status, t);
               return (
                 <div
                   key={book.id}
@@ -243,21 +409,24 @@ function Books() {
                         <BookOpen className="w-5 h-5" />
                       </div>
                       <span
-                        className={`text-xs font-bold px-2.5 py-0.5 rounded-full shrink-0 ${book.available_copies > 0 ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}
+                        className={`text-xs font-bold px-2.5 py-0.5 rounded-full shrink-0 ${stockClass}`}
                       >
-                        {book.available_copies > 0 ? "Available" : "Borrowed"}
+                        {stockLabel}
                       </span>
                     </div>
                     <h3 className="font-bold text-gray-900 text-sm mb-1 line-clamp-2">
                       {book.title}
                     </h3>
                     <p className={`text-xs font-semibold mb-3 ${ac.text}`}>
-                      {book.author ?? "Unknown Author"}
+                      {book.author ??
+                        t("student.library.unknown_author", "Unknown Author")}
                     </p>
                     {/* Availability bar */}
                     <div className="mb-3">
                       <div className="flex justify-between text-[10px] text-gray-400 mb-1">
-                        <span>Availability</span>
+                        <span>
+                          {t("student.library.availability", "Availability")}
+                        </span>
                         <span>
                           {book.available_copies}/{book.total_copies}
                         </span>
@@ -281,7 +450,7 @@ function Books() {
                       {book.isbn && (
                         <span className="flex items-center gap-1 text-gray-400">
                           <Hash className="w-3 h-3" />
-                          ISBN {book.isbn}
+                          {t("student.library.isbn", "ISBN")} {book.isbn}
                         </span>
                       )}
                     </div>
@@ -297,23 +466,18 @@ function Books() {
 }
 
 function Borrowed() {
-  const { data: transactions, isLoading } = useLibraryTransactions();
-  const storedUser = useMemo(() => {
-    try {
-      return JSON.parse(localStorage.getItem("user") ?? "{}") as {
-        id?: string;
-      };
-    } catch {
-      return {};
-    }
-  }, []);
+  const { t } = useTranslation();
+  const {
+    data: transactions,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useLibraryTransactions();
 
   const myBorrowed = useMemo(
-    () =>
-      (transactions ?? []).filter(
-        (t) => t.borrower_id === storedUser?.id && t.status !== "returned",
-      ),
-    [transactions, storedUser],
+    () => (transactions ?? []).filter((t) => t.status !== "returned"),
+    [transactions],
   );
 
   const totalFine = useMemo(
@@ -344,10 +508,15 @@ function Borrowed() {
             <BookMarked className="w-5 h-5 text-white" />
           </div>
           <div>
-            <h1 className="text-lg font-black text-gray-900">Borrowed Books</h1>
+            <h1 className="text-lg font-black text-gray-900">
+              {t("student.library.borrowed_title", "Borrowed Books")}
+            </h1>
             <p className="text-xs text-gray-400 mt-0.5">
-              {myBorrowed.length} book{myBorrowed.length !== 1 ? "s" : ""}{" "}
-              currently borrowed
+              {t(
+                "student.library.borrowed_summary",
+                "{{count}} currently borrowed",
+                { count: myBorrowed.length },
+              )}
             </p>
           </div>
         </div>
@@ -357,8 +526,11 @@ function Borrowed() {
           <div className="flex items-center gap-3 bg-red-50 border border-red-200 rounded-2xl px-4 py-3">
             <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
             <p className="text-sm text-red-700 font-medium">
-              {overdue} overdue book{overdue !== 1 ? "s" : ""}. Please return
-              them immediately to avoid additional fines.
+              {t(
+                "student.library.overdue_notice",
+                "{{count}} overdue loans. Please return them promptly to avoid additional fines.",
+                { count: overdue },
+              )}
             </p>
           </div>
         )}
@@ -368,20 +540,22 @@ function Borrowed() {
           <div className="grid grid-cols-3 gap-3">
             {[
               {
-                label: "Borrowed",
+                label: t("student.library.stats.borrowed", "Borrowed"),
                 value: myBorrowed.length,
                 accent: "bg-amber-500",
                 from: "from-amber-50",
               },
               {
-                label: "Overdue",
+                label: t("student.library.stats.overdue", "Overdue"),
                 value: overdue,
                 accent: overdue > 0 ? "bg-red-500" : "bg-gray-400",
                 from: overdue > 0 ? "from-red-50" : "from-gray-50",
               },
               {
-                label: "Total Fine",
-                value: `$${totalFine.toFixed(2)}`,
+                label: t("student.library.stats.total_fine", "Total Fine"),
+                value: t("student.library.currency_amount", "${{amount}}", {
+                  amount: totalFine.toFixed(2),
+                }),
                 accent: "bg-rose-500",
                 from: "from-rose-50",
               },
@@ -416,23 +590,52 @@ function Borrowed() {
               </div>
             ))}
           </div>
+        ) : isError ? (
+          <div className="bg-white rounded-2xl border border-red-100 p-10 text-center">
+            <AlertCircle className="w-10 h-10 text-red-300 mx-auto mb-3" />
+            <p className="text-sm font-semibold text-gray-700">
+              {t(
+                "student.library.borrowed_error_title",
+                "Borrowed books could not be loaded",
+              )}
+            </p>
+            <p className="text-xs text-gray-400 mt-1">
+              {t(
+                "student.library.borrowed_error_detail",
+                "Retry the student lending endpoint before checking due dates.",
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              disabled={isFetching}
+              className="mt-4 px-4 py-2 bg-amber-500 text-white text-sm rounded-xl font-medium hover:bg-amber-600 transition-colors disabled:opacity-60"
+            >
+              {isFetching
+                ? t("common.retrying", "Retrying...")
+                : t("common.retry", "Retry")}
+            </button>
+          </div>
         ) : myBorrowed.length === 0 ? (
           <div className="bg-white rounded-2xl border border-gray-100 p-16 text-center">
             <BookMarked className="w-10 h-10 text-gray-200 mx-auto mb-3" />
             <p className="text-sm font-medium text-gray-500">
-              No books currently borrowed
+              {t(
+                "student.library.borrowed_empty",
+                "No books currently borrowed",
+              )}
             </p>
           </div>
         ) : (
           <div className="space-y-3">
-            {myBorrowed.map((t: LibraryTransaction) => {
-              const days = daysUntil(t.due_date);
+            {myBorrowed.map((transaction: LibraryTransaction) => {
+              const days = daysUntil(transaction.due_date);
               const isOverdue = days !== null && days < 0;
               const isDueSoon = days !== null && days >= 0 && days <= 3;
-              const ac = accentFor(t.book_id);
+              const ac = accentFor(transaction.book_id);
               return (
                 <div
-                  key={t.id}
+                  key={transaction.id}
                   className={`bg-white border rounded-2xl overflow-hidden hover:shadow-sm transition-all ${isOverdue ? "border-red-200 border-l-4 border-l-red-500" : isDueSoon ? "border-amber-200 border-l-4 border-l-amber-400" : "border-gray-100"}`}
                 >
                   <div className="p-4 flex items-center gap-4">
@@ -443,29 +646,52 @@ function Borrowed() {
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-bold text-gray-900 truncate">
-                        {t.book_id}
+                        {transaction.book_title}
                       </p>
+                      {transaction.book_author && (
+                        <p className="text-xs font-medium text-gray-400 truncate">
+                          {transaction.book_author}
+                        </p>
+                      )}
                       <div className="flex items-center gap-3 mt-1 flex-wrap text-xs text-gray-500">
-                        {t.issue_date && (
+                        {transaction.issue_date && (
                           <span className="flex items-center gap-1">
                             <Calendar className="w-3 h-3" />
-                            Issued:{" "}
-                            {new Date(t.issue_date).toLocaleDateString()}
+                            {t("student.library.issued_on", "Issued: {{date}}", {
+                              date: new Date(
+                                transaction.issue_date,
+                              ).toLocaleDateString(),
+                            })}
                           </span>
                         )}
-                        {t.due_date && (
+                        {transaction.due_date && (
                           <span
                             className={`flex items-center gap-1 font-semibold ${isOverdue ? "text-red-600" : isDueSoon ? "text-amber-600" : "text-gray-500"}`}
                           >
                             <Clock className="w-3 h-3" />
-                            Due: {new Date(t.due_date).toLocaleDateString()}
+                            {t("student.library.due_on", "Due: {{date}}", {
+                              date: new Date(
+                                transaction.due_date,
+                              ).toLocaleDateString(),
+                            })}
                             {days !== null && (
                               <span className="ml-0.5">
                                 {isOverdue
-                                  ? `(${Math.abs(days)}d overdue)`
+                                  ? t(
+                                      "student.library.days_overdue",
+                                      "({{count}}d overdue)",
+                                      { count: Math.abs(days) },
+                                    )
                                   : days === 0
-                                    ? "(due today)"
-                                    : `(${days}d left)`}
+                                    ? t(
+                                        "student.library.due_today",
+                                        "(due today)",
+                                      )
+                                    : t(
+                                        "student.library.days_left",
+                                        "({{count}}d left)",
+                                        { count: days },
+                                      )}
                               </span>
                             )}
                           </span>
@@ -477,14 +703,20 @@ function Borrowed() {
                         className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${isOverdue ? "bg-red-50 text-red-700" : isDueSoon ? "bg-amber-50 text-amber-700" : "bg-teal-50 text-teal-700"}`}
                       >
                         {isOverdue
-                          ? "Overdue"
+                          ? t("student.library.loan_status.overdue", "Overdue")
                           : isDueSoon
-                            ? "Due Soon"
-                            : t.status}
+                            ? t(
+                                "student.library.loan_status.due_soon",
+                                "Due Soon",
+                              )
+                            : transactionStatusLabel(transaction.status, t)}
                       </span>
-                      {t.fine_amount && t.fine_amount > 0 && (
+                      {transaction.fine_amount &&
+                        transaction.fine_amount > 0 && (
                         <span className="text-xs font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-full">
-                          Fine: ${t.fine_amount}
+                          {t("student.library.fine_amount", "Fine: ${{amount}}", {
+                            amount: transaction.fine_amount.toFixed(2),
+                          })}
                         </span>
                       )}
                     </div>
@@ -501,7 +733,21 @@ function Borrowed() {
 
 // â”€â”€ router â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-const componentMap: Record<string, React.ComponentType> = {
+export const studentLibraryViewKeys = ["books", "borrowed"] as const;
+
+type StudentLibraryViewKey = (typeof studentLibraryViewKeys)[number];
+
+const studentLibraryViewKeySet: ReadonlySet<string> = new Set(
+  studentLibraryViewKeys,
+);
+
+function isStudentLibraryViewKey(
+  value: string,
+): value is StudentLibraryViewKey {
+  return studentLibraryViewKeySet.has(value);
+}
+
+const componentMap: Record<StudentLibraryViewKey, ComponentType> = {
   books: Books,
   borrowed: Borrowed,
 };
@@ -510,10 +756,12 @@ export default function StudentLibrary() {
   const location = useLocation();
   const navigate = useNavigate();
   const slug = location.pathname.split("/").pop() ?? "";
-  const ActiveComponent = componentMap[slug];
+  const ActiveComponent = isStudentLibraryViewKey(slug)
+    ? componentMap[slug]
+    : null;
 
   useEffect(() => {
-    if (!componentMap[slug]) {
+    if (!isStudentLibraryViewKey(slug)) {
       navigate("/s/library/books", { replace: true });
     }
   }, [slug, navigate]);

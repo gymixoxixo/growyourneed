@@ -1,18 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import apiClient from "../../lib/api-client";
-import type { IndividualMarketAppData } from "../../types/individual";
-import { individualQueryKeys } from "../../types/individual";
+import { useFooterAppQuery } from "../footer-apps/useFooterApps";
 
 export type MarketTab = "home" | "categories" | "deals";
 
 export function useIndividualMarketApp() {
-  return useQuery<IndividualMarketAppData>({
-    queryKey: individualQueryKeys.footerApp("market"),
-    queryFn: async () => {
-      const { data } = await apiClient.get("/individual/apps/market");
-      return data.data as IndividualMarketAppData;
-    },
-  });
+  return useFooterAppQuery("individual", "market");
 }
 
 export function useMarketCatalog(tab: MarketTab) {
@@ -45,6 +36,7 @@ export function useMarketOrders() {
     data: query.data?.orders ?? [],
     providerStatus: query.data?.provider_status ?? null,
     metrics: query.data?.metrics ?? [],
+    savedItems: query.data?.saved_items ?? [],
   };
 }
 
@@ -56,5 +48,6 @@ export function useMarketCart() {
     data: query.data?.cart ?? [],
     providerStatus: query.data?.provider_status ?? null,
     metrics: query.data?.metrics ?? [],
+    savedItems: query.data?.saved_items ?? [],
   };
 }

@@ -1,116 +1,144 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../lib/api-client';
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminCustomForm,
+  AdminCustomFormCreatePayload,
+  AdminCustomFormDeleteResponse,
+  AdminCustomFormDetail,
+  AdminCustomFormDetailResponse,
+  AdminCustomFormField,
+  AdminCustomFormFilters,
+  AdminCustomFormListResponse,
+  AdminCustomFormResponse,
+  AdminCustomFormSubmitPayload,
+  AdminCustomFormSubmitResponse,
+  AdminCustomFormUpdatePayload,
+  AdminCustomFormResponseRecord,
+} from "../../../shared/admin-custom-forms";
+import apiClient from "../../lib/api-client";
 
-export interface CustomForm {
-  id: string;
-  title: string;
-  description: string;
-  form_type: string;
-  fields: string;
-  target_audience: string;
-  is_active: number;
-  starts_at: string | null;
-  ends_at: string | null;
-  response_count: number;
-  created_by: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+export type CustomForm = AdminCustomForm;
+export type CustomFormDetail = AdminCustomFormDetail;
+export type CustomFormField = AdminCustomFormField;
+export type FormResponse = AdminCustomFormResponseRecord;
+export type CreateCustomFormPayload = AdminCustomFormCreatePayload;
+export type UpdateCustomFormPayload = AdminCustomFormUpdatePayload;
+export type SubmitFormResponsePayload = AdminCustomFormSubmitPayload;
+
+export const customFormsQueryKeys = {
+  root: ["custom-forms"] as const,
+  list: (filters?: AdminCustomFormFilters) =>
+    [
+      "custom-forms",
+      "list",
+      {
+        form_type: filters?.form_type ?? "",
+        is_active:
+          filters?.is_active === undefined ? "" : String(filters.is_active),
+      },
+    ] as const,
+  detail: (id: string) => ["custom-forms", "detail", id] as const,
+};
+
+function customFormParams(filters?: AdminCustomFormFilters) {
+  return {
+    form_type: filters?.form_type || undefined,
+    is_active: filters?.is_active,
+  };
 }
 
-export interface FormResponse {
-  id: string;
-  form_id: string;
-  respondent_id: string;
-  respondent_name: string;
-  respondent_email: string;
-  answers: string;
-  submitted_at: string;
-  school_id: string;
-}
-
-export interface CreateCustomFormPayload {
-  title: string;
-  description?: string;
-  form_type?: string;
-  fields: string;
-  target_audience?: string;
-  is_active?: number;
-  starts_at?: string;
-  ends_at?: string;
-}
-
-export interface SubmitFormResponsePayload {
-  respondent_id?: string;
-  respondent_name: string;
-  respondent_email?: string;
-  answers: string;
-}
-
-export function useCustomForms(filters?: { form_type?: string; is_active?: string }) {
-  return useQuery({
-    queryKey: ['custom-forms', filters],
+export function useCustomForms(filters?: AdminCustomFormFilters) {
+  return useQuery<AdminCustomForm[]>({
+    queryKey: customFormsQueryKeys.list(filters),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.form_type) params.set('form_type', filters.form_type);
-      if (filters?.is_active) params.set('is_active', filters.is_active);
-      const q = params.toString();
-      const { data } = await apiClient.get(`/custom-forms${q ? `?${q}` : ''}`);
-      return data.data as CustomForm[];
+      const { data } = await apiClient.get<AdminCustomFormListResponse>(
+        "/custom-forms",
+        { params: customFormParams(filters) },
+      );
+      return data.data;
     },
   });
 }
 
 export function useCustomForm(id: string) {
-  return useQuery({
-    queryKey: ['custom-forms', id],
+  return useQuery<AdminCustomFormDetail>({
+    queryKey: customFormsQueryKeys.detail(id),
     queryFn: async () => {
-      const { data } = await apiClient.get(`/custom-forms/${id}`);
-      return data.data as { form: CustomForm; responses: FormResponse[] };
+      const { data } = await apiClient.get<AdminCustomFormDetailResponse>(
+        `/custom-forms/${id}`,
+      );
+      return data.data;
     },
-    enabled: !!id,
+    enabled: id.length > 0,
   });
 }
 
 export function useCreateCustomForm() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateCustomFormPayload) => {
-      const { data } = await apiClient.post('/custom-forms', payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminCustomForm, Error, AdminCustomFormCreatePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminCustomFormResponse>(
+        "/custom-forms",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['custom-forms'] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: customFormsQueryKeys.root }),
   });
 }
 
 export function useUpdateCustomForm() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string } & Partial<CreateCustomFormPayload>) => {
-      const { data } = await apiClient.put(`/custom-forms/${id}`, payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminCustomForm, Error, AdminCustomFormUpdatePayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<AdminCustomFormResponse>(
+        `/custom-forms/${id}`,
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['custom-forms'] }),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: customFormsQueryKeys.root });
+      queryClient.invalidateQueries({
+        queryKey: customFormsQueryKeys.detail(variables.id),
+      });
+    },
   });
 }
 
 export function useDeleteCustomForm() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/custom-forms/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminCustomFormDeleteResponse>(
+        `/custom-forms/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['custom-forms'] }),
+    onSuccess: (_deletedId, formId) => {
+      queryClient.invalidateQueries({ queryKey: customFormsQueryKeys.root });
+      queryClient.removeQueries({
+        queryKey: customFormsQueryKeys.detail(formId),
+      });
+    },
   });
 }
 
 export function useSubmitFormResponse() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ formId, ...payload }: { formId: string } & SubmitFormResponsePayload) => {
-      const { data } = await apiClient.post(`/custom-forms/${formId}/respond`, payload);
-      return data.data;
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, AdminCustomFormSubmitPayload>({
+    mutationFn: async ({ formId, ...payload }) => {
+      const { data } = await apiClient.post<AdminCustomFormSubmitResponse>(
+        `/custom-forms/${formId}/respond`,
+        payload,
+      );
+      return data.data.id;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['custom-forms'] }),
+    onSuccess: (_responseId, variables) => {
+      queryClient.invalidateQueries({ queryKey: customFormsQueryKeys.root });
+      queryClient.invalidateQueries({
+        queryKey: customFormsQueryKeys.detail(variables.formId),
+      });
+    },
   });
 }

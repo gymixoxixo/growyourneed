@@ -1,16 +1,32 @@
 import { Response, Router } from "express";
 import db from "../db";
-import { AuthRequest, protect } from "../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { validate } from "../middleware/validate";
+import type {
+  AdminDashboardOverview,
+  AdminDashboardRecentActivity,
+  AdminDashboardStudentTrend,
+} from "../../shared/admin-dashboard-overview";
 import type { CountCRow, CountRow, SumTRow, TotalRow } from "../types/db-rows";
-import { catchAsync } from "../utils/error-handler";
+import { AppError, catchAsync } from "../utils/error-handler";
+import { adminDashboardOverviewReadSchema } from "../validations";
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("admin"));
+
+function requireSchoolId(req: AuthRequest): string {
+  if (!req.user.school_id) {
+    throw new AppError("School context is required", 403);
+  }
+  return req.user.school_id;
+}
 
 router.get(
   "/",
+  validate(adminDashboardOverviewReadSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const sid = req.user.school_id;
+    const sid = requireSchoolId(req);
     const userCount = (
       db
         .prepare("SELECT COUNT(*) as count FROM users WHERE school_id = ?")
@@ -42,9 +58,25 @@ router.get(
     ).count;
     const recentLogs = db
       .prepare(
-        "SELECT a.id, a.user_id, a.action, a.entity_type, a.entity_id, a.details, a.school_id, a.created_at, u.name as user_name FROM audit_logs a LEFT JOIN users u ON a.user_id = u.id WHERE a.school_id = ? ORDER BY a.created_at DESC LIMIT 5",
+        `
+        SELECT
+          a.id,
+          a.user_id,
+          a.action,
+          a.entity_type,
+          a.entity_id,
+          a.details,
+          a.school_id,
+          a.created_at,
+          u.name as user_name
+        FROM audit_logs a
+        LEFT JOIN users u ON a.user_id = u.id
+        WHERE a.school_id = ?
+        ORDER BY a.created_at DESC
+        LIMIT 5
+        `,
       )
-      .all(sid);
+      .all(sid) as AdminDashboardRecentActivity[];
 
     // Period-over-period: last 30 days vs previous 30 days
     const usersThisPeriod = (
@@ -110,27 +142,29 @@ router.get(
         )
         .get(sid) as CountCRow
     ).c;
-    const studentTrend =
+    const studentTrend: AdminDashboardStudentTrend =
       studentsThisPeriod > studentsPrevPeriod
         ? "Growing"
         : studentsThisPeriod === studentsPrevPeriod
           ? "Steady"
           : "Declining";
 
+    const data: AdminDashboardOverview = {
+      active_users: userCount,
+      total_students: studentCount,
+      total_courses: courseCount,
+      revenue,
+      pending_revenue: pendingRevenue,
+      system_status: "Optimal",
+      recent_activity: recentLogs,
+      user_growth: userGrowth,
+      revenue_growth: revenueGrowth,
+      student_trend: studentTrend,
+    };
+
     res.json({
       status: "success",
-      data: {
-        active_users: userCount,
-        total_students: studentCount,
-        total_courses: courseCount,
-        revenue,
-        pending_revenue: pendingRevenue,
-        system_status: "Optimal",
-        recent_activity: recentLogs,
-        user_growth: userGrowth,
-        revenue_growth: revenueGrowth,
-        student_trend: studentTrend,
-      },
+      data,
     });
   }),
 );

@@ -1,21 +1,25 @@
-import { NextFunction, Response, Router } from "express";
+import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import { z } from "zod";
+import type {
+  AdminAnnouncement,
+  AdminAnnouncementAudience,
+  AdminAnnouncementPriority,
+  AdminAnnouncementStatus,
+} from "../../shared/admin-announcements";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitAnnouncementUpdated, notifySchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { dispatchWebhook } from "../utils/webhook-delivery";
-import { announcementSchema, announcementUpdateSchema } from "../validations";
+import {
+  announcementIdSchema,
+  announcementListSchema,
+  announcementSchema,
+  announcementUpdateSchema,
+} from "../validations";
 
-type AnnouncementTargetAudience =
-  | "all"
-  | "teachers"
-  | "parents"
-  | "students"
-  | "staff";
-type AnnouncementPriority = "low" | "normal" | "high" | "urgent";
-type AnnouncementStatus = "draft" | "published" | "archived";
 type AnnouncementAction =
   | "created"
   | "updated"
@@ -23,67 +27,79 @@ type AnnouncementAction =
   | "archived"
   | "deleted";
 
-interface AnnouncementRow {
-  id: string;
-  title: string;
-  content: string;
-  author_id: string | null;
-  target_audience: AnnouncementTargetAudience | null;
-  priority: AnnouncementPriority;
-  status: AnnouncementStatus;
-  expires_at: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
-
-interface CreateAnnouncementBody {
-  title: string;
-  content: string;
-  target_audience?: AnnouncementTargetAudience;
-  priority?: AnnouncementPriority;
-  status?: AnnouncementStatus;
-  expires_at?: string;
-}
-
-interface UpdateAnnouncementBody {
-  title?: string;
-  content?: string;
-  target_audience?: AnnouncementTargetAudience;
-  priority?: AnnouncementPriority;
-  status?: AnnouncementStatus;
-  expires_at?: string;
-}
-
-const ANNOUNCEMENT_AUDIENCES: AnnouncementTargetAudience[] = [
-  "all",
-  "teachers",
-  "parents",
-  "students",
-  "staff",
-];
-const ANNOUNCEMENT_PRIORITIES: AnnouncementPriority[] = [
-  "low",
-  "normal",
-  "high",
-  "urgent",
-];
+type AnnouncementListQuery = NonNullable<
+  z.infer<typeof announcementListSchema>["query"]
+>;
+type CreateAnnouncementBody = z.infer<typeof announcementSchema>["body"];
+type UpdateAnnouncementBody = z.infer<typeof announcementUpdateSchema>["body"];
 
 const COLS =
   "id, title, content, author_id, target_audience, priority, status, expires_at, school_id, created_at, updated_at";
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("admin"));
 
-function isAnnouncementAudience(value: string): value is AnnouncementTargetAudience {
-  return ANNOUNCEMENT_AUDIENCES.some((audience) => audience === value);
+function requireSchoolId(req: AuthRequest): string {
+  if (!req.user.school_id) {
+    throw new AppError("School-scoped access required", 403);
+  }
+  return req.user.school_id;
 }
 
-function isAnnouncementPriority(value: string): value is AnnouncementPriority {
-  return ANNOUNCEMENT_PRIORITIES.some((priority) => priority === value);
+function parseListQuery(req: AuthRequest): AnnouncementListQuery {
+  return (
+    announcementListSchema.parse({
+      params: req.params,
+      query: req.query,
+      body: req.body,
+    }).query ?? {}
+  );
 }
 
-function emitAnnouncementChange(row: AnnouncementRow, action: AnnouncementAction) {
+function parseCreateBody(req: AuthRequest): CreateAnnouncementBody {
+  return announcementSchema.parse({
+    params: req.params,
+    query: req.query,
+    body: req.body,
+  }).body;
+}
+
+function parseUpdateBody(req: AuthRequest): UpdateAnnouncementBody {
+  return announcementUpdateSchema.parse({
+    params: req.params,
+    query: req.query,
+    body: req.body,
+  }).body;
+}
+
+function normalizeOptionalDate(value: string | undefined): string | null {
+  if (value === undefined) return null;
+  return value.trim().length > 0 ? value : null;
+}
+
+function logAsyncFailure(context: string, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  console.warn(`${context}: ${message}`);
+}
+
+function getAnnouncement(
+  id: string,
+  schoolId: string,
+): AdminAnnouncement | undefined {
+  return db
+    .prepare(
+      `SELECT ${COLS}
+       FROM announcements
+       WHERE id = ? AND school_id = ?`,
+    )
+    .get(id, schoolId) as AdminAnnouncement | undefined;
+}
+
+function emitAnnouncementChange(
+  row: AdminAnnouncement,
+  action: AnnouncementAction,
+) {
   emitAnnouncementUpdated(row.school_id, {
     school_id: row.school_id,
     announcement_id: row.id,
@@ -94,7 +110,7 @@ function emitAnnouncementChange(row: AnnouncementRow, action: AnnouncementAction
   });
 }
 
-function notifyPublishedAnnouncement(row: AnnouncementRow) {
+function notifyPublishedAnnouncement(row: AdminAnnouncement) {
   notifySchool(row.school_id, {
     title: row.title,
     message: `New announcement: ${row.title}`,
@@ -103,8 +119,8 @@ function notifyPublishedAnnouncement(row: AnnouncementRow) {
 }
 
 function getAnnouncementAction(
-  previousStatus: AnnouncementStatus,
-  nextStatus: AnnouncementStatus,
+  previousStatus: AdminAnnouncementStatus,
+  nextStatus: AdminAnnouncementStatus,
 ): AnnouncementAction {
   if (previousStatus !== "published" && nextStatus === "published") {
     return "published";
@@ -117,55 +133,35 @@ function getAnnouncementAction(
 
 router.get(
   "/",
+  validate(announcementListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const targetAudienceParam =
-      typeof req.query.target_audience === "string"
-        ? req.query.target_audience
-        : undefined;
-    const priorityParam =
-      typeof req.query.priority === "string" ? req.query.priority : undefined;
-
-    let targetAudience: AnnouncementTargetAudience | undefined;
-    if (targetAudienceParam) {
-      if (!isAnnouncementAudience(targetAudienceParam)) {
-        throw new AppError("Invalid target_audience filter", 400);
-      }
-      targetAudience = targetAudienceParam;
-    }
-
-    let priority: AnnouncementPriority | undefined;
-    if (priorityParam) {
-      if (!isAnnouncementPriority(priorityParam)) {
-        throw new AppError("Invalid priority filter", 400);
-      }
-      priority = priorityParam;
-    }
+    const schoolId = requireSchoolId(req);
+    const filters = parseListQuery(req);
 
     let query = `SELECT ${COLS} FROM announcements WHERE school_id = ?`;
-    const params: string[] = [req.user.school_id];
-    if (targetAudience) {
+    const params: string[] = [schoolId];
+    if (filters.target_audience) {
       query += " AND target_audience = ?";
-      params.push(targetAudience);
+      params.push(filters.target_audience);
     }
-    if (priority) {
+    if (filters.priority) {
       query += " AND priority = ?";
-      params.push(priority);
+      params.push(filters.priority);
     }
     query += " ORDER BY created_at DESC";
-    const data = db.prepare(query).all(...params) as AnnouncementRow[];
-    res.json({ status: "success", results: data.length, data });
+
+    const data = db.prepare(query).all(...params) as AdminAnnouncement[];
+    res.json({ status: "success", data });
   }),
 );
 
 router.get(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const data = db
-      .prepare(
-        `SELECT ${COLS} FROM announcements WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as AnnouncementRow | undefined;
-    if (!data) return next(new AppError("Announcement not found", 404));
+  validate(announcementIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const data = getAnnouncement(req.params.id, schoolId);
+    if (!data) throw new AppError("Announcement not found", 404);
     res.json({ status: "success", data });
   }),
 );
@@ -173,45 +169,54 @@ router.get(
 router.post(
   "/",
   validate(announcementSchema),
-  restrictTo("admin"),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { title, content, target_audience, priority, status, expires_at } =
-      req.body as CreateAnnouncementBody;
+    const schoolId = requireSchoolId(req);
+    const body = parseCreateBody(req);
     const id = uuidv4();
-    const nextStatus = status ?? "draft";
+    const targetAudience: AdminAnnouncementAudience =
+      body.target_audience ?? "all";
+    const priority: AdminAnnouncementPriority = body.priority ?? "normal";
+    const status: AdminAnnouncementStatus = body.status ?? "draft";
+
     db.prepare(
-      `INSERT INTO announcements
-         (id, title, content, author_id, target_audience, priority, status, expires_at, school_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO announcements (
+         id, title, content, author_id, target_audience, priority, status,
+         expires_at, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
-      title,
-      content,
+      body.title,
+      body.content,
       req.user.id,
-      target_audience ?? "all",
-      priority ?? "normal",
-      nextStatus,
-      expires_at || null,
-      req.user.school_id,
+      targetAudience,
+      priority,
+      status,
+      normalizeOptionalDate(body.expires_at),
+      schoolId,
     );
-    const announcement = db
-      .prepare(
-        `SELECT ${COLS} FROM announcements WHERE id = ? AND school_id = ?`,
-      )
-      .get(id, req.user.school_id) as AnnouncementRow;
 
-    emitAnnouncementChange(announcement, nextStatus === "published" ? "published" : "created");
-    if (nextStatus === "published") {
+    const announcement = getAnnouncement(id, schoolId);
+    if (!announcement) {
+      throw new AppError("Created announcement could not be loaded", 500);
+    }
+
+    emitAnnouncementChange(
+      announcement,
+      status === "published" ? "published" : "created",
+    );
+    if (status === "published") {
       notifyPublishedAnnouncement(announcement);
     }
 
-    dispatchWebhook(req.user.school_id, "announcement.created", {
+    dispatchWebhook(schoolId, "announcement.created", {
       id,
-      title,
-      target_audience: target_audience ?? "all",
-      priority: priority ?? "normal",
-      status: nextStatus,
-    }).catch(() => undefined);
+      title: body.title,
+      target_audience: targetAudience,
+      priority,
+      status,
+    }).catch((error: unknown) =>
+      logAsyncFailure("Announcement created webhook delivery failed", error),
+    );
     res.status(201).json({ status: "success", data: announcement });
   }),
 );
@@ -219,26 +224,31 @@ router.post(
 router.put(
   "/:id",
   validate(announcementUpdateSchema),
-  restrictTo("admin"),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare(`SELECT ${COLS} FROM announcements WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, req.user.school_id) as AnnouncementRow | undefined;
-    if (!existing) return next(new AppError("Announcement not found", 404));
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const existing = getAnnouncement(req.params.id, schoolId);
+    if (!existing) throw new AppError("Announcement not found", 404);
 
-    const body = req.body as UpdateAnnouncementBody;
+    const body = parseUpdateBody(req);
     const nextTitle = body.title ?? existing.title;
     const nextContent = body.content ?? existing.content;
     const nextAudience = body.target_audience ?? existing.target_audience ?? "all";
     const nextPriority = body.priority ?? existing.priority;
     const nextStatus = body.status ?? existing.status;
     const nextExpiresAt =
-      body.expires_at !== undefined ? body.expires_at || null : existing.expires_at;
+      body.expires_at !== undefined
+        ? normalizeOptionalDate(body.expires_at)
+        : existing.expires_at;
 
     db.prepare(
       `UPDATE announcements
-       SET title = ?, content = ?, target_audience = ?, priority = ?, status = ?,
-           expires_at = ?, updated_at = CURRENT_TIMESTAMP
+       SET title = ?,
+           content = ?,
+           target_audience = ?,
+           priority = ?,
+           status = ?,
+           expires_at = ?,
+           updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
     ).run(
       nextTitle,
@@ -248,13 +258,13 @@ router.put(
       nextStatus,
       nextExpiresAt,
       req.params.id,
-      req.user.school_id,
+      schoolId,
     );
-    const data = db
-      .prepare(
-        `SELECT ${COLS} FROM announcements WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as AnnouncementRow;
+
+    const data = getAnnouncement(req.params.id, schoolId);
+    if (!data) {
+      throw new AppError("Updated announcement could not be loaded", 500);
+    }
 
     const action = getAnnouncementAction(existing.status, data.status);
     emitAnnouncementChange(data, action);
@@ -268,18 +278,18 @@ router.put(
 
 router.delete(
   "/:id",
-  restrictTo("admin"),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare(`SELECT ${COLS} FROM announcements WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, req.user.school_id) as AnnouncementRow | undefined;
-    if (!existing) return next(new AppError("Announcement not found", 404));
+  validate(announcementIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const existing = getAnnouncement(req.params.id, schoolId);
+    if (!existing) throw new AppError("Announcement not found", 404);
+
     db.prepare("DELETE FROM announcements WHERE id = ? AND school_id = ?").run(
       req.params.id,
-      req.user.school_id,
+      schoolId,
     );
     emitAnnouncementChange(existing, "deleted");
-    res.json({ status: "success", message: "Announcement deleted" });
+    res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 

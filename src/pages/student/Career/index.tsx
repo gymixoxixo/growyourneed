@@ -1,406 +1,828 @@
-import { Compass, Plus, Trash2, TrendingUp, X } from "lucide-react";
-import { motion } from "motion/react";
-import { useState } from "react";
-import toast from "react-hot-toast";
-import { useLocation } from "react-router-dom";
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
-  useCareerGoals,
-  useCreateCareerGoal,
-  useDeleteCareerGoal,
-  useUpdateCareerGoal,
+  Compass,
+  Edit3,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Trash2,
+  TrendingUp,
+  X,
+} from "lucide-react";
+import { motion } from "motion/react";
+import { useEffect, useState } from "react";
+import { useForm } from "react-hook-form";
+import toast from "react-hot-toast";
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router-dom";
+import { z } from "zod";
+import ConfirmModal from "../../../components/ConfirmModal";
+import {
+  useCreateStudentCareerGoal,
+  useDeleteStudentCareerGoal,
+  useStudentCareerGoals,
+  useUpdateStudentCareerGoal,
 } from "../../../hooks/student/useStudentCareer";
+import type {
+  StudentCareerGoal,
+  StudentCareerGoalCreatePayload,
+  StudentCareerStatus,
+  StudentCareerGoalUpdatePayload,
+} from "../../../hooks/student/useStudentCareer";
+import {
+  studentCareerDescriptionMaxLength,
+  studentCareerMaxSteps,
+  studentCareerStatuses,
+  studentCareerStepMaxLength,
+  studentCareerTargetYearMax,
+  studentCareerTargetYearMin,
+  studentCareerTitleMaxLength,
+} from "../../../../shared/student-career";
 
-type CareerStatus = "exploring" | "planning" | "active";
+const careerFormSchema = z
+  .object({
+    career_title: z
+      .string()
+      .trim()
+      .min(1, "Career title is required")
+      .max(studentCareerTitleMaxLength),
+    description: z.string().max(studentCareerDescriptionMaxLength),
+    steps_text: z.string(),
+    target_year: z.string(),
+    status: z.enum(studentCareerStatuses),
+  })
+  .superRefine((values, context) => {
+    const targetYear = values.target_year.trim();
+    if (targetYear.length > 0) {
+      const parsed = Number(targetYear);
+      if (
+        !/^\d{4}$/.test(targetYear) ||
+        !Number.isInteger(parsed) ||
+        parsed < studentCareerTargetYearMin ||
+        parsed > studentCareerTargetYearMax
+      ) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["target_year"],
+          message: `Enter a year from ${studentCareerTargetYearMin} to ${studentCareerTargetYearMax}`,
+        });
+      }
+    }
 
-const statusConfig: Record<
-  CareerStatus,
+    const steps = stepsTextToSteps(values.steps_text);
+    if (steps.length > studentCareerMaxSteps) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["steps_text"],
+        message: `Add ${studentCareerMaxSteps} steps or fewer`,
+      });
+    }
+
+    for (const step of steps) {
+      if (step.length > studentCareerStepMaxLength) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["steps_text"],
+          message: `Each step must be ${studentCareerStepMaxLength} characters or fewer`,
+        });
+        break;
+      }
+    }
+  });
+
+type CareerFormValues = z.infer<typeof careerFormSchema>;
+
+type CareerModalState =
+  | { mode: "create" }
+  | { mode: "edit"; goal: StudentCareerGoal }
+  | null;
+
+const statusStyles: Record<
+  StudentCareerStatus,
   {
-    label: string;
     badge: string;
-    gradient: string;
+    panel: string;
     accent: string;
     icon: string;
   }
 > = {
   exploring: {
-    label: "Exploring",
     badge: "bg-purple-100 text-purple-700",
-    gradient: "from-purple-50",
+    panel: "from-purple-50",
     accent: "bg-purple-500",
     icon: "text-purple-500",
   },
   planning: {
-    label: "Planning",
     badge: "bg-amber-100 text-amber-700",
-    gradient: "from-amber-50",
+    panel: "from-amber-50",
     accent: "bg-amber-500",
     icon: "text-amber-500",
   },
   active: {
-    label: "Active",
     badge: "bg-emerald-100 text-emerald-700",
-    gradient: "from-emerald-50",
+    panel: "from-emerald-50",
     accent: "bg-emerald-500",
     icon: "text-emerald-500",
   },
 };
 
-interface CareerGoal {
-  id: string;
-  career_title: string;
-  description?: string;
-  steps_json?: string;
-  target_year?: number;
-  status: CareerStatus;
-  created_at: string;
+function careerStatusLabel(status: StudentCareerStatus, t: TFunction) {
+  const labels: Record<StudentCareerStatus, string> = {
+    exploring: t("student.career.status.exploring", "Exploring"),
+    planning: t("student.career.status.planning", "Planning"),
+    active: t("student.career.status.active", "Active"),
+  };
+  return labels[status];
 }
 
-// ── New Goal Modal ────────────────────────────────────────────────────────────
+function stepsTextToSteps(value: string): string[] {
+  return value
+    .split(/\r?\n/)
+    .map((step) => step.trim())
+    .filter((step) => step.length > 0);
+}
 
-function NewGoalModal({ onClose }: { onClose: () => void }) {
-  const createGoal = useCreateCareerGoal();
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [targetYear, setTargetYear] = useState("");
-  const [status, setStatus] = useState<CareerStatus>("exploring");
+function parseTargetYear(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return Number(trimmed);
+}
 
-  const handleSubmit = async () => {
-    if (!title.trim()) {
-      toast.error("Career title is required");
-      return;
-    }
-    try {
-      await createGoal.mutateAsync({
-        career_title: title.trim(),
-        description: description.trim() || undefined,
-        target_year: targetYear ? parseInt(targetYear) : undefined,
-        status,
-      });
-      toast.success("Career goal added");
-      onClose();
-    } catch {
-      toast.error("Could not add goal");
-    }
+function emptyCareerDefaults(): CareerFormValues {
+  return {
+    career_title: "",
+    description: "",
+    steps_text: "",
+    target_year: "",
+    status: "exploring",
   };
+}
+
+function goalToDefaults(goal: StudentCareerGoal): CareerFormValues {
+  return {
+    career_title: goal.career_title,
+    description: goal.description ?? "",
+    steps_text: goal.steps.join("\n"),
+    target_year: goal.target_year ? String(goal.target_year) : "",
+    status: goal.status,
+  };
+}
+
+function toCreatePayload(
+  values: CareerFormValues,
+): StudentCareerGoalCreatePayload {
+  const payload: StudentCareerGoalCreatePayload = {
+    career_title: values.career_title.trim(),
+    status: values.status,
+  };
+  const description = values.description.trim();
+  const steps = stepsTextToSteps(values.steps_text);
+  const targetYear = parseTargetYear(values.target_year);
+
+  if (description) {
+    payload.description = description;
+  }
+  if (steps.length > 0) {
+    payload.steps = steps;
+  }
+  if (targetYear !== null) {
+    payload.target_year = targetYear;
+  }
+
+  return payload;
+}
+
+function toUpdatePayload(
+  values: CareerFormValues,
+): StudentCareerGoalUpdatePayload {
+  const steps = stepsTextToSteps(values.steps_text);
+  return {
+    career_title: values.career_title.trim(),
+    description: values.description.trim() || null,
+    steps: steps.length > 0 ? steps : null,
+    target_year: parseTargetYear(values.target_year),
+    status: values.status,
+  };
+}
+
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return <p className="mt-1 text-xs font-semibold text-red-600">{message}</p>;
+}
+
+type CareerGoalModalProps =
+  | { mode: "create"; onClose: () => void }
+  | { mode: "edit"; goal: StudentCareerGoal; onClose: () => void };
+
+function CareerGoalModal(props: CareerGoalModalProps) {
+  const { t } = useTranslation();
+  const createGoal = useCreateStudentCareerGoal();
+  const updateGoal = useUpdateStudentCareerGoal();
+  const isEdit = props.mode === "edit";
+  const goal = isEdit ? props.goal : null;
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<CareerFormValues>({
+    resolver: zodResolver(careerFormSchema),
+    defaultValues: goal ? goalToDefaults(goal) : emptyCareerDefaults(),
+  });
+  const isSaving = createGoal.isPending || updateGoal.isPending || isSubmitting;
+
+  const onSubmit = handleSubmit(async (values) => {
+    try {
+      if (goal) {
+        await updateGoal.mutateAsync({
+          id: goal.id,
+          ...toUpdatePayload(values),
+        });
+        toast.success(t("student.career.updated", "Career goal updated"));
+      } else {
+        await createGoal.mutateAsync(toCreatePayload(values));
+        toast.success(t("student.career.created", "Career goal added"));
+      }
+      props.onClose();
+    } catch {
+      toast.error(
+        goal
+          ? t("student.career.update_failed", "Could not update career goal")
+          : t("student.career.create_failed", "Could not add career goal"),
+      );
+    }
+  });
 
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
-        <div className="flex items-center justify-between mb-5">
-          <h3 className="font-semibold text-gray-800">New Career Goal</h3>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl"
+      >
+        <div className="mb-5 flex items-center justify-between gap-4">
+          <h3 className="text-base font-semibold text-gray-800">
+            {goal
+              ? t("student.career.edit_goal", "Edit career goal")
+              : t("student.career.new_goal", "New career goal")}
+          </h3>
           <button
-            onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 cursor-pointer"
+            type="button"
+            onClick={props.onClose}
+            disabled={isSaving}
+            aria-label={t("common.close", "Close")}
+            className="rounded-lg p-1 text-gray-400 hover:bg-gray-50 hover:text-gray-600 disabled:opacity-60"
           >
-            <X className="w-5 h-5" />
+            <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="flex flex-col gap-3">
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Career title *"
-            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
-          />
-          <textarea
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Why this career? What's your plan?"
-            rows={3}
-            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400 resize-none"
-          />
-          <div className="flex gap-3">
-            <div className="flex-1">
-              <label className="text-xs text-gray-500 mb-1 block">
-                Target Year
+
+        <form className="flex flex-col gap-3" onSubmit={onSubmit}>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-600">
+              {t("student.career.form.title", "Career title")}
+            </label>
+            <input
+              {...register("career_title")}
+              placeholder={t(
+                "student.career.form.title_placeholder",
+                "Software engineer, nurse, architect",
+              )}
+              className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            />
+            <FieldError message={errors.career_title?.message} />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-600">
+              {t("student.career.form.description", "Plan notes")}
+            </label>
+            <textarea
+              {...register("description")}
+              placeholder={t(
+                "student.career.form.description_placeholder",
+                "Why does this path fit you?",
+              )}
+              rows={3}
+              className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            />
+            <FieldError message={errors.description?.message} />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-gray-600">
+              {t("student.career.form.steps", "Steps")}
+            </label>
+            <textarea
+              {...register("steps_text")}
+              placeholder={t(
+                "student.career.form.steps_placeholder",
+                "One step per line",
+              )}
+              rows={4}
+              className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            />
+            <FieldError message={errors.steps_text?.message} />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-600">
+                {t("student.career.form.target_year", "Target year")}
               </label>
               <input
-                type="number"
-                value={targetYear}
-                onChange={(e) => setTargetYear(e.target.value)}
+                {...register("target_year")}
+                inputMode="numeric"
                 placeholder={String(new Date().getFullYear() + 4)}
-                min={new Date().getFullYear()}
-                max={2050}
-                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
+                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
               />
+              <FieldError message={errors.target_year?.message} />
             </div>
-            <div className="flex-1">
-              <label className="text-xs text-gray-500 mb-1 block">Status</label>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-600">
+                {t("student.career.form.status", "Status")}
+              </label>
               <select
-                value={status}
-                onChange={(e) => setStatus(e.target.value as CareerStatus)}
-                className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400"
+                {...register("status")}
+                className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
               >
-                <option value="exploring">Exploring</option>
-                <option value="planning">Planning</option>
-                <option value="active">Active</option>
+                {studentCareerStatuses.map((status) => (
+                  <option key={status} value={status}>
+                    {careerStatusLabel(status, t)}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
-          <div className="flex gap-2 justify-end pt-1">
+
+          <div className="flex justify-end gap-2 pt-1">
             <button
-              onClick={onClose}
-              className="px-4 py-2 text-sm text-gray-500 hover:text-gray-700 cursor-pointer"
+              type="button"
+              onClick={props.onClose}
+              disabled={isSaving}
+              className="rounded-xl px-4 py-2 text-sm font-semibold text-gray-500 hover:text-gray-700 disabled:opacity-60"
             >
-              Cancel
+              {t("common.cancel", "Cancel")}
             </button>
             <button
-              onClick={handleSubmit}
-              disabled={createGoal.isPending}
-              className="px-4 py-2 rounded-xl bg-sky-500 text-white text-sm font-medium hover:bg-sky-600 disabled:opacity-60 cursor-pointer"
+              type="submit"
+              disabled={isSaving}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
             >
-              {createGoal.isPending ? "Saving…" : "Add Goal"}
+              {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+              {isSaving
+                ? t("common.saving", "Saving")
+                : goal
+                  ? t("common.save", "Save")
+                  : t("student.career.create", "Create")}
             </button>
           </div>
-        </div>
+        </form>
       </div>
     </div>
   );
 }
 
-// ── Explore View ──────────────────────────────────────────────────────────────
+function CareerSkeleton() {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {Array.from({ length: 6 }).map((_, index) => (
+        <div
+          key={index}
+          className="rounded-2xl border border-gray-100 bg-white p-5"
+        >
+          <div className="h-3 w-20 animate-pulse rounded bg-gray-100" />
+          <div className="mt-4 h-4 w-2/3 animate-pulse rounded bg-gray-100" />
+          <div className="mt-2 h-3 w-full animate-pulse rounded bg-gray-100" />
+          <div className="mt-5 h-2 w-1/2 animate-pulse rounded bg-gray-100" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
-function ExploreView() {
-  const { data: goals = [], isLoading } = useCareerGoals();
-  const deleteGoal = useDeleteCareerGoal();
-  const [showModal, setShowModal] = useState(false);
+function ErrorState({
+  title,
+  onRetry,
+}: {
+  title: string;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col items-center gap-3 rounded-2xl border border-red-100 bg-red-50 px-6 py-14 text-center">
+      <Compass className="h-10 w-10 text-red-300" />
+      <p className="text-sm font-semibold text-red-800">{title}</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="inline-flex items-center gap-2 rounded-xl bg-white px-3 py-2 text-sm font-semibold text-red-700 shadow-sm hover:bg-red-100"
+      >
+        <RefreshCw className="h-4 w-4" />
+        {t("common.retry", "Retry")}
+      </button>
+    </div>
+  );
+}
 
-  const handleDelete = async (id: string) => {
+function CareerGoalCard({
+  goal,
+  onEdit,
+  onDelete,
+}: {
+  goal: StudentCareerGoal;
+  onEdit: (goal: StudentCareerGoal) => void;
+  onDelete: (goal: StudentCareerGoal) => void;
+}) {
+  const { t } = useTranslation();
+  const styles = statusStyles[goal.status];
+
+  return (
+    <div
+      className={`overflow-hidden rounded-2xl border border-gray-100 bg-linear-to-br ${styles.panel} to-white transition-shadow hover:shadow-md`}
+    >
+      <div className={`h-1 ${styles.accent}`} />
+      <div className="p-5">
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${styles.badge}`}
+          >
+            {careerStatusLabel(goal.status, t)}
+          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onEdit(goal)}
+              aria-label={t("student.career.edit_goal", "Edit career goal")}
+              className="rounded-lg p-1 text-gray-300 transition-colors hover:bg-indigo-50 hover:text-indigo-600"
+            >
+              <Edit3 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(goal)}
+              aria-label={t("student.career.delete_goal", "Delete career goal")}
+              className="rounded-lg p-1 text-gray-300 transition-colors hover:bg-red-50 hover:text-red-500"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <h3 className="text-sm font-bold text-gray-800">
+          {goal.career_title}
+        </h3>
+        {goal.target_year && (
+          <p className="mt-0.5 text-xs font-semibold text-sky-600">
+            {t("student.career.target_year", "Target: {{year}}", {
+              year: goal.target_year,
+            })}
+          </p>
+        )}
+        {goal.description && (
+          <p className="mt-2 line-clamp-3 text-xs text-gray-500">
+            {goal.description}
+          </p>
+        )}
+
+        {goal.steps.length > 0 && (
+          <div className="mt-4">
+            <p className="mb-1 text-xs font-semibold text-gray-600">
+              {t("student.career.steps", "Steps")}
+            </p>
+            <ol className="flex flex-col gap-1">
+              {goal.steps.slice(0, 4).map((step, index) => (
+                <li
+                  key={`${goal.id}-${index}`}
+                  className="flex items-start gap-1.5 text-xs text-gray-500"
+                >
+                  <span className="shrink-0 font-bold text-sky-500">
+                    {index + 1}.
+                  </span>
+                  <span>{step}</span>
+                </li>
+              ))}
+              {goal.steps.length > 4 && (
+                <li className="text-xs text-gray-400">
+                  {t("student.career.more_steps", "+{{count}} more", {
+                    count: goal.steps.length - 4,
+                  })}
+                </li>
+              )}
+            </ol>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ExploreView({
+  onCreate,
+  onEdit,
+}: {
+  onCreate: () => void;
+  onEdit: (goal: StudentCareerGoal) => void;
+}) {
+  const { t } = useTranslation();
+  const {
+    data: goals = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useStudentCareerGoals();
+  const deleteGoal = useDeleteStudentCareerGoal();
+  const [deleteTarget, setDeleteTarget] = useState<StudentCareerGoal | null>(
+    null,
+  );
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      await deleteGoal.mutateAsync(id);
-      toast.success("Goal removed");
+      await deleteGoal.mutateAsync(deleteTarget.id);
+      toast.success(t("student.career.deleted", "Career goal deleted"));
+      setDeleteTarget(null);
     } catch {
-      toast.error("Could not remove goal");
+      toast.error(t("student.career.delete_failed", "Could not delete goal"));
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex justify-center py-20">
-        <div className="w-8 h-8 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
-
   return (
     <div className="p-4">
-      <div className="flex items-center justify-between mb-5">
+      <div className="mb-5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-500 flex items-center justify-center shadow-sm">
-            <Compass className="w-5 h-5 text-white" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500 shadow-sm">
+            <Compass className="h-5 w-5 text-white" />
           </div>
           <div>
-            <h2 className="font-bold text-gray-900">Career Goals</h2>
+            <h2 className="font-bold text-gray-900">
+              {t("student.career.title", "Career goals")}
+            </h2>
             <p className="text-xs text-gray-400">
-              {goals.length} goals tracked
+              {t("student.career.count", "{{count}} goal(s) tracked", {
+                count: goals.length,
+              })}
             </p>
           </div>
         </div>
         <button
-          onClick={() => setShowModal(true)}
-          className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 shadow-sm transition-colors cursor-pointer"
+          type="button"
+          onClick={onCreate}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700"
         >
-          <Plus className="w-4 h-4" />
-          Add Goal
+          <Plus className="h-4 w-4" />
+          {t("student.career.add_goal", "Add goal")}
         </button>
       </div>
 
-      {goals.length === 0 && (
-        <div className="flex flex-col items-center py-20 text-gray-400 gap-3 bg-linear-to-br from-indigo-50 to-white rounded-2xl border border-gray-100">
-          <div className="w-14 h-14 rounded-2xl bg-indigo-100 flex items-center justify-center">
-            <Compass className="w-7 h-7 text-indigo-400" />
+      {isLoading ? (
+        <CareerSkeleton />
+      ) : isError ? (
+        <ErrorState
+          title={t("student.career.load_failed", "Could not load career goals")}
+          onRetry={() => void refetch()}
+        />
+      ) : goals.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-gray-100 bg-white px-6 py-16 text-center text-gray-400">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50">
+            <Compass className="h-7 w-7 text-indigo-300" />
           </div>
-          <p className="text-sm font-medium text-gray-500">
-            Start exploring career paths
-          </p>
-          <p className="text-xs text-gray-400">
-            Add your first goal to begin tracking
-          </p>
+          <div>
+            <p className="text-sm font-semibold text-gray-600">
+              {t("student.career.empty_title", "No career goals yet")}
+            </p>
+            <p className="mt-1 text-xs text-gray-400">
+              {t(
+                "student.career.empty_hint",
+                "Add a career path and track the steps you want to take.",
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onCreate}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+          >
+            <Plus className="h-4 w-4" />
+            {t("student.career.create_first", "Create first goal")}
+          </button>
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {goals.map((goal) => (
+            <CareerGoalCard
+              key={goal.id}
+              goal={goal}
+              onEdit={onEdit}
+              onDelete={setDeleteTarget}
+            />
+          ))}
         </div>
       )}
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {(goals as CareerGoal[]).map((g) => {
-          let steps: string[] = [];
-          try {
-            steps = JSON.parse(g.steps_json ?? "[]") as string[];
-          } catch {
-            /* empty */
-          }
-          return (
-            <div
-              key={g.id}
-              className={`bg-linear-to-br ${statusConfig[g.status].gradient} to-white rounded-2xl border border-gray-100 overflow-hidden hover:shadow-md transition-all duration-200`}
-            >
-              <div className={`h-1 ${statusConfig[g.status].accent}`} />
-              <div className="p-5">
-                <div className="flex items-start justify-between mb-3">
-                  <span
-                    className={`text-[11px] px-2.5 py-0.5 rounded-full font-semibold ${statusConfig[g.status].badge}`}
-                  >
-                    {g.status}
-                  </span>
-                  <button
-                    onClick={() => handleDelete(g.id)}
-                    className="text-gray-300 hover:text-red-500 transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <h3 className="font-bold text-gray-800">{g.career_title}</h3>
-                {g.target_year && (
-                  <p className="text-xs text-sky-600 font-medium mt-0.5">
-                    Target: {g.target_year}
-                  </p>
-                )}
-                {g.description && (
-                  <p className="text-xs text-gray-500 mt-2 line-clamp-2">
-                    {g.description}
-                  </p>
-                )}
-                {steps.length > 0 && (
-                  <div className="mt-3">
-                    <p className="text-xs font-semibold text-gray-600 mb-1">
-                      Steps:
-                    </p>
-                    <ul className="flex flex-col gap-0.5">
-                      {steps.slice(0, 3).map((s, i) => (
-                        <li
-                          key={i}
-                          className="text-xs text-gray-500 flex items-start gap-1"
-                        >
-                          <span className="text-sky-400 font-bold shrink-0">
-                            {i + 1}.
-                          </span>
-                          {s}
-                        </li>
-                      ))}
-                      {steps.length > 3 && (
-                        <li className="text-xs text-gray-400">
-                          +{steps.length - 3} more
-                        </li>
-                      )}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      {showModal && <NewGoalModal onClose={() => setShowModal(false)} />}
+      <ConfirmModal
+        isOpen={deleteTarget !== null}
+        title={t("student.career.confirm_delete_title", "Delete career goal")}
+        message={t(
+          "student.career.confirm_delete_message",
+          "This career goal and its steps will be removed.",
+        )}
+        confirmLabel={t("student.career.confirm_delete", "Delete goal")}
+        loading={deleteGoal.isPending}
+        onConfirm={() => void handleDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }
 
-// ── Tracker View ──────────────────────────────────────────────────────────────
+function TrackerView({ onCreate }: { onCreate: () => void }) {
+  const { t } = useTranslation();
+  const {
+    data: goals = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useStudentCareerGoals();
+  const updateGoal = useUpdateStudentCareerGoal();
+  const columns: StudentCareerStatus[] = [
+    "exploring",
+    "planning",
+    "active",
+  ];
 
-function TrackerView() {
-  const { data: goals = [], isLoading } = useCareerGoals();
-  const updateGoal = useUpdateCareerGoal();
-
-  const handleStatusChange = async (id: string, status: CareerStatus) => {
+  const handleStatusChange = async (
+    goal: StudentCareerGoal,
+    status: StudentCareerStatus,
+  ) => {
     try {
-      await updateGoal.mutateAsync({ id, status });
-      toast.success("Status updated");
+      await updateGoal.mutateAsync({ id: goal.id, status });
+      toast.success(t("student.career.status_updated", "Status updated"));
     } catch {
-      toast.error("Could not update");
+      toast.error(t("student.career.update_failed", "Could not update goal"));
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex justify-center py-20">
-        <div className="w-8 h-8 border-2 border-sky-500 border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
-
-  const columns: { key: CareerStatus; label: string }[] = [
-    { key: "exploring", label: "Exploring" },
-    { key: "planning", label: "Planning" },
-    { key: "active", label: "Active" },
-  ];
-
   return (
     <div className="p-4">
-      <div className="flex items-center gap-3 mb-5">
-        <div className="w-10 h-10 rounded-xl bg-sky-500 flex items-center justify-center shadow-sm">
-          <TrendingUp className="w-5 h-5 text-white" />
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500 shadow-sm">
+            <TrendingUp className="h-5 w-5 text-white" />
+          </div>
+          <div>
+            <h2 className="font-bold text-gray-900">
+              {t("student.career.tracker_title", "Career tracker")}
+            </h2>
+            <p className="text-xs text-gray-400">
+              {t(
+                "student.career.tracker_hint",
+                "Move goals between exploration, planning, and active work.",
+              )}
+            </p>
+          </div>
         </div>
-        <div>
-          <h2 className="font-bold text-gray-900">Career Tracker Board</h2>
-          <p className="text-xs text-gray-400">Drag goals between stages</p>
-        </div>
+        <button
+          type="button"
+          onClick={onCreate}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-sky-600"
+        >
+          <Plus className="h-4 w-4" />
+          {t("student.career.add_goal", "Add goal")}
+        </button>
       </div>
-      <div className="grid grid-cols-3 gap-3">
-        {columns.map((col) => {
-          const colGoals = (goals as CareerGoal[]).filter(
-            (g) => g.status === col.key,
-          );
-          const cfg = statusConfig[col.key];
-          return (
-            <div
-              key={col.key}
-              className={`bg-linear-to-b ${cfg.gradient} to-gray-50/50 rounded-2xl p-3 border border-gray-100`}
-            >
-              <div
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold mb-3 ${cfg.badge}`}
+
+      {isLoading ? (
+        <CareerSkeleton />
+      ) : isError ? (
+        <ErrorState
+          title={t("student.career.load_failed", "Could not load career goals")}
+          onRetry={() => void refetch()}
+        />
+      ) : goals.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-gray-100 bg-white px-6 py-16 text-center text-gray-400">
+          <TrendingUp className="h-10 w-10 text-sky-200" />
+          <div>
+            <p className="text-sm font-semibold text-gray-600">
+              {t("student.career.tracker_empty", "No goals to track yet")}
+            </p>
+            <p className="mt-1 text-xs text-gray-400">
+              {t(
+                "student.career.tracker_empty_hint",
+                "Create a goal before moving it through stages.",
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onCreate}
+            className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-600"
+          >
+            <Plus className="h-4 w-4" />
+            {t("student.career.create_first", "Create first goal")}
+          </button>
+        </div>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-3">
+          {columns.map((column) => {
+            const styles = statusStyles[column];
+            const columnGoals = goals.filter((goal) => goal.status === column);
+            return (
+              <section
+                key={column}
+                className={`rounded-2xl border border-gray-100 bg-linear-to-b ${styles.panel} to-gray-50/50 p-3`}
               >
-                {col.label}
-                <span className="bg-white/70 px-1.5 py-0.5 rounded-full text-[10px]">
-                  {colGoals.length}
-                </span>
-              </div>
-              <div className="flex flex-col gap-2">
-                {colGoals.map((g) => (
-                  <div
-                    key={g.id}
-                    className="bg-white rounded-xl p-3 shadow-xs border border-white"
-                  >
-                    <p className="font-medium text-sm text-gray-800">
-                      {g.career_title}
+                <div
+                  className={`mb-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${styles.badge}`}
+                >
+                  {careerStatusLabel(column, t)}
+                  <span className="rounded-full bg-white/70 px-1.5 py-0.5 text-[10px]">
+                    {columnGoals.length}
+                  </span>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {columnGoals.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-gray-200 bg-white/50 py-5 text-center text-xs text-gray-400">
+                      {t("student.career.empty_column", "Empty")}
                     </p>
-                    {g.target_year && (
-                      <p className="text-[11px] text-sky-500 mt-0.5">
-                        Target: {g.target_year}
-                      </p>
-                    )}
-                    <div className="flex gap-1 mt-2 flex-wrap">
-                      {columns
-                        .filter((c) => c.key !== col.key)
-                        .map((c) => (
-                          <button
-                            key={c.key}
-                            onClick={() => handleStatusChange(g.id, c.key)}
-                            disabled={updateGoal.isPending}
-                            className={`text-[10px] px-2 py-0.5 rounded-full border cursor-pointer transition-all ${statusConfig[c.key].badge} opacity-70 hover:opacity-100 hover:shadow-sm`}
-                          >
-                            → {c.label}
-                          </button>
-                        ))}
-                    </div>
-                  </div>
-                ))}
-                {colGoals.length === 0 && (
-                  <p className="text-xs text-gray-400 text-center py-4">
-                    Empty
-                  </p>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+                  ) : (
+                    columnGoals.map((goal) => (
+                      <article
+                        key={goal.id}
+                        className="rounded-xl border border-white bg-white p-3 shadow-xs"
+                      >
+                        <p className="text-sm font-semibold text-gray-800">
+                          {goal.career_title}
+                        </p>
+                        {goal.target_year && (
+                          <p className="mt-0.5 text-[11px] text-sky-500">
+                            {t("student.career.target_year", "Target: {{year}}", {
+                              year: goal.target_year,
+                            })}
+                          </p>
+                        )}
+                        <div className="mt-3 flex flex-wrap gap-1">
+                          {columns
+                            .filter((status) => status !== goal.status)
+                            .map((status) => (
+                              <button
+                                key={status}
+                                type="button"
+                                onClick={() =>
+                                  void handleStatusChange(goal, status)
+                                }
+                                disabled={updateGoal.isPending}
+                                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold opacity-75 transition-opacity hover:opacity-100 disabled:opacity-50 ${statusStyles[status].badge}`}
+                              >
+                                {t(
+                                  "student.career.move_to_status",
+                                  "Move to {{status}}",
+                                  {
+                                    status: careerStatusLabel(status, t),
+                                  },
+                                )}
+                              </button>
+                            ))}
+                        </div>
+                      </article>
+                    ))
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
 
-// ── Entry point ───────────────────────────────────────────────────────────────
+export const studentCareerViewKeys = ["explore", "tracker"] as const;
+type StudentCareerViewKey = (typeof studentCareerViewKeys)[number];
+
+const studentCareerViewKeySet: ReadonlySet<string> = new Set(
+  studentCareerViewKeys,
+);
+
+function isStudentCareerViewKey(value: string): value is StudentCareerViewKey {
+  return studentCareerViewKeySet.has(value);
+}
 
 export default function StudentCareer() {
   const location = useLocation();
-  const sub = location.pathname.split("/").pop() ?? "explore";
+  const navigate = useNavigate();
+  const slug = location.pathname.split("/").pop() ?? "";
+  const activeView = isStudentCareerViewKey(slug) ? slug : null;
+  const [modal, setModal] = useState<CareerModalState>(null);
+
+  useEffect(() => {
+    if (!isStudentCareerViewKey(slug)) {
+      navigate("/s/career/explore", { replace: true });
+    }
+  }, [slug, navigate]);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
@@ -408,7 +830,25 @@ export default function StudentCareer() {
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
       className="h-full"
     >
-      {sub === "tracker" ? <TrackerView /> : <ExploreView />}
+      {activeView === "tracker" ? (
+        <TrackerView onCreate={() => setModal({ mode: "create" })} />
+      ) : activeView === "explore" ? (
+        <ExploreView
+          onCreate={() => setModal({ mode: "create" })}
+          onEdit={(goal) => setModal({ mode: "edit", goal })}
+        />
+      ) : null}
+
+      {modal?.mode === "create" && (
+        <CareerGoalModal mode="create" onClose={() => setModal(null)} />
+      )}
+      {modal?.mode === "edit" && (
+        <CareerGoalModal
+          mode="edit"
+          goal={modal.goal}
+          onClose={() => setModal(null)}
+        />
+      )}
     </motion.div>
   );
 }

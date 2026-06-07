@@ -3,14 +3,26 @@ import { motion } from "motion/react";
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { useCreateTeacherAnnouncement } from "../../../../hooks/teacher/useTeacherAnnouncements";
+import type { AnnouncementAudience } from "../../../../types";
 
 interface AnnounceForm {
   title: string;
   content: string;
-  target: string;
+  target: AnnouncementAudience;
 }
 
 const empty: AnnounceForm = { title: "", content: "", target: "all" };
+const audienceOptions: { value: AnnouncementAudience; label: string }[] = [
+  { value: "all", label: "Everyone" },
+  { value: "teachers", label: "Teachers Only" },
+  { value: "students", label: "Students Only" },
+  { value: "parents", label: "Parents Only" },
+  { value: "staff", label: "Staff Only" },
+];
+
+function isAnnouncementAudience(value: string): value is AnnouncementAudience {
+  return audienceOptions.some((option) => option.value === value);
+}
 
 export default function CreateAnnouncement() {
   const createAnnouncement = useCreateTeacherAnnouncement();
@@ -28,12 +40,7 @@ export default function CreateAnnouncement() {
       await createAnnouncement.mutateAsync({
         title: form.title,
         content: form.content,
-        target_audience: form.target as
-          | "all"
-          | "teachers"
-          | "parents"
-          | "students"
-          | "staff",
+        target_audience: form.target,
         status: "published",
       });
       toast.success("Announcement published");
@@ -93,13 +100,18 @@ export default function CreateAnnouncement() {
             </label>
             <select
               value={form.target}
-              onChange={(e) => set("target", e.target.value)}
+              onChange={(e) => {
+                if (isAnnouncementAudience(e.target.value)) {
+                  set("target", e.target.value);
+                }
+              }}
               className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-pink-500"
             >
-              <option value="all">Everyone</option>
-              <option value="students">Students Only</option>
-              <option value="parents">Parents Only</option>
-              <option value="staff">Staff Only</option>
+              {audienceOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
             </select>
           </div>
           <div>

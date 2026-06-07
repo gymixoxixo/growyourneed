@@ -1,87 +1,231 @@
-import { Bell, Loader2, Save } from "lucide-react";
+import { Bell, Loader2, RefreshCw, Save } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
+import { useTranslation } from "react-i18next";
 import {
-  useSaveUserPreferences,
-  useUserPreferences,
-} from "../../../../hooks/useUserPreferences";
+  useTeacherMessageNotifications,
+  useUpdateTeacherMessageNotifications,
+  type TeacherMessageNotificationChannels,
+  type TeacherMessageNotificationQuietHours,
+  type TeacherMessageNotificationRules,
+} from "../../../../hooks/teacher";
+import {
+  teacherMessageNotificationsPreferenceDefaults,
+  type TeacherMessageNotificationsPreference,
+} from "../../../../../shared/teacher-message-preferences";
 
 type Tab = "channels" | "rules" | "quiet";
 
-interface ChannelSettings {
-  email: boolean;
-  push: boolean;
-  sms: boolean;
-}
-interface QuietHours {
-  enabled: boolean;
-  start: string;
-  end: string;
-}
-interface RuleSettings {
-  newMessage: boolean;
-  reply: boolean;
-  urgent: boolean;
-  unreadReminder: boolean;
-}
-interface NotificationData {
-  channels: ChannelSettings;
-  quiet: QuietHours;
-  rules: RuleSettings;
-}
+const tabs: Tab[] = ["channels", "rules", "quiet"];
 
-const FALLBACK: NotificationData = {
-  channels: { email: true, push: true, sms: false },
-  quiet: { enabled: false, start: "22:00", end: "07:00" },
-  rules: {
-    newMessage: true,
-    reply: true,
-    urgent: true,
-    unreadReminder: true,
+const channelOptions: Array<{
+  key: keyof TeacherMessageNotificationChannels;
+  labelKey: string;
+  fallback: string;
+}> = [
+  {
+    key: "email",
+    labelKey: "teacher.messageNotifications.channels.email",
+    fallback: "Email Notifications",
   },
-};
+  {
+    key: "push",
+    labelKey: "teacher.messageNotifications.channels.push",
+    fallback: "Push Notifications",
+  },
+  {
+    key: "sms",
+    labelKey: "teacher.messageNotifications.channels.sms",
+    fallback: "SMS Notifications",
+  },
+];
+
+const ruleOptions: Array<{
+  key: keyof TeacherMessageNotificationRules;
+  labelKey: string;
+  fallback: string;
+}> = [
+  {
+    key: "newMessage",
+    labelKey: "teacher.messageNotifications.rules.newMessage",
+    fallback: "New message received",
+  },
+  {
+    key: "reply",
+    labelKey: "teacher.messageNotifications.rules.reply",
+    fallback: "Reply to your message",
+  },
+  {
+    key: "urgent",
+    labelKey: "teacher.messageNotifications.rules.urgent",
+    fallback: "Message marked urgent",
+  },
+  {
+    key: "unreadReminder",
+    labelKey: "teacher.messageNotifications.rules.unreadReminder",
+    fallback: "Unread reminder after 24h",
+  },
+];
+
+const clonePreference = (
+  preference: TeacherMessageNotificationsPreference,
+): TeacherMessageNotificationsPreference => ({
+  channels: { ...preference.channels },
+  rules: { ...preference.rules },
+  quiet: { ...preference.quiet },
+});
 
 export default function MessageNotifications() {
-  const { data: savedData, isLoading: loadingPrefs } =
-    useUserPreferences<NotificationData>("teacher_message_notifications");
-  const saveMutation = useSaveUserPreferences("teacher_message_notifications");
+  const { t } = useTranslation();
+  const {
+    data: preference,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useTeacherMessageNotifications();
+  const updateNotifications = useUpdateTeacherMessageNotifications();
 
-  const stored = savedData ?? FALLBACK;
   const [tab, setTab] = useState<Tab>("channels");
-  const [channels, setChannels] = useState<ChannelSettings>(stored.channels);
-  const [quiet, setQuiet] = useState<QuietHours>(stored.quiet);
-  const [rules, setRules] = useState<RuleSettings>(stored.rules);
+  const [channels, setChannels] = useState<TeacherMessageNotificationChannels>(
+    teacherMessageNotificationsPreferenceDefaults.channels,
+  );
+  const [quiet, setQuiet] = useState<TeacherMessageNotificationQuietHours>(
+    teacherMessageNotificationsPreferenceDefaults.quiet,
+  );
+  const [rules, setRules] = useState<TeacherMessageNotificationRules>(
+    teacherMessageNotificationsPreferenceDefaults.rules,
+  );
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
-    if (savedData) {
-      setChannels(savedData.channels);
-      setQuiet(savedData.quiet);
-      setRules(savedData.rules);
+    if (preference) {
+      const nextPreference = clonePreference(preference);
+      setChannels(nextPreference.channels);
+      setQuiet(nextPreference.quiet);
+      setRules(nextPreference.rules);
       setDirty(false);
     }
-  }, [savedData]);
-
-  useEffect(() => {
-    setDirty(true);
-  }, [channels, quiet, rules]);
+  }, [preference]);
 
   const save = () => {
-    const data: NotificationData = { channels, quiet, rules };
-    saveMutation.mutate(data, {
-      onSuccess: () => {
+    const payload: TeacherMessageNotificationsPreference = {
+      channels,
+      rules,
+      quiet,
+    };
+
+    updateNotifications.mutate(payload, {
+      onSuccess: (savedPreference) => {
+        const nextPreference = clonePreference(savedPreference);
+        setChannels(nextPreference.channels);
+        setQuiet(nextPreference.quiet);
+        setRules(nextPreference.rules);
         setDirty(false);
-        toast.success("Notification settings saved");
+        toast.success(
+          t(
+            "teacher.messageNotifications.saved",
+            "Notification settings saved.",
+          ),
+        );
       },
-      onError: () => toast.error("Failed to save notification settings"),
+      onError: (error) => {
+        toast.error(
+          error.message ||
+            t(
+              "teacher.messageNotifications.saveFailed",
+              "Failed to save notification settings.",
+            ),
+        );
+      },
     });
   };
 
-  if (loadingPrefs) {
+  const setChannelValue = (
+    key: keyof TeacherMessageNotificationChannels,
+    value: boolean,
+  ) => {
+    setChannels((current) => ({ ...current, [key]: value }));
+    setDirty(true);
+  };
+
+  const setRuleValue = (
+    key: keyof TeacherMessageNotificationRules,
+    value: boolean,
+  ) => {
+    setRules((current) => ({ ...current, [key]: value }));
+    setDirty(true);
+  };
+
+  const setQuietValue = (
+    patch: Partial<TeacherMessageNotificationQuietHours>,
+  ) => {
+    setQuiet((current) => ({ ...current, ...patch }));
+    setDirty(true);
+  };
+
+  const getTabLabel = (item: Tab) => {
+    if (item === "quiet") {
+      return t("teacher.messageNotifications.tabs.quiet", "Quiet Hours");
+    }
+
+    return t(
+      `teacher.messageNotifications.tabs.${item}`,
+      item === "channels" ? "Channels" : "Rules",
+    );
+  };
+
+  if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
+      <div className="flex h-64 items-center justify-center">
+        <Loader2
+          className="h-6 w-6 animate-spin text-indigo-500"
+          aria-hidden="true"
+        />
+        <span className="sr-only">
+          {t(
+            "teacher.messageNotifications.loading",
+            "Loading notification settings",
+          )}
+        </span>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="max-w-md rounded-2xl border border-red-100 bg-white p-6 text-center shadow-sm">
+          <Bell className="mx-auto h-10 w-10 text-red-300" />
+          <h1 className="mt-3 text-base font-black text-gray-900">
+            {t(
+              "teacher.messageNotifications.unavailable",
+              "Notification settings are unavailable",
+            )}
+          </h1>
+          <p className="mt-1 text-sm text-gray-500">
+            {t(
+              "teacher.messageNotifications.retryHelp",
+              "Refresh the page section to try loading your saved settings again.",
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              void refetch();
+            }}
+            disabled={isFetching}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-60"
+          >
+            {isFetching ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            )}
+            {t("common.retry", "Retry")}
+          </button>
+        </div>
       </div>
     );
   }
@@ -91,153 +235,193 @@ export default function MessageNotifications() {
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="p-3 md:p-4 xl:p-6 h-full overflow-y-auto"
+      className="h-full overflow-y-auto p-3 md:p-4 xl:p-6"
     >
-      <div className="max-w-2xl mx-auto space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-500 flex items-center justify-center shadow-sm">
-              <Bell className="w-5 h-5 text-white" />
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500 shadow-sm">
+              <Bell className="h-5 w-5 text-white" aria-hidden="true" />
             </div>
-            <div>
-              <h1 className="text-lg font-black text-gray-900">
-                Notification Settings
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-black text-gray-900">
+                {t(
+                  "teacher.messageNotifications.title",
+                  "Notification Settings",
+                )}
               </h1>
-              <p className="text-xs text-gray-400">Manage alert preferences</p>
+              <p className="text-xs text-gray-400">
+                {t(
+                  "teacher.messageNotifications.subtitle",
+                  "Manage alert preferences",
+                )}
+              </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={save}
-            disabled={saveMutation.isPending || !dirty}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 transition-colors cursor-pointer"
+            disabled={updateNotifications.isPending || !dirty}
+            className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {saveMutation.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+            {updateNotifications.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             ) : (
-              <Save className="w-4 h-4" />
+              <Save className="h-4 w-4" aria-hidden="true" />
             )}
-            {saveMutation.isPending ? "Saving…" : "Save"}
+            {updateNotifications.isPending
+              ? t("common.saving", "Saving...")
+              : t("common.save", "Save")}
           </button>
         </div>
 
-        <div className="flex gap-2">
-          {(["channels", "rules", "quiet"] as Tab[]).map((t) => (
+        <div className="flex flex-wrap gap-2">
+          {tabs.map((item) => (
             <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition-colors cursor-pointer ${tab === t ? "bg-indigo-600 text-white" : "bg-white border border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+              key={item}
+              type="button"
+              onClick={() => setTab(item)}
+              disabled={updateNotifications.isPending}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold capitalize transition-colors disabled:cursor-wait disabled:opacity-60 ${
+                tab === item
+                  ? "bg-indigo-600 text-white"
+                  : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+              }`}
             >
-              {t === "quiet" ? "Quiet Hours" : t}
+              {getTabLabel(item)}
             </button>
           ))}
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
-          {tab === "channels" && (
+        <div className="space-y-4 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+          {tab === "channels" ? (
             <>
-              <p className="text-sm text-gray-500 mb-2">
-                Choose how you receive message notifications.
+              <p className="mb-2 text-sm text-gray-500">
+                {t(
+                  "teacher.messageNotifications.channelsHelp",
+                  "Choose how you receive message notifications.",
+                )}
               </p>
-              {(["email", "push", "sms"] as (keyof ChannelSettings)[]).map(
-                (ch) => (
-                  <label
-                    key={ch}
-                    className="flex items-center justify-between p-3 border border-gray-100 rounded-xl cursor-pointer hover:bg-gray-50"
-                  >
-                    <span className="text-sm font-medium text-gray-700 capitalize">
-                      {ch === "sms" ? "SMS" : ch} Notifications
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={channels[ch]}
-                      onChange={(e) =>
-                        setChannels((p) => ({ ...p, [ch]: e.target.checked }))
-                      }
-                      className="w-4 h-4 rounded text-indigo-600"
-                    />
-                  </label>
-                ),
-              )}
-            </>
-          )}
-          {tab === "rules" && (
-            <div className="space-y-3">
-              <p className="text-sm text-gray-500">
-                Configure notification rules and triggers.
-              </p>
-              {[
-                { key: "newMessage" as const, label: "New message received" },
-                { key: "reply" as const, label: "Reply to your message" },
-                { key: "urgent" as const, label: "Message marked urgent" },
-                {
-                  key: "unreadReminder" as const,
-                  label: "Unread reminder after 24h",
-                },
-              ].map((rule) => (
+              {channelOptions.map((channel) => (
                 <label
-                  key={rule.key}
-                  className="flex items-center justify-between p-3 border border-gray-100 rounded-xl cursor-pointer hover:bg-gray-50"
+                  key={channel.key}
+                  className="flex cursor-pointer items-center justify-between rounded-xl border border-gray-100 p-3 hover:bg-gray-50"
                 >
-                  <span className="text-sm text-gray-700">{rule.label}</span>
+                  <span className="text-sm font-medium text-gray-700">
+                    {t(channel.labelKey, channel.fallback)}
+                  </span>
                   <input
                     type="checkbox"
-                    checked={rules[rule.key]}
-                    onChange={(e) =>
-                      setRules((p) => ({ ...p, [rule.key]: e.target.checked }))
+                    checked={channels[channel.key]}
+                    onChange={(event) =>
+                      setChannelValue(channel.key, event.target.checked)
                     }
-                    className="w-4 h-4 rounded text-indigo-600"
+                    disabled={updateNotifications.isPending}
+                    className="h-4 w-4 rounded text-indigo-600 disabled:cursor-wait"
                   />
                 </label>
               ))}
-            </div>
-          )}
-          {tab === "quiet" && (
+            </>
+          ) : null}
+
+          {tab === "rules" ? (
             <>
-              <label className="flex items-center gap-3 cursor-pointer mb-3">
+              <p className="text-sm text-gray-500">
+                {t(
+                  "teacher.messageNotifications.rulesHelp",
+                  "Configure notification rules and triggers.",
+                )}
+              </p>
+              {ruleOptions.map((rule) => (
+                <label
+                  key={rule.key}
+                  className="flex cursor-pointer items-center justify-between rounded-xl border border-gray-100 p-3 hover:bg-gray-50"
+                >
+                  <span className="text-sm text-gray-700">
+                    {t(rule.labelKey, rule.fallback)}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={rules[rule.key]}
+                    onChange={(event) =>
+                      setRuleValue(rule.key, event.target.checked)
+                    }
+                    disabled={updateNotifications.isPending}
+                    className="h-4 w-4 rounded text-indigo-600 disabled:cursor-wait"
+                  />
+                </label>
+              ))}
+            </>
+          ) : null}
+
+          {tab === "quiet" ? (
+            <>
+              <label className="mb-3 flex cursor-pointer items-center gap-3">
                 <input
                   type="checkbox"
                   checked={quiet.enabled}
-                  onChange={(e) =>
-                    setQuiet((p) => ({ ...p, enabled: e.target.checked }))
+                  onChange={(event) =>
+                    setQuietValue({ enabled: event.target.checked })
                   }
-                  className="w-4 h-4 rounded text-indigo-600"
+                  disabled={updateNotifications.isPending}
+                  className="h-4 w-4 rounded text-indigo-600 disabled:cursor-wait"
                 />
                 <span className="text-sm font-medium text-gray-700">
-                  Enable quiet hours (suppress notifications)
+                  {t(
+                    "teacher.messageNotifications.quietEnabled",
+                    "Enable quiet hours",
+                  )}
                 </span>
               </label>
-              {quiet.enabled && (
-                <div className="grid grid-cols-2 gap-4">
+              {quiet.enabled ? (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                      Start
+                    <label
+                      htmlFor="teacher-message-quiet-start"
+                      className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+                    >
+                      {t("teacher.messageNotifications.start", "Start")}
                     </label>
                     <input
+                      id="teacher-message-quiet-start"
                       type="time"
                       value={quiet.start}
-                      onChange={(e) =>
-                        setQuiet((p) => ({ ...p, start: e.target.value }))
+                      onChange={(event) =>
+                        setQuietValue({ start: event.target.value })
                       }
-                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      disabled={updateNotifications.isPending}
+                      className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-wait disabled:bg-gray-50"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                      End
+                    <label
+                      htmlFor="teacher-message-quiet-end"
+                      className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+                    >
+                      {t("teacher.messageNotifications.end", "End")}
                     </label>
                     <input
+                      id="teacher-message-quiet-end"
                       type="time"
                       value={quiet.end}
-                      onChange={(e) =>
-                        setQuiet((p) => ({ ...p, end: e.target.value }))
+                      onChange={(event) =>
+                        setQuietValue({ end: event.target.value })
                       }
-                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      disabled={updateNotifications.isPending}
+                      className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-wait disabled:bg-gray-50"
                     />
                   </div>
                 </div>
+              ) : (
+                <p className="rounded-xl border border-gray-100 bg-gray-50 p-3 text-sm text-gray-500">
+                  {t(
+                    "teacher.messageNotifications.quietDisabled",
+                    "Quiet hours are off. Message notifications can arrive at each hour.",
+                  )}
+                </p>
               )}
             </>
-          )}
+          ) : null}
         </div>
       </div>
     </motion.div>

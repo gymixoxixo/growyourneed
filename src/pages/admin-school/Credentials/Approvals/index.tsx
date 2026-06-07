@@ -1,7 +1,9 @@
 import {
   AlertCircle,
+  CalendarDays,
   CheckCircle,
   Clock,
+  GraduationCap,
   ListFilter,
   Loader2,
   ThumbsDown,
@@ -19,11 +21,14 @@ import {
   useApprovals,
   useApproveItem,
   useRejectItem,
+  type Approval,
 } from "../../../../hooks/admin-school/useApprovals";
-import type { Approval } from "../../../../types";
+import type { AdminApprovalStatus } from "../../../../../shared/admin-approvals";
+
+type ApprovalTab = AdminApprovalStatus | "all";
 
 const STATUS_CONFIG: Record<
-  string,
+  AdminApprovalStatus,
   { icon: LucideIcon; bg: string; text: string; label: string }
 > = {
   pending: {
@@ -46,10 +51,61 @@ const STATUS_CONFIG: Record<
   },
 };
 
+const TABS: ReadonlyArray<{
+  key: ApprovalTab;
+  icon: LucideIcon;
+  label: string;
+}> = [
+  { key: "pending", icon: Clock, label: "Pending" },
+  { key: "approved", icon: CheckCircle, label: "Approved" },
+  { key: "rejected", icon: XCircle, label: "Rejected" },
+  { key: "all", icon: ListFilter, label: "All" },
+];
+
+function approvalTitle(item: Approval): string {
+  if (item.type === "leave") {
+    return `${item.leave_type.charAt(0).toUpperCase()}${item.leave_type.slice(
+      1,
+    )} leave request`;
+  }
+  return `Application for ${item.student_name}`;
+}
+
+function approvalSubtitle(item: Approval): string {
+  if (item.type === "leave") {
+    return `${item.start_date} to ${item.end_date}`;
+  }
+
+  const grade = item.grade_applying_for
+    ? `Grade: ${item.grade_applying_for}`
+    : "Grade not set";
+  return `${grade} - Parent: ${item.parent_name}`;
+}
+
+function requestedByLabel(item: Approval): string {
+  if (item.requested_by_name) return item.requested_by_name;
+  return item.requested_by;
+}
+
 export default function Approvals() {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState("pending");
-  const { data: approvals, isLoading, isError } = useApprovals();
+  const [activeTab, setActiveTab] = useState<ApprovalTab>("pending");
+  const filters = useMemo(
+    () => ({
+      status: activeTab === "all" ? undefined : activeTab,
+    }),
+    [activeTab],
+  );
+  const {
+    data: allApprovals,
+    isLoading: isSummaryLoading,
+    isError: isSummaryError,
+  } = useApprovals();
+  const {
+    data: visibleApprovals,
+    isLoading: isListLoading,
+    isError: isListError,
+  } = useApprovals(filters);
   const approveItem = useApproveItem();
   const rejectItem = useRejectItem();
   const [confirmAction, setConfirmAction] = useState<{
@@ -57,14 +113,20 @@ export default function Approvals() {
     approval: Approval;
   } | null>(null);
 
+  const approvals = allApprovals ?? [];
+  const filtered = visibleApprovals ?? [];
+  const isLoading = isSummaryLoading || isListLoading;
+  const isError = isSummaryError || isListError;
+  const isSaving = approveItem.isPending || rejectItem.isPending;
+
   const counts = useMemo(() => {
-    const c = { pending: 0, approved: 0, rejected: 0 };
-    approvals?.forEach((a: Approval) => {
-      const s = (a.status || "").toLowerCase();
-      if (s in c) c[s as keyof typeof c]++;
-    });
-    return c;
+    return {
+      pending: approvals.filter((a) => a.status === "pending").length,
+      approved: approvals.filter((a) => a.status === "approved").length,
+      rejected: approvals.filter((a) => a.status === "rejected").length,
+    };
   }, [approvals]);
+
   const summaryItems = [
     {
       key: "pending",
@@ -95,28 +157,23 @@ export default function Approvals() {
     },
   ] as const;
 
-  const filtered = useMemo(() => {
-    if (activeTab === "all") return approvals || [];
-    return (approvals || []).filter(
-      (a: Approval) => (a.status || "").toLowerCase() === activeTab,
-    );
-  }, [approvals, activeTab]);
-
   const handleConfirm = () => {
     if (!confirmAction) return;
     const { type, approval } = confirmAction;
-    if (type === "approve")
-      approveItem.mutate({
-        entity_type: approval.type,
-        entity_id: approval.entity_id,
-      });
-    else
-      rejectItem.mutate({
-        entity_type: approval.type,
-        entity_id: approval.entity_id,
-      });
-    setConfirmAction(null);
+    const mutation = type === "approve" ? approveItem : rejectItem;
+    mutation.mutate(
+      {
+        type: approval.type,
+        id: approval.entity_id,
+        decision: type === "approve" ? "approved" : "rejected",
+      },
+      {
+        onSuccess: () => setConfirmAction(null),
+      },
+    );
   };
+
+  if (isError) return <ErrorState />;
 
   return (
     <motion.div
@@ -127,14 +184,8 @@ export default function Approvals() {
     >
       <SummaryChipStrip items={summaryItems.map((item) => ({ ...item }))} />
 
-      {/* Inline Pill Tabs */}
       <div className="flex items-center gap-2 flex-wrap">
-        {[
-          { key: "pending", icon: Clock, label: "Pending" },
-          { key: "approved", icon: CheckCircle, label: "Approved" },
-          { key: "rejected", icon: XCircle, label: "Rejected" },
-          { key: "all", icon: ListFilter, label: "All" },
-        ].map((tab) => (
+        {TABS.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
@@ -150,7 +201,6 @@ export default function Approvals() {
         ))}
       </div>
 
-      {/* Content Card */}
       <div className="flex-1 bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden">
         <div className="flex items-center justify-between mb-2 shrink-0">
           <h1 className="text-2xl md:text-3xl font-black text-gray-900">
@@ -167,25 +217,25 @@ export default function Approvals() {
               <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
             </div>
           ) : filtered.length === 0 ? (
-            <div className="py-20 text-center text-gray-400 italic border-2 border-dashed border-gray-100 rounded-3xl">
+            <div className="py-20 text-center text-gray-400 border-2 border-dashed border-gray-100 rounded-3xl">
               <AlertCircle className="w-10 h-10 mx-auto mb-3 opacity-20" />
-              No {activeTab === "all" ? "" : activeTab} approval records found.
+              {t(
+                "approvals.empty",
+                "No approval records found for this filter.",
+              )}
             </div>
           ) : (
             <div className="space-y-3">
-              {filtered.map((item: Approval) => {
-                const status = (item.status || "pending").toLowerCase();
-                const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.pending;
-                const Icon = cfg.icon;
-                if (isError) return <ErrorState />;
-
+              {filtered.map((item) => {
+                const cfg = STATUS_CONFIG[item.status];
+                const Icon = item.type === "leave" ? CalendarDays : GraduationCap;
                 return (
                   <div
                     key={item.id}
                     className="p-4 border border-gray-100 rounded-2xl hover:border-gray-200 transition-colors"
                   >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-4">
+                    <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                      <div className="flex items-start gap-4 min-w-0">
                         <div
                           className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${cfg.bg}`}
                         >
@@ -194,7 +244,7 @@ export default function Approvals() {
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className="text-sm font-bold text-gray-900">
-                              {item.type}
+                              {approvalTitle(item)}
                             </p>
                             <span
                               className={`text-[10px] font-bold px-2 py-0.5 rounded-lg ${cfg.bg}`}
@@ -202,20 +252,23 @@ export default function Approvals() {
                               {cfg.label}
                             </span>
                           </div>
-                          <p className="text-xs text-gray-500 mt-0.5">
-                            Entity: {item.entity_id?.slice(0, 8) || "—"} •
-                            Requested by:{" "}
-                            {item.requested_by?.slice(0, 8) || "—"}
-                            {item.reason && (
-                              <span> • Reason: {item.reason}</span>
-                            )}
+                          <p className="text-xs text-gray-500 mt-1">
+                            {approvalSubtitle(item)}
                           </p>
+                          <p className="text-xs text-gray-500 mt-0.5">
+                            Requested by {requestedByLabel(item)}
+                          </p>
+                          {item.reason && (
+                            <p className="text-xs text-gray-400 mt-0.5">
+                              {item.reason}
+                            </p>
+                          )}
                           <p className="text-xs text-gray-400 mt-0.5">
                             {new Date(item.created_at).toLocaleString()}
                           </p>
                         </div>
                       </div>
-                      {status === "pending" && (
+                      {item.status === "pending" ? (
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             onClick={() =>
@@ -240,10 +293,9 @@ export default function Approvals() {
                             <ThumbsDown className="w-3.5 h-3.5" /> Reject
                           </button>
                         </div>
-                      )}
-                      {status !== "pending" && item.decided_by && (
-                        <span className="text-xs text-gray-400 shrink-0">
-                          by {item.decided_by.slice(0, 8)}
+                      ) : (
+                        <span className={`text-xs font-semibold ${cfg.text}`}>
+                          {cfg.label}
                         </span>
                       )}
                     </div>
@@ -261,6 +313,11 @@ export default function Approvals() {
           confirmAction?.type === "approve" ? "Approve Item" : "Reject Item"
         }
         message={`Are you sure you want to ${confirmAction?.type} this ${confirmAction?.approval?.type || "item"}?`}
+        confirmLabel={
+          confirmAction?.type === "approve" ? "Approve" : "Reject"
+        }
+        variant={confirmAction?.type === "approve" ? "info" : "danger"}
+        loading={isSaving}
         onConfirm={handleConfirm}
         onCancel={() => setConfirmAction(null)}
       />

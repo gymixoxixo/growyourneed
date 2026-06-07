@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from "uuid";
 import db from "../db";
+import logger from "../utils/logger";
 import type {
   AnalyticsEventRecord,
   AnalyticsEventRequest,
@@ -14,6 +15,21 @@ interface TrackAnalyticsEventInput extends AnalyticsEventRequest {
 }
 
 type AnalyticsValue = string | number | boolean | null;
+
+interface AnalyticsEventRow {
+  id: string;
+  event_name: AnalyticsEventRecord["event_name"];
+  event_source: AnalyticsEventRecord["event_source"];
+  user_id: string | null;
+  school_id: string | null;
+  individual_account_id: string | null;
+  session_id: string | null;
+  route: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
+  metadata_json: string;
+  created_at: string;
+}
 
 const sanitizeMetadata = (
   metadata: Record<string, AnalyticsValue> | undefined,
@@ -34,31 +50,83 @@ const sanitizeMetadata = (
   );
 };
 
-export const trackAnalyticsEvent = (
-  input: TrackAnalyticsEventInput,
-): AnalyticsEventRecord => {
-  const id = uuidv4();
-  const metadata = sanitizeMetadata(input.metadata);
-  let created:
-    | {
-        id: string;
-        event_name: AnalyticsEventRecord["event_name"];
-        event_source: AnalyticsEventRecord["event_source"];
-        user_id: string | null;
-        school_id: string | null;
-        individual_account_id: string | null;
-        session_id: string | null;
-        route: string | null;
-        entity_type: string | null;
-        entity_id: string | null;
-        metadata_json: string;
-        created_at: string;
-      }
-    | undefined;
+const mapAnalyticsEventRow = (
+  row: AnalyticsEventRow,
+): AnalyticsEventRecord => ({
+  id: row.id,
+  event_name: row.event_name,
+  event_source: row.event_source,
+  user_id: row.user_id,
+  school_id: row.school_id,
+  individual_account_id: row.individual_account_id,
+  session_id: row.session_id,
+  route: row.route ?? undefined,
+  entity_type: row.entity_type ?? undefined,
+  entity_id: row.entity_id ?? undefined,
+  metadata: JSON.parse(row.metadata_json || "{}") as Record<
+    string,
+    AnalyticsValue
+  >,
+  created_at: row.created_at,
+});
 
-  try {
-    db.prepare(
-      `INSERT INTO analytics_events (
+const buildUnpersistedAnalyticsEvent = (
+  input: TrackAnalyticsEventInput,
+  id: string,
+  metadata: Record<string, AnalyticsValue>,
+): AnalyticsEventRecord => ({
+  id,
+  event_name: input.event_name,
+  event_source: input.event_source ?? "web",
+  user_id: input.user_id ?? null,
+  school_id: input.school_id ?? null,
+  individual_account_id: input.individual_account_id ?? null,
+  session_id: input.session_id ?? null,
+  route: input.route,
+  entity_type: input.entity_type,
+  entity_id: input.entity_id,
+  metadata,
+  created_at: new Date().toISOString(),
+});
+
+const insertAnalyticsEvent = (
+  input: TrackAnalyticsEventInput,
+  id: string,
+  metadata: Record<string, AnalyticsValue>,
+) => {
+  db.prepare(
+    `INSERT INTO analytics_events (
+       id,
+       event_name,
+       event_source,
+       user_id,
+       school_id,
+       individual_account_id,
+       session_id,
+       route,
+       entity_type,
+       entity_id,
+       metadata_json
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.event_name,
+    input.event_source ?? "web",
+    input.user_id ?? null,
+    input.school_id ?? null,
+    input.individual_account_id ?? null,
+    input.session_id ?? null,
+    input.route ?? null,
+    input.entity_type ?? null,
+    input.entity_id ?? null,
+    JSON.stringify(metadata),
+  );
+};
+
+const readAnalyticsEvent = (id: string) =>
+  db
+    .prepare(
+      `SELECT
          id,
          event_name,
          event_source,
@@ -69,80 +137,58 @@ export const trackAnalyticsEvent = (
          route,
          entity_type,
          entity_id,
-         metadata_json
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      input.event_name,
-      input.event_source ?? "web",
-      input.user_id ?? null,
-      input.school_id ?? null,
-      input.individual_account_id ?? null,
-      input.session_id ?? null,
-      input.route ?? null,
-      input.entity_type ?? null,
-      input.entity_id ?? null,
-      JSON.stringify(metadata),
-    );
+         metadata_json,
+         created_at
+       FROM analytics_events
+       WHERE id = ?`,
+    )
+    .get(id) as AnalyticsEventRow | undefined;
 
-    created = db
-      .prepare(
-        `SELECT
-           id,
-           event_name,
-           event_source,
-           user_id,
-           school_id,
-           individual_account_id,
-           session_id,
-           route,
-           entity_type,
-           entity_id,
-           metadata_json,
-           created_at
-         FROM analytics_events
-         WHERE id = ?`,
-      )
-      .get(id) as
-      | {
-          id: string;
-          event_name: AnalyticsEventRecord["event_name"];
-          event_source: AnalyticsEventRecord["event_source"];
-          user_id: string | null;
-          school_id: string | null;
-          individual_account_id: string | null;
-          session_id: string | null;
-          route: string | null;
-          entity_type: string | null;
-          entity_id: string | null;
-          metadata_json: string;
-          created_at: string;
-        }
-      | undefined;
-  } catch (error) {
-    console.warn("[analytics.trackAnalyticsEvent] persistence skipped:", error);
+export const recordAnalyticsEvent = (
+  input: TrackAnalyticsEventInput,
+): AnalyticsEventRecord => {
+  const id = uuidv4();
+  const metadata = sanitizeMetadata(input.metadata);
+
+  insertAnalyticsEvent(input, id, metadata);
+
+  const created = readAnalyticsEvent(id);
+  if (!created) {
+    throw new Error("Analytics event was not persisted");
   }
 
-  return {
-    id,
-    event_name: created?.event_name ?? input.event_name,
-    event_source: created?.event_source ?? (input.event_source ?? "web"),
-    user_id: created?.user_id ?? (input.user_id ?? null),
-    school_id: created?.school_id ?? (input.school_id ?? null),
-    individual_account_id:
-      created?.individual_account_id ?? (input.individual_account_id ?? null),
-    session_id: created?.session_id ?? (input.session_id ?? null),
-    route: created?.route ?? (input.route ?? undefined),
-    entity_type: created?.entity_type ?? (input.entity_type ?? undefined),
-    entity_id: created?.entity_id ?? (input.entity_id ?? undefined),
-    metadata: created
-      ? (JSON.parse(created.metadata_json || "{}") as Record<
-          string,
-          AnalyticsValue
-        >)
-      : metadata,
-    created_at: created?.created_at ?? new Date().toISOString(),
-  };
+  return mapAnalyticsEventRow(created);
+};
+
+export const trackAnalyticsEvent = (
+  input: TrackAnalyticsEventInput,
+): AnalyticsEventRecord => {
+  const id = uuidv4();
+  const metadata = sanitizeMetadata(input.metadata);
+
+  try {
+    insertAnalyticsEvent(input, id, metadata);
+    const created = readAnalyticsEvent(id);
+    if (created) {
+      return mapAnalyticsEventRow(created);
+    }
+    logger.warn("Analytics event insert completed without a readable row", {
+      event_name: input.event_name,
+      user_id: input.user_id ?? null,
+      school_id: input.school_id ?? null,
+      individual_account_id: input.individual_account_id ?? null,
+    });
+  } catch (error) {
+    logger.warn("Analytics event persistence skipped", {
+      event_name: input.event_name,
+      user_id: input.user_id ?? null,
+      school_id: input.school_id ?? null,
+      individual_account_id: input.individual_account_id ?? null,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+
+  return buildUnpersistedAnalyticsEvent(input, id, metadata);
 };
 
 export const getProviderEngagementMetrics = (): ProviderEngagementMetrics => {

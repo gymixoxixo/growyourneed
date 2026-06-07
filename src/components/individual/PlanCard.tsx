@@ -1,5 +1,6 @@
 import { CheckCircle2 } from "lucide-react";
 import type { BillingInterval, BillingPlanSummary } from "../../types/individual";
+import { formatCurrency } from "../../pages/individual/ui";
 
 const accentMap: Record<string, string> = {
   indigo: "border-indigo-200 bg-indigo-50/80 text-indigo-700",
@@ -64,10 +65,7 @@ export function PlanCard({
             </div>
             <div className="mt-2 flex items-end gap-2">
               <span className="text-3xl font-black tracking-tight text-slate-900">
-                {(price.amount / 100).toLocaleString(undefined, {
-                  style: "currency",
-                  currency: price.currency,
-                })}
+                {formatCurrency(price.amount, price.currency)}
               </span>
               <span className="pb-1 text-sm font-medium text-slate-500">
                 / {interval === "annual" ? "year" : "month"}

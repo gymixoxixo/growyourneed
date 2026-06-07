@@ -142,15 +142,6 @@ export function parseTemplateConfig(
   };
 }
 
-export function renderTemplatePreview(
-  template: string,
-  values: Record<string, string>,
-) {
-  return template.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/gi, (_match, token: string) => {
-    return values[token] ?? "";
-  });
-}
-
 export function sumInvoiceAmounts(
   invoices: Pick<
     IndividualFinanceInvoice,

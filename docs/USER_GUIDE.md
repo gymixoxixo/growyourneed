@@ -50,15 +50,11 @@ EduFlow Pro is a comprehensive school management ERP accessible through any mode
 - Internet connection (or local network access to the server)
 - Minimum screen resolution: 360px (mobile) — optimized for all sizes
 
-### Default Credentials
+### Local Development Access
 
-| Role | URL | Email | Password |
-|------|-----|-------|----------|
-| School admin | `http://localhost:5000` | `admin@school.edu` | `admin123` |
-| Provider | `http://localhost:5000` | `super@eduflow.dev` | `SuperAdmin@2024!` |
-| Individual | `http://localhost:5000` | `individual.audit@eduflow.dev` | `PersonalPass123!` |
-
-> Change the default passwords immediately after first login.
+Local demo accounts can be seeded for development or browser audits when demo
+seeding is enabled. Production deployments must use provisioned credentials and
+must not publish raw demo passwords.
 
 If the page appears to loop or reload inside a preview tab, verify that the address bar still shows `http://localhost:5000`. A preview on `5173` or `3000` is not the canonical local app for this repository.
 

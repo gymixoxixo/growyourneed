@@ -1,18 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import apiClient from "../../lib/api-client";
-import type { IndividualSportAppData } from "../../types/individual";
-import { individualQueryKeys } from "../../types/individual";
+import { useFooterAppQuery } from "../footer-apps/useFooterApps";
 
 export type SportVisualTab = "live" | "teams" | "highlights";
 
 export function useIndividualSportApp() {
-  return useQuery<IndividualSportAppData>({
-    queryKey: individualQueryKeys.footerApp("sport"),
-    queryFn: async () => {
-      const { data } = await apiClient.get("/individual/apps/sport");
-      return data.data as IndividualSportAppData;
-    },
-  });
+  return useFooterAppQuery("individual", "sport");
 }
 
 export function useSportCards(tab: SportVisualTab) {

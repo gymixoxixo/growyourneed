@@ -1,78 +1,165 @@
 import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  AdminAlumni,
+  AdminAlumniCreatePayload,
+  AdminAlumniDetail,
+  AdminAlumniDonation,
+  AdminAlumniDonationCreatePayload,
+  AdminAlumniFilters,
+  AdminAlumniStatsYear,
+  AdminAlumniUpdatePayload,
+} from "../../shared/admin-alumni";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import type { AlumniRow, CountCntRow, TotalRow } from "../types/db-rows";
-import { catchAsync } from "../utils/error-handler";
-import { alumniDonationSchema, alumniSchema } from "../validations";
+import type { CountCntRow, TotalRow } from "../types/db-rows";
+import { AppError, catchAsync } from "../utils/error-handler";
+import {
+  alumniCreateSchema,
+  alumniDonationCreateSchema,
+  alumniDonationListSchema,
+  alumniIdSchema,
+  alumniListSchema,
+  alumniStatsSchema,
+  alumniUpdateSchema,
+} from "../validations";
 
 const ALUMNI_COLS =
   "id, name, email, phone, graduation_year, degree, department, current_company, current_position, location, linkedin_url, engagement_level, total_donations, notes, school_id, created_at, updated_at";
 const DONATION_COLS =
-  "id, alumni_id, amount, purpose, date, payment_method, receipt_number, school_id, created_at";
+  "d.id, d.alumni_id, a.name AS alumni_name, d.amount, d.purpose, d.date, d.payment_method, d.receipt_number, d.status, d.school_id, d.created_at";
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("admin"));
 
-// GET all alumni
+function requireSchoolId(req: AuthRequest): string {
+  const schoolId = req.user.school_id;
+  if (!schoolId) {
+    throw new AppError("School-scoped admin access required", 403);
+  }
+  return schoolId;
+}
+
+function nullableText(value: string | undefined): string | null {
+  if (value === undefined) {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function textOrExisting(
+  value: string | undefined,
+  existing: string | null,
+): string | null {
+  return value === undefined ? existing : nullableText(value);
+}
+
+function selectAlumniById(id: string, schoolId: string): AdminAlumni | undefined {
+  return db
+    .prepare(`SELECT ${ALUMNI_COLS} FROM alumni WHERE id = ? AND school_id = ?`)
+    .get(id, schoolId) as AdminAlumni | undefined;
+}
+
+function getAlumniOrThrow(id: string, schoolId: string): AdminAlumni {
+  const alumni = selectAlumniById(id, schoolId);
+  if (!alumni) {
+    throw new AppError("Alumni not found", 404);
+  }
+  return alumni;
+}
+
+function selectAlumniDonations(
+  alumniId: string,
+  schoolId: string,
+): AdminAlumniDonation[] {
+  return db
+    .prepare(
+      `SELECT ${DONATION_COLS}
+       FROM alumni_donations d
+       INNER JOIN alumni a ON a.id = d.alumni_id AND a.school_id = d.school_id
+       WHERE d.alumni_id = ? AND d.school_id = ?
+       ORDER BY d.date DESC, d.created_at DESC`,
+    )
+    .all(alumniId, schoolId) as AdminAlumniDonation[];
+}
+
+function selectDonationById(
+  id: string,
+  schoolId: string,
+): AdminAlumniDonation | undefined {
+  return db
+    .prepare(
+      `SELECT ${DONATION_COLS}
+       FROM alumni_donations d
+       INNER JOIN alumni a ON a.id = d.alumni_id AND a.school_id = d.school_id
+       WHERE d.id = ? AND d.school_id = ?`,
+    )
+    .get(id, schoolId) as AdminAlumniDonation | undefined;
+}
+
 router.get(
   "/",
+  validate(alumniListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const graduation_year =
-      typeof req.query.graduation_year === "string"
-        ? req.query.graduation_year
-        : undefined;
-    const engagement_level =
-      typeof req.query.engagement_level === "string"
-        ? req.query.engagement_level
-        : undefined;
-    const department =
-      typeof req.query.department === "string"
-        ? req.query.department
-        : undefined;
+    const schoolId = requireSchoolId(req);
+    const filters = req.query as {
+      graduation_year?: string;
+      engagement_level?: AdminAlumniFilters["engagement_level"];
+      department?: string;
+    };
     let sql = `SELECT ${ALUMNI_COLS} FROM alumni WHERE school_id = ?`;
-    const params: (string | number)[] = [req.user.school_id];
-    if (graduation_year) {
+    const params: Array<string | number> = [schoolId];
+
+    if (filters.graduation_year) {
       sql += " AND graduation_year = ?";
-      params.push(graduation_year);
+      params.push(Number(filters.graduation_year));
     }
-    if (engagement_level) {
+    if (filters.engagement_level) {
       sql += " AND engagement_level = ?";
-      params.push(engagement_level);
+      params.push(filters.engagement_level);
     }
-    if (department) {
+    if (filters.department) {
       sql += " AND department = ?";
-      params.push(department);
+      params.push(filters.department.trim());
     }
-    sql += " ORDER BY graduation_year DESC, name";
-    const data = db.prepare(sql).all(...params);
+
+    sql += " ORDER BY graduation_year DESC, name ASC";
+    const data = db.prepare(sql).all(...params) as AdminAlumni[];
     res.json({ status: "success", data });
   }),
 );
 
-// Stats (must be before /:id to avoid matching 'stats' as id)
 router.get(
   "/stats/summary",
+  validate(alumniStatsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const total = db
       .prepare("SELECT COUNT(*) as cnt FROM alumni WHERE school_id = ?")
-      .get(req.user.school_id) as CountCntRow;
+      .get(schoolId) as CountCntRow;
     const active = db
       .prepare(
-        "SELECT COUNT(*) as cnt FROM alumni WHERE school_id = ? AND engagement_level='active'",
+        "SELECT COUNT(*) as cnt FROM alumni WHERE school_id = ? AND engagement_level = 'active'",
       )
-      .get(req.user.school_id) as CountCntRow;
+      .get(schoolId) as CountCntRow;
     const totalDonations = db
       .prepare(
-        "SELECT COALESCE(SUM(total_donations),0) as total FROM alumni WHERE school_id = ?",
+        "SELECT COALESCE(SUM(total_donations), 0) as total FROM alumni WHERE school_id = ?",
       )
-      .get(req.user.school_id) as TotalRow;
+      .get(schoolId) as TotalRow;
     const byYear = db
       .prepare(
-        "SELECT graduation_year, COUNT(*) as count FROM alumni WHERE school_id = ? GROUP BY graduation_year ORDER BY graduation_year DESC",
+        `SELECT graduation_year, COUNT(*) as count
+         FROM alumni
+         WHERE school_id = ?
+         GROUP BY graduation_year
+         ORDER BY graduation_year DESC`,
       )
-      .all(req.user.school_id);
+      .all(schoolId) as AdminAlumniStatsYear[];
+
     res.json({
       status: "success",
       data: {
@@ -85,163 +172,172 @@ router.get(
   }),
 );
 
-// GET single
 router.get(
   "/:id",
+  validate(alumniIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const alumni = db
-      .prepare(
-        `SELECT ${ALUMNI_COLS} FROM alumni WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as AlumniRow | undefined;
-    if (!alumni)
-      return res
-        .status(404)
-        .json({ status: "error", message: "Alumni not found" });
-    const donations = db
-      .prepare(
-        `SELECT ${DONATION_COLS} FROM alumni_donations WHERE alumni_id = ? AND school_id = ? ORDER BY date DESC`,
-      )
-      .all(req.params.id, req.user.school_id);
-    res.json({ status: "success", data: { ...alumni, donations } });
+    const schoolId = requireSchoolId(req);
+    const alumni = getAlumniOrThrow(req.params.id, schoolId);
+    const donations = selectAlumniDonations(req.params.id, schoolId);
+    const data: AdminAlumniDetail = { ...alumni, donations };
+    res.json({ status: "success", data });
   }),
 );
 
-// POST create
 router.post(
   "/",
-  restrictTo("admin"),
-  validate(alumniSchema),
+  validate(alumniCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const {
-      name,
-      email,
-      phone,
-      graduation_year,
-      degree,
-      department,
-      current_company,
-      current_position,
-      location,
-      linkedin_url,
-      notes,
-    } = req.body;
+    const schoolId = requireSchoolId(req);
+    const payload = req.body as AdminAlumniCreatePayload;
     const id = uuidv4();
+
     db.prepare(
-      `INSERT INTO alumni (id, name, email, phone, graduation_year, degree, department, current_company, current_position, location, linkedin_url, notes, school_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO alumni (
+         id, name, email, phone, graduation_year, degree, department,
+         current_company, current_position, location, linkedin_url,
+         engagement_level, notes, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
-      name,
-      email,
-      phone,
-      graduation_year,
-      degree,
-      department,
-      current_company,
-      current_position,
-      location,
-      linkedin_url,
-      notes,
-      req.user.school_id,
+      payload.name.trim(),
+      nullableText(payload.email),
+      nullableText(payload.phone),
+      payload.graduation_year,
+      nullableText(payload.degree),
+      nullableText(payload.department),
+      nullableText(payload.current_company),
+      nullableText(payload.current_position),
+      nullableText(payload.location),
+      nullableText(payload.linkedin_url),
+      payload.engagement_level ?? "inactive",
+      nullableText(payload.notes),
+      schoolId,
     );
-    res.status(201).json({ status: "success", data: { id } });
+
+    const alumni = getAlumniOrThrow(id, schoolId);
+    res.status(201).json({ status: "success", data: alumni });
   }),
 );
 
-// PUT update
 router.put(
   "/:id",
-  restrictTo("admin"),
-  validate(alumniSchema),
+  validate(alumniUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const {
-      name,
-      email,
-      phone,
-      graduation_year,
-      degree,
-      department,
-      current_company,
-      current_position,
-      location,
-      linkedin_url,
-      engagement_level,
-      notes,
-    } = req.body;
+    const schoolId = requireSchoolId(req);
+    const existing = getAlumniOrThrow(req.params.id, schoolId);
+    const payload = req.body as AdminAlumniUpdatePayload;
+
     db.prepare(
-      `UPDATE alumni SET name=COALESCE(?,name), email=COALESCE(?,email), phone=COALESCE(?,phone), graduation_year=COALESCE(?,graduation_year), degree=COALESCE(?,degree), department=COALESCE(?,department), current_company=COALESCE(?,current_company), current_position=COALESCE(?,current_position), location=COALESCE(?,location), linkedin_url=COALESCE(?,linkedin_url), engagement_level=COALESCE(?,engagement_level), notes=COALESCE(?,notes), updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?`,
+      `UPDATE alumni
+       SET name = ?,
+           email = ?,
+           phone = ?,
+           graduation_year = ?,
+           degree = ?,
+           department = ?,
+           current_company = ?,
+           current_position = ?,
+           location = ?,
+           linkedin_url = ?,
+           engagement_level = ?,
+           notes = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ?`,
     ).run(
-      name,
-      email,
-      phone,
-      graduation_year,
-      degree,
-      department,
-      current_company,
-      current_position,
-      location,
-      linkedin_url,
-      engagement_level,
-      notes,
+      payload.name === undefined ? existing.name : payload.name.trim(),
+      textOrExisting(payload.email, existing.email),
+      textOrExisting(payload.phone, existing.phone),
+      payload.graduation_year ?? existing.graduation_year,
+      textOrExisting(payload.degree, existing.degree),
+      textOrExisting(payload.department, existing.department),
+      textOrExisting(payload.current_company, existing.current_company),
+      textOrExisting(payload.current_position, existing.current_position),
+      textOrExisting(payload.location, existing.location),
+      textOrExisting(payload.linkedin_url, existing.linkedin_url),
+      payload.engagement_level ?? existing.engagement_level,
+      textOrExisting(payload.notes, existing.notes),
       req.params.id,
-      req.user.school_id,
+      schoolId,
     );
+
+    const alumni = getAlumniOrThrow(req.params.id, schoolId);
+    res.json({ status: "success", data: alumni });
+  }),
+);
+
+router.delete(
+  "/:id",
+  validate(alumniIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    getAlumniOrThrow(req.params.id, schoolId);
+
+    const deleteAlumni = db.transaction(() => {
+      db.prepare(
+        "DELETE FROM alumni_donations WHERE alumni_id = ? AND school_id = ?",
+      ).run(req.params.id, schoolId);
+      db.prepare("DELETE FROM alumni WHERE id = ? AND school_id = ?").run(
+        req.params.id,
+        schoolId,
+      );
+    });
+    deleteAlumni();
+
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 
-// DELETE
-router.delete(
-  "/:id",
-  restrictTo("admin"),
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    db.prepare(
-      "DELETE FROM alumni_donations WHERE alumni_id = ? AND school_id = ?",
-    ).run(req.params.id, req.user.school_id);
-    db.prepare("DELETE FROM alumni WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      req.user.school_id,
-    );
-    res.json({ status: "success", data: null });
-  }),
-);
-
-// ---- Donations ----
 router.get(
   "/:id/donations",
+  validate(alumniDonationListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const data = db
-      .prepare(
-        `SELECT ${DONATION_COLS} FROM alumni_donations WHERE alumni_id = ? AND school_id = ? ORDER BY date DESC`,
-      )
-      .all(req.params.id, req.user.school_id);
+    const schoolId = requireSchoolId(req);
+    getAlumniOrThrow(req.params.id, schoolId);
+    const data = selectAlumniDonations(req.params.id, schoolId);
     res.json({ status: "success", data });
   }),
 );
 
 router.post(
   "/:id/donations",
-  restrictTo("admin"),
-  validate(alumniDonationSchema),
+  validate(alumniDonationCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { amount, purpose, date, payment_method, receipt_number } = req.body;
+    const schoolId = requireSchoolId(req);
+    getAlumniOrThrow(req.params.id, schoolId);
+    const payload = req.body as AdminAlumniDonationCreatePayload;
     const id = uuidv4();
+
     db.prepare(
-      `INSERT INTO alumni_donations (id, alumni_id, amount, purpose, date, payment_method, receipt_number, school_id) VALUES (?,?,?,?,?,?,?,?)`,
+      `INSERT INTO alumni_donations (
+         id, alumni_id, amount, purpose, date, payment_method,
+         receipt_number, status, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       req.params.id,
-      amount,
-      purpose,
-      date,
-      payment_method,
-      receipt_number,
-      req.user.school_id,
+      payload.amount,
+      nullableText(payload.purpose),
+      payload.date.trim(),
+      payload.payment_method ?? null,
+      nullableText(payload.receipt_number),
+      payload.status ?? "completed",
+      schoolId,
     );
+
     db.prepare(
-      "UPDATE alumni SET total_donations = total_donations + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-    ).run(amount, req.params.id, req.user.school_id);
-    res.status(201).json({ status: "success", data: { id } });
+      `UPDATE alumni
+       SET total_donations = total_donations + ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ?`,
+    ).run(payload.amount, req.params.id, schoolId);
+
+    const donation = selectDonationById(id, schoolId);
+    if (!donation) {
+      throw new AppError("Alumni donation could not be loaded after create", 500);
+    }
+
+    res.status(201).json({ status: "success", data: donation });
   }),
 );
 

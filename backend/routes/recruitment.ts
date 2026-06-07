@@ -1,58 +1,162 @@
-import { NextFunction, Response, Router } from "express";
+import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import { z } from "zod";
+import type {
+  AdminRecruitmentPosting,
+} from "../../shared/admin-recruitment";
+import { adminRecruitmentStatuses } from "../../shared/admin-recruitment";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
-import { recruitmentSchema } from "../validations";
+import {
+  recruitmentCreateSchema,
+  recruitmentIdSchema,
+  recruitmentListSchema,
+  recruitmentUpdateSchema,
+} from "../validations";
+
+type RecruitmentListQuery = NonNullable<
+  z.infer<typeof recruitmentListSchema>["query"]
+>;
+type RecruitmentIdParams = z.infer<typeof recruitmentIdSchema>["params"];
+type RecruitmentCreateBody = z.infer<typeof recruitmentCreateSchema>["body"];
+type RecruitmentUpdateBody = z.infer<typeof recruitmentUpdateSchema>["body"];
+
+const recruitmentPostingRowSchema: z.ZodType<AdminRecruitmentPosting> = z
+  .object({
+    id: z.string(),
+    job_title: z.string(),
+    department: z.string().nullable(),
+    status: z.enum(adminRecruitmentStatuses),
+    description: z.string().nullable(),
+    requirements: z.string().nullable(),
+    salary_range: z.string().nullable(),
+    deadline: z.string().nullable(),
+    school_id: z.string(),
+    created_at: z.string(),
+    updated_at: z.string(),
+  })
+  .strict();
 
 const COLS =
   "id, job_title, department, description, requirements, salary_range, deadline, status, school_id, created_at, updated_at";
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("admin"));
+
+function requireSchoolId(req: AuthRequest): string {
+  if (!req.user.school_id) {
+    throw new AppError("School-scoped admin access required", 403);
+  }
+  return req.user.school_id;
+}
+
+function normalizeOptionalText(value: string | undefined): string | null {
+  if (value === undefined) return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function nextOptionalText(
+  value: string | undefined,
+  fallback: string | null,
+): string | null {
+  if (value === undefined) return fallback;
+  return normalizeOptionalText(value);
+}
+
+function requestShape(req: AuthRequest) {
+  return {
+    body: req.body,
+    query: req.query,
+    params: req.params,
+  };
+}
+
+function parseListQuery(req: AuthRequest): RecruitmentListQuery {
+  return recruitmentListSchema.parse(requestShape(req)).query ?? {};
+}
+
+function parseIdParams(req: AuthRequest): RecruitmentIdParams {
+  return recruitmentIdSchema.parse(requestShape(req)).params;
+}
+
+function parseCreateBody(req: AuthRequest): RecruitmentCreateBody {
+  return recruitmentCreateSchema.parse(requestShape(req)).body;
+}
+
+function parseUpdateRequest(req: AuthRequest): {
+  params: RecruitmentIdParams;
+  body: RecruitmentUpdateBody;
+} {
+  const parsed = recruitmentUpdateSchema.parse(requestShape(req));
+  return {
+    params: parsed.params,
+    body: parsed.body,
+  };
+}
+
+function getRecruitmentPosting(
+  id: string,
+  schoolId: string,
+): AdminRecruitmentPosting | undefined {
+  const row = db
+    .prepare(`SELECT ${COLS} FROM recruitment WHERE id = ? AND school_id = ?`)
+    .get(id, schoolId);
+  return row ? recruitmentPostingRowSchema.parse(row) : undefined;
+}
 
 router.get(
   "/",
+  validate(recruitmentListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const status =
-      typeof req.query.status === "string" ? req.query.status : undefined;
-    const department =
-      typeof req.query.department === "string"
-        ? req.query.department
-        : undefined;
+    const schoolId = requireSchoolId(req);
+    const filters = parseListQuery(req);
+
     let query = `SELECT ${COLS} FROM recruitment WHERE school_id = ?`;
-    const params: (string | number)[] = [req.user.school_id];
-    if (status) {
+    const params: string[] = [schoolId];
+
+    if (filters.status) {
       query += " AND status = ?";
-      params.push(status);
+      params.push(filters.status);
     }
-    if (department) {
+    if (filters.department?.trim()) {
       query += " AND department = ?";
-      params.push(department);
+      params.push(filters.department.trim());
     }
+    if (filters.search?.trim()) {
+      query +=
+        " AND (job_title LIKE ? OR COALESCE(department, '') LIKE ? OR COALESCE(description, '') LIKE ?)";
+      const pattern = `%${filters.search.trim()}%`;
+      params.push(pattern, pattern, pattern);
+    }
+
     query += " ORDER BY created_at DESC";
-    const data = db.prepare(query).all(...params);
-    res.json({ status: "success", results: data.length, data });
+    const rows = db.prepare(query).all(...params);
+    const data = z.array(recruitmentPostingRowSchema).parse(rows);
+    res.json({ status: "success", data });
   }),
 );
 
 router.get(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const data = db
-      .prepare(`SELECT ${COLS} FROM recruitment WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, req.user.school_id);
-    if (!data) return next(new AppError("Recruitment posting not found", 404));
+  validate(recruitmentIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const { id } = parseIdParams(req);
+    const data = getRecruitmentPosting(id, schoolId);
+    if (!data) throw new AppError("Recruitment posting not found", 404);
     res.json({ status: "success", data });
   }),
 );
 
 router.post(
   "/",
-  validate(recruitmentSchema),
-  restrictTo("admin"),
+  validate(recruitmentCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const {
       job_title,
       department,
@@ -61,38 +165,41 @@ router.post(
       salary_range,
       deadline,
       status,
-    } = req.body;
+    } = parseCreateBody(req);
     const id = uuidv4();
+
     db.prepare(
-      "INSERT INTO recruitment (id, job_title, department, description, requirements, salary_range, deadline, status, school_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      `INSERT INTO recruitment (
+         id, job_title, department, description, requirements, salary_range,
+         deadline, status, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
-      job_title,
-      department,
-      description || null,
-      requirements || null,
-      salary_range || null,
-      deadline || null,
-      status || "open",
-      req.user.school_id,
+      job_title.trim(),
+      normalizeOptionalText(department),
+      normalizeOptionalText(description),
+      normalizeOptionalText(requirements),
+      normalizeOptionalText(salary_range),
+      normalizeOptionalText(deadline),
+      status ?? "open",
+      schoolId,
     );
-    const record = db
-      .prepare(`SELECT ${COLS} FROM recruitment WHERE id = ? AND school_id = ?`)
-      .get(id, req.user.school_id);
-    res.status(201).json({ status: "success", data: record });
+
+    const data = getRecruitmentPosting(id, schoolId);
+    if (!data) throw new AppError("Recruitment posting could not be loaded", 500);
+    res.status(201).json({ status: "success", data });
   }),
 );
 
 router.put(
   "/:id",
-  validate(recruitmentSchema),
-  restrictTo("admin"),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare("SELECT id FROM recruitment WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id);
-    if (!existing)
-      return next(new AppError("Recruitment posting not found", 404));
+  validate(recruitmentUpdateSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const { params: routeParams, body } = parseUpdateRequest(req);
+    const existing = getRecruitmentPosting(routeParams.id, schoolId);
+    if (!existing) throw new AppError("Recruitment posting not found", 404);
+
     const {
       job_title,
       department,
@@ -101,41 +208,51 @@ router.put(
       salary_range,
       deadline,
       status,
-    } = req.body;
+    } = body;
+
     db.prepare(
-      "UPDATE recruitment SET job_title = ?, department = ?, description = ?, requirements = ?, salary_range = ?, deadline = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
+      `UPDATE recruitment SET
+         job_title = ?,
+         department = ?,
+         description = ?,
+         requirements = ?,
+         salary_range = ?,
+         deadline = ?,
+         status = ?,
+         updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ?`,
     ).run(
-      job_title,
-      department,
-      description || null,
-      requirements || null,
-      salary_range || null,
-      deadline || null,
-      status || "open",
-      req.params.id,
-      req.user.school_id,
+      job_title === undefined ? existing.job_title : job_title.trim(),
+      nextOptionalText(department, existing.department),
+      nextOptionalText(description, existing.description),
+      nextOptionalText(requirements, existing.requirements),
+      nextOptionalText(salary_range, existing.salary_range),
+      nextOptionalText(deadline, existing.deadline),
+      status ?? existing.status,
+      routeParams.id,
+      schoolId,
     );
-    const data = db
-      .prepare(`SELECT ${COLS} FROM recruitment WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, req.user.school_id);
+
+    const data = getRecruitmentPosting(routeParams.id, schoolId);
+    if (!data) throw new AppError("Recruitment posting could not be loaded", 500);
     res.json({ status: "success", data });
   }),
 );
 
 router.delete(
   "/:id",
-  restrictTo("admin"),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare("SELECT id FROM recruitment WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id);
-    if (!existing)
-      return next(new AppError("Recruitment posting not found", 404));
+  validate(recruitmentIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const { id } = parseIdParams(req);
+    const existing = getRecruitmentPosting(id, schoolId);
+    if (!existing) throw new AppError("Recruitment posting not found", 404);
+
     db.prepare("DELETE FROM recruitment WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      req.user.school_id,
+      id,
+      schoolId,
     );
-    res.json({ status: "success", message: "Recruitment posting deleted" });
+    res.json({ status: "success", data: { id } });
   }),
 );
 

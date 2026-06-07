@@ -1,5 +1,11 @@
-import { NextFunction, Response, Router } from "express";
+import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  AdminScheduleCreatePayload,
+  AdminScheduleDay,
+  AdminScheduleEntry,
+  AdminScheduleUpdatePayload,
+} from "../../shared/admin-course-schedule";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
@@ -13,10 +19,14 @@ import {
   requireTimetableSchoolId,
 } from "../services/timetable-conflicts";
 import { AppError, catchAsync } from "../utils/error-handler";
-import { scheduleSchema } from "../validations";
+import {
+  scheduleCreateSchema,
+  scheduleDeleteSchema,
+  scheduleIdSchema,
+  scheduleListSchema,
+  scheduleUpdateSchema,
+} from "../validations";
 
-const COLS =
-  "id, course_id, teacher_id, room, day_of_week, start_time, end_time, school_id, created_at, updated_at";
 const JOIN_COLS =
   "s.id, s.course_id, s.teacher_id, s.room, s.day_of_week, s.start_time, s.end_time, s.school_id, s.created_at, s.updated_at, c.name as course_name, u.name as teacher_name";
 
@@ -24,13 +34,34 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("admin", "teacher"));
 
+function getScheduleEntry(
+  id: string,
+  schoolId: string,
+  teacherId?: string,
+): AdminScheduleEntry | undefined {
+  const where = teacherId
+    ? "WHERE s.id = ? AND s.school_id = ? AND s.teacher_id = ?"
+    : "WHERE s.id = ? AND s.school_id = ?";
+  const params = teacherId ? [id, schoolId, teacherId] : [id, schoolId];
+  return db
+    .prepare(
+      `SELECT ${JOIN_COLS}
+       FROM schedule s
+       LEFT JOIN courses c ON s.course_id = c.id AND s.school_id = c.school_id
+       LEFT JOIN users u ON s.teacher_id = u.id AND s.school_id = u.school_id
+       ${where}`,
+    )
+    .get(...params) as AdminScheduleEntry | undefined;
+}
+
 router.get(
   "/",
+  validate(scheduleListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
     const day_of_week =
       typeof req.query.day_of_week === "string"
-        ? normalizeDayOfWeek(req.query.day_of_week)
+        ? (normalizeDayOfWeek(req.query.day_of_week) as AdminScheduleDay)
         : undefined;
     const teacher_id =
       typeof req.query.teacher_id === "string"
@@ -67,44 +98,33 @@ router.get(
       params.push(room);
     }
     query += " ORDER BY s.day_of_week, s.start_time";
-    const data = db.prepare(query).all(...params);
-    res.json({ status: "success", results: data.length, data });
+    const data = db.prepare(query).all(...params) as AdminScheduleEntry[];
+    res.json({ status: "success", data });
   }),
 );
 
 router.get(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+  validate(scheduleIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
-    const where =
-      req.user.role === "teacher"
-        ? "WHERE s.id = ? AND s.school_id = ? AND s.teacher_id = ?"
-        : "WHERE s.id = ? AND s.school_id = ?";
-    const params =
-      req.user.role === "teacher"
-        ? [req.params.id, schoolId, req.user.id]
-        : [req.params.id, schoolId];
-    const data = db
-      .prepare(
-        `SELECT ${JOIN_COLS}
-    FROM schedule s
-    LEFT JOIN courses c ON s.course_id = c.id AND s.school_id = c.school_id
-    LEFT JOIN users u ON s.teacher_id = u.id AND s.school_id = u.school_id
-    ${where}`,
-      )
-      .get(...params);
-    if (!data) return next(new AppError("Schedule entry not found", 404));
+    const data = getScheduleEntry(
+      req.params.id,
+      schoolId,
+      req.user.role === "teacher" ? req.user.id : undefined,
+    );
+    if (!data) throw new AppError("Schedule entry not found", 404);
     res.json({ status: "success", data });
   }),
 );
 
 router.post(
   "/",
-  restrictTo("admin", "teacher"),
-  validate(scheduleSchema),
+  validate(scheduleCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
-    const slot = normalizeTimetableSlotPayload(req.user, req.body, {
+    const body = req.body as AdminScheduleCreatePayload;
+    const slot = normalizeTimetableSlotPayload(req.user, body, {
       requirePeriod: false,
     });
     assertTimetableReferences(req.user, slot);
@@ -123,34 +143,41 @@ router.post(
       slot.end_time,
       schoolId,
     );
-    const entry = db
-      .prepare(`SELECT ${COLS} FROM schedule WHERE id = ? AND school_id = ?`)
-      .get(id, schoolId);
+    const entry = getScheduleEntry(
+      id,
+      schoolId,
+      req.user.role === "teacher" ? req.user.id : undefined,
+    );
+    if (!entry) throw new AppError("Schedule entry could not be loaded", 500);
     res.status(201).json({ status: "success", data: entry });
   }),
 );
 
 router.put(
   "/:id",
-  restrictTo("admin", "teacher"),
-  validate(scheduleSchema),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+  validate(scheduleUpdateSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
     const existing = assertCanManageTimetableSlot(
       req.user,
       "schedule",
       req.params.id,
     );
-    const slot = normalizeTimetableSlotPayload(req.user, {
-      course_id: req.body.course_id ?? existing.course_id,
-      teacher_id: req.body.teacher_id ?? existing.teacher_id,
-      room: req.body.room ?? existing.room,
-      day_of_week: req.body.day_of_week ?? existing.day_of_week,
-      start_time: req.body.start_time ?? existing.start_time,
-      end_time: req.body.end_time ?? existing.end_time,
-    }, {
-      requirePeriod: false,
-    });
+    const body = req.body as Omit<AdminScheduleUpdatePayload, "id">;
+    const slot = normalizeTimetableSlotPayload(
+      req.user,
+      {
+        course_id: body.course_id ?? existing.course_id,
+        teacher_id: body.teacher_id ?? existing.teacher_id,
+        room: body.room ?? existing.room,
+        day_of_week: body.day_of_week ?? existing.day_of_week,
+        start_time: body.start_time ?? existing.start_time,
+        end_time: body.end_time ?? existing.end_time,
+      },
+      {
+        requirePeriod: false,
+      },
+    );
     assertTimetableReferences(req.user, slot);
     assertNoTimetableConflicts("schedule", schoolId, slot, req.params.id);
 
@@ -166,24 +193,27 @@ router.put(
       req.params.id,
       schoolId,
     );
-    const data = db
-      .prepare(`SELECT ${COLS} FROM schedule WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, schoolId);
+    const data = getScheduleEntry(
+      req.params.id,
+      schoolId,
+      req.user.role === "teacher" ? req.user.id : undefined,
+    );
+    if (!data) throw new AppError("Updated schedule entry could not be loaded", 500);
     res.json({ status: "success", data });
   }),
 );
 
 router.delete(
   "/:id",
-  restrictTo("admin", "teacher"),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+  validate(scheduleDeleteSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
     assertCanManageTimetableSlot(req.user, "schedule", req.params.id);
     db.prepare("DELETE FROM schedule WHERE id = ? AND school_id = ?").run(
       req.params.id,
       schoolId,
     );
-    res.json({ status: "success", message: "Schedule entry deleted" });
+    res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 

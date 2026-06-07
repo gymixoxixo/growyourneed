@@ -1,18 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import apiClient from "../../lib/api-client";
-import type { IndividualReligionAppData } from "../../types/individual";
-import { individualQueryKeys } from "../../types/individual";
+import { useFooterAppQuery } from "../footer-apps/useFooterApps";
 
 export type ReligionVisualTab = "prayer" | "quran" | "duas" | "lectures";
 
 export function useIndividualReligionApp() {
-  return useQuery<IndividualReligionAppData>({
-    queryKey: individualQueryKeys.footerApp("religion"),
-    queryFn: async () => {
-      const { data } = await apiClient.get("/individual/apps/religion");
-      return data.data as IndividualReligionAppData;
-    },
-  });
+  return useFooterAppQuery("individual", "religion");
 }
 
 export function useReligionCards(tab: ReligionVisualTab) {

@@ -1,92 +1,148 @@
 import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  AdminProfessionalDevCreatePayload,
+  AdminProfessionalDevRecord,
+  AdminProfessionalDevSummaryEntry,
+  AdminProfessionalDevUpdatePayload,
+} from "../../../shared/admin-hr-performance";
 import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import {
   professionalDevCreateSchema,
+  professionalDevIdSchema,
+  professionalDevListSchema,
+  professionalDevSummarySchema,
   professionalDevUpdateSchema,
 } from "../../validations";
 
-interface PdRow {
-  id: string;
-  teacher_id: string;
-  title: string;
-  pd_type:
-    | "workshop"
-    | "course"
-    | "conference"
-    | "coaching"
-    | "certification"
-    | "other";
-  provider: string | null;
-  hours: number;
-  completed_date: string | null;
-  certificate_url: string | null;
-  status: "planned" | "in-progress" | "completed";
-  notes: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+const PD_COLUMNS = `
+  p.id, p.teacher_id, p.title, p.pd_type, p.provider, p.hours,
+  p.completed_date, p.certificate_url, p.status, p.notes, p.school_id,
+  p.created_at, p.updated_at, u.name AS teacher_name
+`;
 
 const router = Router();
 router.use(protect);
-router.use(restrictTo("admin", "staff"));
+router.use(restrictTo("admin"));
 
-// GET /api/admin/professional-dev
+function requireSchoolId(req: AuthRequest) {
+  if (!req.user.school_id) {
+    throw new AppError("School-scoped admin access required", 403);
+  }
+  return req.user.school_id;
+}
+
+function normalizeOptionalText(value: string | undefined) {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function nextOptionalText(value: string | undefined, fallback: string | null) {
+  const normalized = normalizeOptionalText(value);
+  return normalized === undefined ? fallback : normalized;
+}
+
+function nextRequiredText(value: string | undefined, fallback: string) {
+  return value === undefined ? fallback : value.trim();
+}
+
+function assertTeacherBelongsToSchool(teacherId: string, schoolId: string) {
+  const teacher = db
+    .prepare(
+      "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
+    )
+    .get(teacherId, schoolId) as { id: string } | undefined;
+  if (!teacher) {
+    throw new AppError("Teacher not found", 404);
+  }
+}
+
+function getProfessionalDevRecord(id: string, schoolId: string) {
+  return db
+    .prepare(
+      `SELECT ${PD_COLUMNS}
+       FROM professional_development p
+       INNER JOIN users u
+         ON u.id = p.teacher_id
+        AND u.school_id = p.school_id
+       WHERE p.id = ? AND p.school_id = ?`,
+    )
+    .get(id, schoolId) as AdminProfessionalDevRecord | undefined;
+}
+
 router.get(
   "/",
+  validate(professionalDevListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { teacher_id, status, pd_type } = req.query as {
-      teacher_id?: string;
-      status?: string;
-      pd_type?: string;
-    };
-    let sql = `SELECT p.*, u.name AS teacher_name FROM professional_development p
-               JOIN users u ON u.id = p.teacher_id WHERE p.school_id = ?`;
-    const params: string[] = [req.user.school_id];
-    if (teacher_id) {
-      sql += ` AND p.teacher_id = ?`;
-      params.push(teacher_id);
+    const schoolId = requireSchoolId(req);
+    const teacherId =
+      typeof req.query.teacher_id === "string" ? req.query.teacher_id : "";
+    const status = typeof req.query.status === "string" ? req.query.status : "";
+    const pdType = typeof req.query.pd_type === "string" ? req.query.pd_type : "";
+
+    let sql = `SELECT ${PD_COLUMNS}
+               FROM professional_development p
+               INNER JOIN users u
+                 ON u.id = p.teacher_id
+                AND u.school_id = p.school_id
+               WHERE p.school_id = ?`;
+    const params: string[] = [schoolId];
+
+    if (teacherId) {
+      sql += " AND p.teacher_id = ?";
+      params.push(teacherId);
     }
     if (status) {
-      sql += ` AND p.status = ?`;
+      sql += " AND p.status = ?";
       params.push(status);
     }
-    if (pd_type) {
-      sql += ` AND p.pd_type = ?`;
-      params.push(pd_type);
+    if (pdType) {
+      sql += " AND p.pd_type = ?";
+      params.push(pdType);
     }
-    sql += ` ORDER BY p.created_at DESC`;
-    const records = db.prepare(sql).all(...params);
+
+    sql += " ORDER BY p.created_at DESC";
+    const records = db
+      .prepare(sql)
+      .all(...params) as AdminProfessionalDevRecord[];
     res.json({ status: "success", data: records });
   }),
 );
 
-// GET /api/admin/professional-dev/summary — hours per teacher
 router.get(
   "/summary",
+  validate(professionalDevSummarySchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const summary = db
       .prepare(
-        `SELECT p.teacher_id, u.name AS teacher_name,
-                SUM(CASE WHEN p.status = 'completed' THEN p.hours ELSE 0 END) AS completed_hours,
-                COUNT(*) AS total_activities
-         FROM professional_development p JOIN users u ON u.id = p.teacher_id
-         WHERE p.school_id = ? GROUP BY p.teacher_id ORDER BY completed_hours DESC`,
+        `SELECT
+           p.teacher_id,
+           u.name AS teacher_name,
+           SUM(CASE WHEN p.status = 'completed' THEN p.hours ELSE 0 END) AS completed_hours,
+           COUNT(*) AS total_activities
+         FROM professional_development p
+         INNER JOIN users u
+           ON u.id = p.teacher_id
+          AND u.school_id = p.school_id
+         WHERE p.school_id = ?
+         GROUP BY p.teacher_id, u.name
+         ORDER BY completed_hours DESC`,
       )
-      .all(req.user.school_id);
+      .all(schoolId) as AdminProfessionalDevSummaryEntry[];
     res.json({ status: "success", data: summary });
   }),
 );
 
-// POST /api/admin/professional-dev
 router.post(
   "/",
   validate(professionalDevCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const {
       teacher_id,
       title,
@@ -97,68 +153,46 @@ router.post(
       certificate_url,
       status,
       notes,
-    } = req.body as {
-      teacher_id: string;
-      title: string;
-      pd_type: string;
-      provider?: string;
-      hours?: number;
-      completed_date?: string;
-      certificate_url?: string;
-      status?: string;
-      notes?: string;
-    };
-    if (!teacher_id || !title || !pd_type)
-      throw new AppError("teacher_id, title, pd_type are required", 400);
-    const validTypes = [
-      "workshop",
-      "course",
-      "conference",
-      "coaching",
-      "certification",
-      "other",
-    ];
-    if (!validTypes.includes(pd_type))
-      throw new AppError("Invalid pd_type", 400);
+    } = req.body as AdminProfessionalDevCreatePayload;
+
+    assertTeacherBelongsToSchool(teacher_id, schoolId);
 
     const id = uuidv4();
     db.prepare(
-      `INSERT INTO professional_development (id, teacher_id, title, pd_type, provider, hours, completed_date, certificate_url, status, notes, school_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO professional_development (
+         id, teacher_id, title, pd_type, provider, hours, completed_date,
+         certificate_url, status, notes, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
       teacher_id,
-      title,
+      title.trim(),
       pd_type,
-      provider ?? null,
+      normalizeOptionalText(provider) ?? null,
       hours ?? 0,
-      completed_date ?? null,
-      certificate_url ?? null,
+      normalizeOptionalText(completed_date) ?? null,
+      normalizeOptionalText(certificate_url) ?? null,
       status ?? "planned",
-      notes ?? null,
-      req.user.school_id,
+      normalizeOptionalText(notes) ?? null,
+      schoolId,
     );
 
-    const record = db
-      .prepare(
-        `SELECT id, teacher_id, title, pd_type, provider, hours, completed_date, certificate_url, status, notes, school_id, created_at, updated_at FROM professional_development WHERE id = ?`,
-      )
-      .get(id) as PdRow;
+    const record = getProfessionalDevRecord(id, schoolId);
+    if (!record) {
+      throw new AppError("Professional development record could not be loaded", 500);
+    }
     res.status(201).json({ status: "success", data: record });
   }),
 );
 
-// PUT /api/admin/professional-dev/:id
 router.put(
   "/:id",
   validate(professionalDevUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const existing = db
-      .prepare(
-        `SELECT id, teacher_id, title, pd_type, provider, hours, completed_date, certificate_url, status, notes, school_id, created_at, updated_at FROM professional_development WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as PdRow | undefined;
+    const schoolId = requireSchoolId(req);
+    const existing = getProfessionalDevRecord(req.params.id, schoolId);
     if (!existing) throw new AppError("PD record not found", 404);
+
     const {
       title,
       pd_type,
@@ -168,47 +202,53 @@ router.put(
       certificate_url,
       status,
       notes,
-    } = req.body as {
-      title?: string;
-      pd_type?: string;
-      provider?: string;
-      hours?: number;
-      completed_date?: string;
-      certificate_url?: string;
-      status?: string;
-      notes?: string;
-    };
+    } = req.body as Omit<AdminProfessionalDevUpdatePayload, "id">;
+
     db.prepare(
-      `UPDATE professional_development SET title = ?, pd_type = ?, provider = ?, hours = ?, completed_date = ?, certificate_url = ?, status = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+      `UPDATE professional_development SET
+         title = ?,
+         pd_type = ?,
+         provider = ?,
+         hours = ?,
+         completed_date = ?,
+         certificate_url = ?,
+         status = ?,
+         notes = ?,
+         updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ?`,
     ).run(
-      title ?? existing.title,
+      nextRequiredText(title, existing.title),
       pd_type ?? existing.pd_type,
-      provider ?? existing.provider,
+      nextOptionalText(provider, existing.provider),
       hours ?? existing.hours,
-      completed_date ?? existing.completed_date,
-      certificate_url ?? existing.certificate_url,
+      nextOptionalText(completed_date, existing.completed_date),
+      nextOptionalText(certificate_url, existing.certificate_url),
       status ?? existing.status,
-      notes ?? existing.notes,
+      nextOptionalText(notes, existing.notes),
       req.params.id,
+      schoolId,
     );
-    res.json({ status: "success", data: null });
+
+    const record = getProfessionalDevRecord(req.params.id, schoolId);
+    if (!record) {
+      throw new AppError("Professional development record could not be loaded", 500);
+    }
+    res.json({ status: "success", data: record });
   }),
 );
 
-// DELETE /api/admin/professional-dev/:id
 router.delete(
   "/:id",
+  validate(professionalDevIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const existing = db
-      .prepare(
-        `SELECT id FROM professional_development WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id);
+    const schoolId = requireSchoolId(req);
+    const existing = getProfessionalDevRecord(req.params.id, schoolId);
     if (!existing) throw new AppError("PD record not found", 404);
-    db.prepare(`DELETE FROM professional_development WHERE id = ?`).run(
-      req.params.id,
-    );
-    res.json({ status: "success", data: null });
+
+    db.prepare(
+      "DELETE FROM professional_development WHERE id = ? AND school_id = ?",
+    ).run(req.params.id, schoolId);
+    res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 

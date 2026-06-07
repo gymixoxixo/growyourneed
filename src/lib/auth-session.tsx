@@ -11,7 +11,7 @@ import type { StoredAuthUser } from "./auth-routing";
 const AUTH_TOKEN_KEY = "auth_token";
 const REFRESH_TOKEN_KEY = "refresh_token";
 const USER_KEY = "user";
-const AUTH_SESSION_EVENT = "auth-session-change";
+export const AUTH_SESSION_EVENT = "auth-session-change";
 
 interface PersistAuthSessionInput {
   token?: string | null;

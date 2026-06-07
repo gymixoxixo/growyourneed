@@ -18,6 +18,7 @@ import {
   fetchInvoiceListPage,
   fetchFinanceReportData,
   fetchImportRunHistory,
+  fetchLatestInvoiceForTemplatePreview,
   findClientForAccount,
   findImportMatch,
   findInvoiceForAccount,
@@ -28,37 +29,58 @@ import {
   normalizeJsonText,
   normalizeOptionalText,
   parseInvoiceMetadata,
+  parseTemplateConfig,
   recalculateInvoiceTotal,
   renderInvoiceDelivery,
+  renderInvoiceTemplatePreview,
   requireAccountId,
   syncInvoiceSettlementState,
   TEMPLATE_SELECT,
   type FinanceClientListQuery,
   type FinanceImportPayload,
   type FinanceInvoiceListQuery,
+  type FinanceInvoicePaymentRow,
   type FinanceLineItemRow,
+  type FinanceTemplateConfig,
+  type FinanceTemplateRenderSource,
+  type FinanceTemplateRow,
   normalizeTemplateConfigJson,
 } from "./finance-lib";
 import {
   financeClientCreateSchema,
   financeClientListQuerySchema,
+  financeClientParamsSchema,
   financeClientUpdateSchema,
   financeImportCommitSchema,
   financeImportHistoryQuerySchema,
   financeImportPreviewSchema,
   financeInvoiceCreateSchema,
   financeInvoiceListQuerySchema,
+  financeInvoiceParamsSchema,
   financeInvoicePaymentCreateSchema,
+  financeInvoicePaymentDeleteSchema,
+  financeInvoicePaymentUpdateSchema,
   financeInvoiceSendSchema,
   financeInvoiceUpdateSchema,
   financeLineItemCreateSchema,
+  financeLineItemDeleteSchema,
   financeLineItemUpdateSchema,
   financeReportQuerySchema,
   financeTemplateCreateSchema,
+  financeTemplateParamsSchema,
+  financeTemplatePreviewSchema,
   financeTemplateUpdateSchema,
 } from "../../validations";
 
 const router = Router();
+
+interface FinanceTemplatePreviewBody {
+  template_id?: string | null;
+  invoice_id?: string | null;
+  subject?: string | null;
+  body_html?: string | null;
+  config?: FinanceTemplateConfig;
+}
 
 const CLIENT_VIEW_OPTIONS = [
   "all",
@@ -163,6 +185,7 @@ router.post(
 
 router.get(
   "/finance/clients/:id",
+  validate(financeClientParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const client = fetchClientDetail(requireAccountId(req), req.params.id);
     if (!client) throw new AppError("Client not found.", 404);
@@ -216,6 +239,7 @@ router.patch(
 
 router.delete(
   "/finance/clients/:id",
+  validate(financeClientParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const accountId = requireAccountId(req);
     if (!findClientForAccount(req.params.id, accountId)) {
@@ -312,6 +336,7 @@ router.post(
 
 router.get(
   "/finance/invoices/:id",
+  validate(financeInvoiceParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const invoice = fetchInvoiceDetail(requireAccountId(req), req.params.id);
     if (!invoice) throw new AppError("Invoice not found.", 404);
@@ -386,6 +411,7 @@ router.patch(
 
 router.delete(
   "/finance/invoices/:id",
+  validate(financeInvoiceParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const accountId = requireAccountId(req);
     if (!findInvoiceForAccount(req.params.id, accountId)) {
@@ -418,6 +444,14 @@ router.post(
       throw new AppError("Invoice not found.", 404);
     }
 
+    if (invoice.status === "cancelled") {
+      throw new AppError("Cancelled invoices cannot be sent.", 400);
+    }
+
+    if (invoice.status === "paid") {
+      throw new AppError("Paid invoices cannot be sent.", 400);
+    }
+
     if (!invoice.client || !invoice.client.email) {
       throw new AppError(
         "A billing email is required on the linked client before sending.",
@@ -425,13 +459,21 @@ router.post(
       );
     }
 
+    const hasTemplateOverride = Object.prototype.hasOwnProperty.call(
+      req.body ?? {},
+      "template_id",
+    );
     const requestedTemplateId =
       typeof req.body?.template_id === "string" ? req.body.template_id.trim() : "";
     const metadata = parseInvoiceMetadata(invoice.metadata_json);
-    const templateId = requestedTemplateId || metadata.template_id || "";
+    const templateId = hasTemplateOverride
+      ? requestedTemplateId
+      : metadata.template_id || "";
     const template = templateId
       ? findTemplateForAccount(templateId, accountId)
-      : invoice.template;
+      : hasTemplateOverride
+        ? null
+        : invoice.template;
 
     if (templateId && !template) {
       throw new AppError("Template not found.", 404);
@@ -522,6 +564,7 @@ router.post(
 
 router.post(
   "/finance/invoices/:id/mark-paid",
+  validate(financeInvoiceParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const accountId = requireAccountId(req);
     const invoice = findInvoiceForAccount(req.params.id, accountId);
@@ -659,6 +702,163 @@ router.post(
   }),
 );
 
+router.patch(
+  "/finance/invoices/:id/payments/:paymentId",
+  validate(financeInvoicePaymentUpdateSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const accountId = requireAccountId(req);
+    const invoice = findInvoiceForAccount(req.params.id, accountId);
+    if (!invoice) {
+      throw new AppError("Invoice not found.", 404);
+    }
+
+    if (invoice.status === "cancelled") {
+      throw new AppError("Cancelled invoices cannot update payments.", 400);
+    }
+
+    const existing = db
+      .prepare(
+        `SELECT id, invoice_id, entry_type, amount, currency, payment_date, reference, note, created_at
+         FROM finance_invoice_payments
+         WHERE id = ? AND invoice_id = ? AND individual_account_id = ?
+         LIMIT 1`,
+      )
+      .get(req.params.paymentId, req.params.id, accountId) as
+      | FinanceInvoicePaymentRow
+      | undefined;
+
+    if (!existing) {
+      throw new AppError("Payment entry not found.", 404);
+    }
+
+    const entryType =
+      req.body?.entry_type === "refund" || req.body?.entry_type === "payment"
+        ? req.body.entry_type
+        : existing.entry_type;
+    const amount =
+      req.body?.amount !== undefined
+        ? typeof req.body.amount === "number"
+          ? req.body.amount
+          : Number(req.body.amount)
+        : Number(existing.amount);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new AppError("Amount must be greater than zero.", 400);
+    }
+
+    if (entryType === "refund") {
+      const netCollectedWithoutEntry = db
+        .prepare(
+          `SELECT COALESCE(
+             SUM(CASE WHEN entry_type = 'payment' THEN amount ELSE -amount END),
+             0
+           ) as total
+           FROM finance_invoice_payments
+           WHERE invoice_id = ? AND individual_account_id = ? AND id <> ?`,
+        )
+        .get(req.params.id, accountId, req.params.paymentId) as
+        | { total: number | string | null }
+        | undefined;
+      const refundableAmount = Number(netCollectedWithoutEntry?.total ?? 0);
+      if (amount > refundableAmount) {
+        throw new AppError(
+          "Refund amount cannot exceed the collected amount.",
+          400,
+        );
+      }
+    }
+
+    db.prepare(
+      `UPDATE finance_invoice_payments
+       SET entry_type = ?,
+           amount = ?,
+           payment_date = ?,
+           reference = ?,
+           note = ?
+       WHERE id = ? AND invoice_id = ? AND individual_account_id = ?`,
+    ).run(
+      entryType,
+      amount,
+      req.body?.payment_date !== undefined
+        ? typeof req.body.payment_date === "string"
+          ? req.body.payment_date
+          : existing.payment_date
+        : existing.payment_date,
+      req.body?.reference !== undefined
+        ? normalizeOptionalText(req.body.reference)
+        : existing.reference,
+      req.body?.note !== undefined
+        ? normalizeOptionalText(req.body.note)
+        : existing.note,
+      req.params.paymentId,
+      req.params.id,
+      accountId,
+    );
+
+    syncInvoiceSettlementState(req.params.id);
+
+    const updatedPayment = db
+      .prepare(
+        `SELECT id, invoice_id, entry_type, amount, currency, payment_date, reference, note, created_at
+         FROM finance_invoice_payments
+         WHERE id = ? AND invoice_id = ? AND individual_account_id = ?
+         LIMIT 1`,
+      )
+      .get(req.params.paymentId, req.params.id, accountId) as
+      | FinanceInvoicePaymentRow
+      | undefined;
+
+    res.json({
+      status: "success",
+      data: {
+        invoice: fetchInvoiceDetail(accountId, req.params.id),
+        payment: updatedPayment,
+        message: "Payment entry updated.",
+      },
+    });
+  }),
+);
+
+router.delete(
+  "/finance/invoices/:id/payments/:paymentId",
+  validate(financeInvoicePaymentDeleteSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const accountId = requireAccountId(req);
+    if (!findInvoiceForAccount(req.params.id, accountId)) {
+      throw new AppError("Invoice not found.", 404);
+    }
+
+    const existing = db
+      .prepare(
+        `SELECT id
+         FROM finance_invoice_payments
+         WHERE id = ? AND invoice_id = ? AND individual_account_id = ?
+         LIMIT 1`,
+      )
+      .get(req.params.paymentId, req.params.id, accountId) as
+      | { id: string }
+      | undefined;
+
+    if (!existing) {
+      throw new AppError("Payment entry not found.", 404);
+    }
+
+    db.prepare(
+      `DELETE FROM finance_invoice_payments
+       WHERE id = ? AND invoice_id = ? AND individual_account_id = ?`,
+    ).run(req.params.paymentId, req.params.id, accountId);
+    syncInvoiceSettlementState(req.params.id);
+
+    res.json({
+      status: "success",
+      data: {
+        invoice: fetchInvoiceDetail(accountId, req.params.id),
+        message: "Payment entry deleted.",
+      },
+    });
+  }),
+);
+
 router.post(
   "/finance/invoices/:id/line-items",
   validate(financeLineItemCreateSchema),
@@ -775,10 +975,23 @@ router.patch(
 
 router.delete(
   "/finance/invoices/:id/line-items/:itemId",
+  validate(financeLineItemDeleteSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const accountId = requireAccountId(req);
     if (!findInvoiceForAccount(req.params.id, accountId)) {
       throw new AppError("Invoice not found.", 404);
+    }
+
+    const existing = db
+      .prepare(
+        `SELECT id
+         FROM finance_invoice_line_items
+         WHERE id = ? AND invoice_id = ?
+         LIMIT 1`,
+      )
+      .get(req.params.itemId, req.params.id) as { id: string } | undefined;
+    if (!existing) {
+      throw new AppError("Line item not found.", 404);
     }
 
     db.prepare(
@@ -794,15 +1007,95 @@ router.get(
   "/finance/templates",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const accountId = requireAccountId(req);
-    const templates = db
+    const templateRows = db
       .prepare(
         `SELECT ${TEMPLATE_SELECT}
          FROM finance_templates
          WHERE individual_account_id = ?
          ORDER BY created_at DESC`,
       )
-      .all(accountId);
+      .all(accountId) as Array<Omit<FinanceTemplateRow, "config">>;
+    const templates = templateRows.map((template) => ({
+      ...template,
+      config: parseTemplateConfig(template.template_json),
+    }));
+
     res.json({ status: "success", data: templates });
+  }),
+);
+
+router.post(
+  "/finance/templates/preview",
+  validate(financeTemplatePreviewSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const accountId = requireAccountId(req);
+    const body = req.body as FinanceTemplatePreviewBody;
+    const requestedTemplateId =
+      typeof body.template_id === "string" ? body.template_id.trim() : "";
+    const requestedInvoiceId =
+      typeof body.invoice_id === "string" ? body.invoice_id.trim() : "";
+
+    const savedTemplate = requestedTemplateId
+      ? findTemplateForAccount(requestedTemplateId, accountId)
+      : null;
+
+    if (requestedTemplateId && !savedTemplate) {
+      throw new AppError("Template not found.", 404);
+    }
+
+    const fallbackTemplateJson = savedTemplate?.template_json ?? "{}";
+    const renderSource: FinanceTemplateRenderSource = {
+      template_id: savedTemplate?.id ?? null,
+      subject:
+        body.subject !== undefined
+          ? normalizeOptionalText(body.subject)
+          : savedTemplate?.subject ?? null,
+      body_html:
+        body.body_html !== undefined
+          ? typeof body.body_html === "string"
+            ? body.body_html
+            : null
+          : savedTemplate?.body_html ?? null,
+      config:
+        body.config !== undefined
+          ? parseTemplateConfig(
+              normalizeTemplateConfigJson(body.config, fallbackTemplateJson),
+            )
+          : savedTemplate?.config ?? parseTemplateConfig(fallbackTemplateJson),
+    };
+
+    const selectedInvoice = requestedInvoiceId
+      ? fetchInvoiceDetail(accountId, requestedInvoiceId)
+      : fetchLatestInvoiceForTemplatePreview(accountId);
+
+    if (requestedInvoiceId && !selectedInvoice) {
+      throw new AppError("Invoice not found.", 404);
+    }
+
+    if (requestedInvoiceId && !selectedInvoice?.client) {
+      throw new AppError(
+        "Selected invoice must have a linked client before it can preview delivery fields.",
+        400,
+      );
+    }
+
+    const previewInvoice =
+      selectedInvoice?.client || requestedInvoiceId ? selectedInvoice : null;
+    const source = requestedInvoiceId
+      ? "selected_invoice"
+      : previewInvoice
+        ? "latest_invoice"
+        : "account_only";
+
+    const preview = renderInvoiceTemplatePreview({
+      invoice: previewInvoice,
+      client: previewInvoice?.client ?? null,
+      template: renderSource,
+      accountProfile: fetchFinanceAccountProfile(accountId),
+      source,
+    });
+
+    res.json({ status: "success", data: preview });
   }),
 );
 
@@ -893,6 +1186,7 @@ router.patch(
 
 router.delete(
   "/finance/templates/:id",
+  validate(financeTemplateParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const accountId = requireAccountId(req);
     if (!findTemplateForAccount(req.params.id, accountId)) {

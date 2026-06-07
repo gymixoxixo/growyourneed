@@ -1,26 +1,15 @@
 import { Response, Router } from "express";
 import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { listGuardianChildIds } from "../../services/guardian-access";
 import { requireTimetableSchoolId } from "../../services/timetable-conflicts";
+import {
+  type ParentScheduleListResponse,
+  type ParentScheduleSlot,
+} from "../../../shared/parent-schedule";
+import { parentScheduleListSchema } from "../../validations";
 import { catchAsync } from "../../utils/error-handler";
-
-export interface ParentScheduleRow {
-  id: string;
-  student_id: string;
-  student_name: string | null;
-  course_id: string | null;
-  course_name: string | null;
-  teacher_id: string | null;
-  teacher_name: string | null;
-  room: string | null;
-  day_of_week: string;
-  period: number;
-  start_time: string;
-  end_time: string;
-  school_id: string;
-  created_at: string;
-}
 
 const router = Router();
 router.use(protect);
@@ -29,7 +18,8 @@ router.use(restrictTo("parent"));
 // GET /api/parent/schedule - timetable slots for linked children by enrollment.
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  validate(parentScheduleListSchema),
+  catchAsync(async (req: AuthRequest, res: Response<ParentScheduleListResponse>) => {
     const schoolId = requireTimetableSchoolId(req.user);
     const ids = listGuardianChildIds(req.user, "schedule");
 
@@ -38,7 +28,7 @@ router.get(
       return;
     }
 
-    const placeholders = ids.map(() => "?").join(", ");
+    const childIdMarkers = ids.map(() => "?").join(", ");
     const rows = db
       .prepare(
         `SELECT tt.id, e.student_id, s.name AS student_name,
@@ -59,11 +49,11 @@ router.get(
          LEFT JOIN users u
            ON u.id = tt.teacher_id
           AND u.school_id = tt.school_id
-         WHERE e.student_id IN (${placeholders})
+         WHERE e.student_id IN (${childIdMarkers})
            AND tt.school_id = ?
          ORDER BY s.name ASC, tt.day_of_week ASC, tt.period ASC`,
       )
-      .all(...ids, schoolId) as ParentScheduleRow[];
+      .all(...ids, schoolId) as ParentScheduleSlot[];
 
     res.json({ status: "success", data: rows });
   }),

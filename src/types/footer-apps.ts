@@ -1,10 +1,13 @@
 export type {
   BookingAppData,
   FoodAppData,
+  FooterAppDataById,
+  FooterAppDataForId,
   FooterAppId,
   FooterAppPreference,
   FooterAppPreferenceInput,
   FooterAppProviderStatus,
+  FooterAppTabId,
   FooterAppTone,
   FooterChannelCard,
   FooterSavedItem,
@@ -22,7 +25,10 @@ export type {
 } from "../../shared/footer-apps";
 export {
   footerAppIds,
+  footerAppTabIds,
   footerAppWorkspaceRoles,
+  isFooterAppId,
+  isFooterAppTabId,
 } from "../../shared/footer-apps";
 
 export const footerAppQueryKeys = {

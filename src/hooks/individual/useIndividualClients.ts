@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
+import type { ApiError, PaginationMeta } from "../../types";
 import type {
   IndividualFinanceClientListParams,
   IndividualFinanceClientListSummary,
@@ -8,62 +9,37 @@ import type {
   IndividualFinanceClientInput,
 } from "../../types/individual";
 import { individualQueryKeys } from "../../types/individual";
-import type { PaginationMeta } from "../../types";
+import { invalidateIndividualFinanceSignalCaches } from "./cache";
 
 interface IndividualFinanceClientListResponse {
+  status: "success";
   data: IndividualFinanceClient[];
   pagination: PaginationMeta;
   summary: IndividualFinanceClientListSummary;
   spotlight: IndividualFinanceClient[];
 }
 
-interface IndividualFinanceClientDetailResponse {
-  data?: IndividualFinanceClientDetail;
+interface IndividualApiResponse<T> {
+  status: "success";
+  data: T;
 }
-
-const emptyClientListResponse: IndividualFinanceClientListResponse = {
-  data: [],
-  pagination: {
-    page: 1,
-    limit: 12,
-    total: 0,
-    totalPages: 0,
-  },
-  summary: {
-    total_clients: 0,
-    total_invoices: 0,
-    total_billed: 0,
-    outstanding_total: 0,
-    attention_count: 0,
-    uninvoiced_count: 0,
-  },
-  spotlight: [],
-};
 
 export function useIndividualClients(params?: IndividualFinanceClientListParams) {
   return useQuery<IndividualFinanceClientListResponse>({
     queryKey: individualQueryKeys.financeClients(params),
     queryFn: async () => {
-      const response = await apiClient.get<{
-        data?: IndividualFinanceClient[];
-        pagination?: PaginationMeta;
-        summary?: IndividualFinanceClientListSummary;
-        spotlight?: IndividualFinanceClient[];
-      }>("/individual/finance/clients", {
-        params,
-      });
-      const payload = response.data;
+      const { data } = await apiClient.get<IndividualFinanceClientListResponse>(
+        "/individual/finance/clients",
+        {
+          params,
+        },
+      );
 
-      return {
-        data: Array.isArray(payload?.data)
-          ? payload.data
-          : emptyClientListResponse.data,
-        pagination: payload?.pagination ?? emptyClientListResponse.pagination,
-        summary: payload?.summary ?? emptyClientListResponse.summary,
-        spotlight: Array.isArray(payload?.spotlight)
-          ? payload.spotlight
-          : emptyClientListResponse.spotlight,
-      };
+      if (!Array.isArray(data.data) || !Array.isArray(data.spotlight)) {
+        throw new Error("Client list response was incomplete.");
+      }
+
+      return data;
     },
   });
 }
@@ -73,41 +49,51 @@ export function useIndividualClient(id: string | undefined) {
     queryKey: individualQueryKeys.financeClient(id ?? null),
     enabled: Boolean(id),
     queryFn: async () => {
-      const response = await apiClient.get<IndividualFinanceClientDetailResponse>(
+      const { data } = await apiClient.get<
+        IndividualApiResponse<IndividualFinanceClientDetail>
+      >(
         `/individual/finance/clients/${id}`,
       );
-      if (!response.data?.data) {
+      if (!data.data) {
         throw new Error("Client detail response was empty.");
       }
-      return response.data.data;
+      return data.data;
     },
   });
 }
 
 export function useCreateIndividualClient() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<
+    IndividualFinanceClient,
+    ApiError,
+    IndividualFinanceClientInput
+  >({
     mutationFn: async (payload: IndividualFinanceClientInput) => {
-      const response = await apiClient.post<{ data: IndividualFinanceClient }>(
+      const { data } = await apiClient.post<
+        IndividualApiResponse<IndividualFinanceClient>
+      >(
         "/individual/finance/clients",
         payload,
       );
-      return response.data.data;
+      return data.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.financeClientsRoot(),
-      });
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.financeReportsRoot(),
-      });
+      invalidateIndividualFinanceSignalCaches(queryClient);
     },
   });
 }
 
 export function useUpdateIndividualClient() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<
+    IndividualFinanceClientDetail,
+    ApiError,
+    {
+      id: string;
+      payload: Partial<IndividualFinanceClientInput>;
+    }
+  >({
     mutationFn: async ({
       id,
       payload,
@@ -115,23 +101,18 @@ export function useUpdateIndividualClient() {
       id: string;
       payload: Partial<IndividualFinanceClientInput>;
     }) => {
-      const response = await apiClient.patch<{
-        data: IndividualFinanceClientDetail;
-      }>(
+      const { data } = await apiClient.patch<
+        IndividualApiResponse<IndividualFinanceClientDetail>
+      >(
         `/individual/finance/clients/${id}`,
         payload,
       );
-      return response.data.data;
+      return data.data;
     },
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.financeClientsRoot(),
-      });
+      invalidateIndividualFinanceSignalCaches(queryClient);
       queryClient.invalidateQueries({
         queryKey: individualQueryKeys.financeClient(variables.id),
-      });
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.financeReportsRoot(),
       });
     },
   });
@@ -139,19 +120,14 @@ export function useUpdateIndividualClient() {
 
 export function useDeleteIndividualClient() {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<void, ApiError, string>({
     mutationFn: async (id: string) => {
       await apiClient.delete(`/individual/finance/clients/${id}`);
     },
     onSuccess: (_data, id) => {
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.financeClientsRoot(),
-      });
+      invalidateIndividualFinanceSignalCaches(queryClient);
       queryClient.removeQueries({
         queryKey: individualQueryKeys.financeClient(id),
-      });
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.financeReportsRoot(),
       });
     },
   });

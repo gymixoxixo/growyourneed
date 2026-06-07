@@ -1,80 +1,121 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  StudentGoal,
+  StudentGoalCreatePayload,
+  StudentGoalEmptyResponse,
+  StudentGoalListResponse,
+  StudentGoalMutationResponse,
+  StudentGoalResponse,
+  StudentGoalUpdatePayload,
+} from "../../../shared/student-goals";
 import apiClient from "../../lib/api-client";
 
-interface StudentGoal {
+export const STUDENT_GOALS_QUERY_KEY = ["student-goals"] as const;
+
+export type {
+  StudentGoal,
+  StudentGoalCreatePayload,
+  StudentGoalEmptyResponse,
+  StudentGoalListResponse,
+  StudentGoalMutationResponse,
+  StudentGoalResponse,
+  StudentGoalStatus,
+  StudentGoalUpdatePayload,
+} from "../../../shared/student-goals";
+
+export interface StudentGoalUpdateMutationPayload
+  extends StudentGoalUpdatePayload {
   id: string;
-  student_id: string;
-  title: string;
-  description: string | null;
-  target_date: string | null;
-  progress: number;
-  status: "active" | "completed" | "paused";
-  school_id: string;
-  created_at: string;
-  updated_at: string;
 }
 
-interface CreateGoalPayload {
-  title: string;
-  description?: string;
-  target_date?: string;
+function compareStudentGoals(left: StudentGoal, right: StudentGoal) {
+  if (left.status !== right.status) {
+    return left.status.localeCompare(right.status);
+  }
+
+  return right.created_at.localeCompare(left.created_at);
 }
 
-interface UpdateGoalPayload {
-  id: string;
-  title?: string;
-  description?: string;
-  target_date?: string;
-  progress?: number;
-  status?: string;
+function upsertStudentGoal(
+  currentGoals: StudentGoal[] = [],
+  goal: StudentGoal,
+) {
+  return [
+    goal,
+    ...currentGoals.filter((currentGoal) => currentGoal.id !== goal.id),
+  ].sort(compareStudentGoals);
+}
+
+function removeStudentGoal(currentGoals: StudentGoal[] = [], goalId: string) {
+  return currentGoals.filter((goal) => goal.id !== goalId);
 }
 
 export function useStudentGoals() {
   return useQuery<StudentGoal[]>({
-    queryKey: ["student-goals"],
+    queryKey: STUDENT_GOALS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: StudentGoal[];
-      }>("/student/goals");
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<StudentGoalListResponse>("/student/goals");
+      return data.data;
     },
   });
 }
 
 export function useCreateStudentGoal() {
   const queryClient = useQueryClient();
-  return useMutation<{ id: string }, Error, CreateGoalPayload>({
+  return useMutation<StudentGoal, Error, StudentGoalCreatePayload>({
     mutationFn: async (payload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>("/student/goals", payload);
+      const { data } = await apiClient.post<StudentGoalMutationResponse>(
+        "/student/goals",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["student-goals"] }),
+    onSuccess: (createdGoal) => {
+      queryClient.setQueryData<StudentGoal[]>(
+        STUDENT_GOALS_QUERY_KEY,
+        (currentGoals) => upsertStudentGoal(currentGoals, createdGoal),
+      );
+      queryClient.invalidateQueries({ queryKey: STUDENT_GOALS_QUERY_KEY });
+    },
   });
 }
 
 export function useUpdateStudentGoal() {
   const queryClient = useQueryClient();
-  return useMutation<void, Error, UpdateGoalPayload>({
+  return useMutation<StudentGoal, Error, StudentGoalUpdateMutationPayload>({
     mutationFn: async ({ id, ...payload }) => {
-      await apiClient.put(`/student/goals/${id}`, payload);
+      const { data } = await apiClient.put<StudentGoalResponse>(
+        `/student/goals/${id}`,
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["student-goals"] }),
+    onSuccess: (updatedGoal) => {
+      queryClient.setQueryData<StudentGoal[]>(
+        STUDENT_GOALS_QUERY_KEY,
+        (currentGoals) => upsertStudentGoal(currentGoals, updatedGoal),
+      );
+      queryClient.invalidateQueries({ queryKey: STUDENT_GOALS_QUERY_KEY });
+    },
   });
 }
 
 export function useDeleteStudentGoal() {
   const queryClient = useQueryClient();
-  return useMutation<void, Error, string>({
+  return useMutation<StudentGoalEmptyResponse, Error, string>({
     mutationFn: async (id) => {
-      await apiClient.delete(`/student/goals/${id}`);
+      const { data } = await apiClient.delete<StudentGoalEmptyResponse>(
+        `/student/goals/${id}`,
+      );
+      return data;
     },
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["student-goals"] }),
+    onSuccess: (_response, id) => {
+      queryClient.setQueryData<StudentGoal[]>(
+        STUDENT_GOALS_QUERY_KEY,
+        (currentGoals) => removeStudentGoal(currentGoals, id),
+      );
+      queryClient.invalidateQueries({ queryKey: STUDENT_GOALS_QUERY_KEY });
+    },
   });
 }

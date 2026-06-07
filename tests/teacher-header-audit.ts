@@ -13,6 +13,7 @@ import {
   Request as PlaywrightRequest,
   Response as PlaywrightResponse,
 } from "playwright";
+import { footerAppIds, footerAppTabIds } from "../src/types/footer-apps";
 import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture";
 
 const AUDIT_BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
@@ -46,6 +47,13 @@ interface TeacherAuditSession {
   refreshToken: string | null;
   user: TeacherAuditUser | null;
 }
+
+const teacherFooterAppRoutes = footerAppIds.flatMap((appId) =>
+  footerAppTabIds[appId].map((tabId) => ({
+    key: `${appId}-${tabId}`,
+    path: `/t/apps/${appId}/${tabId}`,
+  })),
+);
 
 // Full mapping of teacher sections and their header buttons
 const teacherSections: Record<string, SectionConfig> = {
@@ -211,6 +219,10 @@ const teacherSections: Record<string, SectionConfig> = {
       { key: "builder", path: "/t/seating/builder" },
     ],
   },
+  "Footer Apps": {
+    sidebarPath: "/t/apps",
+    headerButtons: teacherFooterAppRoutes,
+  },
 };
 
 // Teacher API endpoints to test
@@ -248,6 +260,7 @@ const teacherApiEndpoints = [
   "/api/teacher/seating",
   "/api/teacher/blueprints",
   "/api/teacher/integrity",
+  ...footerAppIds.map((appId) => `/api/teacher/apps/${appId}`),
 ];
 
 class TeacherAudit {
@@ -436,7 +449,7 @@ class TeacherAudit {
         result.consoleErrors.push("Page appears blank or has minimal content");
       }
 
-      // Check if any API calls failed
+      // Check whether API calls failed
       const failedApis = result.apiCalls.filter((a) => !a.ok);
       if (failedApis.length > 0) {
         result.status = "fail";

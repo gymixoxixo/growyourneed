@@ -2,38 +2,31 @@ import { Response, Router } from "express";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { uploadDocument } from "../../middleware/upload";
+import { validate } from "../../middleware/validate";
 import { emitToSchool } from "../../socket";
 import { uploadMulterFile } from "../../utils/storage";
 import { AppError, catchAsync } from "../../utils/error-handler";
-
-type SubmissionStatus = "submitted" | "graded" | "returned" | "late";
-
-interface AssignmentRow {
-  id: string;
-  course_id: string;
-  course_name: string | null;
-  title: string;
-  description: string | null;
-  due_date: string | null;
-  max_score: number | null;
-  status: "pending" | SubmissionStatus;
-  assignment_status: "active" | "closed" | "draft";
-  submission_id: string | null;
-  submission_status: SubmissionStatus | null;
-  submitted_at: string | null;
-  submission_score: number | null;
-  submission_feedback: string | null;
-  submission_file_url: string | null;
-  submission_text_content: string | null;
-  school_id: string;
-  created_at: string;
-}
-
-interface StudentIdentityRow {
-  id: string;
-}
+import type { ActiveStudentIdentity } from "../../utils/student-identity";
+import {
+  getActiveStudentIdentity,
+  requireStudentSchoolId,
+} from "../../utils/student-identity";
+import type {
+  StudentAssignment,
+  StudentAssignmentListResponse,
+  StudentAssignmentSubmissionCreatePayload,
+  StudentAssignmentSubmissionStatus,
+  StudentSubmissionResponse,
+  StudentSubmission,
+} from "../../../shared/student-assignments";
+import { getSafeStudentAssignmentSubmissionFileUrl } from "../../../shared/student-assignments";
+import {
+  studentAssignmentListQuerySchema,
+  studentAssignmentSubmissionCreateSchema,
+  studentAssignmentSubmissionParamsSchema,
+} from "../../validations";
 
 interface AssignmentAccessRow {
   id: string;
@@ -43,20 +36,29 @@ interface AssignmentAccessRow {
 
 interface SubmissionIdentityRow {
   id: string;
-  status: SubmissionStatus;
+  status: StudentAssignmentSubmissionStatus;
 }
 
-interface SubmissionRow {
+interface StoredSubmissionFile {
+  original_name: string;
+  stored_name: string;
+  mime_type: string;
+  size: number;
+  file_url: string;
+  storage_key: string;
+}
+
+interface SubmissionInsertInput {
   id: string;
   assignment_id: string;
   student_id: string;
   file_url: string | null;
   text_content: string | null;
   submitted_at: string;
-  status: SubmissionStatus;
-  score: number | null;
-  feedback: string | null;
+  status: StudentAssignmentSubmissionStatus;
   school_id: string;
+  uploaded_file: StoredSubmissionFile | null;
+  uploaded_by: string;
 }
 
 const COLS = `a.id, a.course_id, c.name AS course_name, a.title, a.description,
@@ -70,11 +72,19 @@ const COLS = `a.id, a.course_id, c.name AS course_name, a.title, a.description,
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("student"));
 
-function resolveTextContent(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
+function requireActiveStudent(req: AuthRequest): ActiveStudentIdentity {
+  const student = getActiveStudentIdentity(req);
+  if (!student) {
+    throw new AppError("Active student profile not found.", 404);
+  }
+  return student;
+}
+
+function trimOptionalSubmissionText(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
 }
 
 function isPastDue(dueDate: string | null): boolean {
@@ -89,69 +99,131 @@ function isPastDue(dueDate: string | null): boolean {
   return parsed.getTime() < Date.now();
 }
 
-async function persistSubmissionFile(req: AuthRequest): Promise<string | null> {
-  if (!req.file) return null;
+async function storeSubmissionFile(
+  file: Express.Multer.File | undefined,
+): Promise<StoredSubmissionFile | null> {
+  if (!file) return null;
 
-  const stored = await uploadMulterFile(req.file, "documents");
-  const id = uuidv4();
+  const stored = await uploadMulterFile(file, "documents");
   const storedName = path.basename(stored.key);
+  const safeFileUrl = getSafeStudentAssignmentSubmissionFileUrl(stored.url);
+  if (!safeFileUrl) {
+    throw new AppError("Stored assignment file URL is not safe.", 500);
+  }
 
-  db.prepare(
-    `INSERT INTO uploaded_files (
-      id,
-      original_name,
-      stored_name,
-      mime_type,
-      size,
-      category,
-      file_url,
-      storage_key,
-      uploaded_by,
-      school_id,
-      individual_account_id,
-      owner_type,
-      owner_id,
-      thread_id,
-      message_id,
-      file_purpose
-    ) VALUES (?, ?, ?, ?, ?, 'document', ?, ?, ?, ?, NULL, 'school', ?, NULL, NULL, ?)`,
-  ).run(
-    id,
-    req.file.originalname,
-    storedName,
-    req.file.mimetype,
-    req.file.size,
-    stored.url,
-    stored.key,
-    req.user.id,
-    req.user.school_id,
-    req.user.school_id,
-    "assignment-submission",
-  );
+  return {
+    original_name: file.originalname,
+    stored_name: storedName,
+    mime_type: file.mimetype,
+    size: file.size,
+    file_url: safeFileUrl,
+    storage_key: stored.key,
+  };
+}
 
-  return stored.url;
+function serializeStudentAssignment(
+  assignment: StudentAssignment,
+): StudentAssignment {
+  return {
+    ...assignment,
+    submission_file_url: getSafeStudentAssignmentSubmissionFileUrl(
+      assignment.submission_file_url,
+    ),
+  };
+}
+
+function serializeStudentSubmission(
+  submission: StudentSubmission,
+): StudentSubmission {
+  return {
+    ...submission,
+    file_url: getSafeStudentAssignmentSubmissionFileUrl(submission.file_url),
+  };
+}
+
+function insertSubmissionWithFileMetadata(input: SubmissionInsertInput): void {
+  const insertSubmission = db.transaction(() => {
+    if (input.uploaded_file) {
+      db.prepare(
+        `INSERT INTO uploaded_files (
+          id,
+          original_name,
+          stored_name,
+          mime_type,
+          size,
+          category,
+          file_url,
+          storage_key,
+          uploaded_by,
+          school_id,
+          individual_account_id,
+          owner_type,
+          owner_id,
+          thread_id,
+          message_id,
+          file_purpose
+        ) VALUES (?, ?, ?, ?, ?, 'document', ?, ?, ?, ?, NULL, 'school', ?, NULL, NULL, ?)`,
+      ).run(
+        uuidv4(),
+        input.uploaded_file.original_name,
+        input.uploaded_file.stored_name,
+        input.uploaded_file.mime_type,
+        input.uploaded_file.size,
+        input.uploaded_file.file_url,
+        input.uploaded_file.storage_key,
+        input.uploaded_by,
+        input.school_id,
+        input.school_id,
+        "assignment-submission",
+      );
+    }
+
+    db.prepare(
+      `INSERT INTO submissions (
+        id,
+        assignment_id,
+        student_id,
+        file_url,
+        text_content,
+        submitted_at,
+        status,
+        school_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      input.id,
+      input.assignment_id,
+      input.student_id,
+      input.file_url,
+      input.text_content,
+      input.submitted_at,
+      input.status,
+      input.school_id,
+    );
+  });
+
+  insertSubmission();
 }
 
 // GET /api/student/assignments - assignments for courses student is enrolled in
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const student = db
-      .prepare(
-        "SELECT id FROM students WHERE email = ? AND school_id = ? AND status = 'active'",
-      )
-      .get(req.user.email, req.user.school_id) as
-      | StudentIdentityRow
-      | undefined;
+  validate(studentAssignmentListQuerySchema),
+  catchAsync(
+    async (req: AuthRequest, res: Response<StudentAssignmentListResponse>) => {
+      const schoolId = requireStudentSchoolId(req);
+      const student = getActiveStudentIdentity(req);
+      if (!student) {
+        const response: StudentAssignmentListResponse = {
+          status: "success",
+          data: [],
+        };
+        res.json(response);
+        return;
+      }
 
-    if (!student) {
-      res.json({ status: "success", data: [] });
-      return;
-    }
-
-    const assignments = db
-      .prepare(
-        `SELECT ${COLS}
+      const assignments = db
+        .prepare(
+          `SELECT ${COLS}
          FROM assignments a
          JOIN courses c ON a.course_id = c.id AND c.school_id = a.school_id
          JOIN enrollments e ON e.course_id = a.course_id
@@ -169,29 +241,27 @@ router.get(
          )
          WHERE a.school_id = ? AND a.status != 'draft'
          ORDER BY a.due_date ASC`,
-      )
-      .all(student.id, req.user.school_id) as AssignmentRow[];
+        )
+        .all(student.id, schoolId) as StudentAssignment[];
 
-    res.json({ status: "success", data: assignments });
-  }),
+      const response: StudentAssignmentListResponse = {
+        status: "success",
+        data: assignments.map(serializeStudentAssignment),
+      };
+      res.json(response);
+    },
+  ),
 );
 
 // POST /api/student/assignments/:id/submissions - submit work for an active assignment
 router.post(
   "/:id/submissions",
+  validate(studentAssignmentSubmissionParamsSchema),
   uploadDocument.single("file"),
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const student = db
-      .prepare(
-        "SELECT id FROM students WHERE email = ? AND school_id = ? AND status = 'active'",
-      )
-      .get(req.user.email, req.user.school_id) as
-      | StudentIdentityRow
-      | undefined;
-
-    if (!student) {
-      throw new AppError("Active student profile not found.", 404);
-    }
+  validate(studentAssignmentSubmissionCreateSchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentSubmissionResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = requireActiveStudent(req);
 
     const assignment = db
       .prepare(
@@ -205,7 +275,7 @@ router.post(
          WHERE a.id = ?
            AND a.school_id = ?`,
       )
-      .get(student.id, req.params.id, req.user.school_id) as
+      .get(student.id, req.params.id, schoolId) as
       | AssignmentAccessRow
       | undefined;
 
@@ -225,7 +295,7 @@ router.post(
          ORDER BY submitted_at DESC, id DESC
          LIMIT 1`,
       )
-      .get(assignment.id, student.id, req.user.school_id) as
+      .get(assignment.id, student.id, schoolId) as
       | SubmissionIdentityRow
       | undefined;
 
@@ -233,43 +303,33 @@ router.post(
       throw new AppError("This assignment has already been graded.", 409);
     }
 
-    const body = req.body as
-      | { text_content?: unknown; notes?: unknown }
-      | undefined;
-    const textContent = resolveTextContent(body?.text_content ?? body?.notes);
+    const body = req.body as StudentAssignmentSubmissionCreatePayload;
+    const textContent =
+      trimOptionalSubmissionText(body.text_content) ??
+      trimOptionalSubmissionText(body.notes);
 
     if (!req.file && !textContent) {
       throw new AppError("A file or text submission is required.", 400);
     }
 
-    const fileUrl = await persistSubmissionFile(req);
+    const storedFile = await storeSubmissionFile(req.file);
     const submissionId = uuidv4();
     const submittedAt = new Date().toISOString();
-    const submissionStatus: SubmissionStatus = isPastDue(assignment.due_date)
-      ? "late"
-      : "submitted";
+    const submissionStatus: StudentAssignmentSubmissionStatus =
+      isPastDue(assignment.due_date) ? "late" : "submitted";
 
-    db.prepare(
-      `INSERT INTO submissions (
-        id,
-        assignment_id,
-        student_id,
-        file_url,
-        text_content,
-        submitted_at,
-        status,
-        school_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      submissionId,
-      assignment.id,
-      student.id,
-      fileUrl,
-      textContent,
-      submittedAt,
-      submissionStatus,
-      req.user.school_id,
-    );
+    insertSubmissionWithFileMetadata({
+      id: submissionId,
+      assignment_id: assignment.id,
+      student_id: student.id,
+      file_url: storedFile?.file_url ?? null,
+      text_content: textContent,
+      submitted_at: submittedAt,
+      status: submissionStatus,
+      school_id: schoolId,
+      uploaded_file: storedFile,
+      uploaded_by: req.user.id,
+    });
 
     const submission = db
       .prepare(
@@ -278,16 +338,20 @@ router.post(
          FROM submissions
          WHERE id = ? AND school_id = ?`,
       )
-      .get(submissionId, req.user.school_id) as SubmissionRow;
+      .get(submissionId, schoolId) as StudentSubmission;
 
-    emitToSchool(req.user.school_id, "submission:created", {
+    emitToSchool(schoolId, "submission:created", {
       id: submission.id,
       assignment_id: submission.assignment_id,
       student_id: submission.student_id,
       status: submission.status,
     });
 
-    res.status(201).json({ status: "success", data: submission });
+    const response: StudentSubmissionResponse = {
+      status: "success",
+      data: serializeStudentSubmission(submission),
+    };
+    res.status(201).json(response);
   }),
 );
 

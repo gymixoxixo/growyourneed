@@ -1,31 +1,31 @@
+import type { ComponentType, ReactNode } from "react";
+import { useEffect, useMemo } from "react";
 import {
+  AlertTriangle,
   Award,
   BarChart2,
   Calendar,
   CheckCircle2,
   Clock,
   FileCheck,
+  MapPin,
+  RefreshCw,
   TrendingUp,
   XCircle,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import type {
-  ExamResult,
   StudentExam,
+  StudentExamResult,
+  StudentExamStatus,
+  StudentExamType,
 } from "../../../hooks/student/useStudentExams";
 import {
   useStudentExamResults,
   useStudentExams,
 } from "../../../hooks/student/useStudentExams";
-
-// â”€â”€ helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-function daysUntil(dateStr: string | null): number | null {
-  if (!dateStr) return null;
-  return Math.ceil((new Date(dateStr).getTime() - Date.now()) / 86400000);
-}
 
 const EXAM_COLORS = [
   { from: "from-red-50", accent: "bg-red-500" },
@@ -35,33 +35,220 @@ const EXAM_COLORS = [
   { from: "from-amber-50", accent: "bg-amber-500" },
   { from: "from-emerald-50", accent: "bg-emerald-500" },
 ];
+
 function examColor(id: string) {
-  const n = id.split("").reduce((s, c) => s + c.charCodeAt(0), 0);
-  return EXAM_COLORS[n % EXAM_COLORS.length];
+  const index = id.split("").reduce((sum, char) => sum + char.charCodeAt(0), 0);
+  return EXAM_COLORS[index % EXAM_COLORS.length];
 }
 
-// â”€â”€ score ring â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+function PageShell({ children }: { children: ReactNode }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 24 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
+      className="h-full overflow-y-auto p-3 md:p-4 xl:p-6"
+    >
+      {children}
+    </motion.div>
+  );
+}
 
-function ScoreRing({
-  obtained,
-  max,
+function Header({
+  icon,
+  iconClass,
+  title,
+  subtitle,
 }: {
-  obtained: number;
-  max: number;
+  icon: ReactNode;
+  iconClass: string;
+  title: string;
+  subtitle: string;
 }) {
-  const pct = max > 0 ? Math.round((obtained / max) * 100) : 0;
-  const r = 28;
-  const circ = 2 * Math.PI * r;
-  const fill = (Math.min(pct, 100) / 100) * circ;
-  const color = pct >= 50 ? "#10b981" : "#ef4444";
+  return (
+    <div className="flex items-center gap-3">
+      <div
+        className={`flex h-10 w-10 items-center justify-center rounded-xl shadow-sm ${iconClass}`}
+      >
+        {icon}
+      </div>
+      <div>
+        <h1 className="text-lg font-black text-gray-900">{title}</h1>
+        <p className="mt-0.5 text-xs text-gray-400">{subtitle}</p>
+      </div>
+    </div>
+  );
+}
+
+function ErrorState({
+  isFetching,
+  onRetry,
+}: {
+  isFetching: boolean;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
 
   return (
-    <div className="relative w-16 h-16">
-      <svg className="-rotate-90 w-full h-full">
+    <div className="rounded-2xl border border-amber-100 bg-white p-8 text-center shadow-sm">
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
+        <AlertTriangle className="h-5 w-5" />
+      </div>
+      <h2 className="mt-4 text-lg font-black text-slate-950">
+        {t("student.exams.error_title", "Exam data unavailable")}
+      </h2>
+      <p className="mx-auto mt-2 max-w-md text-sm font-semibold text-slate-500">
+        {t(
+          "student.exams.error_description",
+          "Your exam information could not be loaded right now.",
+        )}
+      </p>
+      <button
+        type="button"
+        onClick={onRetry}
+        disabled={isFetching}
+        className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white transition hover:bg-slate-800 disabled:opacity-60"
+      >
+        <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
+        {t("common.retry", "Retry")}
+      </button>
+    </div>
+  );
+}
+
+function EmptyState({
+  icon,
+  title,
+  description,
+}: {
+  icon: ReactNode;
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-gray-100 bg-white py-20 text-center">
+      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-50 text-gray-300">
+        {icon}
+      </div>
+      <p className="text-sm font-semibold text-gray-600">{title}</p>
+      <p className="mt-1 text-xs text-gray-400">{description}</p>
+    </div>
+  );
+}
+
+function StatCard({
+  label,
+  value,
+  icon,
+  bg,
+}: {
+  label: string;
+  value: number | string;
+  icon: ReactNode;
+  bg: string;
+}) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+      <div
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${bg}`}
+      >
+        {icon}
+      </div>
+      <div>
+        <p className="text-xl font-bold text-gray-900">{value}</p>
+        <p className="text-xs text-gray-400">{label}</p>
+      </div>
+    </div>
+  );
+}
+
+function formatDate(value: string | null) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+function daysUntil(dateStr: string | null): number | null {
+  if (!dateStr) return null;
+  const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    date.setHours(0, 0, 0, 0);
+  }
+  return Math.ceil((date.getTime() - Date.now()) / 86400000);
+}
+
+function examTypeLabel(
+  type: StudentExamType,
+  t: ReturnType<typeof useTranslation>["t"],
+) {
+  const labels: Record<StudentExamType, string> = {
+    midterm: t("student.exams.type.midterm", "Midterm"),
+    final: t("student.exams.type.final", "Final"),
+    quiz: t("student.exams.type.quiz", "Quiz"),
+    practical: t("student.exams.type.practical", "Practical"),
+    mock: t("student.exams.type.mock", "Mock"),
+  };
+  return labels[type];
+}
+
+function examStatusLabel(
+  status: StudentExamStatus,
+  t: ReturnType<typeof useTranslation>["t"],
+) {
+  const labels: Record<StudentExamStatus, string> = {
+    scheduled: t("student.exams.status.scheduled", "Scheduled"),
+    ongoing: t("student.exams.status.ongoing", "Ongoing"),
+    completed: t("student.exams.status.completed", "Completed"),
+    cancelled: t("student.exams.status.cancelled", "Cancelled"),
+    postponed: t("student.exams.status.postponed", "Postponed"),
+  };
+  return labels[status];
+}
+
+function timingLabel(exam: StudentExam, t: ReturnType<typeof useTranslation>["t"]) {
+  const days = daysUntil(exam.date);
+  if (days === null) return t("student.exams.date_tbd", "Date pending");
+  if (days < 0) return t("student.exams.past", "Past");
+  if (days === 0) return t("student.exams.today", "Today");
+  if (days === 1) return t("student.exams.tomorrow", "Tomorrow");
+  return t("student.exams.days_away", "{{count}}d away", { count: days });
+}
+
+function scorePercent(result: StudentExamResult) {
+  if (result.marks_obtained === null || !result.total_marks) return null;
+  return Math.round((result.marks_obtained / result.total_marks) * 100);
+}
+
+function resultPassed(result: StudentExamResult) {
+  if (result.status === "absent" || result.status === "disqualified") {
+    return false;
+  }
+  if (result.marks_obtained === null || result.passing_marks === null) {
+    return false;
+  }
+  return result.marks_obtained >= result.passing_marks;
+}
+
+function ScoreRing({ result }: { result: StudentExamResult }) {
+  const pct = scorePercent(result) ?? 0;
+  const radius = 28;
+  const circumference = 2 * Math.PI * radius;
+  const fill = (Math.min(Math.max(pct, 0), 100) / 100) * circumference;
+  const color = resultPassed(result) ? "#10b981" : "#ef4444";
+
+  return (
+    <div className="relative h-16 w-16">
+      <svg className="h-full w-full -rotate-90">
         <circle
           cx="32"
           cy="32"
-          r={r}
+          r={radius}
           fill="none"
           stroke="#f3f4f6"
           strokeWidth="6"
@@ -69,17 +256,17 @@ function ScoreRing({
         <circle
           cx="32"
           cy="32"
-          r={r}
+          r={radius}
           fill="none"
           strokeWidth="6"
-          strokeDasharray={`${fill} ${circ}`}
+          strokeDasharray={`${fill} ${circumference}`}
           strokeLinecap="round"
           stroke={color}
           className="transition-all duration-700"
         />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-sm font-black text-gray-900 leading-none">
+      <div className="absolute inset-0 flex items-center justify-center">
+        <span className="text-sm font-black leading-none text-gray-900">
           {pct}%
         </span>
       </div>
@@ -87,97 +274,107 @@ function ScoreRing({
   );
 }
 
-// â”€â”€ exam schedule card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 function ExamCard({ exam }: { exam: StudentExam }) {
+  const { t } = useTranslation();
   const color = examColor(exam.id);
-  const days = daysUntil(exam.date);
-  const isPast = days !== null && days < 0;
+  const isPast = (daysUntil(exam.date) ?? 1) < 0;
 
   return (
-    <div
-      className={`relative bg-linear-to-br ${color.from} to-white border border-gray-100 rounded-2xl overflow-hidden hover:shadow-md transition-all duration-200 ${isPast ? "opacity-70" : "hover:-translate-y-0.5"}`}
+    <article
+      className={`overflow-hidden rounded-2xl border border-gray-100 bg-linear-to-br ${color.from} to-white transition hover:shadow-md ${
+        isPast ? "opacity-75" : "hover:-translate-y-0.5"
+      }`}
     >
       <div className={`h-1 w-full ${color.accent}`} />
       <div className="p-5">
-        <div className="flex items-start justify-between gap-2 mb-3">
+        <div className="mb-3 flex items-start justify-between gap-3">
           <div
-            className={`w-10 h-10 ${color.accent} rounded-xl flex items-center justify-center shrink-0`}
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${color.accent}`}
           >
-            <FileCheck className="w-5 h-5 text-white" />
+            <FileCheck className="h-5 w-5 text-white" />
           </div>
-          {days !== null && (
-            <span
-              className={`text-xs font-semibold px-2.5 py-1 rounded-full shrink-0 ${
-                isPast
-                  ? "bg-gray-100 text-gray-500"
-                  : days === 0
-                    ? "bg-red-50 text-red-700"
-                    : days <= 3
-                      ? "bg-amber-50 text-amber-700"
-                      : "bg-sky-50 text-sky-700"
-              }`}
-            >
-              {isPast ? "Past" : days === 0 ? "Today" : `${days}d away`}
+          <span
+            className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-bold ${
+              isPast ? "bg-gray-100 text-gray-600" : "bg-red-50 text-red-700"
+            }`}
+          >
+            {timingLabel(exam, t)}
+          </span>
+        </div>
+
+        <h2 className="line-clamp-2 text-sm font-bold text-gray-900">
+          {exam.title}
+        </h2>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-medium">
+          <span className="text-indigo-600">
+            {exam.course_name ?? t("student.exams.schoolwide", "Schoolwide")}
+          </span>
+          <span className="rounded-full bg-white/70 px-2 py-0.5 text-gray-500">
+            {examTypeLabel(exam.exam_type, t)}
+          </span>
+          <span className="rounded-full bg-white/70 px-2 py-0.5 text-gray-500">
+            {examStatusLabel(exam.status, t)}
+          </span>
+        </div>
+
+        <div className="mt-4 grid gap-2 text-xs text-gray-500 sm:grid-cols-2">
+          <span className="flex items-center gap-1.5">
+            <Calendar className="h-3.5 w-3.5" />
+            {formatDate(exam.date) ?? t("student.exams.date_tbd", "Date pending")}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5" />
+            {t("student.exams.time_range", "{{start}} - {{end}}", {
+              start: exam.start_time,
+              end: exam.end_time,
+            })}
+          </span>
+          {exam.duration !== null ? (
+            <span className="flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5" />
+              {t("student.exams.duration", "{{count}} min", {
+                count: exam.duration,
+              })}
             </span>
-          )}
+          ) : null}
+          {exam.room ? (
+            <span className="flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5" />
+              {exam.room}
+            </span>
+          ) : null}
         </div>
 
-        <h3 className="text-sm font-bold text-gray-900 mb-0.5">{exam.title}</h3>
-        <p className="text-xs text-indigo-600 font-medium mb-3">
-          {exam.course_name ?? "â€”"}
-        </p>
-
-        <div className="grid grid-cols-2 gap-2 text-xs text-gray-500">
-          <div className="flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5" />
-            {exam.date
-              ? new Date(exam.date).toLocaleDateString(undefined, {
-                  month: "short",
-                  day: "numeric",
-                })
-              : "TBD"}
-          </div>
-          {exam.duration && (
-            <div className="flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5" />
-              {exam.duration} min
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center justify-between mt-3 pt-3 border-t border-gray-100/80 text-xs">
+        <div className="mt-4 flex items-center justify-between border-t border-gray-100/80 pt-3 text-xs">
           <span className="text-gray-500">
-            Total:{" "}
+            {t("student.exams.total_marks", "Total")}
+            {": "}
             <span className="font-bold text-gray-700">
-              {exam.total_marks} pts
+              {exam.total_marks ?? t("common.na", "N/A")}
             </span>
           </span>
           <span className="text-gray-500">
-            Pass:{" "}
+            {t("student.exams.passing_marks", "Pass")}
+            {": "}
             <span className="font-bold text-gray-700">
-              {exam.passing_marks} pts
+              {exam.passing_marks ?? t("common.na", "N/A")}
             </span>
           </span>
         </div>
       </div>
-    </div>
+    </article>
   );
 }
 
-// â”€â”€ result card â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-function ResultCard({ result }: { result: ExamResult }) {
-  const marksObtained = result.marks_obtained ?? 0;
-  const isPassed =
-    result.status !== "absent" &&
-    result.status !== "disqualified" &&
-    marksObtained >= 50;
+function ResultCard({ result }: { result: StudentExamResult }) {
+  const { t } = useTranslation();
   const isAbsent = result.status === "absent";
+  const isPassed = resultPassed(result);
+  const pct = scorePercent(result);
 
   return (
-    <div
-      className={`bg-white border rounded-2xl p-5 hover:shadow-md transition-all duration-200 hover:-translate-y-0.5 overflow-hidden ${
+    <article
+      className={`overflow-hidden rounded-2xl border bg-white p-5 transition hover:-translate-y-0.5 hover:shadow-md ${
         isPassed
           ? "border-emerald-200 border-l-4 border-l-emerald-500"
           : isAbsent
@@ -186,29 +383,25 @@ function ResultCard({ result }: { result: ExamResult }) {
       }`}
     >
       <div className="flex items-center gap-4">
-        {/* Score ring */}
-        {!isAbsent && (
-          <ScoreRing
-            obtained={marksObtained}
-            max={100}
-          />
-        )}
-        {isAbsent && (
-          <div className="w-16 h-16 bg-gray-50 rounded-2xl flex items-center justify-center shrink-0">
-            <XCircle className="w-7 h-7 text-gray-300" />
+        {isAbsent ? (
+          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gray-50">
+            <XCircle className="h-7 w-7 text-gray-300" />
           </div>
+        ) : (
+          <ScoreRing result={result} />
         )}
 
-        {/* Info */}
-        <div className="flex-1 min-w-0">
-          <h3 className="text-sm font-bold text-gray-900 truncate">
-            {result.exam_title ?? "Exam"}
-          </h3>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-sm font-bold text-gray-900">
+            {result.exam_title ?? t("student.exams.exam", "Exam")}
+          </h2>
+          <p className="mt-0.5 truncate text-xs font-medium text-indigo-600">
+            {result.course_name ?? t("student.exams.schoolwide", "Schoolwide")}
+          </p>
 
-          <div className="flex items-center gap-2 mt-1 flex-wrap">
-            {/* Status badge */}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex items-center gap-1 text-xs font-bold px-2.5 py-0.5 rounded-full capitalize ${
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${
                 isPassed
                   ? "bg-emerald-50 text-emerald-700"
                   : isAbsent
@@ -217,288 +410,297 @@ function ResultCard({ result }: { result: ExamResult }) {
               }`}
             >
               {isPassed ? (
-                <CheckCircle2 className="w-3 h-3" />
+                <CheckCircle2 className="h-3 w-3" />
               ) : (
-                <XCircle className="w-3 h-3" />
+                <XCircle className="h-3 w-3" />
               )}
-              {result.status}
+              {isPassed
+                ? t("student.exams.passed", "Passed")
+                : result.status === "graded"
+                  ? t("student.exams.not_passed", "Not passed")
+                  : result.status}
             </span>
 
-            {/* Grade badge */}
-            {result.grade && (
-              <span className="text-xs font-extrabold bg-indigo-50 text-indigo-700 px-2.5 py-0.5 rounded-full border border-indigo-100">
-                Grade {result.grade}
+            {result.grade ? (
+              <span className="rounded-full border border-indigo-100 bg-indigo-50 px-2.5 py-0.5 text-xs font-extrabold text-indigo-700">
+                {t("student.exams.grade", "Grade {{grade}}", {
+                  grade: result.grade,
+                })}
               </span>
-            )}
+            ) : null}
           </div>
 
-          {/* Score bar */}
-          {!isAbsent && (
-            <div className="mt-2">
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-gray-400">Score</span>
+          {!isAbsent ? (
+            <div className="mt-3">
+              <div className="mb-1 flex justify-between text-xs">
+                <span className="text-gray-400">
+                  {t("student.exams.score", "Score")}
+                </span>
                 <span className="font-bold text-gray-700">
-                  {result.marks_obtained} pts
+                  {result.marks_obtained ?? t("common.na", "N/A")}
+                  {result.total_marks
+                    ? t("student.exams.out_of", " / {{total}}", {
+                        total: result.total_marks,
+                      })
+                    : null}
                 </span>
               </div>
-              <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+              <div className="h-1.5 overflow-hidden rounded-full bg-gray-100">
                 <div
-                  className={`h-full rounded-full transition-all duration-700 ${isPassed ? "bg-emerald-500" : "bg-red-500"}`}
-                  style={{ width: `${Math.min(marksObtained, 100)}%` }}
+                  className={`h-full rounded-full transition-all duration-700 ${
+                    isPassed ? "bg-emerald-500" : "bg-red-500"
+                  }`}
+                  style={{ width: `${Math.min(Math.max(pct ?? 0, 0), 100)}%` }}
                 />
               </div>
             </div>
-          )}
+          ) : null}
+
+          {result.remarks ? (
+            <p className="mt-2 text-xs text-gray-500">{result.remarks}</p>
+          ) : null}
         </div>
       </div>
-    </div>
+    </article>
   );
 }
 
-function SkeletonCard() {
+function SkeletonCards({ count, compact = false }: { count: number; compact?: boolean }) {
   return (
-    <div className="bg-white border border-gray-100 rounded-2xl overflow-hidden animate-pulse">
-      <div className="h-1 bg-gray-100" />
-      <div className="p-5 space-y-3">
-        <div className="flex gap-3">
-          <div className="w-10 h-10 bg-gray-100 rounded-xl shrink-0" />
-          <div className="flex-1 space-y-2">
-            <div className="h-4 bg-gray-100 rounded w-3/4" />
-            <div className="h-3 bg-gray-100 rounded w-1/2" />
-          </div>
-        </div>
-      </div>
-    </div>
+    <>
+      {Array.from({ length: count }, (_, index) => (
+        <div
+          key={index}
+          className={`animate-pulse rounded-2xl border border-gray-100 bg-white ${
+            compact ? "h-24" : "h-48"
+          }`}
+        />
+      ))}
+    </>
   );
 }
-
-// â”€â”€ sub-pages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function Schedule() {
-  const { data: exams, isLoading } = useStudentExams();
-  const list = exams ?? [];
+  const { t } = useTranslation();
+  const {
+    data: exams = [],
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useStudentExams();
   const today = new Date();
-  const upcoming = list.filter((e) => !e.date || new Date(e.date) >= today);
-  const past = list.filter((e) => e.date && new Date(e.date) < today);
-  const soonCount = upcoming.filter((e) => {
-    const d = daysUntil(e.date);
-    return d !== null && d >= 0 && d <= 7;
+  today.setHours(0, 0, 0, 0);
+  const upcoming = exams.filter((exam) => {
+    const examDate = new Date(exam.date);
+    if (Number.isNaN(examDate.getTime())) return true;
+    examDate.setHours(0, 0, 0, 0);
+    return examDate >= today;
+  });
+  const past = exams.filter((exam) => {
+    const examDate = new Date(exam.date);
+    if (Number.isNaN(examDate.getTime())) return false;
+    examDate.setHours(0, 0, 0, 0);
+    return examDate < today;
+  });
+  const soonCount = upcoming.filter((exam) => {
+    const days = daysUntil(exam.date);
+    return days !== null && days >= 0 && days <= 7;
   }).length;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="p-3 md:p-4 xl:p-6 h-full overflow-y-auto"
-    >
-      <div className="max-w-6xl mx-auto space-y-5">
-        {/* Header */}
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-red-500 rounded-xl flex items-center justify-center shadow-sm">
-            <FileCheck className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <h1 className="text-lg font-black text-gray-900">Exam Schedule</h1>
-            <p className="text-xs text-gray-400 mt-0.5">
-              {upcoming.length} upcoming · {past.length} past
-            </p>
-          </div>
-        </div>
+    <PageShell>
+      <div className="mx-auto max-w-6xl space-y-5">
+        <Header
+          icon={<FileCheck className="h-5 w-5 text-white" />}
+          iconClass="bg-red-500"
+          title={t("student.exams.schedule_title", "Exam Schedule")}
+          subtitle={t(
+            "student.exams.schedule_subtitle",
+            "{{upcoming}} upcoming - {{past}} past",
+            { upcoming: upcoming.length, past: past.length },
+          )}
+        />
 
-        {/* Stats */}
-        <div className="grid grid-cols-3 gap-3">
-          {[
-            {
-              label: "Upcoming",
-              value: upcoming.length,
-              icon: <FileCheck className="w-4 h-4 text-red-500" />,
-              bg: "bg-red-50",
-            },
-            {
-              label: "This Week",
-              value: soonCount,
-              icon: <Clock className="w-4 h-4 text-amber-500" />,
-              bg: "bg-amber-50",
-            },
-            {
-              label: "Past",
-              value: past.length,
-              icon: <Award className="w-4 h-4 text-gray-400" />,
-              bg: "bg-gray-50",
-            },
-          ].map((s) => (
-            <div
-              key={s.label}
-              className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 flex items-center gap-3"
-            >
-              <div
-                className={`w-8 h-8 ${s.bg} rounded-xl flex items-center justify-center shrink-0`}
-              >
-                {s.icon}
-              </div>
-              <div>
-                <p className="text-xl font-bold text-gray-900">{s.value}</p>
-                <p className="text-xs text-gray-400">{s.label}</p>
-              </div>
-            </div>
-          ))}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <StatCard
+            label={t("student.exams.upcoming", "Upcoming")}
+            value={upcoming.length}
+            icon={<FileCheck className="h-4 w-4 text-red-500" />}
+            bg="bg-red-50"
+          />
+          <StatCard
+            label={t("student.exams.this_week", "This Week")}
+            value={soonCount}
+            icon={<Clock className="h-4 w-4 text-amber-500" />}
+            bg="bg-amber-50"
+          />
+          <StatCard
+            label={t("student.exams.past_count", "Past")}
+            value={past.length}
+            icon={<Award className="h-4 w-4 text-gray-400" />}
+            bg="bg-gray-50"
+          />
         </div>
 
         {isLoading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <SkeletonCard key={i} />
-            ))}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <SkeletonCards count={6} />
           </div>
-        ) : list.length === 0 ? (
-          <div className="text-center py-20 bg-white rounded-2xl border border-gray-100">
-            <FileCheck className="w-10 h-10 text-gray-200 mx-auto mb-3" />
-            <p className="text-sm font-medium text-gray-500">
-              No exams scheduled
-            </p>
-          </div>
+        ) : isError ? (
+          <ErrorState
+            isFetching={isFetching}
+            onRetry={() => {
+              void refetch();
+            }}
+          />
+        ) : exams.length === 0 ? (
+          <EmptyState
+            icon={<FileCheck className="h-6 w-6" />}
+            title={t("student.exams.empty_schedule_title", "No exams scheduled")}
+            description={t(
+              "student.exams.empty_schedule_description",
+              "Exams will appear here when your school schedules them for your active courses.",
+            )}
+          />
         ) : (
           <div className="space-y-5">
-            {upcoming.length > 0 && (
-              <div>
-                <h2 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">
-                  Upcoming
+            {upcoming.length > 0 ? (
+              <section>
+                <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-gray-500">
+                  {t("student.exams.upcoming", "Upcoming")}
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {upcoming.map((e: StudentExam) => (
-                    <ExamCard key={e.id} exam={e} />
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {upcoming.map((exam) => (
+                    <ExamCard key={exam.id} exam={exam} />
                   ))}
                 </div>
-              </div>
-            )}
-            {past.length > 0 && (
-              <div>
-                <h2 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">
-                  Past
+              </section>
+            ) : null}
+            {past.length > 0 ? (
+              <section>
+                <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-gray-400">
+                  {t("student.exams.past", "Past")}
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {past.map((e: StudentExam) => (
-                    <ExamCard key={e.id} exam={e} />
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {past.map((exam) => (
+                    <ExamCard key={exam.id} exam={exam} />
                   ))}
                 </div>
-              </div>
-            )}
+              </section>
+            ) : null}
           </div>
         )}
       </div>
-    </motion.div>
+    </PageShell>
   );
 }
 
 function Results() {
-  const { data: results, isLoading } = useStudentExamResults();
-  const list = results ?? [];
+  const { t } = useTranslation();
+  const {
+    data: results = [],
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useStudentExamResults();
 
   const stats = useMemo(() => {
-    const passed = list.filter(
-      (r) =>
-        r.status !== "absent" &&
-        r.status !== "disqualified" &&
-        (r.marks_obtained ?? 0) >= 50,
-    ).length;
-    const avg = list.length
+    const graded = results.filter((result) => result.status === "graded");
+    const passed = graded.filter(resultPassed).length;
+    const percentages = graded
+      .map(scorePercent)
+      .filter((value): value is number => value !== null);
+    const average = percentages.length
       ? Math.round(
-          list.reduce((s, r) => s + (r.marks_obtained ?? 0), 0) / list.length,
+          percentages.reduce((sum, value) => sum + value, 0) /
+            percentages.length,
         )
       : 0;
-    return { passed, failed: list.length - passed, avg };
-  }, [list]);
+    return { passed, failed: graded.length - passed, average };
+  }, [results]);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="p-3 md:p-4 xl:p-6 h-full overflow-y-auto"
-    >
-      <div className="max-w-4xl mx-auto space-y-5">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-indigo-500 rounded-xl flex items-center justify-center shadow-sm">
-            <BarChart2 className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <h1 className="text-lg font-black text-gray-900">Exam Results</h1>
-            <p className="text-xs text-gray-400 mt-0.5">
-              {list.length} results
-            </p>
-          </div>
-        </div>
+    <PageShell>
+      <div className="mx-auto max-w-4xl space-y-5">
+        <Header
+          icon={<BarChart2 className="h-5 w-5 text-white" />}
+          iconClass="bg-indigo-500"
+          title={t("student.exams.results_title", "Exam Results")}
+          subtitle={t("student.exams.results_subtitle", "{{count}} result(s)", {
+            count: results.length,
+          })}
+        />
 
-        {!isLoading && list.length > 0 && (
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              {
-                label: "Passed",
-                value: stats.passed,
-                icon: <CheckCircle2 className="w-4 h-4 text-emerald-500" />,
-                bg: "bg-emerald-50",
-              },
-              {
-                label: "Failed",
-                value: stats.failed,
-                icon: <XCircle className="w-4 h-4 text-red-500" />,
-                bg: "bg-red-50",
-              },
-              {
-                label: "Avg Score",
-                value: `${stats.avg}%`,
-                icon: <TrendingUp className="w-4 h-4 text-indigo-500" />,
-                bg: "bg-indigo-50",
-              },
-            ].map((s) => (
-              <div
-                key={s.label}
-                className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 flex items-center gap-3"
-              >
-                <div
-                  className={`w-8 h-8 ${s.bg} rounded-xl flex items-center justify-center shrink-0`}
-                >
-                  {s.icon}
-                </div>
-                <div>
-                  <p className="text-xl font-bold text-gray-900">{s.value}</p>
-                  <p className="text-xs text-gray-400">{s.label}</p>
-                </div>
-              </div>
-            ))}
+        {results.length > 0 && !isLoading ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <StatCard
+              label={t("student.exams.passed", "Passed")}
+              value={stats.passed}
+              icon={<CheckCircle2 className="h-4 w-4 text-emerald-500" />}
+              bg="bg-emerald-50"
+            />
+            <StatCard
+              label={t("student.exams.failed", "Failed")}
+              value={stats.failed}
+              icon={<XCircle className="h-4 w-4 text-red-500" />}
+              bg="bg-red-50"
+            />
+            <StatCard
+              label={t("student.exams.avg_score", "Avg Score")}
+              value={`${stats.average}%`}
+              icon={<TrendingUp className="h-4 w-4 text-indigo-500" />}
+              bg="bg-indigo-50"
+            />
           </div>
-        )}
+        ) : null}
 
         {isLoading ? (
           <div className="space-y-3">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-24 bg-white rounded-2xl border border-gray-100 animate-pulse"
-              />
-            ))}
+            <SkeletonCards count={4} compact />
           </div>
-        ) : list.length === 0 ? (
-          <div className="text-center py-20 bg-white rounded-2xl border border-gray-100">
-            <BarChart2 className="w-10 h-10 text-gray-200 mx-auto mb-3" />
-            <p className="text-sm font-medium text-gray-500">No results yet</p>
-          </div>
+        ) : isError ? (
+          <ErrorState
+            isFetching={isFetching}
+            onRetry={() => {
+              void refetch();
+            }}
+          />
+        ) : results.length === 0 ? (
+          <EmptyState
+            icon={<BarChart2 className="h-6 w-6" />}
+            title={t("student.exams.empty_results_title", "No results yet")}
+            description={t(
+              "student.exams.empty_results_description",
+              "Published exam results will appear here after your teachers release them.",
+            )}
+          />
         ) : (
           <div className="space-y-3">
-            {list.map((r: ExamResult) => (
-              <ResultCard key={r.id} result={r} />
+            {results.map((result) => (
+              <ResultCard key={result.id} result={result} />
             ))}
           </div>
         )}
       </div>
-    </motion.div>
+    </PageShell>
   );
 }
 
-// â”€â”€ router â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+export const studentExamsViewKeys = ["schedule", "results"] as const;
 
-const componentMap: Record<string, React.ComponentType> = {
+type StudentExamsViewKey = (typeof studentExamsViewKeys)[number];
+
+const studentExamsViewKeySet: ReadonlySet<string> = new Set(
+  studentExamsViewKeys,
+);
+
+function isStudentExamsViewKey(value: string): value is StudentExamsViewKey {
+  return studentExamsViewKeySet.has(value);
+}
+
+const componentMap: Record<StudentExamsViewKey, ComponentType> = {
   schedule: Schedule,
   results: Results,
 };
@@ -507,10 +709,12 @@ export default function StudentExams() {
   const location = useLocation();
   const navigate = useNavigate();
   const slug = location.pathname.split("/").pop() ?? "";
-  const ActiveComponent = componentMap[slug];
+  const ActiveComponent = isStudentExamsViewKey(slug)
+    ? componentMap[slug]
+    : null;
 
   useEffect(() => {
-    if (!componentMap[slug]) {
+    if (!isStudentExamsViewKey(slug)) {
       navigate("/s/exams/schedule", { replace: true });
     }
   }, [slug, navigate]);

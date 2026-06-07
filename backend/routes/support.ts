@@ -7,13 +7,24 @@ import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { getOwnershipScope, isIndividualRole } from "../utils/ownership";
 import {
+  supportTicketListQuerySchema,
   supportTicketCreateSchema,
+  supportTicketParamSchema,
   supportTicketUpdateSchema,
 } from "../validations";
 import {
   individualSupportCategories,
   supportTicketStatuses,
+  type IndividualSupportPriority,
+  type IndividualSupportTicketListResponse,
+  type SupportTicketStatus,
 } from "../../shared/individual";
+import {
+  parentSupportCategories,
+  type ParentSupportCategory,
+} from "../../shared/parent-support";
+import { studentSupportCategories } from "../../shared/student-support";
+import { teacherSupportCategories } from "../../shared/teacher-support";
 
 interface SupportTicketRow {
   id: string;
@@ -22,7 +33,7 @@ interface SupportTicketRow {
   category: string;
   priority: string;
   message: string;
-  status: "open" | "in-progress" | "resolved" | "closed";
+  status: SupportTicketStatus;
   school_id: string | null;
   individual_account_id: string | null;
   created_at: string;
@@ -35,26 +46,27 @@ interface TicketWithUser extends SupportTicketRow {
   user_role: string;
 }
 
+interface SupportTicketUpdateBody {
+  subject?: string;
+  category?: string;
+  priority?: string;
+  message?: string;
+  status?: SupportTicketStatus;
+}
+
 const COLS =
   "id, user_id, subject, category, priority, message, status, school_id, individual_account_id, created_at, updated_at";
 
 const allSupportCategories = new Set<string>([
   ...individualSupportCategories,
-  "grades",
-  "attendance",
-  "technical",
-  "assignments",
-  "fees",
-  "other",
-  "Technical Issue",
-  "Feature Request",
-  "Grade/Data Error",
-  "Access Problem",
-  "Training Request",
-  "Other",
+  ...parentSupportCategories,
+  ...studentSupportCategories,
+  ...teacherSupportCategories,
 ]);
 
-const normalizeSupportPriority = (priority?: string) => {
+const normalizeSupportPriority = (
+  priority?: string,
+): IndividualSupportPriority => {
   const normalized = priority?.trim().toLowerCase();
   if (!normalized) return "normal";
   if (normalized === "medium") return "normal";
@@ -65,7 +77,7 @@ const normalizeSupportPriority = (priority?: string) => {
   return "normal";
 };
 
-const toStoredSupportPriority = (priority: string) => {
+const toStoredSupportPriority = (priority: IndividualSupportPriority) => {
   switch (priority) {
     case "low":
       return "Low";
@@ -89,6 +101,13 @@ const validateSupportCategory = (
 
   if (isIndividualRole(role) && !individualSupportCategories.includes(resolved as never)) {
     throw new AppError("Invalid category for individual support ticket", 400);
+  }
+
+  if (
+    role === "parent" &&
+    !parentSupportCategories.includes(resolved as ParentSupportCategory)
+  ) {
+    throw new AppError("Invalid category for parent support ticket", 400);
   }
 
   if (!allSupportCategories.has(resolved)) {
@@ -119,12 +138,15 @@ const serializeSupportTicket = <T extends SupportTicketRow>(ticket: T) => ({
 // GET /api/support/tickets — list own tickets (or all tickets for admin)
 router.get(
   "/tickets",
+  validate(supportTicketListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(Math.max(1, Number(req.query.limit) || 25), 100);
     const offset = (page - 1) * limit;
     const statusFilter =
-      typeof req.query.status === "string" ? req.query.status : undefined;
+      typeof req.query.status === "string"
+        ? supportTicketStatuses.find((status) => status === req.query.status)
+        : undefined;
 
     const { ownership, scopeColumn, isSchoolAdmin } = getSupportScope(req);
     const params: (string | number | null)[] = [ownership.scopeId];
@@ -160,17 +182,20 @@ router.get(
       )
       .all(...params, limit, offset) as TicketWithUser[];
 
-    res.json({
+    const response: IndividualSupportTicketListResponse = {
       status: "success",
       data: data.map(serializeSupportTicket),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
-    });
+    };
+
+    res.json(response);
   }),
 );
 
 // GET /api/support/tickets/:id — single ticket
 router.get(
   "/tickets/:id",
+  validate(supportTicketParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const { ownership, scopeColumn, isSchoolAdmin } = getSupportScope(req);
     let sql = `SELECT ${COLS} FROM support_tickets WHERE id = ? AND ${scopeColumn} = ?`;
@@ -265,21 +290,72 @@ router.patch(
       | undefined;
     if (!existing) throw new AppError("Ticket not found", 404);
 
-    const { status: newStatus } = req.body as { status?: string };
+    const body = req.body as SupportTicketUpdateBody;
+    const updates: string[] = [];
+    const updateParams: Array<string | null> = [];
 
-    if (newStatus && !supportTicketStatuses.includes(newStatus as never)) {
-      throw new AppError("Invalid status value", 400);
+    if (body.subject !== undefined) {
+      updates.push("subject = ?");
+      updateParams.push(body.subject.trim());
     }
 
-    if (newStatus) {
-      db.prepare(
-        "UPDATE support_tickets SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-      ).run(newStatus, req.params.id);
+    if (body.category !== undefined) {
+      updates.push("category = ?");
+      updateParams.push(validateSupportCategory(req.user.role, body.category));
     }
+
+    if (body.priority !== undefined) {
+      updates.push("priority = ?");
+      updateParams.push(
+        toStoredSupportPriority(normalizeSupportPriority(body.priority)),
+      );
+    }
+
+    if (body.message !== undefined) {
+      updates.push("message = ?");
+      updateParams.push(body.message.trim());
+    }
+
+    if (body.status !== undefined) {
+      const requestedStatus = supportTicketStatuses.find(
+        (status) => status === body.status,
+      );
+
+      if (requestedStatus) {
+        updates.push("status = ?");
+        updateParams.push(requestedStatus);
+      }
+    }
+
+    if (updates.length === 0) {
+      throw new AppError("At least one support ticket field is required", 400);
+    }
+
+    const writeWhereClauses = [`id = ?`, `${scopeColumn} = ?`];
+    const writeWhereParams: Array<string | null> = [
+      req.params.id,
+      ownership.scopeId,
+    ];
+
+    if (!isSchoolAdmin) {
+      writeWhereClauses.push("user_id = ?");
+      writeWhereParams.push(req.user.id);
+    }
+
+    updates.push("updated_at = CURRENT_TIMESTAMP");
+    db.prepare(
+      `UPDATE support_tickets SET ${updates.join(", ")} WHERE ${writeWhereClauses.join(
+        " AND ",
+      )}`,
+    ).run(...updateParams, ...writeWhereParams);
 
     const updated = db
-      .prepare(`SELECT ${COLS} FROM support_tickets WHERE id = ?`)
-      .get(req.params.id) as SupportTicketRow;
+      .prepare(
+        `SELECT ${COLS} FROM support_tickets WHERE ${writeWhereClauses.join(
+          " AND ",
+        )}`,
+      )
+      .get(...writeWhereParams) as SupportTicketRow;
 
     res.json({ status: "success", data: serializeSupportTicket(updated) });
   }),
@@ -288,6 +364,7 @@ router.patch(
 // DELETE /api/support/tickets/:id — delete own ticket
 router.delete(
   "/tickets/:id",
+  validate(supportTicketParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const { ownership, scopeColumn, isSchoolAdmin } = getSupportScope(req);
     let findSql =
@@ -303,7 +380,15 @@ router.delete(
       | undefined;
     if (!existing) throw new AppError("Ticket not found", 404);
 
-    db.prepare("DELETE FROM support_tickets WHERE id = ?").run(req.params.id);
+    let deleteSql =
+      `DELETE FROM support_tickets WHERE id = ? AND ${scopeColumn} = ?`;
+    const deleteParams: Array<string | null> = [req.params.id, ownership.scopeId];
+    if (!isSchoolAdmin) {
+      deleteSql += " AND user_id = ?";
+      deleteParams.push(req.user.id);
+    }
+
+    db.prepare(deleteSql).run(...deleteParams);
     res.json({ status: "success", data: null });
   }),
 );

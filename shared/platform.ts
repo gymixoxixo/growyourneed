@@ -1,3 +1,5 @@
+import type { NotificationRealtimePayload } from "./notifications";
+
 export type MessageThreadType = "direct" | "group" | "support";
 export type MessageAttachmentCategory = "document" | "avatar" | "general";
 export type MessageAttachmentPurpose =
@@ -44,6 +46,99 @@ export type AnalyticsEventName =
 export type AnalyticsEventSource = "web" | "server" | "worker";
 export type SessionRegistryStatus = "active" | "expired" | "revoked";
 
+export const messageSubjectMaxLength = 200;
+export const safePhoneMaxLength = 40;
+
+export function getSafeInternalOrHttpUrl(
+  url: string | null | undefined,
+): string | null {
+  const trimmed = url?.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return trimmed;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+export function getSafeHttpUrl(url: string | null | undefined): string | null {
+  const trimmed = url?.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+export function getSafeTelephoneHref(
+  phone: string | null | undefined,
+): string | null {
+  const trimmed = phone?.trim();
+  if (!trimmed || trimmed.length > safePhoneMaxLength) {
+    return null;
+  }
+
+  if (!/^[+\d][\d\s().-]*$/.test(trimmed)) {
+    return null;
+  }
+
+  const digitCount = trimmed.replace(/\D/g, "").length;
+  if (digitCount < 3) {
+    return null;
+  }
+
+  const dialable = trimmed.replace(/[^\d+]/g, "");
+  return dialable ? `tel:${dialable}` : null;
+}
+
+export function getSafeMessageAttachmentUrl(
+  url: string | null | undefined,
+): string | null {
+  return getSafeInternalOrHttpUrl(url);
+}
+
+export interface PlatformSuccessResponse<T> {
+  status: "success";
+  data: T;
+}
+
+export interface PlatformDeleteResult {
+  id: string;
+}
+
+export interface PlatformPagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface PlatformPaginatedSuccessResponse<T>
+  extends PlatformSuccessResponse<T[]> {
+  pagination: PlatformPagination;
+}
+
 export interface MessageThreadParticipant {
   user_id: string;
   name: string | null;
@@ -61,7 +156,7 @@ export interface MessageAttachment {
   size: number;
   category: MessageAttachmentCategory;
   purpose: MessageAttachmentPurpose;
-  file_url: string;
+  file_url: string | null;
   storage_key: string | null;
   uploaded_by: string | null;
   thread_id: string | null;
@@ -85,6 +180,25 @@ export interface MessageItem {
   created_at: string;
   updated_at: string;
   attachments: MessageAttachment[];
+}
+
+export interface LegacyMessageItem {
+  id: string;
+  thread_id: string | null;
+  sender_id: string;
+  receiver_id: string;
+  subject: string | null;
+  content: string;
+  read: number;
+  read_at: string | null;
+  delivery_status: "sent" | "delivered" | "read";
+  school_id: string;
+  created_at: string;
+  updated_at: string;
+  sender_name?: string | null;
+  sender_email?: string | null;
+  receiver_name?: string | null;
+  receiver_email?: string | null;
 }
 
 export interface MessageThreadSummary {
@@ -136,6 +250,18 @@ export interface MessageCreateThreadRequest {
   attachment_ids?: string[];
 }
 
+export interface LegacyMessageCreateRequest {
+  receiver_id: string;
+  subject?: string;
+  content: string;
+}
+
+export interface LegacyMessageUpdateRequest {
+  id: string;
+  subject?: string;
+  content?: string;
+}
+
 export interface MessageSendRequest {
   content: string;
   subject?: string;
@@ -168,6 +294,42 @@ export interface MessageCallSession {
 export interface StartCallRequest {
   mode: MessageCallMode;
 }
+
+export type MessageContactsResponse =
+  PlatformSuccessResponse<MessageContact[]>;
+
+export type MessageThreadsResponse =
+  PlatformSuccessResponse<MessageThreadSummary[]>;
+
+export type MessageThreadResponse =
+  PlatformSuccessResponse<MessageThreadMessagesResponse>;
+
+export type MessageItemResponse = PlatformSuccessResponse<MessageItem>;
+
+export type MessageAttachmentsResponse =
+  PlatformSuccessResponse<MessageAttachment[]>;
+
+export type MessageCallResponse = PlatformSuccessResponse<MessageCallSession>;
+
+export type LegacyMessageListResponse =
+  PlatformPaginatedSuccessResponse<LegacyMessageItem>;
+
+export type LegacyMessageResponse =
+  PlatformSuccessResponse<LegacyMessageItem>;
+
+export type LegacyMessageDeleteResponse =
+  PlatformSuccessResponse<PlatformDeleteResult>;
+
+export interface MessageUploadAttachmentResult {
+  id: string;
+  url: string;
+  originalName: string;
+  size: number;
+  purpose: string;
+}
+
+export type MessageUploadAttachmentResponse =
+  PlatformSuccessResponse<MessageUploadAttachmentResult>;
 
 export interface AnalyticsEventPayload {
   route?: string;
@@ -230,15 +392,8 @@ export interface SessionRegistryEntry {
   is_current_session: boolean;
 }
 
-export interface SocketNotificationCreatedEvent {
-  id: string;
-  title: string;
-  message: string;
-  type: "info" | "warning" | "success" | "error";
-  read: boolean;
-  link?: string | null;
-  created_at: string;
-}
+export interface SocketNotificationCreatedEvent
+  extends NotificationRealtimePayload {}
 
 export interface SocketMessageCreatedEvent {
   thread_id: string;

@@ -1,188 +1,207 @@
 import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  BulkNotificationFilters,
+  CreateBulkNotificationPayload,
+  UpdateBulkNotificationPayload,
+} from "../../shared/bulk-notifications";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import { catchAsync } from "../utils/error-handler";
-import { bulkNotificationSchema } from "../validations";
-
-const COLS =
-  "id, title, message, channel, target_audience, scheduled_at, sent_at, recipient_count, delivered_count, failed_count, status, created_by, school_id, created_at, updated_at";
+import {
+  BULK_NOTIFICATION_COLUMNS,
+  sendBulkNotificationById,
+  type BulkNotificationRow,
+} from "../services/bulk-notifications";
+import { AppError, catchAsync } from "../utils/error-handler";
+import {
+  bulkNotificationFilterSchema,
+  bulkNotificationIdParamSchema,
+  bulkNotificationSchema,
+  bulkNotificationUpdateSchema,
+} from "../validations";
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("admin"));
 
-// GET all bulk notifications
+function requireSchoolId(req: AuthRequest): string {
+  if (!req.user.school_id) {
+    throw new AppError("School-scoped admin access required", 403);
+  }
+  return req.user.school_id;
+}
+
+function normalizeScheduledAt(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
 router.get(
   "/",
+  validate(bulkNotificationFilterSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const status =
-      typeof req.query.status === "string" ? req.query.status : undefined;
-    const channel =
-      typeof req.query.channel === "string" ? req.query.channel : undefined;
-    let sql = `SELECT ${COLS} FROM bulk_notifications WHERE school_id = ?`;
-    const params: (string | number)[] = [req.user.school_id];
-    if (status) {
+    const schoolId = requireSchoolId(req);
+    const filters = req.query as BulkNotificationFilters;
+    let sql = `SELECT ${BULK_NOTIFICATION_COLUMNS} FROM bulk_notifications WHERE school_id = ?`;
+    const params: string[] = [schoolId];
+
+    if (filters.status) {
       sql += " AND status = ?";
-      params.push(status);
+      params.push(filters.status);
     }
-    if (channel) {
+    if (filters.channel) {
       sql += " AND channel = ?";
-      params.push(channel);
+      params.push(filters.channel);
     }
+
     sql += " ORDER BY created_at DESC";
-    const data = db.prepare(sql).all(...params);
+    const data = db.prepare(sql).all(...params) as BulkNotificationRow[];
     res.json({ status: "success", data });
   }),
 );
 
-// GET single
 router.get(
   "/:id",
+  validate(bulkNotificationIdParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const row = db
       .prepare(
-        `SELECT ${COLS} FROM bulk_notifications WHERE id = ? AND school_id = ?`,
+        `SELECT ${BULK_NOTIFICATION_COLUMNS}
+         FROM bulk_notifications
+         WHERE id = ? AND school_id = ?`,
       )
-      .get(req.params.id, req.user.school_id);
-    if (!row)
-      return res
-        .status(404)
-        .json({ status: "error", message: "Notification not found" });
+      .get(req.params.id, schoolId) as BulkNotificationRow | undefined;
+    if (!row) {
+      throw new AppError("Notification not found", 404);
+    }
     res.json({ status: "success", data: row });
   }),
 );
 
-// POST create
 router.post(
   "/",
-  restrictTo("admin"),
   validate(bulkNotificationSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { title, message, channel, target_audience, scheduled_at } = req.body;
+    const schoolId = requireSchoolId(req);
+    const { title, message, channel, target_audience, scheduled_at } =
+      req.body as CreateBulkNotificationPayload;
     const id = uuidv4();
     db.prepare(
-      `INSERT INTO bulk_notifications (id, title, message, channel, target_audience, scheduled_at, created_by, school_id) VALUES (?,?,?,?,?,?,?,?)`,
+      `INSERT INTO bulk_notifications (
+         id,
+         title,
+         message,
+         channel,
+         target_audience,
+         scheduled_at,
+         status,
+         created_by,
+         school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
-      title,
-      message,
-      channel || "email",
-      target_audience || "all",
-      scheduled_at || null,
+      title.trim(),
+      message.trim(),
+      channel ?? "email",
+      target_audience ?? "all",
+      normalizeScheduledAt(scheduled_at),
+      "draft",
       req.user.id,
-      req.user.school_id,
+      schoolId,
     );
     res.status(201).json({ status: "success", data: { id } });
   }),
 );
 
-// PUT update
 router.put(
   "/:id",
-  restrictTo("admin"),
-  validate(bulkNotificationSchema),
+  validate(bulkNotificationUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { title, message, channel, target_audience, scheduled_at, status } =
-      req.body;
-    const existing = db
-      .prepare(
-        "SELECT id FROM bulk_notifications WHERE id = ? AND school_id = ?",
-      )
-      .get(req.params.id, req.user.school_id);
-    if (!existing)
-      return res.status(404).json({ status: "error", message: "Not found" });
-    db.prepare(
-      `UPDATE bulk_notifications SET title=COALESCE(?,title), message=COALESCE(?,message), channel=COALESCE(?,channel), target_audience=COALESCE(?,target_audience), scheduled_at=COALESCE(?,scheduled_at), status=COALESCE(?,status), updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?`,
-    ).run(
+    const schoolId = requireSchoolId(req);
+    const {
       title,
       message,
       channel,
       target_audience,
       scheduled_at,
       status,
+    } = req.body as UpdateBulkNotificationPayload;
+    const existing = db
+      .prepare(
+        `SELECT ${BULK_NOTIFICATION_COLUMNS}
+         FROM bulk_notifications
+         WHERE id = ? AND school_id = ?`,
+      )
+      .get(req.params.id, schoolId) as BulkNotificationRow | undefined;
+    if (!existing) {
+      throw new AppError("Notification not found", 404);
+    }
+    if (existing.status === "sent" || existing.status === "sending") {
+      throw new AppError("Notifications already sent or sending cannot be edited.", 409);
+    }
+
+    const hasScheduledAt = Object.prototype.hasOwnProperty.call(
+      req.body,
+      "scheduled_at",
+    );
+
+    db.prepare(
+      `UPDATE bulk_notifications
+       SET title = COALESCE(?, title),
+           message = COALESCE(?, message),
+           channel = COALESCE(?, channel),
+           target_audience = COALESCE(?, target_audience),
+           scheduled_at = CASE WHEN ? THEN ? ELSE scheduled_at END,
+           status = COALESCE(?, status),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ?`,
+    ).run(
+      title?.trim() ?? null,
+      message?.trim() ?? null,
+      channel ?? null,
+      target_audience ?? null,
+      hasScheduledAt ? 1 : 0,
+      normalizeScheduledAt(scheduled_at),
+      status ?? null,
       req.params.id,
-      req.user.school_id,
+      schoolId,
     );
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 
-// POST send — simulate sending
 router.post(
   "/:id/send",
-  restrictTo("admin"),
+  validate(bulkNotificationIdParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const notif = db
-      .prepare(
-        `SELECT ${COLS} FROM bulk_notifications WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as
-      | { target_audience: string }
-      | undefined;
-    if (!notif)
-      return res.status(404).json({ status: "error", message: "Not found" });
-    // Simulate sending: count recipients
-    let recipientCount = 0;
-    if (notif.target_audience === "all") {
-      const r = db
-        .prepare("SELECT COUNT(*) as cnt FROM users WHERE school_id = ?")
-        .get(req.user.school_id) as { cnt: number };
-      recipientCount = r.cnt;
-    } else if (notif.target_audience === "students") {
-      const r = db
-        .prepare("SELECT COUNT(*) as cnt FROM students WHERE school_id = ?")
-        .get(req.user.school_id) as { cnt: number };
-      recipientCount = r.cnt;
-    } else {
-      const r = db
-        .prepare(
-          "SELECT COUNT(*) as cnt FROM users WHERE school_id = ? AND role = ?",
-        )
-        .get(
-          req.user.school_id,
-          notif.target_audience === "teachers" ? "teacher" : "staff",
-        ) as { cnt: number };
-      recipientCount = r.cnt;
-    }
-    const delivered = Math.max(
-      0,
-      recipientCount - Math.floor(Math.random() * 5),
-    );
-    db.prepare(
-      `UPDATE bulk_notifications SET status='sent', recipient_count=?, delivered_count=?, failed_count=?, sent_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?`,
-    ).run(
-      recipientCount,
-      delivered,
-      recipientCount - delivered,
-      req.params.id,
-      req.user.school_id,
-    );
-    res.json({
-      status: "success",
-      data: { recipient_count: recipientCount, delivered_count: delivered },
+    const result = sendBulkNotificationById({
+      id: req.params.id,
+      schoolId: requireSchoolId(req),
+      source: "manual",
     });
+    res.json({ status: "success", data: result });
   }),
 );
 
-// DELETE
 router.delete(
   "/:id",
-  restrictTo("admin"),
+  validate(bulkNotificationIdParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const existing = db
       .prepare(
         "SELECT id FROM bulk_notifications WHERE id = ? AND school_id = ?",
       )
-      .get(req.params.id, req.user.school_id) as { id: string } | undefined;
-    if (!existing)
-      return res
-        .status(404)
-        .json({ status: "error", message: "Notification not found" });
+      .get(req.params.id, schoolId) as { id: string } | undefined;
+    if (!existing) {
+      throw new AppError("Notification not found", 404);
+    }
     db.prepare(
       "DELETE FROM bulk_notifications WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, req.user.school_id);
-    res.json({ status: "success", data: null });
+    ).run(req.params.id, schoolId);
+    res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 

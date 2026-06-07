@@ -4,22 +4,24 @@ import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import * as z from "zod";
 import { useCreateUser } from "../../../../hooks/admin-school/useUsers";
-import type { UserRole } from "../../../../types";
+import {
+  adminSchoolUserRoles,
+  type AdminSchoolUserRole,
+} from "../../../../../shared/admin-users";
 
-type SchoolManagedUserRole = Extract<UserRole, "teacher" | "parent" | "student">;
-
-const ROLE_OPTIONS: { value: SchoolManagedUserRole; label: string }[] = [
-  { value: "teacher", label: "Teacher" },
-  { value: "parent", label: "Parent" },
-  { value: "student", label: "Student" },
-];
+const ROLE_OPTIONS: AdminSchoolUserRole[] = [...adminSchoolUserRoles];
+const ROLE_LABELS: Record<AdminSchoolUserRole, string> = {
+  teacher: "Teacher",
+  parent: "Parent",
+  student: "Student",
+};
 
 const userFormSchema = z.object({
   firstName: z.string().min(2, "First name is required"),
   lastName: z.string().min(2, "Last name is required"),
   email: z.string().email("Invalid email address"),
   password: z.string().min(6, "Password must be at least 6 characters"),
-  role: z.enum(["teacher", "parent", "student"]),
+  role: z.enum(adminSchoolUserRoles),
   phone: z.string().optional(),
 });
 
@@ -54,7 +56,7 @@ export default function AddUserModal({ isOpen, onClose }: AddUserModalProps) {
       password: formData.password,
       name: `${formData.firstName} ${formData.lastName}`.trim(),
       role: formData.role,
-      phone: formData.phone || undefined,
+      phone: formData.phone?.trim() || undefined,
     });
     reset();
     onClose();
@@ -170,9 +172,9 @@ export default function AddUserModal({ isOpen, onClose }: AddUserModalProps) {
                   {...register("role")}
                   className="w-full ps-9 pe-3 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 appearance-none bg-white"
                 >
-                  {ROLE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
+                  {ROLE_OPTIONS.map((role) => (
+                    <option key={role} value={role}>
+                      {t(`admin_ops.role_${role}`, ROLE_LABELS[role])}
                     </option>
                   ))}
                 </select>

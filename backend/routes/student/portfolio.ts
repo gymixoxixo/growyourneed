@@ -1,121 +1,264 @@
 import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import type {
+  StudentPortfolioCreateResponse,
+  StudentPortfolioCreatePayload,
+  StudentPortfolioEmptyResponse,
+  StudentPortfolioItemResponse,
+  StudentPortfolioItem,
+  StudentPortfolioListResponse,
+  StudentPortfolioUpdatePayload,
+} from "../../../shared/student-portfolio";
+import { getSafeStudentPortfolioFileUrl } from "../../../shared/student-portfolio";
 import { AppError, catchAsync } from "../../utils/error-handler";
-
-interface PortfolioItemRow {
-  id: string;
-  student_id: string;
-  title: string;
-  description: string | null;
-  category: "essay" | "project" | "artwork" | "certificate" | "other";
-  file_url: string | null;
-  achievement_date: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
-
-interface StudentRow {
-  id: string;
-}
-
-function getStudent(email: string, schoolId: string): StudentRow | undefined {
-  return db
-    .prepare(
-      "SELECT id FROM students WHERE email = ? AND school_id = ? AND status = 'active'",
-    )
-    .get(email, schoolId) as StudentRow | undefined;
-}
+import {
+  studentPortfolioCreateSchema,
+  studentPortfolioItemParamsSchema,
+  studentPortfolioListQuerySchema,
+  studentPortfolioUpdateSchema,
+} from "../../validations";
+import {
+  getActiveStudentIdentity,
+  requireStudentSchoolId,
+} from "../../utils/student-identity";
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("student"));
 
-// GET /api/student/portfolio — list my portfolio items
+function nullableTrimmed(value: string | null | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
+function nullableSafeFileUrl(value: string | null | undefined): string | null {
+  return getSafeStudentPortfolioFileUrl(value);
+}
+
+function serializePortfolioItem(item: StudentPortfolioItem): StudentPortfolioItem {
+  return {
+    ...item,
+    file_url: getSafeStudentPortfolioFileUrl(item.file_url),
+  };
+}
+
+function getOwnedPortfolioItem(
+  itemId: string,
+  studentId: string,
+  schoolId: string,
+): StudentPortfolioItem {
+  const item = db
+    .prepare(
+      `SELECT id,
+              student_id,
+              title,
+              description,
+              category,
+              file_url,
+              achievement_date,
+              school_id,
+              created_at,
+              updated_at
+       FROM portfolio_items
+       WHERE id = ? AND student_id = ? AND school_id = ?`,
+    )
+    .get(itemId, studentId, schoolId) as StudentPortfolioItem | undefined;
+
+  if (!item) {
+    throw new AppError("Portfolio item not found", 404);
+  }
+
+  return item;
+}
+
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const student = getStudent(req.user.email, req.user.school_id);
-    if (!student) {
-      res.json({ status: "success", data: [] });
-      return;
-    }
-    const items = db
-      .prepare(
-        `SELECT id, student_id, title, description, category, file_url, achievement_date, school_id, created_at, updated_at FROM portfolio_items
+  validate(studentPortfolioListQuerySchema),
+  catchAsync(
+    async (req: AuthRequest, res: Response<StudentPortfolioListResponse>) => {
+      const schoolId = requireStudentSchoolId(req);
+      const student = getActiveStudentIdentity(req);
+      if (!student) {
+        const response: StudentPortfolioListResponse = {
+          status: "success",
+          data: [],
+        };
+        res.json(response);
+        return;
+      }
+
+      const items = db
+        .prepare(
+          `SELECT id,
+                student_id,
+                title,
+                description,
+                category,
+                file_url,
+                achievement_date,
+                school_id,
+                created_at,
+                updated_at
+         FROM portfolio_items
          WHERE student_id = ? AND school_id = ?
          ORDER BY achievement_date DESC, created_at DESC`,
-      )
-      .all(student.id, req.user.school_id) as PortfolioItemRow[];
-    res.json({ status: "success", data: items });
-  }),
+        )
+        .all(student.id, schoolId) as StudentPortfolioItem[];
+
+      const response: StudentPortfolioListResponse = {
+        status: "success",
+        data: items.map(serializePortfolioItem),
+      };
+      res.json(response);
+    },
+  ),
 );
 
-// POST /api/student/portfolio — add item
 router.post(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const student = getStudent(req.user.email, req.user.school_id);
-    if (!student) throw new AppError("Student profile not found", 404);
+  validate(studentPortfolioCreateSchema),
+  catchAsync(
+    async (req: AuthRequest, res: Response<StudentPortfolioCreateResponse>) => {
+      const schoolId = requireStudentSchoolId(req);
+      const student = getActiveStudentIdentity(req);
+      if (!student) {
+        throw new AppError("Student profile not found", 404);
+      }
 
-    const { title, description, category, file_url, achievement_date } =
-      req.body as {
-        title: string;
-        description?: string;
-        category: string;
-        file_url?: string;
-        achievement_date?: string;
+      const { title, description, category, file_url, achievement_date } =
+        req.body as StudentPortfolioCreatePayload;
+
+      const id = uuidv4();
+      db.prepare(
+        `INSERT INTO portfolio_items (
+         id,
+         student_id,
+         title,
+         description,
+         category,
+         file_url,
+         achievement_date,
+         school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        student.id,
+        title.trim(),
+        nullableTrimmed(description),
+        category,
+        nullableSafeFileUrl(file_url),
+        nullableTrimmed(achievement_date),
+        schoolId,
+      );
+
+      const response: StudentPortfolioCreateResponse = {
+        status: "success",
+        data: serializePortfolioItem(
+          getOwnedPortfolioItem(id, student.id, schoolId),
+        ),
       };
-    if (!title?.trim()) throw new AppError("Title is required", 400);
-
-    const validCategories = [
-      "essay",
-      "project",
-      "artwork",
-      "certificate",
-      "other",
-    ];
-    if (!validCategories.includes(category))
-      throw new AppError("Invalid category", 400);
-
-    const id = uuidv4();
-    db.prepare(
-      `INSERT INTO portfolio_items (id, student_id, title, description, category, file_url, achievement_date, school_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      student.id,
-      title.trim(),
-      description?.trim() || null,
-      category,
-      file_url || null,
-      achievement_date || null,
-      req.user.school_id,
-    );
-    res.status(201).json({ status: "success", data: { id } });
-  }),
+      res.status(201).json(response);
+    },
+  ),
 );
 
-// DELETE /api/student/portfolio/:id — remove item
+router.put(
+  "/:id",
+  validate(studentPortfolioUpdateSchema),
+  catchAsync(
+    async (req: AuthRequest, res: Response<StudentPortfolioItemResponse>) => {
+      const schoolId = requireStudentSchoolId(req);
+      const student = getActiveStudentIdentity(req);
+      if (!student) {
+        throw new AppError("Student profile not found", 404);
+      }
+
+      const item = getOwnedPortfolioItem(req.params.id, student.id, schoolId);
+      const payload = req.body as StudentPortfolioUpdatePayload;
+      const hasDescription = Object.prototype.hasOwnProperty.call(
+        payload,
+        "description",
+      );
+      const hasFileUrl = Object.prototype.hasOwnProperty.call(
+        payload,
+        "file_url",
+      );
+      const hasAchievementDate = Object.prototype.hasOwnProperty.call(
+        payload,
+        "achievement_date",
+      );
+      const nextTitle =
+        payload.title === undefined ? item.title : payload.title.trim();
+      const nextDescription = hasDescription
+        ? nullableTrimmed(payload.description)
+        : item.description;
+      const nextCategory = payload.category ?? item.category;
+      const nextFileUrl = hasFileUrl
+        ? nullableSafeFileUrl(payload.file_url)
+        : item.file_url;
+      const nextAchievementDate = hasAchievementDate
+        ? nullableTrimmed(payload.achievement_date)
+        : item.achievement_date;
+
+      db.prepare(
+        `UPDATE portfolio_items
+         SET title = ?,
+             description = ?,
+             category = ?,
+             file_url = ?,
+             achievement_date = ?,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND student_id = ? AND school_id = ?`,
+      ).run(
+        nextTitle,
+        nextDescription,
+        nextCategory,
+        nextFileUrl,
+        nextAchievementDate,
+        req.params.id,
+        student.id,
+        schoolId,
+      );
+
+      const response: StudentPortfolioItemResponse = {
+        status: "success",
+        data: serializePortfolioItem(
+          getOwnedPortfolioItem(req.params.id, student.id, schoolId),
+        ),
+      };
+      res.json(response);
+    },
+  ),
+);
+
 router.delete(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const student = getStudent(req.user.email, req.user.school_id);
-    if (!student) throw new AppError("Student profile not found", 404);
+  validate(studentPortfolioItemParamsSchema),
+  catchAsync(
+    async (req: AuthRequest, res: Response<StudentPortfolioEmptyResponse>) => {
+      const schoolId = requireStudentSchoolId(req);
+      const student = getActiveStudentIdentity(req);
+      if (!student) {
+        throw new AppError("Student profile not found", 404);
+      }
 
-    const item = db
-      .prepare(
-        `SELECT id FROM portfolio_items WHERE id = ? AND student_id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, student.id, req.user.school_id) as
-      | { id: string }
-      | undefined;
-    if (!item) throw new AppError("Portfolio item not found", 404);
+      getOwnedPortfolioItem(req.params.id, student.id, schoolId);
 
-    db.prepare(`DELETE FROM portfolio_items WHERE id = ?`).run(req.params.id);
-    res.json({ status: "success", data: null });
-  }),
+      db.prepare(
+        `DELETE FROM portfolio_items
+      WHERE id = ? AND student_id = ? AND school_id = ?`,
+      ).run(req.params.id, student.id, schoolId);
+
+      const response: StudentPortfolioEmptyResponse = {
+        status: "success",
+        data: null,
+      };
+      res.json(response);
+    },
+  ),
 );
 
 export default router;

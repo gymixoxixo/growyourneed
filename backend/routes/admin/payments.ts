@@ -1,40 +1,26 @@
 import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  AdminPaymentFilters,
+  AdminPaymentRecordPayload,
+  AdminPaymentStatus,
+  AdminPaymentSummary,
+  AdminPaymentTransaction,
+} from "../../../shared/admin-payments";
+import { adminPaymentDefaultCurrency } from "../../../shared/admin-payments";
 import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { emitToSchool } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
-import { paymentRecordSchema } from "../../validations";
+import {
+  paymentListSchema,
+  paymentRecordSchema,
+  paymentRefundSchema,
+  paymentSummarySchema,
+} from "../../validations";
 
-type PaymentMethod = "card" | "ach" | "cash" | "check" | "other";
-type PaymentStatus = "pending" | "completed" | "failed" | "refunded";
 type InvoiceStatus = "paid" | "pending" | "overdue" | "cancelled";
-
-interface PaymentRow {
-  id: string;
-  invoice_id: string | null;
-  student_id: string;
-  amount: number;
-  currency: string;
-  method: PaymentMethod;
-  status: PaymentStatus;
-  gateway_ref: string | null;
-  processed_at: string | null;
-  is_autopay: number;
-  school_id: string;
-  created_at: string;
-}
-
-interface RecordPaymentBody {
-  student_id: string;
-  invoice_id?: string;
-  amount: number;
-  currency?: string;
-  method: PaymentMethod;
-  gateway_ref?: string;
-  is_autopay?: boolean;
-}
 
 interface StudentIdentityRow {
   id: string;
@@ -53,9 +39,32 @@ interface PaymentTotalRow {
   paid_amount: number | null;
 }
 
+const PAYMENT_COLUMNS =
+  "p.id, p.invoice_id, i.invoice_number, p.student_id, s.name AS student_name, p.amount, p.currency, p.method, p.status, p.gateway_ref, p.processed_at, p.is_autopay, p.school_id, p.created_at";
+
 const router = Router();
 router.use(protect);
-router.use(restrictTo("admin", "staff"));
+router.use(restrictTo("admin"));
+
+function requireSchoolId(req: AuthRequest): string {
+  const schoolId = req.user.school_id;
+  if (!schoolId) {
+    throw new AppError("School-scoped admin access required", 403);
+  }
+  return schoolId;
+}
+
+function normalizeOptionalText(value: string | undefined): string | null {
+  if (value === undefined) {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeCurrency(value: string | undefined): string {
+  return (value ?? adminPaymentDefaultCurrency).trim().toUpperCase();
+}
 
 function calculateInvoiceStatus(
   invoice: InvoicePaymentStateRow,
@@ -116,95 +125,124 @@ function refreshInvoicePaymentStatus(
   return nextStatus;
 }
 
-// GET /api/admin/payments — all transactions
+function getPaymentTransaction(
+  id: string,
+  schoolId: string,
+): AdminPaymentTransaction | undefined {
+  return db
+    .prepare(
+      `SELECT ${PAYMENT_COLUMNS}
+       FROM payment_transactions p
+       LEFT JOIN students s ON s.id = p.student_id AND s.school_id = p.school_id
+       LEFT JOIN invoices i ON i.id = p.invoice_id AND i.school_id = p.school_id
+       WHERE p.id = ? AND p.school_id = ?`,
+    )
+    .get(id, schoolId) as AdminPaymentTransaction | undefined;
+}
+
+function requirePaymentTransaction(
+  id: string,
+  schoolId: string,
+): AdminPaymentTransaction {
+  const transaction = getPaymentTransaction(id, schoolId);
+  if (!transaction) {
+    throw new AppError("Transaction not found", 404);
+  }
+  return transaction;
+}
+
+function requireStudent(studentId: string, schoolId: string): StudentIdentityRow {
+  const student = db
+    .prepare("SELECT id FROM students WHERE id = ? AND school_id = ?")
+    .get(studentId, schoolId) as StudentIdentityRow | undefined;
+  if (!student) {
+    throw new AppError("Student not found", 404);
+  }
+  return student;
+}
+
+function getInvoiceForPayment(
+  invoiceId: string,
+  schoolId: string,
+): InvoicePaymentStateRow | undefined {
+  return db
+    .prepare(
+      `SELECT id, invoice_number, student_id, amount, status, due_date
+       FROM invoices
+       WHERE id = ? AND school_id = ? AND deleted_at IS NULL`,
+    )
+    .get(invoiceId, schoolId) as InvoicePaymentStateRow | undefined;
+}
+
 router.get(
   "/",
+  validate(paymentListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { status, method, student_id } = req.query as {
-      status?: string;
-      method?: string;
-      student_id?: string;
-    };
-    let sql = `SELECT p.*, s.name AS student_name FROM payment_transactions p
-               JOIN students s ON s.id = p.student_id
+    const schoolId = requireSchoolId(req);
+    const filters = req.query as AdminPaymentFilters;
+    let sql = `SELECT ${PAYMENT_COLUMNS}
+               FROM payment_transactions p
+               LEFT JOIN students s ON s.id = p.student_id AND s.school_id = p.school_id
+               LEFT JOIN invoices i ON i.id = p.invoice_id AND i.school_id = p.school_id
                WHERE p.school_id = ?`;
-    const params: string[] = [req.user.school_id];
-    if (status) {
-      sql += ` AND p.status = ?`;
-      params.push(status);
+    const params: string[] = [schoolId];
+
+    if (filters.status) {
+      sql += " AND p.status = ?";
+      params.push(filters.status);
     }
-    if (method) {
-      sql += ` AND p.method = ?`;
-      params.push(method);
+    if (filters.method) {
+      sql += " AND p.method = ?";
+      params.push(filters.method);
     }
-    if (student_id) {
-      sql += ` AND p.student_id = ?`;
-      params.push(student_id);
+    if (filters.student_id) {
+      sql += " AND p.student_id = ?";
+      params.push(filters.student_id);
     }
-    sql += ` ORDER BY p.created_at DESC`;
-    const transactions = db.prepare(sql).all(...params);
-    res.json({ status: "success", data: transactions });
+
+    sql += " ORDER BY p.created_at DESC";
+    const data = db.prepare(sql).all(...params) as AdminPaymentTransaction[];
+    res.json({ status: "success", data });
   }),
 );
 
-// GET /api/admin/payments/summary — revenue stats
 router.get(
   "/summary",
-  restrictTo("admin"),
+  validate(paymentSummarySchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const summary = db
+    const schoolId = requireSchoolId(req);
+    const data = db
       .prepare(
         `SELECT
-           SUM(CASE WHEN status = 'completed' THEN amount ELSE 0 END) AS total_collected,
-           SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END) AS total_pending,
+           COALESCE(SUM(CASE WHEN status = 'completed' THEN amount ELSE 0 END), 0) AS total_collected,
+           COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END), 0) AS total_pending,
            COUNT(CASE WHEN status = 'completed' THEN 1 END) AS completed_count,
            COUNT(CASE WHEN status = 'failed' THEN 1 END) AS failed_count,
            COUNT(*) AS total_transactions
-         FROM payment_transactions WHERE school_id = ?`,
+         FROM payment_transactions
+         WHERE school_id = ?`,
       )
-      .get(req.user.school_id);
-    res.json({ status: "success", data: summary });
+      .get(schoolId) as AdminPaymentSummary;
+    res.json({ status: "success", data });
   }),
 );
 
-// POST /api/admin/payments — record a manual payment
 router.post(
   "/",
-  restrictTo("admin", "staff"),
   validate(paymentRecordSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const {
-      student_id,
-      invoice_id,
-      amount,
-      currency,
-      method,
-      gateway_ref,
-      is_autopay,
-    } = req.body as RecordPaymentBody;
+    const schoolId = requireSchoolId(req);
+    const payload = req.body as AdminPaymentRecordPayload;
 
-    const student = db
-      .prepare("SELECT id FROM students WHERE id = ? AND school_id = ?")
-      .get(student_id, req.user.school_id) as StudentIdentityRow | undefined;
-    if (!student) {
-      throw new AppError("Student not found", 404);
-    }
+    requireStudent(payload.student_id, schoolId);
 
     let linkedInvoice: InvoicePaymentStateRow | undefined;
-    if (invoice_id) {
-      linkedInvoice = db
-        .prepare(
-          `SELECT id, invoice_number, student_id, amount, status, due_date
-           FROM invoices
-           WHERE id = ? AND school_id = ? AND deleted_at IS NULL`,
-        )
-        .get(invoice_id, req.user.school_id) as
-        | InvoicePaymentStateRow
-        | undefined;
+    if (payload.invoice_id) {
+      linkedInvoice = getInvoiceForPayment(payload.invoice_id, schoolId);
       if (!linkedInvoice) {
         throw new AppError("Invoice not found", 404);
       }
-      if (linkedInvoice.student_id !== student_id) {
+      if (linkedInvoice.student_id !== payload.student_id) {
         throw new AppError("Invoice does not belong to the selected student", 400);
       }
       if (linkedInvoice.status === "cancelled") {
@@ -213,8 +251,7 @@ router.post(
     }
 
     const id = uuidv4();
-    const normalizedCurrency = currency?.toUpperCase() ?? "USD";
-    const updateStatus = db.transaction(() => {
+    const invoiceStatus = db.transaction(() => {
       db.prepare(
         `INSERT INTO payment_transactions (
            id, invoice_id, student_id, amount, currency, method, status,
@@ -222,92 +259,87 @@ router.post(
          ) VALUES (?, ?, ?, ?, ?, ?, 'completed', ?, CURRENT_TIMESTAMP, ?, ?)`,
       ).run(
         id,
-        invoice_id ?? null,
-        student_id,
-        amount,
-        normalizedCurrency,
-        method,
-        gateway_ref ?? null,
-        is_autopay ? 1 : 0,
-        req.user.school_id,
+        payload.invoice_id ?? null,
+        payload.student_id,
+        payload.amount,
+        normalizeCurrency(payload.currency),
+        payload.method,
+        normalizeOptionalText(payload.gateway_ref),
+        payload.is_autopay ? 1 : 0,
+        schoolId,
       );
 
-      return invoice_id
-        ? refreshInvoicePaymentStatus(invoice_id, req.user.school_id)
+      return payload.invoice_id
+        ? refreshInvoicePaymentStatus(payload.invoice_id, schoolId)
         : null;
-    });
-    const invoiceStatus = updateStatus();
+    })();
 
-    const tx = db
-      .prepare(
-        `SELECT id, invoice_id, student_id, amount, currency, method, status, gateway_ref, processed_at, is_autopay, school_id, created_at FROM payment_transactions WHERE id = ?`,
-      )
-      .get(id) as PaymentRow;
-    emitToSchool(req.user.school_id, "payment:created", {
-      id: tx.id,
-      invoice_id: tx.invoice_id,
-      student_id: tx.student_id,
-      amount: tx.amount,
-      currency: tx.currency,
-      method: tx.method,
-      status: tx.status,
+    const data = requirePaymentTransaction(id, schoolId);
+    emitToSchool(schoolId, "payment:created", {
+      id: data.id,
+      invoice_id: data.invoice_id,
+      student_id: data.student_id,
+      amount: data.amount,
+      currency: data.currency,
+      method: data.method,
+      status: data.status,
       action: "created",
     });
-    if (tx.invoice_id) {
-      emitToSchool(req.user.school_id, "invoice:updated", {
-        id: tx.invoice_id,
-        student_id: tx.student_id,
-        amount: linkedInvoice?.amount ?? amount,
+    if (data.invoice_id) {
+      emitToSchool(schoolId, "invoice:updated", {
+        id: data.invoice_id,
+        student_id: data.student_id,
+        amount: linkedInvoice?.amount ?? data.amount,
         status: invoiceStatus ?? linkedInvoice?.status ?? "pending",
         action: "payment_applied",
       });
     }
-    res.status(201).json({ status: "success", data: tx });
+    res.status(201).json({ status: "success", data });
   }),
 );
 
-// PATCH /api/admin/payments/:id/refund
 router.patch(
   "/:id/refund",
-  restrictTo("admin"),
+  validate(paymentRefundSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const tx = db
-      .prepare(
-        `SELECT id, invoice_id, student_id, amount, currency, method, status, gateway_ref, processed_at, is_autopay, school_id, created_at FROM payment_transactions WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as PaymentRow | undefined;
-    if (!tx) throw new AppError("Transaction not found", 404);
-    if (tx.status !== "completed")
+    const schoolId = requireSchoolId(req);
+    const tx = requirePaymentTransaction(req.params.id, schoolId);
+    if (tx.status !== "completed") {
       throw new AppError("Only completed transactions can be refunded", 400);
-    const refundPayment = db.transaction(() => {
-      db.prepare("UPDATE payment_transactions SET status = 'refunded' WHERE id = ?").run(
-        req.params.id,
-      );
+    }
+
+    const invoiceStatus = db.transaction(() => {
+      db.prepare(
+        `UPDATE payment_transactions
+         SET status = 'refunded'
+         WHERE id = ? AND school_id = ?`,
+      ).run(req.params.id, schoolId);
       return tx.invoice_id
-        ? refreshInvoicePaymentStatus(tx.invoice_id, req.user.school_id)
+        ? refreshInvoicePaymentStatus(tx.invoice_id, schoolId)
         : null;
-    });
-    const invoiceStatus = refundPayment();
-    emitToSchool(req.user.school_id, "payment:refunded", {
-      id: tx.id,
-      invoice_id: tx.invoice_id,
-      student_id: tx.student_id,
-      amount: tx.amount,
-      currency: tx.currency,
-      method: tx.method,
-      status: "refunded",
+    })();
+
+    const data = requirePaymentTransaction(req.params.id, schoolId);
+    emitToSchool(schoolId, "payment:refunded", {
+      id: data.id,
+      invoice_id: data.invoice_id,
+      student_id: data.student_id,
+      amount: data.amount,
+      currency: data.currency,
+      method: data.method,
+      status: data.status,
       action: "refunded",
     });
-    if (tx.invoice_id) {
-      emitToSchool(req.user.school_id, "invoice:updated", {
-        id: tx.invoice_id,
-        student_id: tx.student_id,
-        amount: tx.amount,
+    if (data.invoice_id) {
+      emitToSchool(schoolId, "invoice:updated", {
+        id: data.invoice_id,
+        student_id: data.student_id,
+        amount: data.amount,
         status: invoiceStatus ?? "pending",
         action: "payment_refunded",
       });
     }
-    res.json({ status: "success", data: null });
+    res.json({ status: "success", data });
   }),
 );
 

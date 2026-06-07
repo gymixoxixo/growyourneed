@@ -1,7 +1,11 @@
 import type { AuthUser } from "../middleware/auth";
+import {
+  studentAttendanceStatuses,
+  type StudentAttendanceStatus,
+} from "../../shared/student-attendance";
 import { AppError } from "../utils/error-handler";
 
-export type AttendanceStatus = "present" | "absent" | "late" | "excused";
+export type AttendanceStatus = StudentAttendanceStatus;
 
 export interface SqlFilter {
   sql: string;
@@ -13,11 +17,11 @@ export interface AttendanceQueryFilters {
   date?: string;
   date_from?: string;
   date_to?: string;
-  status?: string;
+  status?: AttendanceStatus;
 }
 
 export interface AttendanceStatusRow {
-  status: string;
+  status: AttendanceStatus;
 }
 
 export interface AttendanceSummary {
@@ -45,10 +49,7 @@ export interface StudentAttendanceSummary extends AttendanceSummary {
 }
 
 export const ATTENDANCE_STATUSES: AttendanceStatus[] = [
-  "present",
-  "absent",
-  "late",
-  "excused",
+  ...studentAttendanceStatuses,
 ];
 
 export function requireAttendanceSchoolId(user: AuthUser): string {
@@ -59,7 +60,21 @@ export function requireAttendanceSchoolId(user: AuthUser): string {
 }
 
 export function isAttendanceStatus(value: string): value is AttendanceStatus {
-  return ATTENDANCE_STATUSES.includes(value as AttendanceStatus);
+  return ATTENDANCE_STATUSES.some((status) => status === value);
+}
+
+export function parseAttendanceStatusFilter(
+  value: string | undefined,
+): AttendanceStatus | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (!isAttendanceStatus(value)) {
+    throw new AppError("Invalid attendance status", 400);
+  }
+
+  return value;
 }
 
 function assertDateLike(value: string, label: string) {

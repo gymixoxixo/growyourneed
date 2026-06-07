@@ -1,51 +1,107 @@
 import { Response, Router } from "express";
 import fs from "fs";
-import path from "path";
 import { v4 as uuidv4 } from "uuid";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import {
+  createSchoolDataBackup,
+  resolveBackupPath,
+  serializeSchoolDataSnapshot,
+  buildSchoolDataSnapshot,
+} from "../services/school-data-export";
 import type {
   BackupRow,
   CountCntRow,
   DbSizeRow,
-  GenericRow,
   JournalModeRow,
 } from "../types/db-rows";
-import { catchAsync } from "../utils/error-handler";
-import { dataKeyValueSchema } from "../validations";
+import { AppError, catchAsync } from "../utils/error-handler";
+import logger from "../utils/logger";
+import {
+  dataBackupParamsSchema,
+  dataEmptyRequestSchema,
+  dataKeyValueSchema,
+} from "../validations";
+import type {
+  BackupCreateResponse,
+  BackupDeleteResponse,
+  BackupListResponse,
+  DataManagementDbStatsResponse,
+  DbStats,
+  IntegrationStatus,
+  IntegrationStatusListResponse,
+  SchoolDataSettingRow,
+  SchoolDataSettingInput,
+  SchoolDataSettingsResponse,
+  SchoolDataSettingUpsertResponse,
+} from "../../shared/data-management";
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("admin"));
+
+function requireSchoolId(req: AuthRequest): string {
+  if (!req.user.school_id) {
+    throw new AppError("School context is required", 403);
+  }
+
+  return req.user.school_id;
+}
+
+async function checkOllamaIntegration(): Promise<boolean> {
+  const ollamaUrl = process.env.OLLAMA_URL || "http://localhost:11434";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2000);
+
+  try {
+    const resp = await fetch(`${ollamaUrl}/api/tags`, {
+      signal: controller.signal,
+    });
+    return resp.ok;
+  } catch (error) {
+    logger.debug("Data management Ollama integration check failed", { error });
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 router.get(
   "/",
+  validate(dataEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const data = db
       .prepare("SELECT key, value, school_id FROM settings WHERE school_id = ?")
-      .all(req.user.school_id);
-    res.json({ status: "success", data });
+      .all(schoolId) as SchoolDataSettingRow[];
+    const response: SchoolDataSettingsResponse = { status: "success", data };
+    res.json(response);
   }),
 );
 
 router.post(
   "/",
-  restrictTo("admin"),
   validate(dataKeyValueSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { key, value } = req.body;
+    const schoolId = requireSchoolId(req);
+    const { key, value } = req.body as SchoolDataSettingInput;
     db.prepare(
       "INSERT OR REPLACE INTO settings (key, value, school_id) VALUES (?, ?, ?)",
-    ).run(key, value, req.user.school_id);
-    res.json({ status: "success" });
+    ).run(key, value, schoolId);
+    const response: SchoolDataSettingUpsertResponse = {
+      status: "success",
+      data: { key, school_id: schoolId },
+    };
+    res.json(response);
   }),
 );
 
-// ── Database stats endpoint ───────────────────────────────────
-
 router.get(
   "/stats",
+  validate(dataEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const tableCount =
       (
         db
@@ -58,11 +114,11 @@ router.get(
       (
         db
           .prepare("SELECT count(*) as cnt FROM settings WHERE school_id = ?")
-          .get(req.user.school_id) as CountCntRow | undefined
+          .get(schoolId) as CountCntRow | undefined
       )?.cnt || 0;
     const journalMode =
       (db.prepare("PRAGMA journal_mode").get() as JournalModeRow | undefined)
-        ?.journal_mode || "unknown";
+        ?.journal_mode || "unavailable";
     const dbSizeResult = db
       .prepare(
         "SELECT page_count * page_size as size FROM pragma_page_count(), pragma_page_size()",
@@ -70,149 +126,69 @@ router.get(
       .get() as DbSizeRow | undefined;
     const dbSize = dbSizeResult?.size || 0;
 
-    res.json({
+    const stats: DbStats = {
+      engine: "SQLite",
+      journal_mode: journalMode.toUpperCase(),
+      table_count: tableCount,
+      settings_count: settingsCount,
+      db_size_bytes: dbSize,
+      multi_tenant: true,
+    };
+
+    const response: DataManagementDbStatsResponse = {
       status: "success",
-      data: {
-        engine: "SQLite",
-        journal_mode: journalMode.toUpperCase(),
-        table_count: tableCount,
-        settings_count: settingsCount,
-        db_size_bytes: dbSize,
-        multi_tenant: true,
-      },
-    });
+      data: stats,
+    };
+    res.json(response);
   }),
 );
 
-// ── Backup endpoints ──────────────────────────────────────────
-
-const BACKUP_DIR = path.join(process.cwd(), "backups");
-
 router.get(
   "/backups",
-  restrictTo("admin"),
+  validate(dataEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const backups = db
       .prepare(
         "SELECT id, name, type, file_path, size_bytes, status, school_id, created_at FROM backups WHERE school_id = ? ORDER BY created_at DESC",
       )
-      .all(req.user.school_id);
-    res.json({ status: "success", data: backups });
+      .all(schoolId) as BackupRow[];
+    const response: BackupListResponse = { status: "success", data: backups };
+    res.json(response);
   }),
 );
 
 router.post(
   "/backups",
-  restrictTo("admin"),
+  validate(dataEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const id = uuidv4();
-    const schoolId = req.user.school_id;
-
-    // Collect all school data from core tables
-    const tables = [
-      "users",
-      "students",
-      "documents",
-      "invoices",
-      "courses",
-      "grades",
-      "attendance",
-      "assignments",
-      "classes",
-      "inquiries",
-      "applications",
-      "payroll",
-      "leave_requests",
-      "inventory",
-      "transportation",
-      "facilities",
-      "buildings",
-      "announcements",
-      "kpis",
-      "milestones",
-      "settings",
-      "messages",
-      "certificates",
-      "audit_logs",
-      "recruitment",
-      "objectives",
-      "badges",
-      "budget",
-      "schedule",
-      "enrollments",
-      "invitations",
-      "custom_reports",
-      "skills",
-      "wellness_records",
-      "study_plans",
-      "collaboration_rooms",
-    ];
-
-    const snapshot: Record<string, GenericRow[]> = {};
-    for (const table of tables) {
-      try {
-        // SELECT * is intentional for full backup — table names from hardcoded allowlist above
-        snapshot[table] = db
-          .prepare(`SELECT * FROM ${table} WHERE school_id = ?`)
-          .all(schoolId) as GenericRow[];
-      } catch (_) {
-        /* Table may not exist yet — skip gracefully */
-      }
-    }
-
-    if (!fs.existsSync(BACKUP_DIR))
-      fs.mkdirSync(BACKUP_DIR, { recursive: true });
-    const filename = `backup_${schoolId}_${Date.now()}.json`;
-    const filePath = path.join(BACKUP_DIR, filename);
-    const jsonData = JSON.stringify(snapshot, null, 2);
-    fs.writeFileSync(filePath, jsonData, "utf-8");
-
-    const sizeBytes = Buffer.byteLength(jsonData, "utf-8");
-
-    db.prepare(
-      "INSERT INTO backups (id, name, type, file_path, size_bytes, status, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).run(
-      id,
-      "Full Backup",
-      "full",
-      filename,
-      sizeBytes,
-      "completed",
+    const schoolId = requireSchoolId(req);
+    const backup = createSchoolDataBackup({
       schoolId,
-    );
-
-    // Log the backup action
-    db.prepare(
-      "INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, school_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(uuidv4(), req.user.id, "BACKUP_CREATED", "BACKUP", id, schoolId);
-
-    const backup = db
-      .prepare(
-        "SELECT id, name, type, file_path, size_bytes, status, school_id, created_at FROM backups WHERE id = ?",
-      )
-      .get(id) as BackupRow | undefined;
-    res.status(201).json({ status: "success", data: backup });
+      userId: req.user.id,
+    });
+    const response: BackupCreateResponse = { status: "success", data: backup };
+    res.status(201).json(response);
   }),
 );
 
 router.get(
   "/backups/:id/download",
-  restrictTo("admin"),
+  validate(dataBackupParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const backup = db
       .prepare(
         "SELECT id, name, type, file_path, size_bytes, status, school_id, created_at FROM backups WHERE id = ? AND school_id = ?",
       )
-      .get(req.params.id, req.user.school_id) as BackupRow | undefined;
+      .get(req.params.id, schoolId) as BackupRow | undefined;
     if (!backup) {
-      res.status(404).json({ status: "error", message: "Backup not found" });
-      return;
+      throw new AppError("Backup not found", 404);
     }
 
-    const filePath = path.join(BACKUP_DIR, backup.file_path);
+    const filePath = resolveBackupPath(backup.file_path);
     if (!fs.existsSync(filePath)) {
-      res.status(404).json({ status: "error", message: "Backup file missing" });
-      return;
+      throw new AppError("Backup file missing", 404);
     }
 
     res.setHeader("Content-Type", "application/json");
@@ -224,30 +200,30 @@ router.get(
   }),
 );
 
-// Delete a backup
 router.delete(
   "/backups/:id",
-  restrictTo("admin"),
+  validate(dataBackupParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const backup = db
       .prepare(
         "SELECT id, file_path FROM backups WHERE id = ? AND school_id = ?",
       )
-      .get(req.params.id, req.user.school_id) as
+      .get(req.params.id, schoolId) as
       | Pick<BackupRow, "id" | "file_path">
       | undefined;
     if (!backup) {
-      res.status(404).json({ status: "error", message: "Backup not found" });
-      return;
+      throw new AppError("Backup not found", 404);
     }
 
-    // Delete file from disk
-    const filePath = path.join(BACKUP_DIR, backup.file_path);
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    const filePath = resolveBackupPath(backup.file_path);
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
 
     db.prepare("DELETE FROM backups WHERE id = ? AND school_id = ?").run(
       req.params.id,
-      req.user.school_id,
+      schoolId,
     );
 
     db.prepare(
@@ -258,65 +234,23 @@ router.delete(
       "BACKUP_DELETED",
       "BACKUP",
       req.params.id,
-      req.user.school_id,
+      schoolId,
     );
 
-    res.json({ status: "success", message: "Backup deleted" });
+    const response: BackupDeleteResponse = {
+      status: "success",
+      data: { id: req.params.id },
+    };
+    res.json(response);
   }),
 );
 
-// ── Export all school data as JSON ────────────────────────────
-
 router.get(
   "/export-all",
-  restrictTo("admin"),
+  validate(dataEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = req.user.school_id;
-    const tables = [
-      "users",
-      "students",
-      "documents",
-      "invoices",
-      "courses",
-      "grades",
-      "attendance",
-      "assignments",
-      "classes",
-      "inquiries",
-      "applications",
-      "payroll",
-      "leave_requests",
-      "inventory",
-      "transportation",
-      "facilities",
-      "buildings",
-      "announcements",
-      "kpis",
-      "milestones",
-      "settings",
-      "messages",
-      "certificates",
-      "audit_logs",
-      "recruitment",
-      "objectives",
-      "badges",
-      "budget",
-      "schedule",
-      "enrollments",
-      "invitations",
-    ];
-
-    const snapshot: Record<string, GenericRow[]> = {};
-    for (const table of tables) {
-      try {
-        // SELECT * is intentional for full export — table names from hardcoded allowlist above
-        snapshot[table] = db
-          .prepare(`SELECT * FROM ${table} WHERE school_id = ?`)
-          .all(schoolId) as GenericRow[];
-      } catch (_) {
-        /* Table may not exist — skip gracefully */
-      }
-    }
+    const schoolId = requireSchoolId(req);
+    const snapshot = buildSchoolDataSnapshot(schoolId);
 
     db.prepare(
       "INSERT INTO audit_logs (id, user_id, action, entity_type, details, school_id) VALUES (?, ?, ?, ?, ?, ?)",
@@ -325,55 +259,39 @@ router.get(
       req.user.id,
       "EXPORT",
       "ALL",
-      "Full school data export",
+      `Full school data export with ${snapshot.table_count} tables and ${snapshot.row_count} rows`,
       schoolId,
     );
 
-    const jsonData = JSON.stringify(snapshot, null, 2);
     res.setHeader("Content-Type", "application/json");
     res.setHeader(
       "Content-Disposition",
       'attachment; filename="school-data-export.json"',
     );
-    res.send(jsonData);
+    res.send(serializeSchoolDataSnapshot(snapshot));
   }),
 );
 
-// ── Integration status endpoint ───────────────────────────────
-
 router.get(
   "/integrations",
+  validate(dataEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const integrations = [];
+    requireSchoolId(req);
+    const integrations: IntegrationStatus[] = [
+      {
+        name: "JWT Auth",
+        connected: true,
+        lastSync: "Active",
+      },
+    ];
 
-    // Firebase — check if env vars are configured
-    integrations.push({
-      name: "JWT Auth",
-      connected: true,
-      lastSync: "Active",
-    });
-
-    // Ollama AI — ping the service
-    let ollamaConnected = false;
-    try {
-      const ollamaUrl = process.env.OLLAMA_URL || "http://localhost:11434";
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 2000);
-      const resp = await fetch(`${ollamaUrl}/api/tags`, {
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-      ollamaConnected = resp.ok;
-    } catch {
-      /* not reachable */
-    }
+    const ollamaConnected = await checkOllamaIntegration();
     integrations.push({
       name: "Ollama AI",
       connected: ollamaConnected,
       lastSync: ollamaConnected ? "Online" : "Offline",
     });
 
-    // Gemini AI — check if API key is set
     const geminiConfigured = !!process.env.GEMINI_API_KEY;
     integrations.push({
       name: "Gemini AI",
@@ -381,7 +299,6 @@ router.get(
       lastSync: geminiConfigured ? "Active" : "Not configured",
     });
 
-    // Database — always connected (SQLite is embedded)
     const tableCount =
       (
         db
@@ -396,7 +313,11 @@ router.get(
       lastSync: `${tableCount} tables`,
     });
 
-    res.json({ status: "success", data: integrations });
+    const response: IntegrationStatusListResponse = {
+      status: "success",
+      data: integrations,
+    };
+    res.json(response);
   }),
 );
 

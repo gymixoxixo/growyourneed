@@ -6,21 +6,18 @@ import {
   Video,
 } from "lucide-react";
 import { StudioAppIcon } from "../../../footer-apps/icons";
-import {
-  useFooterAppQuery,
-  useRemoveFooterAppItem,
-  useSaveFooterAppItem,
-} from "../../../hooks/footer-apps/useFooterApps";
+import { useFooterAppQuery } from "../../../hooks/footer-apps/useFooterApps";
 import type {
   FooterSavedItem,
   FooterVisualCard,
-  StudioAppData,
 } from "../../../types/footer-apps";
-import { EmptyState, SectionCard, SectionHeader } from "../ui";
 import {
+  FooterAppActionError,
   FooterAppFeaturedCard,
   FooterAppMetrics,
   FooterAppProviderBanner,
+  FooterAppQueryState,
+  FooterAppSavedItemsSection,
   FooterAppStatusSection,
   FooterAppVisualSection,
 } from "./components";
@@ -29,6 +26,7 @@ import type {
   FooterAppRuntime,
   FooterAppViewProps,
 } from "./types";
+import { useFooterSavedItemActions } from "./useFooterSavedItemActions";
 
 const savedToCard = (item: FooterSavedItem): FooterVisualCard => ({
   id: item.external_id,
@@ -42,10 +40,17 @@ const savedToCard = (item: FooterSavedItem): FooterVisualCard => ({
   saved: true,
 });
 
-function StudioFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
-  const studio = useFooterAppQuery<StudioAppData>(runtime.apiRole, "studio");
-  const saveItem = useSaveFooterAppItem(runtime.apiRole, "studio");
-  const removeItem = useRemoveFooterAppItem(runtime.apiRole, "studio");
+function StudioFooterAppView({
+  activeTab,
+  runtime,
+  selectedSavedItemId,
+}: FooterAppViewProps) {
+  const studio = useFooterAppQuery(runtime.apiRole, "studio");
+  const savedActions = useFooterSavedItemActions({
+    role: runtime.apiRole,
+    appId: "studio",
+    activeTabId: activeTab.id,
+  });
   const savedItems = studio.data?.saved_items ?? [];
   const providerStatus = studio.data?.provider_status ?? null;
   const metrics = studio.data?.metrics ?? [];
@@ -61,38 +66,36 @@ function StudioFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
             ? studio.data?.coder ?? []
             : studio.data?.office ?? [];
 
-  const toggleSaved = async (card: FooterVisualCard) => {
-    if (card.saved) {
-      await removeItem.mutateAsync(card.id);
-      return;
-    }
-
-    await saveItem.mutateAsync({
-      tab_id: activeTab.id,
-      external_id: card.id,
-      title: card.title,
-      subtitle: card.subtitle,
-      image_url: card.image_url,
-      metadata_json: JSON.stringify({
-        badge: card.badge,
-        meta_primary: card.meta_primary,
-        meta_secondary: card.meta_secondary,
-      }),
-    });
-  };
+  if (studio.isLoading || studio.isError) {
+    return (
+      <FooterAppQueryState
+        isLoading={studio.isLoading}
+        isError={studio.isError}
+        onRetry={() => {
+          void studio.refetch();
+        }}
+        title="Studio is unavailable"
+        description="We couldn't load your studio footer app right now."
+      />
+    );
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-1 sm:px-2 md:px-4">
       <FooterAppProviderBanner providerStatus={providerStatus} />
       <FooterAppMetrics metrics={metrics} />
+      <FooterAppActionError
+        error={savedActions.actionError}
+        onRetry={savedActions.retryLastAction}
+        onDismiss={savedActions.resetActionError}
+      />
 
       <FooterAppFeaturedCard
         title="Studio spotlight"
         description="The main workspace card for the active studio mode."
         card={studio.data?.featured ?? null}
-        onToggleSaved={(card) => {
-          void toggleSaved(card);
-        }}
+        onToggleSaved={savedActions.toggleSaved}
+        savedActionState={savedActions.actionState}
       />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.1fr,0.9fr]">
@@ -102,9 +105,8 @@ function StudioFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
           items={content}
           emptyTitle={`No ${activeTab.label.toLowerCase()} tools available yet`}
           emptyDescription="Connect a studio provider to load real workspaces for this mode."
-          onToggleSaved={(card) => {
-            void toggleSaved(card);
-          }}
+          onToggleSaved={savedActions.toggleSaved}
+          savedActionState={savedActions.actionState}
         />
 
         <FooterAppStatusSection
@@ -116,44 +118,17 @@ function StudioFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
         />
       </div>
 
-      <SectionCard>
-        <SectionHeader
-          title="Pinned studio items"
-          subtitle="Saved studio cards remain attached to this workspace."
-        />
-        {savedItems.length > 0 ? (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {savedItems.map((item) => {
-              const card = savedToCard(item);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    void toggleSaved(card);
-                  }}
-                  className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 text-left transition hover:border-slate-200"
-                >
-                  <p className="text-sm font-black tracking-tight text-slate-900">
-                    {item.title}
-                  </p>
-                  <p className="mt-1 text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
-                    {item.tab_id}
-                  </p>
-                  {item.subtitle ? (
-                    <p className="mt-2 text-sm text-slate-600">{item.subtitle}</p>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <EmptyState
-            title="Nothing pinned yet"
-            description="Use the bookmark button on any studio card to keep it close."
-          />
-        )}
-      </SectionCard>
+      <FooterAppSavedItemsSection
+        title="Pinned studio items"
+        subtitle="Saved studio cards remain attached to this workspace."
+        items={savedItems}
+        emptyTitle="Nothing pinned yet"
+        emptyDescription="Use the bookmark button on a studio card to keep it close."
+        toCard={savedToCard}
+        onToggleSaved={savedActions.toggleSaved}
+        savedActionState={savedActions.actionState}
+        selectedItemId={selectedSavedItemId}
+      />
     </div>
   );
 }

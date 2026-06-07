@@ -2,11 +2,13 @@ import {
   CreditCard,
   Loader2,
   Receipt,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Wallet,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   useCreateIndividualCheckoutSession,
   useCreateIndividualPortalSession,
@@ -27,20 +29,20 @@ import {
   SectionCard,
   SectionHeader,
   StatusPill,
-  formatCents,
+  formatCurrency,
   formatDate,
   formatDateTime,
 } from "../ui";
 
 type BillingTab = "plan" | "history";
 
-const getTab = (): BillingTab => {
-  const slug = window.location.pathname.split("/").filter(Boolean)[2];
+const getTab = (pathname: string): BillingTab => {
+  const slug = pathname.split("/").filter(Boolean)[2];
   return slug === "history" ? "history" : "plan";
 };
 
-const getQueryStatus = () => {
-  const params = new URLSearchParams(window.location.search);
+const getQueryStatus = (search: string) => {
+  const params = new URLSearchParams(search);
   if (params.get("checkout") === "success") return "success";
   if (params.get("checkout") === "cancelled") return "cancelled";
   return null;
@@ -65,13 +67,59 @@ const getStatusTone = (status?: string | null) => {
   }
 };
 
-export default function IndividualBillingPage() {
-  const tab = getTab();
-  const checkoutStatus = getQueryStatus();
+function BillingRetryButton({
+  label,
+  isBusy,
+  onClick,
+}: {
+  label: string;
+  isBusy: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={isBusy}
+      className="inline-flex items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-5 py-3 text-sm font-black text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      {isBusy ? (
+        <Loader2 className="h-4 w-4 animate-spin" />
+      ) : (
+        <RefreshCw className="h-4 w-4" />
+      )}
+      {label}
+    </button>
+  );
+}
 
-  const { data: billing, isLoading, isError } = useIndividualBilling();
-  const { data: planCatalog } = useIndividualBillingPlans();
-  const { data: subscriptionSnapshot } = useIndividualSubscription();
+export default function IndividualBillingPage() {
+  const { pathname, search } = useLocation();
+  const navigate = useNavigate();
+  const tab = getTab(pathname);
+  const checkoutStatus = getQueryStatus(search);
+
+  const {
+    data: billing,
+    isLoading: billingLoading,
+    isError: billingError,
+    isFetching: billingFetching,
+    refetch: refetchBilling,
+  } = useIndividualBilling();
+  const {
+    data: planCatalog,
+    isLoading: planCatalogLoading,
+    isError: planCatalogError,
+    isFetching: planCatalogFetching,
+    refetch: refetchPlanCatalog,
+  } = useIndividualBillingPlans();
+  const {
+    data: subscriptionSnapshot,
+    isLoading: subscriptionLoading,
+    isError: subscriptionError,
+    isFetching: subscriptionFetching,
+    refetch: refetchSubscription,
+  } = useIndividualSubscription();
   const checkout = useCreateIndividualCheckoutSession();
   const portal = useCreateIndividualPortalSession();
 
@@ -93,7 +141,18 @@ export default function IndividualBillingPage() {
     return plan?.prices.find((price) => price.interval === activeInterval)?.id ?? null;
   }, [planCatalog, subscriptionSnapshot]);
 
-  if (isLoading) {
+  const hasBlockingError =
+    billingError ||
+    planCatalogError ||
+    subscriptionError ||
+    (!billing && !billingLoading) ||
+    (!planCatalog && !planCatalogLoading) ||
+    (!subscriptionSnapshot && !subscriptionLoading);
+  const isInitialLoading =
+    !hasBlockingError &&
+    (billingLoading || planCatalogLoading || subscriptionLoading);
+
+  if (isInitialLoading) {
     return (
       <div className="flex flex-1 items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-indigo-500" />
@@ -101,12 +160,43 @@ export default function IndividualBillingPage() {
     );
   }
 
-  if (isError || !billing || !subscriptionSnapshot || !planCatalog) {
+  if (hasBlockingError || !billing || !subscriptionSnapshot || !planCatalog) {
     return (
       <div className="flex flex-1 items-center justify-center px-4">
         <EmptyState
           title="Billing is unavailable"
-          description="We couldn't load your plan, subscription state, or invoices right now."
+          description="We couldn't load every billing source needed for this page. Retry the failed route before changing plans, opening invoices, or starting checkout."
+          action={
+            <div className="flex flex-col justify-center gap-3 sm:flex-row sm:flex-wrap">
+              {billingError || !billing ? (
+                <BillingRetryButton
+                  label="Retry billing"
+                  isBusy={billingFetching}
+                  onClick={() => {
+                    void refetchBilling();
+                  }}
+                />
+              ) : null}
+              {planCatalogError || !planCatalog ? (
+                <BillingRetryButton
+                  label="Retry plans"
+                  isBusy={planCatalogFetching}
+                  onClick={() => {
+                    void refetchPlanCatalog();
+                  }}
+                />
+              ) : null}
+              {subscriptionError || !subscriptionSnapshot ? (
+                <BillingRetryButton
+                  label="Retry subscription"
+                  isBusy={subscriptionFetching}
+                  onClick={() => {
+                    void refetchSubscription();
+                  }}
+                />
+              ) : null}
+            </div>
+          }
         />
       </div>
     );
@@ -266,7 +356,7 @@ export default function IndividualBillingPage() {
               </p>
               <p className="mt-1 text-sm text-slate-600">
                 {subscriptionSnapshot.subscription?.unit_amount != null
-                  ? formatCents(
+                  ? formatCurrency(
                       subscriptionSnapshot.subscription.unit_amount,
                       subscriptionSnapshot.subscription.currency || "USD",
                     )
@@ -334,7 +424,7 @@ export default function IndividualBillingPage() {
             }
             secondaryLabel="View invoices"
             onSecondaryAction={() => {
-              window.location.href = "/i/billing/history";
+              navigate("/i/billing/history");
             }}
           />
 

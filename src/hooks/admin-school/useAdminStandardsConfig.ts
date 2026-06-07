@@ -1,85 +1,94 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminGradingStandardsConfig,
+  AdminGradingStandardsConfigCreatePayload,
+  AdminGradingStandardsConfigDeleteResponse,
+  AdminGradingStandardsConfigListResponse,
+  AdminGradingStandardsConfigResponse,
+  AdminGradingStandardsConfigUpdatePayload,
+} from "../../../shared/admin-standards-config";
 import apiClient from "../../lib/api-client";
 
-interface GradingLevel {
-  label: string;
-  min_score: number;
-  max_score: number;
-  color: string;
-}
+const GRADING_STANDARDS_CONFIG_QUERY_KEY = [
+  "grading-standards-config",
+] as const;
 
-interface GradingStandardsConfig {
-  id: string;
-  school_id: string;
-  name: string;
-  levels_json: string;
-  description: string | null;
-  is_default: number;
-  created_at: string;
-  updated_at: string;
-}
-
-interface CreateStandardsConfigPayload {
-  name: string;
-  levels: GradingLevel[];
-  description?: string;
-  is_default?: boolean;
-}
-
-interface UpdateStandardsConfigPayload {
-  id: string;
-  name?: string;
-  levels?: GradingLevel[];
-  description?: string;
-  is_default?: boolean;
-}
+export type GradingStandardsConfig = AdminGradingStandardsConfig;
+export type CreateStandardsConfigPayload =
+  AdminGradingStandardsConfigCreatePayload;
+export type UpdateStandardsConfigPayload =
+  AdminGradingStandardsConfigUpdatePayload;
 
 export function useGradingStandardsConfigs() {
-  return useQuery({
-    queryKey: ["grading-standards-config"],
+  return useQuery<AdminGradingStandardsConfig[]>({
+    queryKey: GRADING_STANDARDS_CONFIG_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: GradingStandardsConfig[];
-      }>("/admin/standards-config");
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<AdminGradingStandardsConfigListResponse>(
+          "/admin/standards-config",
+        );
+      return data.data;
     },
   });
 }
 
 export function useCreateGradingStandardsConfig() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateStandardsConfigPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>("/admin/standards-config", payload);
+  const queryClient = useQueryClient();
+  return useMutation<
+    AdminGradingStandardsConfig,
+    Error,
+    AdminGradingStandardsConfigCreatePayload
+  >({
+    mutationFn: async (payload) => {
+      const { data } =
+        await apiClient.post<AdminGradingStandardsConfigResponse>(
+          "/admin/standards-config",
+          payload,
+        );
       return data.data;
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["grading-standards-config"] }),
+      queryClient.invalidateQueries({
+        queryKey: GRADING_STANDARDS_CONFIG_QUERY_KEY,
+      }),
   });
 }
 
 export function useUpdateGradingStandardsConfig() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: UpdateStandardsConfigPayload) => {
-      await apiClient.put(`/admin/standards-config/${id}`, payload);
+  const queryClient = useQueryClient();
+  return useMutation<
+    AdminGradingStandardsConfig,
+    Error,
+    AdminGradingStandardsConfigUpdatePayload
+  >({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } =
+        await apiClient.put<AdminGradingStandardsConfigResponse>(
+          `/admin/standards-config/${id}`,
+          payload,
+        );
+      return data.data;
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["grading-standards-config"] }),
+      queryClient.invalidateQueries({
+        queryKey: GRADING_STANDARDS_CONFIG_QUERY_KEY,
+      }),
   });
 }
 
 export function useDeleteGradingStandardsConfig() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/admin/standards-config/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } =
+        await apiClient.delete<AdminGradingStandardsConfigDeleteResponse>(
+          `/admin/standards-config/${id}`,
+        );
+      return data.data.id;
     },
     onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["grading-standards-config"] }),
+      queryClient.invalidateQueries({
+        queryKey: GRADING_STANDARDS_CONFIG_QUERY_KEY,
+      }),
   });
 }

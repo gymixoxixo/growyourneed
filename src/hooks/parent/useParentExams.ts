@@ -1,66 +1,35 @@
-﻿import { useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import {
+  toParentExam,
+  type ParentExam,
+  type ParentExamResult,
+  type ParentExamResultsListResponse,
+  type ParentExamsListResponse,
+  type ParentExamStatus,
+  type ParentExamType,
+} from "../../../shared/parent-exams";
 import apiClient from "../../lib/api-client";
 import {
   SCHOOL_LIVE_REFETCH_INTERVAL_MS,
   useSchoolLiveUpdates,
 } from "../school-live";
 
-export interface ParentExam {
-  id: string;
-  title: string;
-  student_id: string | null;
-  student_name: string | null;
-  subject: string | null;
-  course_id: string | null;
-  course_name: string | null;
-  exam_type: string | null;
-  exam_date: string | null;
-  start_time: string | null;
-  end_time: string | null;
-  duration_minutes: number | null;
-  total_marks: number | null;
-  max_marks: number | null;
-  room: string | null;
-  status: string;
-  school_id: string;
-  created_at: string;
-}
+export { getParentExamDurationMinutes, toParentExam } from "../../../shared/parent-exams";
 
-interface ParentExamApiRow {
-  id: string;
-  title: string;
-  student_id: string | null;
-  student_name: string | null;
-  course_id: string | null;
-  course_name: string | null;
-  exam_type: string | null;
-  date: string | null;
-  start_time: string | null;
-  end_time: string | null;
-  max_marks: number | null;
-  room: string | null;
-  status: string;
-  school_id: string;
-  created_at: string;
-}
+export type {
+  ParentExam,
+  ParentExamResult,
+  ParentExamResultsListResponse,
+  ParentExamsListResponse,
+  ParentExamStatus,
+  ParentExamType,
+};
 
-export interface ParentExamResult {
-  id: string;
-  exam_id: string;
-  exam_title: string | null;
-  student_id: string;
-  student_name: string | null;
-  marks_obtained: number | null;
-  grade: string | null;
-  status: string;
-  publish_status: "published";
-  published_at: string | null;
-  school_id: string;
-  created_at: string;
-}
+export const PARENT_EXAMS_QUERY_KEY = ["parent-exams"] as const;
+export const PARENT_EXAM_RESULTS_QUERY_KEY = [
+  "parent-exam-results",
+] as const;
 
-const PARENT_EXAMS_QUERY_KEY = ["parent-exams"] as const;
-const PARENT_EXAM_RESULTS_QUERY_KEY = ["parent-exam-results"] as const;
 const PARENT_EXAM_LIVE_EVENTS = [
   "exam:created",
   "exam:updated",
@@ -83,56 +52,14 @@ export function useParentExams() {
   return useQuery<ParentExam[]>({
     queryKey: PARENT_EXAMS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: ParentExamApiRow[];
-      }>("/parent/exams");
-      return (data.data ?? []).map((exam) => ({
-        id: exam.id,
-        title: exam.title,
-        student_id: exam.student_id,
-        student_name: exam.student_name,
-        subject: exam.course_name,
-        course_id: exam.course_id,
-        course_name: exam.course_name,
-        exam_type: exam.exam_type,
-        exam_date: exam.date,
-        start_time: exam.start_time,
-        end_time: exam.end_time,
-        duration_minutes: minutesBetween(exam.start_time, exam.end_time),
-        total_marks: exam.max_marks,
-        max_marks: exam.max_marks,
-        room: exam.room,
-        status: exam.status,
-        school_id: exam.school_id,
-        created_at: exam.created_at,
-      }));
+      const { data } =
+        await apiClient.get<ParentExamsListResponse>("/parent/exams");
+      return data.data.map(toParentExam);
     },
     staleTime: 5 * 60 * 1000,
     refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,
   });
-}
-
-function minutesBetween(start: string | null, end: string | null): number | null {
-  if (!start || !end) return null;
-  const [startHour, startMinute] = start.split(":").map(Number);
-  const [endHour, endMinute] = end.split(":").map(Number);
-  if (
-    startHour === undefined ||
-    startMinute === undefined ||
-    endHour === undefined ||
-    endMinute === undefined ||
-    Number.isNaN(startHour) ||
-    Number.isNaN(startMinute) ||
-    Number.isNaN(endHour) ||
-    Number.isNaN(endMinute)
-  ) {
-    return null;
-  }
-  const startTotal = startHour * 60 + startMinute;
-  const endTotal = endHour * 60 + endMinute;
-  return endTotal > startTotal ? endTotal - startTotal : null;
 }
 
 export function useParentExamResults() {
@@ -144,15 +71,14 @@ export function useParentExamResults() {
   return useQuery<ParentExamResult[]>({
     queryKey: PARENT_EXAM_RESULTS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: ParentExamResult[];
-      }>("/parent/exams/results");
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<ParentExamResultsListResponse>(
+          "/parent/exams/results",
+        );
+      return data.data;
     },
     staleTime: 5 * 60 * 1000,
     refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,
   });
 }
-

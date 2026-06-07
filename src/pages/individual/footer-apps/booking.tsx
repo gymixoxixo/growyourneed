@@ -6,21 +6,18 @@ import {
   Route,
 } from "lucide-react";
 import { BookingAppIcon } from "../../../footer-apps/icons";
-import {
-  useFooterAppQuery,
-  useRemoveFooterAppItem,
-  useSaveFooterAppItem,
-} from "../../../hooks/footer-apps/useFooterApps";
+import { useFooterAppQuery } from "../../../hooks/footer-apps/useFooterApps";
 import type {
-  BookingAppData,
   FooterSavedItem,
   FooterVisualCard,
 } from "../../../types/footer-apps";
-import { EmptyState, SectionCard, SectionHeader } from "../ui";
 import {
+  FooterAppActionError,
   FooterAppFeaturedCard,
   FooterAppMetrics,
   FooterAppProviderBanner,
+  FooterAppQueryState,
+  FooterAppSavedItemsSection,
   FooterAppStatusSection,
   FooterAppVisualSection,
 } from "./components";
@@ -29,6 +26,7 @@ import type {
   FooterAppRuntime,
   FooterAppViewProps,
 } from "./types";
+import { useFooterSavedItemActions } from "./useFooterSavedItemActions";
 
 const savedToCard = (item: FooterSavedItem): FooterVisualCard => ({
   id: item.external_id,
@@ -42,10 +40,17 @@ const savedToCard = (item: FooterSavedItem): FooterVisualCard => ({
   saved: true,
 });
 
-function BookingFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
-  const booking = useFooterAppQuery<BookingAppData>(runtime.apiRole, "booking");
-  const saveItem = useSaveFooterAppItem(runtime.apiRole, "booking");
-  const removeItem = useRemoveFooterAppItem(runtime.apiRole, "booking");
+function BookingFooterAppView({
+  activeTab,
+  runtime,
+  selectedSavedItemId,
+}: FooterAppViewProps) {
+  const booking = useFooterAppQuery(runtime.apiRole, "booking");
+  const savedActions = useFooterSavedItemActions({
+    role: runtime.apiRole,
+    appId: "booking",
+    activeTabId: activeTab.id,
+  });
   const providerStatus = booking.data?.provider_status ?? null;
   const metrics = booking.data?.metrics ?? [];
   const savedItems = booking.data?.saved_items ?? [];
@@ -59,39 +64,37 @@ function BookingFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
           ? booking.data?.cars ?? []
           : booking.data?.saved ?? [];
 
-  const toggleSaved = async (card: FooterVisualCard) => {
-    if (card.saved) {
-      await removeItem.mutateAsync(card.id);
-      return;
-    }
-
-    await saveItem.mutateAsync({
-      tab_id: activeTab.id,
-      external_id: card.id,
-      title: card.title,
-      subtitle: card.subtitle,
-      image_url: card.image_url,
-      metadata_json: JSON.stringify({
-        badge: card.badge,
-        meta_primary: card.meta_primary,
-        meta_secondary: card.meta_secondary,
-      }),
-    });
-  };
+  if (booking.isLoading || booking.isError) {
+    return (
+      <FooterAppQueryState
+        isLoading={booking.isLoading}
+        isError={booking.isError}
+        onRetry={() => {
+          void booking.refetch();
+        }}
+        title="Booking is unavailable"
+        description="We couldn't load your booking footer app right now."
+      />
+    );
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-1 sm:px-2 md:px-4">
       <FooterAppProviderBanner providerStatus={providerStatus} />
       <FooterAppMetrics metrics={metrics} />
+      <FooterAppActionError
+        error={savedActions.actionError}
+        onRetry={savedActions.retryLastAction}
+        onDismiss={savedActions.resetActionError}
+      />
 
       {activeTab.id === "trips" ? null : (
         <FooterAppFeaturedCard
           title="Booking spotlight"
           description="The lead destination or reservation card for the current travel lane."
           card={booking.data?.featured ?? null}
-          onToggleSaved={(card) => {
-            void toggleSaved(card);
-          }}
+          onToggleSaved={savedActions.toggleSaved}
+          savedActionState={savedActions.actionState}
         />
       )}
 
@@ -110,50 +113,22 @@ function BookingFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
           items={content}
           emptyTitle={`No ${activeTab.label.toLowerCase()} available yet`}
           emptyDescription="Connect a booking provider to load real travel inventory."
-          onToggleSaved={(card) => {
-            void toggleSaved(card);
-          }}
+          onToggleSaved={savedActions.toggleSaved}
+          savedActionState={savedActions.actionState}
         />
       )}
 
-      <SectionCard>
-        <SectionHeader
-          title="Saved travel items"
-          subtitle="Pinned travel cards remain attached to this workspace."
-        />
-        {savedItems.length > 0 ? (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {savedItems.map((item) => {
-              const card = savedToCard(item);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    void toggleSaved(card);
-                  }}
-                  className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 text-left transition hover:border-slate-200"
-                >
-                  <p className="text-sm font-black tracking-tight text-slate-900">
-                    {item.title}
-                  </p>
-                  <p className="mt-1 text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
-                    {item.tab_id}
-                  </p>
-                  {item.subtitle ? (
-                    <p className="mt-2 text-sm text-slate-600">{item.subtitle}</p>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <EmptyState
-            title="No saved travel items"
-            description="Use the bookmark button on any travel card to keep it here."
-          />
-        )}
-      </SectionCard>
+      <FooterAppSavedItemsSection
+        title="Saved travel items"
+        subtitle="Pinned travel cards remain attached to this workspace."
+        items={savedItems}
+        emptyTitle="No saved travel items"
+        emptyDescription="Use the bookmark button on a travel card to keep it here."
+        toCard={savedToCard}
+        onToggleSaved={savedActions.toggleSaved}
+        savedActionState={savedActions.actionState}
+        selectedItemId={selectedSavedItemId}
+      />
     </div>
   );
 }

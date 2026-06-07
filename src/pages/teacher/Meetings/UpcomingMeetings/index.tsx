@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Calendar,
   CheckCircle2,
   Clock,
@@ -19,6 +20,7 @@ import {
   useUpdateTeacherMeeting,
   type TeacherMeeting,
 } from "../../../../hooks/teacher/useTeacherMeetings";
+import { getSafeHttpUrl } from "../../../../../shared/platform";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -118,6 +120,8 @@ function MeetingCard({ meeting: m, onMarkDone, isUpdating }: MeetingCardProps) {
     m.start_time ?? undefined,
   );
   const badge = dateBadge(m.meeting_date ?? undefined);
+  const safeVideoLink = getSafeHttpUrl(m.video_link);
+  const videoLinkUnavailable = Boolean(m.video_link && !safeVideoLink);
 
   return (
     <div
@@ -158,9 +162,9 @@ function MeetingCard({ meeting: m, onMarkDone, isUpdating }: MeetingCardProps) {
         </div>
 
         {/* Join button */}
-        {m.video_link && m.meeting_type === "video" && (
+        {safeVideoLink && m.meeting_type === "video" && (
           <a
-            href={m.video_link}
+            href={safeVideoLink}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 px-3 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 transition-colors shrink-0"
@@ -168,6 +172,15 @@ function MeetingCard({ meeting: m, onMarkDone, isUpdating }: MeetingCardProps) {
             <ExternalLink className="w-3 h-3" />
             Join
           </a>
+        )}
+        {videoLinkUnavailable && m.meeting_type === "video" && (
+          <span
+            data-testid="teacher-meeting-link-unavailable"
+            className="flex items-center gap-1.5 px-3 py-2 bg-amber-50 text-amber-700 rounded-xl text-xs font-semibold shrink-0"
+          >
+            <AlertTriangle className="w-3 h-3" />
+            Link unavailable
+          </span>
         )}
       </div>
 

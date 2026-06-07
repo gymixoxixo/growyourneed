@@ -16,9 +16,9 @@ export default function IndividualFinance() {
       <Route path="/invoices" element={<InvoicesPage />} />
       <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
       <Route path="/templates" element={<TemplatesPage />} />
+      <Route path="/templates/:templateId" element={<TemplatesPage />} />
       <Route path="/import" element={<ImportPage />} />
       <Route path="/reports" element={<ReportsPage />} />
     </Routes>
   );
 }
-

@@ -1,60 +1,168 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  Edit2,
   Loader2,
   LogOut,
   Plus,
   Search,
+  Trash2,
   UserCheck,
   Users,
   X,
 } from "lucide-react";
+import { isAxiosError } from "axios";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
+import {
+  type AdminVisitorFilters,
+  type AdminVisitorPurpose,
+  adminVisitorIdTypes,
+  adminVisitorPurposes,
+  adminVisitorStatuses,
+} from "../../../../shared/admin-visitors";
+import ConfirmModal from "../../../components/ConfirmModal";
 import ErrorState from "../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../components/SummaryChipStrip";
 import {
   useCheckInVisitor,
   useCheckOutVisitor,
   useDeleteVisitor,
+  useUpdateVisitor,
   useVisitors,
   useVisitorStats,
+  type CreateVisitorPayload,
+  type UpdateVisitorPayload,
   type Visitor,
+  type VisitorStatus,
 } from "../../../hooks/admin-school/useVisitors";
 
 const visitorFormSchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: z.string().trim().min(2, "Name is too short"),
   phone: z.string().optional().default(""),
-  email: z.string().optional().default(""),
-  purpose: z.string().optional().default("visit"),
+  email: z
+    .union([z.literal(""), z.string().email("Invalid email address")])
+    .default(""),
+  purpose: z.enum(adminVisitorPurposes).default("visit"),
   visiting_whom: z.string().optional().default(""),
-  id_type: z.string().optional().default(""),
+  id_type: z.union([z.literal(""), z.enum(adminVisitorIdTypes)]).default(""),
   id_number: z.string().optional().default(""),
   badge_number: z.string().optional().default(""),
   vehicle_number: z.string().optional().default(""),
   notes: z.string().optional().default(""),
 });
+
 type VisitorFormValues = z.infer<typeof visitorFormSchema>;
+
+function isVisitorStatus(value: string): value is VisitorStatus {
+  return (adminVisitorStatuses as readonly string[]).includes(value);
+}
+
+function isVisitorPurpose(value: string): value is AdminVisitorPurpose {
+  return (adminVisitorPurposes as readonly string[]).includes(value);
+}
+
+function textField(value: string) {
+  return value.trim();
+}
+
+function nullableTextField(value: string) {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function optionalIdType(value: VisitorFormValues["id_type"]) {
+  return value === "" ? undefined : value;
+}
+
+function nullableIdType(value: VisitorFormValues["id_type"]) {
+  return value === "" ? null : value;
+}
+
+function getErrorMessage(error: unknown, fallback: string) {
+  if (isAxiosError<{ message?: string }>(error)) {
+    return error.response?.data?.message ?? fallback;
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function buildCreateVisitorPayload(
+  values: VisitorFormValues,
+): CreateVisitorPayload {
+  return {
+    name: textField(values.name),
+    phone: textField(values.phone),
+    email: textField(values.email),
+    purpose: values.purpose,
+    visiting_whom: textField(values.visiting_whom),
+    id_type: optionalIdType(values.id_type),
+    id_number: textField(values.id_number),
+    badge_number: textField(values.badge_number),
+    vehicle_number: textField(values.vehicle_number),
+    notes: textField(values.notes),
+  };
+}
+
+function buildUpdateVisitorPayload(
+  id: string,
+  values: VisitorFormValues,
+): UpdateVisitorPayload {
+  return {
+    id,
+    name: textField(values.name),
+    phone: textField(values.phone),
+    email: nullableTextField(values.email),
+    purpose: values.purpose,
+    visiting_whom: textField(values.visiting_whom),
+    id_type: nullableIdType(values.id_type),
+    id_number: textField(values.id_number),
+    badge_number: textField(values.badge_number),
+    vehicle_number: textField(values.vehicle_number),
+    notes: textField(values.notes),
+  };
+}
 
 export default function VisitorsPage() {
   const { t } = useTranslation();
-  const [filterStatus, setFilterStatus] = useState("all");
+  const [filterStatus, setFilterStatus] = useState<VisitorStatus | "all">(
+    "all",
+  );
+  const [filterDate, setFilterDate] = useState("");
+  const [filterPurpose, setFilterPurpose] = useState<
+    AdminVisitorPurpose | "all"
+  >("all");
+  const visitorFilters = useMemo<AdminVisitorFilters>(
+    () => ({
+      status: filterStatus !== "all" ? filterStatus : undefined,
+      date: filterDate,
+      purpose: filterPurpose !== "all" ? filterPurpose : undefined,
+    }),
+    [filterDate, filterPurpose, filterStatus],
+  );
   const {
     data: visitors,
     isLoading,
+    isFetching,
     isError,
-  } = useVisitors(
-    filterStatus !== "all" ? { status: filterStatus } : undefined,
-  );
-  const { data: stats } = useVisitorStats();
+    refetch,
+  } = useVisitors(visitorFilters);
+  const {
+    data: stats,
+    isLoading: isStatsLoading,
+    isError: isStatsError,
+    refetch: refetchStats,
+  } = useVisitorStats();
   const checkIn = useCheckInVisitor();
   const checkOut = useCheckOutVisitor();
+  const updateVisitor = useUpdateVisitor();
   const deleteVisitor = useDeleteVisitor();
-  const [showCheckIn, setShowCheckIn] = useState(false);
+  const [showModal, setShowModal] = useState(false);
+  const [editingVisitor, setEditingVisitor] = useState<Visitor | null>(null);
   const [search, setSearch] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
   const {
     register,
@@ -77,25 +185,103 @@ export default function VisitorsPage() {
     },
   });
 
-  const filtered = (visitors ?? []).filter((v) => {
-    if (!search) return true;
-    const q = search.toLowerCase();
-    return (
-      v.name.toLowerCase().includes(q) ||
-      v.purpose.toLowerCase().includes(q) ||
-      v.visiting_whom?.toLowerCase().includes(q)
+  useEffect(() => {
+    if (!showModal) return;
+    reset(
+      editingVisitor
+        ? {
+            name: editingVisitor.name,
+            phone: editingVisitor.phone ?? "",
+            email: editingVisitor.email ?? "",
+            purpose: editingVisitor.purpose,
+            visiting_whom: editingVisitor.visiting_whom ?? "",
+            id_type: editingVisitor.id_type ?? "",
+            id_number: editingVisitor.id_number ?? "",
+            badge_number: editingVisitor.badge_number ?? "",
+            vehicle_number: editingVisitor.vehicle_number ?? "",
+            notes: editingVisitor.notes ?? "",
+          }
+        : {
+            name: "",
+            phone: "",
+            email: "",
+            purpose: "visit",
+            visiting_whom: "",
+            id_type: "",
+            id_number: "",
+            badge_number: "",
+            vehicle_number: "",
+            notes: "",
+          },
     );
+  }, [editingVisitor, reset, showModal]);
+
+  const filtered = (visitors ?? []).filter((visitor) => {
+    if (!search) return true;
+    const query = search.toLowerCase();
+    const values = [
+      visitor.name,
+      visitor.phone,
+      visitor.email,
+      visitor.purpose,
+      visitor.visiting_whom,
+      visitor.badge_number,
+      visitor.vehicle_number,
+      visitor.notes,
+    ];
+    return values.some((value) => value?.toLowerCase().includes(query));
   });
+
+  const statusLabel = (status: VisitorStatus) => {
+    if (status === "checked-in") return t("school_life.currently_in");
+    if (status === "checked-out") return t("school_life.checked_out");
+    if (status === "expected") return t("common.pending");
+    return status.replace("-", " ");
+  };
+
+  const purposeLabel = (purpose: AdminVisitorPurpose) => {
+    if (purpose === "meeting") return t("school_life.purpose_meeting");
+    if (purpose === "delivery") return t("school_life.purpose_delivery");
+    if (purpose === "maintenance") return t("school_life.purpose_maintenance");
+    if (purpose === "parent") return t("school_life.purpose_parent");
+    if (purpose === "other") return t("common.other");
+    return t("school_life.purpose_visit");
+  };
+
+  const closeModal = () => {
+    if (saving) return;
+    setShowModal(false);
+    setEditingVisitor(null);
+  };
+
+  const openCreate = () => {
+    setEditingVisitor(null);
+    setShowModal(true);
+  };
+
+  const openEdit = (visitor: Visitor) => {
+    setEditingVisitor(visitor);
+    setShowModal(true);
+  };
 
   const onSubmit = async (values: VisitorFormValues) => {
     try {
-      await checkIn.mutateAsync(values);
-      toast.success(t("school_life.visitor_checked_in"));
-      setShowCheckIn(false);
-      reset();
+      if (editingVisitor) {
+        await updateVisitor.mutateAsync(
+          buildUpdateVisitorPayload(editingVisitor.id, values),
+        );
+        toast.success(t("school_life.record_updated"));
+      } else {
+        await checkIn.mutateAsync(buildCreateVisitorPayload(values));
+        toast.success(t("school_life.visitor_checked_in"));
+      }
+      closeModal();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : t("school_life.check_in_error"),
+        getErrorMessage(
+          err,
+          t("school_life.save_visitor_error", "Failed to save visitor"),
+        ),
       );
     }
   };
@@ -106,18 +292,63 @@ export default function VisitorsPage() {
       toast.success(t("school_life.visitor_checked_out"));
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : t("school_life.check_out_error"),
+        getErrorMessage(
+          err,
+          t("school_life.check_out_error", "Failed to check out visitor"),
+        ),
       );
     }
   };
 
-  if (isLoading)
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteVisitor.mutateAsync(deleteTarget);
+      toast.success(t("common.deleted"));
+    } catch (err) {
+      toast.error(
+        getErrorMessage(
+          err,
+          t("school_life.delete_visitor_error", "Failed to delete visitor"),
+        ),
+      );
+    } finally {
+      setDeleteTarget(null);
+    }
+  };
+
+  const saving = checkIn.isPending || updateVisitor.isPending;
+  const hasActiveFilters =
+    filterStatus !== "all" || !!filterDate || filterPurpose !== "all";
+
+  const clearFilters = () => {
+    setFilterStatus("all");
+    setFilterDate("");
+    setFilterPurpose("all");
+  };
+
+  if (isLoading || isStatsLoading) {
     return (
       <div className="flex-1 flex items-center justify-center">
         <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
       </div>
     );
-  if (isError) return <ErrorState />;
+  }
+
+  if (isError || isStatsError) {
+    return (
+      <ErrorState
+        message={t(
+          "school_life.visitors_load_error",
+          "Failed to load visitors.",
+        )}
+        onRetry={() => {
+          void refetch();
+          void refetchStats();
+        }}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -131,13 +362,12 @@ export default function VisitorsPage() {
             {t("school_life.visitor_log")}
           </h2>
           <button
-            onClick={() => {
-              reset();
-              setShowCheckIn(true);
-            }}
+            type="button"
+            onClick={openCreate}
             className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> {t("school_life.check_in_visitor")}
+            <Plus className="w-4 h-4" />
+            {t("school_life.check_in_visitor")}
           </button>
         </div>
         {stats ? (
@@ -178,26 +408,69 @@ export default function VisitorsPage() {
         ) : null}
       </div>
 
-      <div className="flex gap-3 mb-6 shrink-0">
+      <div className="flex flex-wrap gap-3 mb-6 shrink-0">
         <div className="relative flex-1">
           <Search className="absolute inset-s-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text"
+            aria-label={t("school_life.search_visitors")}
             placeholder={t("school_life.search_visitors")}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
             className="w-full ps-10 pe-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
         </div>
+        <input
+          type="date"
+          aria-label={t("common.date")}
+          value={filterDate}
+          onChange={(event) => setFilterDate(event.target.value)}
+          className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm"
+        />
         <select
+          aria-label={t("school_life.purpose")}
+          value={filterPurpose}
+          onChange={(event) => {
+            const value = event.target.value;
+            setFilterPurpose(isVisitorPurpose(value) ? value : "all");
+          }}
+          className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm cursor-pointer"
+        >
+          <option value="all">{t("school_life.purpose")}</option>
+          {adminVisitorPurposes.map((purpose) => (
+            <option key={purpose} value={purpose}>
+              {purposeLabel(purpose)}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label={t("common.status")}
           value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
+          onChange={(event) => {
+            const value = event.target.value;
+            setFilterStatus(isVisitorStatus(value) ? value : "all");
+          }}
           className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm cursor-pointer"
         >
           <option value="all">{t("common.all")}</option>
-          <option value="checked_in">{t("school_life.currently_in")}</option>
-          <option value="checked_out">{t("school_life.checked_out")}</option>
+          {adminVisitorStatuses.map((status) => (
+            <option key={status} value={status}>
+              {statusLabel(status)}
+            </option>
+          ))}
         </select>
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-xl cursor-pointer"
+          >
+            {t("common.clear_filter")}
+          </button>
+        )}
+        {isFetching && !isLoading && (
+          <Loader2 className="w-5 h-5 text-indigo-500 animate-spin shrink-0 mt-2" />
+        )}
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto bg-white border border-gray-100 shadow-[0_8px_30px_rgb(0,0,0,0.04)] rounded-2xl">
@@ -228,59 +501,79 @@ export default function VisitorsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {filtered.map((v: Visitor) => (
-              <tr key={v.id} className="hover:bg-gray-50/50">
+            {filtered.map((visitor) => (
+              <tr key={visitor.id} className="hover:bg-gray-50/50">
                 <td className="py-3 px-6">
-                  <p className="text-sm font-medium text-gray-900">{v.name}</p>
-                  {v.phone && (
-                    <p className="text-xs text-gray-400">{v.phone}</p>
+                  <p className="text-sm font-medium text-gray-900">
+                    {visitor.name}
+                  </p>
+                  {visitor.phone && (
+                    <p className="text-xs text-gray-400">{visitor.phone}</p>
                   )}
                 </td>
-                <td className="py-3 px-6 text-sm text-gray-600 capitalize">
-                  {v.purpose}
+                <td className="py-3 px-6 text-sm text-gray-600">
+                  {purposeLabel(visitor.purpose)}
                 </td>
                 <td className="py-3 px-6 text-sm text-gray-600">
-                  {v.visiting_whom || "–"}
+                  {visitor.visiting_whom || t("common.none")}
                 </td>
                 <td className="py-3 px-6 text-sm text-gray-500">
-                  {new Date(v.check_in).toLocaleTimeString([], {
+                  {new Date(visitor.check_in).toLocaleTimeString([], {
                     hour: "2-digit",
                     minute: "2-digit",
                   })}
                 </td>
                 <td className="py-3 px-6 text-sm text-gray-500">
-                  {v.check_out
-                    ? new Date(v.check_out).toLocaleTimeString([], {
+                  {visitor.check_out
+                    ? new Date(visitor.check_out).toLocaleTimeString([], {
                         hour: "2-digit",
                         minute: "2-digit",
                       })
-                    : "–"}
+                    : t("common.none")}
                 </td>
                 <td className="py-3 px-6">
                   <span
-                    className={`px-2 py-0.5 rounded-full text-xs font-medium border ${v.status === "checked_in" ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-gray-50 text-gray-700 border-gray-200"}`}
+                    className={`px-2 py-0.5 rounded-full text-xs font-medium border ${
+                      visitor.status === "checked-in"
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-100"
+                        : "bg-gray-50 text-gray-700 border-gray-200"
+                    }`}
                   >
-                    {v.status === "checked_in" ? "In" : "Out"}
+                    {statusLabel(visitor.status)}
                   </span>
                 </td>
-                <td className="py-3 px-6 text-end flex items-center gap-1 justify-end">
-                  {v.status === "checked_in" && (
+                <td className="py-3 px-6 text-end">
+                  <div className="flex items-center gap-1 justify-end">
                     <button
-                      onClick={() => handleCheckOut(v.id)}
-                      className="px-3 py-1 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer flex items-center gap-1"
+                      type="button"
+                      aria-label={t("common.edit")}
+                      onClick={() => openEdit(visitor)}
+                      className="p-1.5 hover:bg-gray-100 rounded-lg cursor-pointer"
                     >
-                      <LogOut className="w-3 h-3" />{" "}
-                      {t("school_life.check_out")}
+                      <Edit2 className="w-3.5 h-3.5 text-gray-500" />
                     </button>
-                  )}
-                  {v.status === "checked_out" && (
-                    <button
-                      onClick={() => deleteVisitor.mutate(v.id)}
-                      className="px-3 py-1 text-xs font-medium text-gray-500 hover:text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
+                    {visitor.status === "checked-in" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCheckOut(visitor.id)}
+                        disabled={checkOut.isPending}
+                        className="px-3 py-1 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <LogOut className="w-3 h-3" />
+                        {t("school_life.check_out")}
+                      </button>
+                    )}
+                    {visitor.status === "checked-out" && (
+                      <button
+                        type="button"
+                        aria-label={t("common.delete")}
+                        onClick={() => setDeleteTarget(visitor.id)}
+                        className="p-1.5 text-gray-500 hover:text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -302,7 +595,7 @@ export default function VisitorsPage() {
         </table>
       </div>
 
-      {showCheckIn && (
+      {showModal && (
         <div className="fixed inset-0 bg-black/30 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSubmit(onSubmit)}
@@ -310,12 +603,15 @@ export default function VisitorsPage() {
           >
             <div className="flex items-center justify-between p-5 border-b">
               <h3 className="font-bold text-lg">
-                {t("school_life.visitor_check_in")}
+                {editingVisitor
+                  ? t("common.edit")
+                  : t("school_life.visitor_check_in")}
               </h3>
               <button
                 type="button"
-                onClick={() => setShowCheckIn(false)}
-                className="p-1 hover:bg-gray-100 rounded-lg cursor-pointer"
+                onClick={closeModal}
+                disabled={saving}
+                className="p-1 hover:bg-gray-100 rounded-lg cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -327,7 +623,7 @@ export default function VisitorsPage() {
                 </label>
                 <input
                   {...register("name")}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
+                  className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.name ? "border-red-500" : "border-gray-200"}`}
                 />
                 {errors.name && (
                   <p className="text-xs text-red-500 mt-1">
@@ -335,7 +631,7 @@ export default function VisitorsPage() {
                   </p>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t("school_life.phone")}
@@ -352,11 +648,16 @@ export default function VisitorsPage() {
                   <input
                     {...register("email")}
                     type="email"
-                    className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
+                    className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.email ? "border-red-500" : "border-gray-200"}`}
                   />
+                  {errors.email && (
+                    <p className="text-xs text-red-500 mt-1">
+                      {errors.email.message}
+                    </p>
+                  )}
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t("school_life.purpose")}
@@ -393,7 +694,7 @@ export default function VisitorsPage() {
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t("school_life.id_type")}
@@ -424,7 +725,7 @@ export default function VisitorsPage() {
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
                   <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t("school_life.badge_number")}
@@ -458,22 +759,35 @@ export default function VisitorsPage() {
             <div className="flex justify-end gap-3 p-5 border-t">
               <button
                 type="button"
-                onClick={() => setShowCheckIn(false)}
-                className="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-xl cursor-pointer"
+                onClick={closeModal}
+                disabled={saving}
+                className="px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-xl cursor-pointer disabled:opacity-50"
               >
                 {t("common.cancel")}
               </button>
               <button
                 type="submit"
-                disabled={checkIn.isPending}
-                className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl cursor-pointer disabled:opacity-50"
+                disabled={saving}
+                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl cursor-pointer disabled:opacity-50"
               >
-                {t("school_life.check_in")}
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                {editingVisitor ? t("common.update") : t("school_life.check_in")}
               </button>
             </div>
           </form>
         </div>
       )}
+
+      <ConfirmModal
+        isOpen={!!deleteTarget}
+        title={t("common.delete")}
+        message={t("school_life.delete_record_message")}
+        loading={deleteVisitor.isPending}
+        onConfirm={confirmDelete}
+        onCancel={() => {
+          if (!deleteVisitor.isPending) setDeleteTarget(null);
+        }}
+      />
     </motion.div>
   );
 }

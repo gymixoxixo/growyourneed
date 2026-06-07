@@ -3,12 +3,14 @@ import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
-import { useCertificates } from "../../../../hooks/admin-school/useCertificates";
+import {
+  useCertificates,
+  type Certificate,
+} from "../../../../hooks/admin-school/useCertificates";
 import {
   useVerifiedCertificates,
   useVerifyCertificate,
 } from "../../../../hooks/admin-school/useVerification";
-import type { Certificate } from "../../../../types";
 
 export default function Verification() {
   const { t } = useTranslation();
@@ -28,10 +30,10 @@ export default function Verification() {
   const verifyStats = useMemo(() => {
     const totalCerts = certificates?.length ?? 0;
     const verified = verifiedCerts?.length ?? 0;
-    const pending =
-      certificates?.filter((c: Certificate) => c.status === "pending").length ??
+    const active =
+      certificates?.filter((c: Certificate) => c.status === "active").length ??
       0;
-    return { totalCerts, verified, pending };
+    return { totalCerts, verified, active };
   }, [certificates, verifiedCerts]);
   const summaryItems = [
     {
@@ -54,8 +56,8 @@ export default function Verification() {
     },
     {
       key: "pending",
-      label: "Pending",
-      value: verifyStats.pending,
+      label: "Active",
+      value: verifyStats.active,
       icon: CheckCircle,
       iconClassName: "text-violet-600",
       iconContainerClassName: "bg-violet-50",
@@ -80,7 +82,7 @@ export default function Verification() {
       <div className="flex items-center gap-2 flex-wrap">
         {[
           { key: "verify" as const, icon: Search, label: "Verify" },
-          { key: "requests" as const, icon: Shield, label: "Requests" },
+          { key: "requests" as const, icon: Shield, label: "Active" },
           { key: "logs" as const, icon: CheckCircle, label: "Logs" },
         ].map((tab) => (
           <button
@@ -213,14 +215,13 @@ export default function Verification() {
         {activeTab === "requests" && (
           <div className="flex-1 flex flex-col min-h-0">
             <h2 className="text-xl font-bold text-gray-900 mb-6">
-              Verification Requests
+              Active Certificates
             </h2>
             {certificates?.length ? (
               <div className="space-y-3 overflow-y-auto pb-4">
                 {certificates
                   .filter(
-                    (c: Certificate) =>
-                      c.status === "pending" || c.status === "issued",
+                    (c: Certificate) => c.status === "active",
                   )
                   .map((cert: Certificate) => (
                     <div
@@ -236,13 +237,15 @@ export default function Verification() {
                             {cert.type} Certificate
                           </h4>
                           <p className="text-xs text-gray-500">
-                            Student: {cert.student_id?.slice(0, 8)} &bull;{" "}
+                            Student:{" "}
+                            {cert.student_name || cert.student_id?.slice(0, 8)}{" "}
+                            &bull;{" "}
                             {new Date(cert.issue_date).toLocaleDateString()}
                           </p>
                         </div>
                       </div>
                       <span
-                        className={`px-2.5 py-1 rounded-full text-xs font-medium border ${cert.status === "issued" ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-amber-50 text-amber-700 border-amber-100"}`}
+                        className="px-2.5 py-1 rounded-full text-xs font-medium border bg-emerald-50 text-emerald-700 border-emerald-100"
                       >
                         {cert.status}
                       </span>
@@ -251,7 +254,7 @@ export default function Verification() {
               </div>
             ) : (
               <div className="py-12 text-center text-gray-400 italic border border-dashed rounded-2xl">
-                No verification requests at this time.
+                No active certificates at this time.
               </div>
             )}
           </div>

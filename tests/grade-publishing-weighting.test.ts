@@ -195,6 +195,16 @@ describe("Grade publishing and weighting", () => {
     expect(visibleParentRes.status).toBe(200);
     expect(visibleParentRes.body.data).toHaveLength(1);
     expect(visibleParentRes.body.data[0].id).toBe(draftGradeRes.body.data.id);
+
+    const teacherAsParentRes = await request(app)
+      .get("/api/parent/grades")
+      .set("Authorization", `Bearer ${teacherToken}`);
+    const invalidParentQueryRes = await request(app)
+      .get("/api/parent/grades?student_id=not-allowed")
+      .set("Authorization", `Bearer ${parentToken}`);
+
+    expect(teacherAsParentRes.status).toBe(403);
+    expect(invalidParentQueryRes.status).toBe(400);
   });
 
   it("calculates weighted summaries and report cards from published grades", async () => {

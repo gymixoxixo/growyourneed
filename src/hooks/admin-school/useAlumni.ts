@@ -1,99 +1,97 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../lib/api-client';
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminAlumni,
+  AdminAlumniCreatePayload,
+  AdminAlumniDeleteResponse,
+  AdminAlumniDetailResponse,
+  AdminAlumniDonation,
+  AdminAlumniDonationCreatePayload,
+  AdminAlumniDonationListResponse,
+  AdminAlumniDonationResponse,
+  AdminAlumniFilters,
+  AdminAlumniListResponse,
+  AdminAlumniResponse,
+  AdminAlumniStatsResponse,
+  AdminAlumniUpdatePayload,
+} from "../../../shared/admin-alumni";
+import apiClient from "../../lib/api-client";
 
-export interface Alumni {
-  id: string;
-  name: string;
-  email: string;
-  phone: string;
-  graduation_year: number;
-  degree: string;
-  department: string;
-  current_company: string;
-  current_position: string;
-  location: string;
-  linkedin_url: string;
-  engagement_level: string;
-  total_donations: number;
-  notes: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+export type Alumni = AdminAlumni;
+export type AlumniDonation = AdminAlumniDonation;
+export type CreateAlumniPayload = AdminAlumniCreatePayload;
+export type UpdateAlumniPayload = AdminAlumniUpdatePayload;
+export type CreateDonationPayload = AdminAlumniDonationCreatePayload;
 
-export interface AlumniDonation {
-  id: string;
-  alumni_id: string;
-  amount: number;
-  purpose: string;
-  date: string;
-  payment_method: string;
-  receipt_number: string;
-  status: string;
-  school_id: string;
-  created_at: string;
-  // joined
-  alumni_name?: string;
-}
+export const adminAlumniQueryKeys = {
+  root: ["alumni"] as const,
+  list: (filters?: AdminAlumniFilters) =>
+    ["alumni", "list", filters ?? {}] as const,
+  detail: (id: string) => ["alumni", "detail", id] as const,
+  donations: (alumniId: string) => ["alumni", "donations", alumniId] as const,
+  stats: ["alumni", "stats"] as const,
+};
 
-export interface CreateAlumniPayload {
-  name: string;
-  email?: string;
-  phone?: string;
-  graduation_year: number;
-  degree?: string;
-  department?: string;
-  current_company?: string;
-  current_position?: string;
-  location?: string;
-  linkedin_url?: string;
-  engagement_level?: string;
-  notes?: string;
-}
-
-export interface CreateDonationPayload {
-  amount: number;
-  purpose?: string;
-  date: string;
-  payment_method?: string;
-  receipt_number?: string;
-  status?: string;
-}
-
-export function useAlumni(filters?: { graduation_year?: string; engagement_level?: string; department?: string }) {
+export function useAlumni(filters?: AdminAlumniFilters) {
   return useQuery({
-    queryKey: ['alumni', filters],
+    queryKey: adminAlumniQueryKeys.list(filters),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.graduation_year) params.set('graduation_year', filters.graduation_year);
-      if (filters?.engagement_level) params.set('engagement_level', filters.engagement_level);
-      if (filters?.department) params.set('department', filters.department);
-      const q = params.toString();
-      const { data } = await apiClient.get(`/alumni${q ? `?${q}` : ''}`);
-      return data.data as Alumni[];
+      const { data } = await apiClient.get<AdminAlumniListResponse>("/alumni", {
+        params: filters,
+      });
+      return data.data;
     },
+  });
+}
+
+export function useAlumniDetail(id: string) {
+  return useQuery({
+    queryKey: adminAlumniQueryKeys.detail(id),
+    queryFn: async () => {
+      const { data } = await apiClient.get<AdminAlumniDetailResponse>(
+        `/alumni/${id}`,
+      );
+      return data.data;
+    },
+    enabled: id.length > 0,
   });
 }
 
 export function useCreateAlumni() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: CreateAlumniPayload) => {
-      const { data } = await apiClient.post('/alumni', payload);
+    mutationFn: async (payload: AdminAlumniCreatePayload) => {
+      const { data } = await apiClient.post<AdminAlumniResponse>(
+        "/alumni",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['alumni'] }),
+    onSuccess: (alumni) => {
+      qc.invalidateQueries({ queryKey: adminAlumniQueryKeys.root });
+      qc.invalidateQueries({ queryKey: adminAlumniQueryKeys.stats });
+      qc.setQueryData(adminAlumniQueryKeys.detail(alumni.id), alumni);
+    },
   });
 }
 
 export function useUpdateAlumni() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string } & Partial<CreateAlumniPayload>) => {
-      const { data } = await apiClient.put(`/alumni/${id}`, payload);
+    mutationFn: async ({
+      id,
+      ...payload
+    }: { id: string } & AdminAlumniUpdatePayload) => {
+      const { data } = await apiClient.put<AdminAlumniResponse>(
+        `/alumni/${id}`,
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['alumni'] }),
+    onSuccess: (alumni) => {
+      qc.invalidateQueries({ queryKey: adminAlumniQueryKeys.root });
+      qc.invalidateQueries({ queryKey: adminAlumniQueryKeys.stats });
+      qc.setQueryData(adminAlumniQueryKeys.detail(alumni.id), alumni);
+    },
   });
 }
 
@@ -101,49 +99,67 @@ export function useDeleteAlumni() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      await apiClient.delete(`/alumni/${id}`);
+      const { data } = await apiClient.delete<AdminAlumniDeleteResponse>(
+        `/alumni/${id}`,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['alumni'] }),
+    onSuccess: ({ id }) => {
+      qc.invalidateQueries({ queryKey: adminAlumniQueryKeys.root });
+      qc.invalidateQueries({ queryKey: adminAlumniQueryKeys.stats });
+      qc.removeQueries({ queryKey: adminAlumniQueryKeys.detail(id) });
+      qc.removeQueries({ queryKey: adminAlumniQueryKeys.donations(id) });
+    },
   });
 }
 
 export function useAlumniDonations(alumniId: string) {
   return useQuery({
-    queryKey: ['alumni-donations', alumniId],
+    queryKey: adminAlumniQueryKeys.donations(alumniId),
     queryFn: async () => {
-      const { data } = await apiClient.get(`/alumni/${alumniId}/donations`);
-      return data.data as AlumniDonation[];
+      const { data } =
+        await apiClient.get<AdminAlumniDonationListResponse>(
+          `/alumni/${alumniId}/donations`,
+        );
+      return data.data;
     },
-    enabled: !!alumniId,
+    enabled: alumniId.length > 0,
   });
 }
 
 export function useCreateAlumniDonation() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ alumniId, ...payload }: { alumniId: string } & CreateDonationPayload) => {
-      const { data } = await apiClient.post(`/alumni/${alumniId}/donations`, payload);
+    mutationFn: async ({
+      alumniId,
+      ...payload
+    }: { alumniId: string } & AdminAlumniDonationCreatePayload) => {
+      const { data } = await apiClient.post<AdminAlumniDonationResponse>(
+        `/alumni/${alumniId}/donations`,
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['alumni-donations'] });
-      qc.invalidateQueries({ queryKey: ['alumni'] });
-      qc.invalidateQueries({ queryKey: ['alumni-stats'] });
+    onSuccess: (donation) => {
+      qc.invalidateQueries({ queryKey: adminAlumniQueryKeys.root });
+      qc.invalidateQueries({ queryKey: adminAlumniQueryKeys.stats });
+      qc.invalidateQueries({
+        queryKey: adminAlumniQueryKeys.donations(donation.alumni_id),
+      });
+      qc.invalidateQueries({
+        queryKey: adminAlumniQueryKeys.detail(donation.alumni_id),
+      });
     },
   });
 }
 
 export function useAlumniStats() {
   return useQuery({
-    queryKey: ['alumni-stats'],
+    queryKey: adminAlumniQueryKeys.stats,
     queryFn: async () => {
-      const { data } = await apiClient.get('/alumni/stats/summary');
-      return data.data as {
-        total_alumni: number;
-        active_alumni: number;
-        total_donations: number;
-        by_year: Array<{ graduation_year: number; count: number }>;
-      };
+      const { data } =
+        await apiClient.get<AdminAlumniStatsResponse>("/alumni/stats/summary");
+      return data.data;
     },
   });
 }

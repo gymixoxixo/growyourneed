@@ -1,422 +1,440 @@
-﻿import { Response, Router } from "express";
+import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  AdminCustomReport,
+  AdminCustomReportColumnDefinition,
+  AdminCustomReportConfig,
+  AdminCustomReportQueryType,
+} from "../../shared/admin-custom-reports";
+import {
+  adminCustomReportDatasets,
+  adminCustomReportDefaultLimit,
+  adminCustomReportMaxLimit,
+  adminCustomReportQueryTypes,
+} from "../../shared/admin-custom-reports";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
-import { customReportSchema, runReportSchema } from "../validations";
+import {
+  customReportConfigSchema,
+  customReportExportSchema,
+  customReportIdSchema,
+  customReportListSchema,
+  customReportSchema,
+  customReportUpdateSchema,
+  runReportSchema,
+} from "../validations";
 
 const router = Router();
+
 router.use(protect);
-
-// ── Dataset registry (whitelist against SQL injection) ──────────────────────
-
-interface ColumnDef {
-  sql: string;
-  label: string;
-}
-
-interface DatasetDef {
-  table: string;
-  columns: Record<string, ColumnDef>;
-  filterColumns: Set<string>;
-  groupByColumns: Set<string>;
-}
-
-const DATASETS = {
-  students: {
-    table: "students",
-    columns: {
-      id: { sql: "s.id", label: "ID" },
-      name: { sql: "s.name", label: "Name" },
-      email: { sql: "s.email", label: "Email" },
-      grade: { sql: "s.grade", label: "Grade" },
-      status: { sql: "s.status", label: "Status" },
-      date_of_birth: { sql: "s.date_of_birth", label: "Date of Birth" },
-      enrollment_date: { sql: "s.enrollment_date", label: "Enrollment Date" },
-      created_at: { sql: "date(s.created_at)", label: "Created At" },
-    },
-    filterColumns: new Set(["grade", "status"]),
-    groupByColumns: new Set(["grade", "status", "created_at"]),
-  },
-  attendance: {
-    table: "attendance",
-    columns: {
-      id: { sql: "a.id", label: "ID" },
-      student_id: { sql: "a.student_id", label: "Student ID" },
-      date: { sql: "a.date", label: "Date" },
-      status: { sql: "a.status", label: "Status" },
-      subject: { sql: "a.subject", label: "Subject" },
-      created_at: { sql: "date(a.created_at)", label: "Created At" },
-    },
-    filterColumns: new Set(["status", "subject", "date"]),
-    groupByColumns: new Set(["status", "subject", "date"]),
-  },
-  invoices: {
-    table: "invoices",
-    columns: {
-      id: { sql: "i.id", label: "ID" },
-      student_id: { sql: "i.student_id", label: "Student ID" },
-      amount: { sql: "i.amount", label: "Amount" },
-      status: { sql: "i.status", label: "Status" },
-      due_date: { sql: "i.due_date", label: "Due Date" },
-      description: { sql: "i.description", label: "Description" },
-      created_at: { sql: "date(i.created_at)", label: "Created At" },
-    },
-    filterColumns: new Set(["status", "due_date"]),
-    groupByColumns: new Set(["status", "due_date", "created_at"]),
-  },
-  grades: {
-    table: "grades",
-    columns: {
-      id: { sql: "g.id", label: "ID" },
-      student_id: { sql: "g.student_id", label: "Student ID" },
-      subject: { sql: "g.subject", label: "Subject" },
-      score: { sql: "g.score", label: "Score" },
-      grade: { sql: "g.grade", label: "Grade Letter" },
-      created_at: { sql: "date(g.created_at)", label: "Created At" },
-    },
-    filterColumns: new Set(["subject", "grade"]),
-    groupByColumns: new Set(["subject", "grade"]),
-  },
-  users: {
-    table: "users",
-    columns: {
-      id: { sql: "u.id", label: "ID" },
-      name: { sql: "u.name", label: "Name" },
-      email: { sql: "u.email", label: "Email" },
-      role: { sql: "u.role", label: "Role" },
-      created_at: { sql: "date(u.created_at)", label: "Created At" },
-    },
-    filterColumns: new Set(["role"]),
-    groupByColumns: new Set(["role", "created_at"]),
-  },
-  enrollments: {
-    table: "enrollments",
-    columns: {
-      id: { sql: "e.id", label: "ID" },
-      student_id: { sql: "e.student_id", label: "Student ID" },
-      course_id: { sql: "e.course_id", label: "Course ID" },
-      status: { sql: "e.status", label: "Status" },
-      created_at: { sql: "date(e.created_at)", label: "Created At" },
-    },
-    filterColumns: new Set(["status", "course_id"]),
-    groupByColumns: new Set(["status", "course_id", "created_at"]),
-  },
-} satisfies Record<string, DatasetDef>;
-
-type DatasetKey = keyof typeof DATASETS;
-
-const TABLE_ALIAS: Record<DatasetKey, string> = {
-  students: "s",
-  attendance: "a",
-  invoices: "i",
-  grades: "g",
-  users: "u",
-  enrollments: "e",
-};
+router.use(restrictTo("admin"));
 
 const REPORT_ORDER_DIRECTIONS = {
   asc: "ASC",
   desc: "DESC",
 } as const;
 
-interface ReportConfig {
-  dataset: string;
-  columns: string[];
-  filters?: Record<string, string | number>;
-  group_by?: string;
-  sort_by?: string;
-  sort_dir?: "asc" | "desc";
-  limit?: number;
-}
+const REPORT_COLUMNS =
+  "id, name, description, query_type, config_json, author, school_id, last_run_at, created_at, updated_at";
 
 interface CustomReportRow {
   id: string;
   name: string;
   description: string | null;
-  query_type: string;
+  query_type: string | null;
   config_json: string;
   author: string | null;
   school_id: string;
   last_run_at: string | null;
-  result_cache_json: string | null;
   created_at: string;
   updated_at: string;
 }
 
-const COLS =
-  "id, name, description, query_type, config_json, author, school_id, last_run_at, created_at, updated_at";
-
-function isDatasetKey(value: string): value is DatasetKey {
-  return Object.prototype.hasOwnProperty.call(DATASETS, value);
+interface CustomReportRunRow extends CustomReportRow {
+  result_cache_json: string | null;
 }
 
-function resolveDataset(value: string): {
-  key: DatasetKey;
-  definition: DatasetDef;
-  alias: string;
-} {
-  if (!isDatasetKey(value)) {
-    throw new AppError(`Unknown dataset: ${value}`, 400);
+type ReportQueryValue = string | number;
+type ReportRow = Record<string, unknown>;
+type CustomReportDatasetDefinition =
+  (typeof adminCustomReportDatasets)[keyof typeof adminCustomReportDatasets];
+const readableEmptyReportConfig: AdminCustomReportConfig = {
+  dataset: "students",
+  columns: [],
+  limit: adminCustomReportDefaultLimit,
+};
+
+function requireSchoolId(req: AuthRequest): string {
+  const schoolId = req.user.school_id;
+  if (!schoolId) {
+    throw new AppError("School-scoped admin access required", 403);
+  }
+  return schoolId;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isReportQueryType(
+  value: string | null,
+): value is AdminCustomReportQueryType {
+  return value !== null && (adminCustomReportQueryTypes as readonly string[]).includes(value);
+}
+
+function normalizeReportQueryType(
+  value: string | null,
+): AdminCustomReportQueryType {
+  if (value === null || value.trim() === "") {
+    return "tabular";
+  }
+  if (!isReportQueryType(value)) {
+    throw new AppError("Report type is invalid - please re-save the report", 422);
+  }
+  return value;
+}
+
+function parseStoredConfig(configJson: string): AdminCustomReportConfig {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(configJson);
+  } catch {
+    throw new AppError("Report config is corrupt - please re-save the report", 422);
   }
 
+  const result = customReportConfigSchema.safeParse(parsed);
+  if (!result.success) {
+    throw new AppError("Report config is invalid - please re-save the report", 422);
+  }
+
+  return result.data;
+}
+
+function parseStoredConfigForRead(configJson: string): AdminCustomReportConfig {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(configJson);
+  } catch {
+    throw new AppError("Report config is corrupt - please re-save the report", 422);
+  }
+
+  const result = customReportConfigSchema.safeParse(parsed);
+  if (result.success) {
+    return result.data;
+  }
+
+  if (isPlainRecord(parsed) && Object.keys(parsed).length === 0) {
+    return readableEmptyReportConfig;
+  }
+
+  throw new AppError("Report config is invalid - please re-save the report", 422);
+}
+
+function serializeReport(row: CustomReportRow): AdminCustomReport {
   return {
-    key: value,
-    definition: DATASETS[value],
-    alias: TABLE_ALIAS[value],
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    query_type: normalizeReportQueryType(row.query_type),
+    config_json: parseStoredConfigForRead(row.config_json),
+    author: row.author,
+    school_id: row.school_id,
+    last_run_at: row.last_run_at,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
   };
 }
 
-function resolveDatasetColumn(
-  dataset: DatasetDef,
+function normalizeOptionalText(value: string | undefined): string | null {
+  if (value === undefined) {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeIncomingConfig(
+  config: AdminCustomReportConfig,
+): AdminCustomReportConfig {
+  return customReportConfigSchema.parse(config);
+}
+
+function getColumn(
+  dataset: CustomReportDatasetDefinition,
   key: string,
   label: string,
-): ColumnDef {
-  const column = dataset.columns[key];
+): AdminCustomReportColumnDefinition {
+  const columns = dataset.columns as Record<string, AdminCustomReportColumnDefinition>;
+  const column = columns[key];
   if (!column) {
     throw new AppError(`${label} '${key}' not allowed`, 400);
   }
   return column;
 }
 
-// ── Safe SQL builder (type-safe whitelist, no injection possible) ───────────
 function buildReportQuery(
-  config: ReportConfig,
+  config: AdminCustomReportConfig,
   schoolId: string,
-): { sql: string; params: (string | number)[] } {
-  const { definition: dataset, alias } = resolveDataset(config.dataset);
-  const selectParts: string[] = [];
+): { sql: string; params: ReportQueryValue[] } {
+  const dataset = adminCustomReportDatasets[config.dataset];
+  const selectedColumns = config.columns.map((columnKey) => {
+    const column = getColumn(dataset, columnKey, "Column");
+    return `${column.sql} AS "${columnKey}"`;
+  });
 
-  for (const col of config.columns) {
-    const def = resolveDatasetColumn(dataset, col, "Column");
-    selectParts.push(`${def.sql} AS "${col}"`);
-  }
+  const params: ReportQueryValue[] = [schoolId];
+  const whereParts = [`${dataset.alias}.school_id = ?`];
 
-  const params: (string | number)[] = [schoolId];
-  const whereParts: string[] = [`${alias}.school_id = ?`];
-
-  if (config.filters) {
-    for (const [key, val] of Object.entries(config.filters)) {
-      if (!dataset.filterColumns.has(key))
-        throw new AppError(
-          `Filter key '${key}' not allowed on dataset '${config.dataset}'`,
-          400,
-        );
-      const colDef = resolveDatasetColumn(dataset, key, "Filter key");
-      whereParts.push(`${colDef.sql} = ?`);
-      params.push(val);
+  for (const [key, value] of Object.entries(config.filters ?? {})) {
+    if (!(dataset.filterColumns as readonly string[]).includes(key)) {
+      throw new AppError(
+        `Filter key '${key}' not allowed on dataset '${config.dataset}'`,
+        400,
+      );
     }
+    const column = getColumn(dataset, key, "Filter key");
+    whereParts.push(`${column.sql} = ?`);
+    params.push(value);
   }
 
-  let sql = `SELECT ${selectParts.join(", ")} FROM ${dataset.table} ${alias} WHERE ${whereParts.join(" AND ")}`;
+  let sql = `SELECT ${selectedColumns.join(", ")} FROM ${dataset.table} ${dataset.alias} WHERE ${whereParts.join(" AND ")}`;
 
   if (config.group_by) {
-    if (!dataset.groupByColumns.has(config.group_by))
+    if (!(dataset.groupByColumns as readonly string[]).includes(config.group_by)) {
       throw new AppError(
         `group_by '${config.group_by}' not allowed on dataset '${config.dataset}'`,
         400,
       );
-    const gbDef = resolveDatasetColumn(dataset, config.group_by, "group_by");
-    sql += ` GROUP BY ${gbDef.sql}`;
+    }
+    const column = getColumn(dataset, config.group_by, "group_by");
+    sql += ` GROUP BY ${column.sql}`;
   }
 
   if (config.sort_by) {
-    const sbDef = resolveDatasetColumn(dataset, config.sort_by, "sort_by");
-    const dir = REPORT_ORDER_DIRECTIONS[config.sort_dir ?? "asc"];
-    sql += ` ORDER BY ${sbDef.sql} ${dir}`;
+    const column = getColumn(dataset, config.sort_by, "sort_by");
+    const direction = REPORT_ORDER_DIRECTIONS[config.sort_dir ?? "asc"];
+    sql += ` ORDER BY ${column.sql} ${direction}`;
   }
 
-  params.push(Math.min(config.limit ?? 100, 1000));
-  sql += ` LIMIT ?`;
+  params.push(Math.min(config.limit ?? adminCustomReportDefaultLimit, adminCustomReportMaxLimit));
+  sql += " LIMIT ?";
 
   return { sql, params };
 }
 
-// ── GET / ────────────────────────────────────────────────────────────────────
+function parseCachedRows(cacheJson: string): ReportRow[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cacheJson);
+  } catch {
+    throw new AppError("Report cache is corrupt - run the report without cache", 422);
+  }
+
+  if (!Array.isArray(parsed) || !parsed.every(isPlainRecord)) {
+    throw new AppError("Report cache is invalid - run the report without cache", 422);
+  }
+
+  return parsed;
+}
+
+function readReport(id: string, schoolId: string): CustomReportRow | undefined {
+  return db
+    .prepare(`SELECT ${REPORT_COLUMNS} FROM custom_reports WHERE id = ? AND school_id = ?`)
+    .get(id, schoolId) as CustomReportRow | undefined;
+}
+
 router.get(
   "/",
+  validate(customReportListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const rows = db
       .prepare(
-        `SELECT ${COLS} FROM custom_reports WHERE school_id = ? ORDER BY created_at DESC`,
+        `SELECT ${REPORT_COLUMNS} FROM custom_reports WHERE school_id = ? ORDER BY created_at DESC`,
       )
-      .all(req.user.school_id) as CustomReportRow[];
-    const data = rows.map((r) => ({
-      ...r,
-      config_json: (() => {
-        try {
-          return JSON.parse(r.config_json ?? "{}") as ReportConfig;
-        } catch {
-          return {} as ReportConfig;
-        }
-      })(),
-    }));
-    res.json({ status: "success", data });
+      .all(schoolId) as CustomReportRow[];
+
+    return res.json({
+      status: "success",
+      data: rows.map(serializeReport),
+    });
   }),
 );
 
-// ── POST / ───────────────────────────────────────────────────────────────────
 router.post(
   "/",
-  restrictTo("admin"),
   validate(customReportSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { name, description, query_type, config_json } = req.body as {
+    const schoolId = requireSchoolId(req);
+    const body = req.body as {
       name: string;
       description?: string;
-      query_type: "tabular" | "chart" | "kpi" | "crosstab";
-      config_json: ReportConfig;
+      query_type?: AdminCustomReportQueryType;
+      config_json: AdminCustomReportConfig;
     };
     const id = uuidv4();
+    const config = normalizeIncomingConfig(body.config_json);
     const author = req.user.name || req.user.email;
+
     db.prepare(
-      `INSERT INTO custom_reports (id, name, description, query_type, config_json, author, school_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO custom_reports (
+         id, name, description, query_type, config_json, author, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
-      name,
-      description ?? null,
-      query_type ?? "tabular",
-      JSON.stringify(config_json),
+      body.name.trim(),
+      normalizeOptionalText(body.description),
+      body.query_type ?? "tabular",
+      JSON.stringify(config),
       author,
-      req.user.school_id,
+      schoolId,
     );
-    const row = db
-      .prepare(
-        `SELECT ${COLS} FROM custom_reports WHERE id = ? AND school_id = ?`,
-      )
-      .get(id, req.user.school_id) as CustomReportRow;
-    res.status(201).json({ status: "success", data: { ...row, config_json } });
+
+    const row = readReport(id, schoolId);
+    if (!row) {
+      throw new AppError("Report was not created", 500);
+    }
+
+    return res.status(201).json({
+      status: "success",
+      data: serializeReport(row),
+    });
   }),
 );
 
-// ── GET /:id ─────────────────────────────────────────────────────────────────
 router.get(
   "/:id",
+  validate(customReportIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const row = db
-      .prepare(
-        `SELECT ${COLS} FROM custom_reports WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as CustomReportRow | undefined;
-    if (!row) throw new AppError("Report not found", 404);
-    const parsed = (() => {
-      try {
-        return JSON.parse(row.config_json ?? "{}") as ReportConfig;
-      } catch {
-        return {} as ReportConfig;
-      }
-    })();
-    res.json({ status: "success", data: { ...row, config_json: parsed } });
+    const schoolId = requireSchoolId(req);
+    const row = readReport(req.params.id, schoolId);
+    if (!row) {
+      throw new AppError("Report not found", 404);
+    }
+
+    return res.json({
+      status: "success",
+      data: serializeReport(row),
+    });
   }),
 );
 
-// ── PUT /:id ─────────────────────────────────────────────────────────────────
 router.put(
   "/:id",
-  restrictTo("admin"),
-  validate(customReportSchema),
+  validate(customReportUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { name, description, query_type, config_json } = req.body as {
+    const schoolId = requireSchoolId(req);
+    const body = req.body as {
       name: string;
       description?: string;
-      query_type: "tabular" | "chart" | "kpi" | "crosstab";
-      config_json: ReportConfig;
+      query_type?: AdminCustomReportQueryType;
+      config_json: AdminCustomReportConfig;
     };
+    const config = normalizeIncomingConfig(body.config_json);
+
     const result = db
       .prepare(
         `UPDATE custom_reports
-         SET name = ?, description = ?, query_type = ?, config_json = ?,
-             result_cache_json = NULL, updated_at = CURRENT_TIMESTAMP
+         SET name = ?,
+             description = ?,
+             query_type = ?,
+             config_json = ?,
+             result_cache_json = NULL,
+             updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
       )
       .run(
-        name,
-        description ?? null,
-        query_type ?? "tabular",
-        JSON.stringify(config_json),
+        body.name.trim(),
+        normalizeOptionalText(body.description),
+        body.query_type ?? "tabular",
+        JSON.stringify(config),
         req.params.id,
-        req.user.school_id,
+        schoolId,
       );
-    if (result.changes === 0) throw new AppError("Report not found", 404);
-    const row = db
-      .prepare(
-        `SELECT ${COLS} FROM custom_reports WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as CustomReportRow;
-    res.json({ status: "success", data: { ...row, config_json } });
+
+    if (result.changes === 0) {
+      throw new AppError("Report not found", 404);
+    }
+
+    const row = readReport(req.params.id, schoolId);
+    if (!row) {
+      throw new AppError("Report not found", 404);
+    }
+
+    return res.json({
+      status: "success",
+      data: serializeReport(row),
+    });
   }),
 );
 
-// ── DELETE /:id ───────────────────────────────────────────────────────────────
 router.delete(
   "/:id",
-  restrictTo("admin"),
+  validate(customReportIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const result = db
       .prepare("DELETE FROM custom_reports WHERE id = ? AND school_id = ?")
-      .run(req.params.id, req.user.school_id);
-    if (result.changes === 0) throw new AppError("Report not found", 404);
-    res.json({ status: "success", data: null });
+      .run(req.params.id, schoolId);
+
+    if (result.changes === 0) {
+      throw new AppError("Report not found", 404);
+    }
+
+    return res.json({
+      status: "success",
+      data: { id: req.params.id },
+    });
   }),
 );
 
-// ── POST /:id/run ─────────────────────────────────────────────────────────────
 router.post(
   "/:id/run",
   validate(runReportSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const row = db
       .prepare(
-        `SELECT ${COLS}, result_cache_json FROM custom_reports WHERE id = ? AND school_id = ?`,
+        `SELECT ${REPORT_COLUMNS}, result_cache_json FROM custom_reports WHERE id = ? AND school_id = ?`,
       )
-      .get(req.params.id, req.user.school_id) as
-      | (CustomReportRow & { result_cache_json: string | null })
-      | undefined;
-    if (!row) throw new AppError("Report not found", 404);
+      .get(req.params.id, schoolId) as CustomReportRunRow | undefined;
+
+    if (!row) {
+      throw new AppError("Report not found", 404);
+    }
 
     const useCache = req.query.use_cache === "true";
     if (useCache && row.result_cache_json && row.last_run_at) {
-      try {
-        const cached = JSON.parse(row.result_cache_json) as Record<
-          string,
-          unknown
-        >[];
-        return res.json({
-          status: "success",
-          data: {
-            rows: cached,
-            row_count: cached.length,
-            from_cache: true,
-            last_run_at: row.last_run_at,
-          },
-        });
-      } catch {
-        /* corrupt cache — fall through */
-      }
+      const cachedRows = parseCachedRows(row.result_cache_json);
+      return res.json({
+        status: "success",
+        data: {
+          rows: cachedRows,
+          row_count: cachedRows.length,
+          from_cache: true,
+          last_run_at: row.last_run_at,
+        },
+      });
     }
 
-    let config: ReportConfig;
-    try {
-      config = JSON.parse(row.config_json ?? "{}") as ReportConfig;
-    } catch {
-      throw new AppError(
-        "Report config is corrupt — please re-save the report",
-        422,
-      );
-    }
-
-    if (req.query.limit) {
-      config.limit = Math.min(Number(req.query.limit), 1000);
-    }
-
-    const { sql, params } = buildReportQuery(config, req.user.school_id);
-    const rows = db.prepare(sql).all(...params) as Record<string, unknown>[];
+    const storedConfig = parseStoredConfig(row.config_json);
+    const limitOverride =
+      req.query.limit === undefined ? undefined : Number(req.query.limit);
+    const config = {
+      ...storedConfig,
+      limit: limitOverride ?? storedConfig.limit,
+    };
+    const { sql, params } = buildReportQuery(config, schoolId);
+    const rows = db.prepare(sql).all(...params) as ReportRow[];
+    const runAt = new Date().toISOString();
 
     db.prepare(
-      `UPDATE custom_reports SET last_run_at = CURRENT_TIMESTAMP, result_cache_json = ? WHERE id = ?`,
-    ).run(JSON.stringify(rows), row.id);
+      `UPDATE custom_reports
+       SET last_run_at = ?, result_cache_json = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ?`,
+    ).run(runAt, JSON.stringify(rows), row.id, schoolId);
 
     return res.json({
       status: "success",
@@ -424,44 +442,38 @@ router.post(
         rows,
         row_count: rows.length,
         from_cache: false,
-        last_run_at: new Date().toISOString(),
+        last_run_at: runAt,
       },
     });
   }),
 );
 
-// ── GET /:id/export ───────────────────────────────────────────────────────────
 router.get(
   "/:id/export",
+  validate(customReportExportSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const row = db
-      .prepare(
-        `SELECT ${COLS} FROM custom_reports WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as CustomReportRow | undefined;
-    if (!row) throw new AppError("Report not found", 404);
-
-    let config: ReportConfig;
-    try {
-      config = JSON.parse(row.config_json ?? "{}") as ReportConfig;
-    } catch {
-      throw new AppError("Report config is corrupt", 422);
+    const schoolId = requireSchoolId(req);
+    const row = readReport(req.params.id, schoolId);
+    if (!row) {
+      throw new AppError("Report not found", 404);
     }
 
-    const { sql, params } = buildReportQuery(config, req.user.school_id);
-    const rows = db.prepare(sql).all(...params) as Record<string, unknown>[];
-
+    const config = parseStoredConfig(row.config_json);
+    const { sql, params } = buildReportQuery(config, schoolId);
+    const rows = db.prepare(sql).all(...params) as ReportRow[];
     const headers = rows.length > 0 ? Object.keys(rows[0]) : config.columns;
-    const csvCell = (val: unknown): string => {
-      if (val === null || val === undefined) return "";
-      const str = String(val);
-      return str.includes(",") || str.includes('"') || str.includes("\n")
-        ? `"${str.replace(/"/g, '""')}"`
-        : str;
+    const csvCell = (value: unknown): string => {
+      if (value === null || value === undefined) {
+        return "";
+      }
+      const text = String(value);
+      return text.includes(",") || text.includes('"') || text.includes("\n")
+        ? `"${text.replace(/"/g, '""')}"`
+        : text;
     };
     const lines = [
       headers.join(","),
-      ...rows.map((r) => headers.map((h) => csvCell(r[h])).join(",")),
+      ...rows.map((item) => headers.map((header) => csvCell(item[header])).join(",")),
     ];
 
     res.setHeader("Content-Type", "text/csv; charset=utf-8");

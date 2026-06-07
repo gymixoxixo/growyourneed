@@ -1,55 +1,24 @@
 import { Response, Router } from "express";
 import db from "../../db";
+import type {
+  ParentStudentTransport,
+  ParentTransportListResponse,
+  ParentTransportRoute,
+  ParentTransportRoutesResponse,
+} from "../../../shared/parent-transport";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { listGuardianChildren } from "../../services/guardian-access";
 import { listTransportAssignmentsForStudents } from "../../services/school-transport";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import {
+  parentTransportListSchema,
+  parentTransportRoutesListSchema,
+} from "../../validations";
 
 const router = Router();
 router.use(protect);
 router.use(restrictTo("parent"));
-
-interface TransportRow {
-  id: string;
-  route_name: string;
-  vehicle_number: string | null;
-  driver_name: string | null;
-  driver_phone: string | null;
-  capacity: number | null;
-  stops: string | null;
-  current_latitude: number | null;
-  current_longitude: number | null;
-  location_accuracy_meters: number | null;
-  location_source: string | null;
-  location_updated_at: string | null;
-  status: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
-
-interface StudentTransportRow {
-  student_id: string;
-  student_name: string | null;
-  assignment_id: string | null;
-  transport_id: string | null;
-  route_name: string | null;
-  vehicle_number: string | null;
-  driver_name: string | null;
-  driver_phone: string | null;
-  stops: string | null;
-  pickup_stop: string | null;
-  dropoff_stop: string | null;
-  pickup_time: string | null;
-  dropoff_time: string | null;
-  assignment_status: string | null;
-  current_latitude: number | null;
-  current_longitude: number | null;
-  location_accuracy_meters: number | null;
-  location_source: string | null;
-  location_updated_at: string | null;
-  status: string | null;
-}
 
 interface TransportChildRow {
   id: string;
@@ -59,7 +28,8 @@ interface TransportChildRow {
 // GET /api/parent/transport - transport assignments for this parent's children.
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  validate(parentTransportListSchema),
+  catchAsync(async (req: AuthRequest, res: Response<ParentTransportListResponse>) => {
     if (!req.user.school_id) {
       throw new AppError("School-scoped access required", 403);
     }
@@ -82,7 +52,7 @@ router.get(
       assignments.map((assignment) => [assignment.student_id, assignment]),
     );
 
-    const rows: StudentTransportRow[] = children.map((child) => ({
+    const rows: ParentStudentTransport[] = children.map((child) => ({
       student_id: child.id,
       student_name: child.name,
       assignment_id: byStudent.get(child.id)?.assignment_id ?? null,
@@ -113,7 +83,8 @@ router.get(
 // GET /api/parent/transport/all-routes - all active routes for reference.
 router.get(
   "/all-routes",
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  validate(parentTransportRoutesListSchema),
+  catchAsync(async (req: AuthRequest, res: Response<ParentTransportRoutesResponse>) => {
     if (!req.user.school_id) {
       throw new AppError("School-scoped access required", 403);
     }
@@ -128,7 +99,7 @@ router.get(
          WHERE school_id = ? AND status = 'active'
          ORDER BY route_name ASC`,
       )
-      .all(req.user.school_id) as TransportRow[];
+      .all(req.user.school_id) as ParentTransportRoute[];
     res.json({ status: "success", data: rows });
   }),
 );

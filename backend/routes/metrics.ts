@@ -46,7 +46,7 @@ router.get(
     const pendingApplications = (
       db
         .prepare(
-          "SELECT COUNT(*) as count FROM applications WHERE school_id = ? AND status = 'pending'",
+          "SELECT COUNT(*) as count FROM applications WHERE school_id = ? AND status = 'submitted'",
         )
         .get(sid) as CountRow
     ).count;

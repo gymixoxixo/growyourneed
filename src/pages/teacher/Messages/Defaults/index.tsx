@@ -1,81 +1,242 @@
-import { Loader2, Save, Settings } from "lucide-react";
+import { Loader2, RefreshCw, Save, Settings } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
+import { useTranslation } from "react-i18next";
 import {
-  useSaveUserPreferences,
-  useUserPreferences,
-} from "../../../../hooks/useUserPreferences";
+  useTeacherMessageDefaults,
+  useUpdateTeacherMessageDefaults,
+  type TeacherMessageDefaultGeneralPrefs,
+  type TeacherMessageDefaultReplyPrefs,
+  type TeacherMessageDefaultSchedulingPrefs,
+  type TeacherMessageDefaultTimezone,
+  type TeacherMessageDefaultsPreference,
+  type TeacherMessageReplyDelay,
+} from "../../../../hooks/teacher";
+import {
+  teacherMessageDefaultReplyDelays,
+  teacherMessageDefaultSignatureMaxLength,
+  teacherMessageDefaultSubjectMaxLength,
+  teacherMessageDefaultTimezones,
+  teacherMessageDefaultsPreferenceDefaults,
+} from "../../../../../shared/teacher-message-preferences";
 
 type Tab = "general" | "reply" | "scheduling";
 
-interface GeneralPrefs {
-  signature: string;
-  defaultSubject: string;
-  autoReply: boolean;
-}
-interface ReplyPrefs {
-  replyDelay: string;
-  includeOriginal: boolean;
-}
-interface SchedulingPrefs {
-  sendAt: string;
-  timezone: string;
-}
-interface MessageDefaults {
-  general: GeneralPrefs;
-  reply: ReplyPrefs;
-  scheduling: SchedulingPrefs;
-}
+const tabs: Tab[] = ["general", "reply", "scheduling"];
 
-const FALLBACK: MessageDefaults = {
-  general: { signature: "", defaultSubject: "", autoReply: false },
-  reply: { replyDelay: "immediately", includeOriginal: true },
-  scheduling: { sendAt: "09:00", timezone: "UTC" },
+const replyDelayLabels: Record<
+  TeacherMessageReplyDelay,
+  { labelKey: string; fallback: string }
+> = {
+  immediately: {
+    labelKey: "teacher.messageDefaults.replyDelays.immediately",
+    fallback: "Immediately",
+  },
+  "1h": {
+    labelKey: "teacher.messageDefaults.replyDelays.oneHour",
+    fallback: "After 1 hour",
+  },
+  "24h": {
+    labelKey: "teacher.messageDefaults.replyDelays.oneDay",
+    fallback: "After 24 hours",
+  },
 };
 
-export default function Defaults() {
-  const { data: savedData, isLoading: loadingPrefs } =
-    useUserPreferences<MessageDefaults>("teacher_message_defaults");
-  const saveMutation = useSaveUserPreferences("teacher_message_defaults");
+const timezoneLabels: Record<
+  TeacherMessageDefaultTimezone,
+  { labelKey: string; fallback: string }
+> = {
+  UTC: {
+    labelKey: "teacher.messageDefaults.timezones.utc",
+    fallback: "UTC",
+  },
+  "America/New_York": {
+    labelKey: "teacher.messageDefaults.timezones.eastern",
+    fallback: "Eastern",
+  },
+  "America/Chicago": {
+    labelKey: "teacher.messageDefaults.timezones.central",
+    fallback: "Central",
+  },
+  "America/Los_Angeles": {
+    labelKey: "teacher.messageDefaults.timezones.pacific",
+    fallback: "Pacific",
+  },
+  "Europe/London": {
+    labelKey: "teacher.messageDefaults.timezones.london",
+    fallback: "London",
+  },
+};
 
-  const stored = savedData ?? FALLBACK;
-  const [tab, setTab] = useState<Tab>("general");
-  const [general, setGeneral] = useState<GeneralPrefs>(stored.general);
-  const [reply, setReply] = useState<ReplyPrefs>(stored.reply);
-  const [scheduling, setScheduling] = useState<SchedulingPrefs>(
-    stored.scheduling,
+const isTeacherMessageReplyDelay = (
+  value: string,
+): value is TeacherMessageReplyDelay =>
+  teacherMessageDefaultReplyDelays.includes(value as TeacherMessageReplyDelay);
+
+const isTeacherMessageDefaultTimezone = (
+  value: string,
+): value is TeacherMessageDefaultTimezone =>
+  teacherMessageDefaultTimezones.includes(
+    value as TeacherMessageDefaultTimezone,
   );
+
+const clonePreference = (
+  preference: TeacherMessageDefaultsPreference,
+): TeacherMessageDefaultsPreference => ({
+  general: { ...preference.general },
+  reply: { ...preference.reply },
+  scheduling: { ...preference.scheduling },
+});
+
+export default function Defaults() {
+  const { t } = useTranslation();
+  const {
+    data: preference,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useTeacherMessageDefaults();
+  const updateDefaults = useUpdateTeacherMessageDefaults();
+
+  const [tab, setTab] = useState<Tab>("general");
+  const [general, setGeneral] = useState<TeacherMessageDefaultGeneralPrefs>(
+    () => ({ ...teacherMessageDefaultsPreferenceDefaults.general }),
+  );
+  const [reply, setReply] = useState<TeacherMessageDefaultReplyPrefs>(() => ({
+    ...teacherMessageDefaultsPreferenceDefaults.reply,
+  }));
+  const [scheduling, setScheduling] =
+    useState<TeacherMessageDefaultSchedulingPrefs>(() => ({
+      ...teacherMessageDefaultsPreferenceDefaults.scheduling,
+    }));
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
-    if (savedData) {
-      setGeneral(savedData.general);
-      setReply(savedData.reply);
-      setScheduling(savedData.scheduling);
+    if (preference) {
+      const nextPreference = clonePreference(preference);
+      setGeneral(nextPreference.general);
+      setReply(nextPreference.reply);
+      setScheduling(nextPreference.scheduling);
       setDirty(false);
     }
-  }, [savedData]);
+  }, [preference]);
 
-  useEffect(() => {
+  const setGeneralValue = (
+    patch: Partial<TeacherMessageDefaultGeneralPrefs>,
+  ) => {
+    setGeneral((current) => ({ ...current, ...patch }));
     setDirty(true);
-  }, [general, reply, scheduling]);
+  };
+
+  const setReplyValue = (patch: Partial<TeacherMessageDefaultReplyPrefs>) => {
+    setReply((current) => ({ ...current, ...patch }));
+    setDirty(true);
+  };
+
+  const setSchedulingValue = (
+    patch: Partial<TeacherMessageDefaultSchedulingPrefs>,
+  ) => {
+    setScheduling((current) => ({ ...current, ...patch }));
+    setDirty(true);
+  };
+
+  const getTabLabel = (item: Tab) => {
+    if (item === "general") {
+      return t("teacher.messageDefaults.tabs.general", "General");
+    }
+
+    if (item === "reply") {
+      return t("teacher.messageDefaults.tabs.reply", "Reply");
+    }
+
+    return t("teacher.messageDefaults.tabs.scheduling", "Scheduling");
+  };
 
   const save = () => {
-    const data: MessageDefaults = { general, reply, scheduling };
-    saveMutation.mutate(data, {
-      onSuccess: () => {
-        setDirty(false);
-        toast.success("Defaults saved");
+    const payload: TeacherMessageDefaultsPreference = {
+      general: {
+        signature: general.signature.trim(),
+        defaultSubject: general.defaultSubject.trim(),
+        autoReply: general.autoReply,
       },
-      onError: () => toast.error("Failed to save defaults"),
+      reply,
+      scheduling,
+    };
+
+    updateDefaults.mutate(payload, {
+      onSuccess: (savedPreference) => {
+        const nextPreference = clonePreference(savedPreference);
+        setGeneral(nextPreference.general);
+        setReply(nextPreference.reply);
+        setScheduling(nextPreference.scheduling);
+        setDirty(false);
+        toast.success(
+          t("teacher.messageDefaults.saved", "Message defaults saved."),
+        );
+      },
+      onError: (error) => {
+        toast.error(
+          error.message ||
+            t(
+              "teacher.messageDefaults.saveFailed",
+              "Failed to save message defaults.",
+            ),
+        );
+      },
     });
   };
 
-  if (loadingPrefs) {
+  const isSaving = updateDefaults.isPending;
+
+  if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
+      <div className="flex h-64 items-center justify-center">
+        <Loader2
+          className="h-6 w-6 animate-spin text-indigo-500"
+          aria-hidden="true"
+        />
+        <span className="sr-only">
+          {t("teacher.messageDefaults.loading", "Loading message defaults")}
+        </span>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="max-w-md rounded-2xl border border-red-100 bg-white p-6 text-center shadow-sm">
+          <Settings className="mx-auto h-10 w-10 text-red-300" />
+          <h1 className="mt-3 text-base font-black text-gray-900">
+            {t(
+              "teacher.messageDefaults.unavailable",
+              "Message defaults are unavailable",
+            )}
+          </h1>
+          <p className="mt-1 text-sm text-gray-500">
+            {t(
+              "teacher.messageDefaults.retryHelp",
+              "Refresh the page section to try loading your saved defaults again.",
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              void refetch();
+            }}
+            disabled={isFetching}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-wait disabled:opacity-60"
+          >
+            {isFetching ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            )}
+            {t("common.retry", "Retry")}
+          </button>
+        </div>
       </div>
     );
   }
@@ -85,167 +246,231 @@ export default function Defaults() {
       initial={{ opacity: 0, y: 24 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="p-3 md:p-4 xl:p-6 h-full overflow-y-auto"
+      className="h-full overflow-y-auto p-3 md:p-4 xl:p-6"
     >
-      <div className="max-w-2xl mx-auto space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-500 flex items-center justify-center shadow-sm">
-              <Settings className="w-5 h-5 text-white" />
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500 shadow-sm">
+              <Settings className="h-5 w-5 text-white" aria-hidden="true" />
             </div>
-            <div>
-              <h1 className="text-lg font-black text-gray-900">
-                Message Defaults
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-black text-gray-900">
+                {t("teacher.messageDefaults.title", "Message Defaults")}
               </h1>
               <p className="text-xs text-gray-400">
-                Default messaging preferences
+                {t(
+                  "teacher.messageDefaults.subtitle",
+                  "Default messaging preferences",
+                )}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={save}
-            disabled={saveMutation.isPending || !dirty}
-            className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 transition-colors cursor-pointer"
+            disabled={isSaving || !dirty}
+            className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {saveMutation.isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
+            {isSaving ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             ) : (
-              <Save className="w-4 h-4" />
+              <Save className="h-4 w-4" aria-hidden="true" />
             )}
-            {saveMutation.isPending ? "Saving…" : "Save"}
+            {isSaving ? t("common.saving", "Saving...") : t("common.save", "Save")}
           </button>
         </div>
 
-        <div className="flex gap-2">
-          {(["general", "reply", "scheduling"] as Tab[]).map((t) => (
+        <div className="flex flex-wrap gap-2">
+          {tabs.map((item) => (
             <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition-colors cursor-pointer ${tab === t ? "bg-indigo-600 text-white" : "bg-white border border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+              key={item}
+              type="button"
+              onClick={() => setTab(item)}
+              disabled={isSaving}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-wait disabled:opacity-60 ${
+                tab === item
+                  ? "bg-indigo-600 text-white"
+                  : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
+              }`}
             >
-              {t}
+              {getTabLabel(item)}
             </button>
           ))}
         </div>
 
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
-          {tab === "general" && (
+        <div className="space-y-4 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+          {tab === "general" ? (
             <>
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                  Default Subject Prefix
+                <label
+                  htmlFor="teacher-message-default-subject"
+                  className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+                >
+                  {t(
+                    "teacher.messageDefaults.defaultSubject",
+                    "Default Subject Prefix",
+                  )}
                 </label>
                 <input
+                  id="teacher-message-default-subject"
                   type="text"
                   value={general.defaultSubject}
-                  onChange={(e) =>
-                    setGeneral((p) => ({
-                      ...p,
-                      defaultSubject: e.target.value,
-                    }))
+                  maxLength={teacherMessageDefaultSubjectMaxLength}
+                  onChange={(event) =>
+                    setGeneralValue({ defaultSubject: event.target.value })
                   }
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  disabled={isSaving}
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-wait disabled:bg-gray-50"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                  Email Signature
-                </label>
+                <div className="mb-1 flex items-center justify-between gap-3">
+                  <label
+                    htmlFor="teacher-message-default-signature"
+                    className="block text-xs font-semibold uppercase tracking-wider text-gray-500"
+                  >
+                    {t("teacher.messageDefaults.signature", "Email Signature")}
+                  </label>
+                  <span className="text-[11px] font-medium text-gray-400">
+                    {general.signature.length}/
+                    {teacherMessageDefaultSignatureMaxLength}
+                  </span>
+                </div>
                 <textarea
+                  id="teacher-message-default-signature"
                   value={general.signature}
-                  onChange={(e) =>
-                    setGeneral((p) => ({ ...p, signature: e.target.value }))
+                  maxLength={teacherMessageDefaultSignatureMaxLength}
+                  onChange={(event) =>
+                    setGeneralValue({ signature: event.target.value })
                   }
                   rows={4}
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                  disabled={isSaving}
+                  className="w-full resize-none rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-wait disabled:bg-gray-50"
                 />
               </div>
-              <label className="flex items-center gap-3 cursor-pointer">
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-gray-100 p-3 hover:bg-gray-50">
+                <span className="text-sm text-gray-700">
+                  {t(
+                    "teacher.messageDefaults.autoReply",
+                    "Enable auto-reply when unavailable",
+                  )}
+                </span>
                 <input
                   type="checkbox"
                   checked={general.autoReply}
-                  onChange={(e) =>
-                    setGeneral((p) => ({ ...p, autoReply: e.target.checked }))
+                  onChange={(event) =>
+                    setGeneralValue({ autoReply: event.target.checked })
                   }
-                  className="w-4 h-4 rounded text-indigo-600"
+                  disabled={isSaving}
+                  className="h-4 w-4 rounded text-indigo-600 disabled:cursor-wait"
                 />
-                <span className="text-sm text-gray-700">
-                  Enable auto-reply when unavailable
-                </span>
               </label>
             </>
-          )}
-          {tab === "reply" && (
+          ) : null}
+
+          {tab === "reply" ? (
             <>
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                  Reply Delay
+                <label
+                  htmlFor="teacher-message-default-reply-delay"
+                  className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+                >
+                  {t("teacher.messageDefaults.replyDelay", "Reply Delay")}
                 </label>
                 <select
+                  id="teacher-message-default-reply-delay"
                   value={reply.replyDelay}
-                  onChange={(e) =>
-                    setReply((p) => ({ ...p, replyDelay: e.target.value }))
-                  }
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  onChange={(event) => {
+                    const nextDelay = event.target.value;
+                    if (isTeacherMessageReplyDelay(nextDelay)) {
+                      setReplyValue({ replyDelay: nextDelay });
+                    }
+                  }}
+                  disabled={isSaving}
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-wait disabled:bg-gray-50"
                 >
-                  <option value="immediately">Immediately</option>
-                  <option value="1h">After 1 hour</option>
-                  <option value="24h">After 24 hours</option>
+                  {teacherMessageDefaultReplyDelays.map((delay) => (
+                    <option key={delay} value={delay}>
+                      {t(
+                        replyDelayLabels[delay].labelKey,
+                        replyDelayLabels[delay].fallback,
+                      )}
+                    </option>
+                  ))}
                 </select>
               </div>
-              <label className="flex items-center gap-3 cursor-pointer">
+              <label className="flex cursor-pointer items-center justify-between rounded-xl border border-gray-100 p-3 hover:bg-gray-50">
+                <span className="text-sm text-gray-700">
+                  {t(
+                    "teacher.messageDefaults.includeOriginal",
+                    "Include original message in reply",
+                  )}
+                </span>
                 <input
                   type="checkbox"
                   checked={reply.includeOriginal}
-                  onChange={(e) =>
-                    setReply((p) => ({
-                      ...p,
-                      includeOriginal: e.target.checked,
-                    }))
+                  onChange={(event) =>
+                    setReplyValue({ includeOriginal: event.target.checked })
                   }
-                  className="w-4 h-4 rounded text-indigo-600"
+                  disabled={isSaving}
+                  className="h-4 w-4 rounded text-indigo-600 disabled:cursor-wait"
                 />
-                <span className="text-sm text-gray-700">
-                  Include original message in reply
-                </span>
               </label>
             </>
-          )}
-          {tab === "scheduling" && (
+          ) : null}
+
+          {tab === "scheduling" ? (
             <>
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                  Default Send Time
+                <label
+                  htmlFor="teacher-message-default-send-time"
+                  className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+                >
+                  {t("teacher.messageDefaults.sendAt", "Default Send Time")}
                 </label>
                 <input
+                  id="teacher-message-default-send-time"
                   type="time"
                   value={scheduling.sendAt}
-                  onChange={(e) =>
-                    setScheduling((p) => ({ ...p, sendAt: e.target.value }))
+                  onChange={(event) =>
+                    setSchedulingValue({ sendAt: event.target.value })
                   }
-                  className="border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  disabled={isSaving}
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-wait disabled:bg-gray-50"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">
-                  Timezone
+                <label
+                  htmlFor="teacher-message-default-timezone"
+                  className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500"
+                >
+                  {t("teacher.messageDefaults.timezone", "Timezone")}
                 </label>
                 <select
+                  id="teacher-message-default-timezone"
                   value={scheduling.timezone}
-                  onChange={(e) =>
-                    setScheduling((p) => ({ ...p, timezone: e.target.value }))
-                  }
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  onChange={(event) => {
+                    const nextTimezone = event.target.value;
+                    if (isTeacherMessageDefaultTimezone(nextTimezone)) {
+                      setSchedulingValue({ timezone: nextTimezone });
+                    }
+                  }}
+                  disabled={isSaving}
+                  className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:cursor-wait disabled:bg-gray-50"
                 >
-                  <option value="UTC">UTC</option>
-                  <option value="America/New_York">Eastern</option>
-                  <option value="America/Chicago">Central</option>
-                  <option value="America/Los_Angeles">Pacific</option>
-                  <option value="Europe/London">London</option>
+                  {teacherMessageDefaultTimezones.map((timezone) => (
+                    <option key={timezone} value={timezone}>
+                      {t(
+                        timezoneLabels[timezone].labelKey,
+                        timezoneLabels[timezone].fallback,
+                      )}
+                    </option>
+                  ))}
                 </select>
               </div>
             </>
-          )}
+          ) : null}
         </div>
       </div>
     </motion.div>

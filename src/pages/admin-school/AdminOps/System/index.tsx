@@ -11,21 +11,25 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
+import toast from "react-hot-toast";
+import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
-  SecuritySettings,
   useSecuritySettings,
+  type SecuritySettings,
 } from "../../../../hooks/admin-school/useSettings";
 import {
   useBackups,
   useCreateBackup,
   useDeleteBackup,
+  useDownloadBackup,
   useIntegrations,
   useSystemSettings,
   useUpdateSystemSettings,
 } from "../../../../hooks/admin-school/useSystem";
+import type { BackupRecord } from "../../../../../shared/data-management";
 
 const TABS = [
   { key: "general", label: "General" },
@@ -35,22 +39,35 @@ const TABS = [
 ];
 
 export default function System() {
-  const { data: settings, isLoading, isError } = useSystemSettings();
+  const { t } = useTranslation();
+  const { data: settings, isLoading, isError, refetch } = useSystemSettings();
   const updateSettings = useUpdateSystemSettings();
   const {
     data: securitySettings,
     updateSettings: updateSecurity,
     isUpdating: isSecUpdating,
   } = useSecuritySettings();
-  const { data: backups, isLoading: backupsLoading } = useBackups();
+  const {
+    data: backups,
+    isLoading: backupsLoading,
+    isError: backupsError,
+    refetch: refetchBackups,
+  } = useBackups();
   const createBackup = useCreateBackup();
   const deleteBackup = useDeleteBackup();
-  const { data: integrations } = useIntegrations();
+  const downloadBackup = useDownloadBackup();
+  const {
+    data: integrations,
+    isLoading: integrationsLoading,
+    isError: integrationsError,
+    refetch: refetchIntegrations,
+  } = useIntegrations();
 
   const [activeTab, setActiveTab] = useState("general");
   const [form, setForm] = useState<Record<string, string>>({});
   const [secForm, setSecForm] = useState<Partial<SecuritySettings>>({});
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [downloadTarget, setDownloadTarget] = useState<string | null>(null);
 
   const sysStats = useMemo(() => {
     const totalBackups = backups?.length ?? 0;
@@ -111,13 +128,42 @@ export default function System() {
     });
   };
 
+  const handleCreateBackup = () => {
+    const promise = createBackup.mutateAsync();
+    toast.promise(promise, {
+      loading: t("settings.backing_up", "Creating backup..."),
+      success: t("settings.backup_success", "Backup created"),
+      error: t("settings.backup_failed", "Failed to create backup"),
+    });
+  };
+
+  const handleDownloadBackup = (backup: BackupRecord) => {
+    setDownloadTarget(backup.id);
+    const promise = downloadBackup
+      .mutateAsync({ id: backup.id, filename: backup.file_path })
+      .finally(() => setDownloadTarget(null));
+
+    toast.promise(promise, {
+      loading: t("settings.downloading_backup", "Downloading backup..."),
+      success: t("settings.backup_downloaded", "Backup downloaded"),
+      error: t("settings.backup_download_failed", "Failed to download backup"),
+    });
+  };
+
   if (isLoading)
     return (
       <div className="flex-1 flex items-center justify-center">
         <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
       </div>
     );
-  if (isError) return <ErrorState />;
+  if (isError) {
+    return (
+      <ErrorState
+        message={t("settings.system_load_failed", "Failed to load settings.")}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -296,7 +342,7 @@ export default function System() {
                   </p>
                 </div>
                 <button
-                  onClick={() => createBackup.mutate()}
+                  onClick={handleCreateBackup}
                   disabled={createBackup.isPending}
                   className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all"
                 >
@@ -308,6 +354,14 @@ export default function System() {
                 <div className="flex justify-center py-12">
                   <Loader2 className="w-6 h-6 text-indigo-500 animate-spin" />
                 </div>
+              ) : backupsError ? (
+                <ErrorState
+                  message={t(
+                    "settings.backups_load_failed",
+                    "Failed to load backups.",
+                  )}
+                  onRetry={() => void refetchBackups()}
+                />
               ) : (
                 <div className="space-y-3">
                   {backups && backups.length > 0 ? (
@@ -331,18 +385,25 @@ export default function System() {
                               <Clock className="w-3 h-3" />{" "}
                               {b.created_at
                                 ? new Date(b.created_at).toLocaleString()
-                                : "—"}
+                                : "-"}
                             </div>
                           </div>
                         </div>
                         <div className="flex gap-2">
                           {b.file_path && (
-                            <a
-                              href={`/api/data/backups/${b.id}/download`}
-                              className="p-2 hover:bg-gray-100 rounded-lg"
+                            <button
+                              type="button"
+                              onClick={() => handleDownloadBackup(b)}
+                              disabled={downloadTarget === b.id}
+                              className="p-2 hover:bg-gray-100 rounded-lg disabled:opacity-50"
+                              aria-label={t("settings.download_backup", "Download backup")}
                             >
-                              <Download className="w-4 h-4 text-gray-500" />
-                            </a>
+                              {downloadTarget === b.id ? (
+                                <Loader2 className="w-4 h-4 text-gray-500 animate-spin" />
+                              ) : (
+                                <Download className="w-4 h-4 text-gray-500" />
+                              )}
+                            </button>
                           )}
                           <button
                             onClick={() => setDeleteTarget(b.id)}
@@ -374,7 +435,19 @@ export default function System() {
               <p className="text-sm text-gray-500 mb-6">
                 Connected services and third-party tools
               </p>
-              {integrations && integrations.length > 0 ? (
+              {integrationsLoading ? (
+                <div className="flex justify-center py-12">
+                  <Loader2 className="w-6 h-6 text-indigo-500 animate-spin" />
+                </div>
+              ) : integrationsError ? (
+                <ErrorState
+                  message={t(
+                    "settings.integrations_load_failed",
+                    "Failed to load integration status.",
+                  )}
+                  onRetry={() => void refetchIntegrations()}
+                />
+              ) : integrations && integrations.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {integrations.map((intg, idx) => (
                     <motion.div
@@ -420,8 +493,13 @@ export default function System() {
         isOpen={!!deleteTarget}
         title="Delete Backup"
         message="This will permanently remove this backup. Are you sure?"
+        loading={deleteBackup.isPending}
         onConfirm={handleDeleteBackup}
-        onCancel={() => setDeleteTarget(null)}
+        onCancel={() => {
+          if (!deleteBackup.isPending) {
+            setDeleteTarget(null);
+          }
+        }}
       />
     </motion.div>
   );

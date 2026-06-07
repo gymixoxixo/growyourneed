@@ -1,36 +1,50 @@
-﻿import { useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import type {
+  ParentAttendanceFilters,
+  ParentAttendanceListResponse,
+  ParentAttendanceSummary,
+  ParentChildAttendance,
+} from "../../../shared/parent-attendance";
 import apiClient from "../../lib/api-client";
 import {
   SCHOOL_LIVE_REFETCH_INTERVAL_MS,
   useSchoolLiveUpdates,
 } from "../school-live";
 
-const PARENT_ATTENDANCE_QUERY_KEY = ["parent-attendance"] as const;
+export type {
+  ParentAttendanceFilters,
+  ParentAttendanceListResponse,
+  ParentAttendanceSummary,
+  ParentChildAttendance,
+};
+
+export const PARENT_ATTENDANCE_QUERY_KEY = ["parent-attendance"] as const;
+
 const ATTENDANCE_LIVE_EVENTS = ["attendance:update"] as const;
 const PARENT_ATTENDANCE_LIVE_QUERY_KEYS = [PARENT_ATTENDANCE_QUERY_KEY] as const;
 
-export interface ParentChildAttendance {
-  id: string;
-  student_id: string;
-  student_name: string | null;
-  class_id: string | null;
-  class_name: string | null;
-  date: string;
-  status: string;
-  notes: string | null;
-  school_id: string;
-  created_at: string;
+const EMPTY_PARENT_ATTENDANCE_SUMMARY: ParentAttendanceSummary = {
+  total: 0,
+  present: 0,
+  absent: 0,
+  late: 0,
+  rate: 100,
+};
+
+function normalizeParentAttendanceFilters(
+  filters?: ParentAttendanceFilters,
+): ParentAttendanceFilters {
+  return {
+    date: filters?.date,
+    date_from: filters?.date_from,
+    date_to: filters?.date_to,
+    status: filters?.status,
+  };
 }
 
-export interface ParentAttendanceSummary {
-  total: number;
-  present: number;
-  absent: number;
-  late: number;
-  rate: number;
-}
+export function useParentAttendance(filters?: ParentAttendanceFilters) {
+  const normalizedFilters = normalizeParentAttendanceFilters(filters);
 
-export function useParentAttendance() {
   useSchoolLiveUpdates(
     ATTENDANCE_LIVE_EVENTS,
     PARENT_ATTENDANCE_LIVE_QUERY_KEYS,
@@ -40,18 +54,27 @@ export function useParentAttendance() {
     data: ParentChildAttendance[];
     summary: ParentAttendanceSummary;
   }>({
-    queryKey: PARENT_ATTENDANCE_QUERY_KEY,
+    queryKey: [
+      ...PARENT_ATTENDANCE_QUERY_KEY,
+      normalizedFilters.date ?? null,
+      normalizedFilters.date_from ?? null,
+      normalizedFilters.date_to ?? null,
+      normalizedFilters.status ?? null,
+    ],
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: ParentChildAttendance[];
-        summary: ParentAttendanceSummary;
-      }>("/parent/attendance");
-      return { data: data.data ?? [], summary: data.summary ?? { total: 0, present: 0, absent: 0, late: 0, rate: 0 } };
+      const { data } = await apiClient.get<ParentAttendanceListResponse>(
+        "/parent/attendance",
+        {
+          params: normalizedFilters,
+        },
+      );
+      return {
+        data: data.data,
+        summary: data.summary ?? EMPTY_PARENT_ATTENDANCE_SUMMARY,
+      };
     },
     staleTime: 3 * 60 * 1000,
     refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,
   });
 }
-

@@ -78,7 +78,12 @@ export default function ClientsPage() {
     [page, query, view],
   );
 
-  const { data: clientResponse, isLoading } = useIndividualClients(clientParams);
+  const {
+    data: clientResponse,
+    isError,
+    isLoading,
+    refetch,
+  } = useIndividualClients(clientParams);
   const clients = clientResponse?.data ?? [];
   const pagination = clientResponse?.pagination;
   const summary = clientResponse?.summary ?? {
@@ -93,10 +98,10 @@ export default function ClientsPage() {
   const hasActiveFilters = Boolean(query.trim()) || view !== "all";
 
   useEffect(() => {
-    if (!isLoading && !hasActiveFilters && summary.total_clients === 0) {
+    if (!isError && !isLoading && !hasActiveFilters && summary.total_clients === 0) {
       setShowForm(true);
     }
-  }, [hasActiveFilters, isLoading, summary.total_clients]);
+  }, [hasActiveFilters, isError, isLoading, summary.total_clients]);
 
   useEffect(() => {
     setPage(1);
@@ -146,6 +151,34 @@ export default function ClientsPage() {
     }
   };
 
+  if (isError) {
+    return (
+      <div className={financePageClass}>
+        <FinanceHero
+          eyebrow="Individual Finance"
+          title="Clients"
+          description="Manage the people and companies behind your revenue with faster scanning and clearer follow-up cues."
+          actions={
+            <button
+              type="button"
+              className={financeButtonPrimaryClass}
+              onClick={() => {
+                void refetch();
+              }}
+            >
+              Retry clients
+            </button>
+          }
+        />
+        <FinanceEmptyState
+          icon={Users}
+          title="Client directory unavailable"
+          description="The client directory could not be loaded from the existing finance endpoint. Retry before creating, filtering, exporting, or deleting client records."
+        />
+      </div>
+    );
+  }
+
   return (
     <div className={financePageClass}>
       <FinanceHero
@@ -157,6 +190,7 @@ export default function ClientsPage() {
             <button
               type="button"
               className={financeButtonSecondaryClass}
+              disabled={clients.length === 0}
               onClick={() =>
                 exportToCSV(
                   clients.map((client) => ({
@@ -417,7 +451,7 @@ export default function ClientsPage() {
                     disabled={createClient.isPending}
                     onClick={handleCreate}
                   >
-                    Create client
+                    {createClient.isPending ? "Creating" : "Create client"}
                   </button>
                   <button
                     type="button"
@@ -517,9 +551,9 @@ export default function ClientsPage() {
         >
           <div className="mb-4">
             <label className="relative block">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute start-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
-                className={join(financeInputClass, "pl-11")}
+                className={join(financeInputClass, "ps-11")}
                 value={query}
                 placeholder="Search clients by name, email, or phone"
                 onChange={(event) => setQuery(event.target.value)}

@@ -4,6 +4,7 @@ import db from "../../db";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { emitToSchool } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import { getSafeInternalOrHttpUrl } from "../../../shared/platform";
 
 type SubmissionStatus = "submitted" | "graded" | "returned" | "late";
 type AnnotationType = "text" | "voice" | "pointer";
@@ -52,6 +53,10 @@ interface SubmissionWithStudent extends SubmissionRow {
   student_number: string;
 }
 
+interface SubmissionDetailRow extends SubmissionRow {
+  student_name: string;
+}
+
 interface GradePayload {
   score?: unknown;
   feedback?: unknown;
@@ -80,6 +85,31 @@ const ANNOTATION_TYPES = new Set<AnnotationType>(["text", "voice", "pointer"]);
 const router = Router();
 router.use(protect);
 router.use(restrictTo("teacher", "admin"));
+
+function toSafeSubmissionWithStudent(
+  row: SubmissionWithStudent,
+): SubmissionWithStudent {
+  return {
+    ...row,
+    file_url: getSafeInternalOrHttpUrl(row.file_url),
+  };
+}
+
+function toSafeSubmissionDetailRow(row: SubmissionDetailRow): SubmissionDetailRow {
+  return {
+    ...row,
+    file_url: getSafeInternalOrHttpUrl(row.file_url),
+  };
+}
+
+function toSafeSubmissionAccessRow(
+  row: SubmissionAccessRow,
+): SubmissionAccessRow {
+  return {
+    ...row,
+    file_url: getSafeInternalOrHttpUrl(row.file_url),
+  };
+}
 
 function canAccessTeacherOwnedRow(req: AuthRequest, teacherId: string): boolean {
   return req.user.role === "admin" || teacherId === req.user.id;
@@ -212,7 +242,10 @@ router.get(
       )
       .all(req.params.assignmentId, req.user.school_id) as SubmissionWithStudent[];
 
-    res.json({ status: "success", data: submissions });
+    res.json({
+      status: "success",
+      data: submissions.map(toSafeSubmissionWithStudent),
+    });
   }),
 );
 
@@ -235,7 +268,7 @@ router.get(
         req.params.submissionId,
         req.params.assignmentId,
         req.user.school_id,
-      ) as (SubmissionRow & { student_name: string }) | undefined;
+      ) as SubmissionDetailRow | undefined;
     if (!submission) throw new AppError("Submission not found", 404);
 
     getAccessibleSubmission(req, submission.id);
@@ -250,7 +283,10 @@ router.get(
       )
       .all(req.params.submissionId, req.user.school_id) as AnnotationRow[];
 
-    res.json({ status: "success", data: { submission, annotations } });
+    res.json({
+      status: "success",
+      data: { submission: toSafeSubmissionDetailRow(submission), annotations },
+    });
   }),
 );
 
@@ -297,7 +333,7 @@ router.patch(
       score: updated.score,
     });
 
-    res.json({ status: "success", data: updated });
+    res.json({ status: "success", data: toSafeSubmissionAccessRow(updated) });
   }),
 );
 

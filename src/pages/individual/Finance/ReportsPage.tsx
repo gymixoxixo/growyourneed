@@ -60,9 +60,19 @@ export default function ReportsPage() {
     }),
     [clientId, endDate, startDate, status],
   );
-  const { data: reports, isLoading } = useIndividualFinanceReports(filters);
+  const {
+    data: reports,
+    isLoading,
+    isError,
+    refetch,
+  } = useIndividualFinanceReports(filters);
   const exportReport = useExportIndividualFinanceReport();
-  const { data: clientDirectoryResponse } = useIndividualClients({
+  const {
+    data: clientDirectoryResponse,
+    isError: isClientDirectoryError,
+    isLoading: isClientDirectoryLoading,
+    refetch: refetchClientDirectory,
+  } = useIndividualClients({
     limit: 100,
     sortBy: "name",
     sortDir: "asc",
@@ -90,6 +100,29 @@ export default function ReportsPage() {
     return (
       <div className="flex flex-1 items-center justify-center overflow-y-auto px-1 sm:px-2 md:px-4">
         <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" />
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex flex-1 flex-col overflow-y-auto px-1 py-1 sm:px-2 sm:py-2 md:px-4">
+        <FinanceEmptyState
+          icon={BarChart3}
+          title="Reports unavailable"
+          description="The finance analytics payload could not be loaded for this individual account."
+          action={
+            <button
+              type="button"
+              className={financeButtonSecondaryClass}
+              onClick={() => {
+                void refetch();
+              }}
+            >
+              Retry reports
+            </button>
+          }
+        />
       </div>
     );
   }
@@ -237,10 +270,17 @@ export default function ReportsPage() {
           <FinanceField label="Client">
             <select
               className={financeInputClass}
+              disabled={isClientDirectoryError || isClientDirectoryLoading}
               value={clientId}
               onChange={(event) => setClientId(event.target.value)}
             >
-              <option value="">All clients</option>
+              <option value="">
+                {isClientDirectoryError
+                  ? "Client filters unavailable"
+                  : isClientDirectoryLoading
+                    ? "Loading clients"
+                    : "All clients"}
+              </option>
               {clients.map((client) => (
                 <option key={client.id} value={client.id}>
                   {client.name}
@@ -267,6 +307,24 @@ export default function ReportsPage() {
             </select>
           </FinanceField>
         </div>
+        {isClientDirectoryError ? (
+          <FinanceEmptyState
+            icon={Users}
+            title="Client filters unavailable"
+            description="Reports are loaded, but the client directory filter could not be loaded from the existing clients endpoint."
+            action={
+              <button
+                type="button"
+                className={financeButtonSecondaryClass}
+                onClick={() => {
+                  void refetchClientDirectory();
+                }}
+              >
+                Retry clients
+              </button>
+            }
+          />
+        ) : null}
       </FinancePanel>
 
       <div className="grid gap-5 xl:grid-cols-[1.14fr,0.86fr]">

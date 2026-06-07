@@ -1,75 +1,80 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminAtRiskFlag,
+  AdminAtRiskFlagCreatePayload,
+  AdminAtRiskFlagFilters,
+  AdminAtRiskFlagListResponse,
+  AdminAtRiskFlagResponse,
+  AdminAtRiskFlagUpdatePayload,
+  AdminAtRiskStats,
+  AdminAtRiskStatsResponse,
+  AdminAtRiskStudentContext,
+  AdminAtRiskStudentContextResponse,
+} from "../../../shared/admin-student-support";
 import apiClient from "../../lib/api-client";
 
-interface AtRiskFlag {
-  id: string;
-  student_id: string;
-  school_id: string;
-  risk_level: "low" | "medium" | "high" | "critical";
-  factors_json: string;
-  triggered_at: string;
-  resolved_at: string | null;
-  status: "open" | "resolved" | "dismissed";
-  notes: string | null;
-  student_name?: string;
-  student_number?: string;
+export type AtRiskFlag = AdminAtRiskFlag;
+export type AtRiskStats = AdminAtRiskStats;
+export type AtRiskStudentContext = AdminAtRiskStudentContext;
+export type CreateAtRiskFlagPayload = AdminAtRiskFlagCreatePayload;
+export type UpdateAtRiskFlagPayload = AdminAtRiskFlagUpdatePayload;
+
+const AT_RISK_FLAGS_QUERY_KEY = ["at-risk-flags"] as const;
+const AT_RISK_STATS_QUERY_KEY = ["at-risk-stats"] as const;
+const AT_RISK_STUDENT_QUERY_KEY = ["at-risk-student"] as const;
+
+function atRiskFlagListKey(filters?: AdminAtRiskFlagFilters) {
+  return [
+    ...AT_RISK_FLAGS_QUERY_KEY,
+    {
+      status: filters?.status ?? "",
+      risk_level: filters?.risk_level ?? "",
+    },
+  ] as const;
 }
 
-interface AtRiskStudentContext {
-  flags: AtRiskFlag[];
-  attendance_stats: Array<{ status: string; count: number }>;
-  grade_average: number | null;
+function invalidateAtRiskQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: AT_RISK_FLAGS_QUERY_KEY });
+  queryClient.invalidateQueries({ queryKey: AT_RISK_STATS_QUERY_KEY });
 }
 
-interface AtRiskStats {
-  total: number;
-  open: number;
-  resolved: number;
-  dismissed: number;
-  by_level: Record<string, number>;
-}
-
-interface CreateAtRiskFlagPayload {
-  student_id: string;
-  risk_level: "low" | "medium" | "high" | "critical";
-  factors: string[];
-  notes?: string;
-}
-
-export function useAtRiskFlags() {
-  return useQuery({
-    queryKey: ["at-risk-flags"],
+export function useAtRiskFlags(filters?: AdminAtRiskFlagFilters) {
+  return useQuery<AdminAtRiskFlag[]>({
+    queryKey: atRiskFlagListKey(filters),
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: AtRiskFlag[];
-      }>("/admin/at-risk");
-      return data.data ?? [];
+      const { data } = await apiClient.get<AdminAtRiskFlagListResponse>(
+        "/admin/at-risk",
+        {
+          params: {
+            status: filters?.status,
+            risk_level: filters?.risk_level,
+          },
+        },
+      );
+      return data.data;
     },
   });
 }
 
 export function useAtRiskStats() {
-  return useQuery({
-    queryKey: ["at-risk-stats"],
+  return useQuery<AdminAtRiskStats>({
+    queryKey: AT_RISK_STATS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: AtRiskStats;
-      }>("/admin/at-risk/stats");
+      const { data } = await apiClient.get<AdminAtRiskStatsResponse>(
+        "/admin/at-risk/stats",
+      );
       return data.data;
     },
   });
 }
 
 export function useStudentAtRiskContext(studentId: string) {
-  return useQuery({
-    queryKey: ["at-risk-student", studentId],
+  return useQuery<AdminAtRiskStudentContext>({
+    queryKey: [...AT_RISK_STUDENT_QUERY_KEY, studentId],
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: AtRiskStudentContext;
-      }>(`/admin/at-risk/student/${studentId}`);
+      const { data } = await apiClient.get<AdminAtRiskStudentContextResponse>(
+        `/admin/at-risk/student/${studentId}`,
+      );
       return data.data;
     },
     enabled: !!studentId,
@@ -77,39 +82,39 @@ export function useStudentAtRiskContext(studentId: string) {
 }
 
 export function useCreateAtRiskFlag() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateAtRiskFlagPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>("/admin/at-risk", payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminAtRiskFlag, Error, AdminAtRiskFlagCreatePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminAtRiskFlagResponse>(
+        "/admin/at-risk",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["at-risk-flags"] });
-      qc.invalidateQueries({ queryKey: ["at-risk-stats"] });
+    onSuccess: (flag) => {
+      invalidateAtRiskQueries(queryClient);
+      queryClient.invalidateQueries({
+        queryKey: [...AT_RISK_STUDENT_QUERY_KEY, flag.student_id],
+      });
     },
   });
 }
 
 export function useUpdateAtRiskFlagStatus() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      id,
-      status,
-      notes,
-    }: {
-      id: string;
-      status: "open" | "resolved" | "dismissed";
-      notes?: string;
-    }) => {
-      await apiClient.patch(`/admin/at-risk/${id}`, { status, notes });
+  const queryClient = useQueryClient();
+  return useMutation<AdminAtRiskFlag, Error, AdminAtRiskFlagUpdatePayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.patch<AdminAtRiskFlagResponse>(
+        `/admin/at-risk/${id}`,
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["at-risk-flags"] });
-      qc.invalidateQueries({ queryKey: ["at-risk-stats"] });
+    onSuccess: (flag) => {
+      invalidateAtRiskQueries(queryClient);
+      queryClient.invalidateQueries({
+        queryKey: [...AT_RISK_STUDENT_QUERY_KEY, flag.student_id],
+      });
     },
   });
 }

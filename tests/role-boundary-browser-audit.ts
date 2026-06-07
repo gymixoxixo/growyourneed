@@ -8,8 +8,7 @@ const PLAYWRIGHT_HEADLESS = process.env.PLAYWRIGHT_HEADLESS !== "0";
 const PROVIDER_DEMO = getDemoLoginCredentials("provider");
 const SCHOOL_ADMIN_DEMO = getDemoLoginCredentials("admin");
 const INDIVIDUAL_DEMO = getDemoLoginCredentials("individual");
-const LOGIN_FORM_EMAIL_SELECTOR =
-  'input[name="email"][placeholder="admin@school.edu"]';
+const LOGIN_FORM_SELECTOR = 'form[data-auth-form="login"]';
 
 function normalizePath(path: string) {
   if (!path) return "/";
@@ -27,9 +26,9 @@ async function clearSession(page: Page, context: BrowserContext) {
 }
 
 async function getLoginForm(page: Page) {
-  const emailInput = page.locator(LOGIN_FORM_EMAIL_SELECTOR);
-  await emailInput.waitFor({ state: "visible", timeout: 10000 });
-  return emailInput.locator("xpath=ancestor::form");
+  const loginForm = page.locator(LOGIN_FORM_SELECTOR);
+  await loginForm.waitFor({ state: "visible", timeout: 10000 });
+  return loginForm;
 }
 
 async function loginViaUi(

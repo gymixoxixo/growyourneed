@@ -4,34 +4,76 @@ import {
   Loader2,
   Mail,
   Search,
-  Shield,
   UserCheck,
   Users,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type {
+  AdminHrStaffDirectoryMember,
+  AdminHrStaffDirectorySummary,
+} from "../../../../../shared/admin-users";
 import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
-import { useStaffDirectory } from "../../../../hooks/admin-school/useStaff";
-import type { User } from "../../../../types";
+import { useHrStaffDirectory } from "../../../../hooks/admin-school/useStaff";
+
+function summarizeDirectory(
+  directory: AdminHrStaffDirectoryMember[],
+): AdminHrStaffDirectorySummary {
+  return directory.reduce<AdminHrStaffDirectorySummary>(
+    (summary, person) => ({
+      total: summary.total + 1,
+      teachers: summary.teachers + (person.role === "teacher" ? 1 : 0),
+      staff: summary.staff + (person.role === "staff" ? 1 : 0),
+    }),
+    { total: 0, teachers: 0, staff: 0 },
+  );
+}
+
+function matchesDirectorySearch(
+  person: AdminHrStaffDirectoryMember,
+  query: string,
+): boolean {
+  if (!query) return true;
+  return (
+    (person.name ?? "").toLowerCase().includes(query) ||
+    person.email.toLowerCase().includes(query) ||
+    person.role.toLowerCase().includes(query)
+  );
+}
+
+function displayName(person: AdminHrStaffDirectoryMember): string {
+  return person.name?.trim() || person.email;
+}
 
 export default function Directory() {
   const { t } = useTranslation();
   const [searchQuery, setSearchQuery] = useState("");
-  const { data: staff, isLoading, isError } = useStaffDirectory();
+  const {
+    data: directory,
+    isLoading,
+    isError,
+    refetch,
+  } = useHrStaffDirectory();
 
   const stats = useMemo(() => {
-    const all = staff ?? [];
-    const admins = all.filter((s: User) => s.role === "admin").length;
-    const teachers = all.filter((s: User) => s.role === "teacher").length;
-    const staffCount = all.filter((s: User) => s.role === "staff").length;
-    return { total: all.length, admins, teachers, staff: staffCount };
-  }, [staff]);
+    return summarizeDirectory(directory ?? []);
+  }, [directory]);
+
+  const filteredDirectory = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+    return (directory ?? []).filter((person) =>
+      matchesDirectorySearch(person, normalizedQuery),
+    );
+  }, [directory, searchQuery]);
+
+  const hasSearch = searchQuery.trim().length > 0;
+
   const summaryItems = [
     {
       key: "staff",
-      label: "Total Staff",
+      label: t("hr.total_staff", "Total Staff"),
       value: stats.total,
       icon: Users,
       iconClassName: "text-indigo-600",
@@ -39,17 +81,8 @@ export default function Directory() {
       surfaceClassName: "ring-indigo-100",
     },
     {
-      key: "admins",
-      label: "Admins",
-      value: stats.admins,
-      icon: Shield,
-      iconClassName: "text-violet-600",
-      iconContainerClassName: "bg-violet-50",
-      surfaceClassName: "ring-violet-100",
-    },
-    {
       key: "teachers",
-      label: "Teachers",
+      label: t("hr.teachers", "Teachers"),
       value: stats.teachers,
       icon: UserCheck,
       iconClassName: "text-emerald-600",
@@ -58,7 +91,7 @@ export default function Directory() {
     },
     {
       key: "other",
-      label: "Staff",
+      label: t("hr.staff", "Staff"),
       value: stats.staff,
       icon: Briefcase,
       iconClassName: "text-sky-600",
@@ -67,7 +100,17 @@ export default function Directory() {
     },
   ] as const;
 
-  if (isError) return <ErrorState />;
+  if (isError) {
+    return (
+      <ErrorState
+        message={t(
+          "hr.staff_directory_error",
+          "Failed to load staff directory.",
+        )}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -99,7 +142,10 @@ export default function Directory() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by name, role, or email..."
+            placeholder={t(
+              "hr.search_directory",
+              "Search by name, role, or email...",
+            )}
             className="w-full ps-12 pe-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl focus:ring-2 focus:ring-indigo-500 outline-none"
           />
         </div>
@@ -109,43 +155,59 @@ export default function Directory() {
             <div className="flex justify-center py-20">
               <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
             </div>
+          ) : filteredDirectory.length === 0 ? (
+            <div className="flex min-h-80 flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 bg-gray-50/60 px-6 py-12 text-center">
+              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-indigo-500 shadow-sm ring-1 ring-gray-100">
+                {hasSearch ? (
+                  <Search className="h-6 w-6" />
+                ) : (
+                  <Users className="h-6 w-6" />
+                )}
+              </div>
+              <h2 className="text-base font-bold text-gray-900">
+                {hasSearch
+                  ? t("hr.no_matching_staff", "No matching staff found")
+                  : t("hr.no_staff_members", "No staff members found")}
+              </h2>
+              <p className="mt-2 max-w-md text-sm text-gray-500">
+                {hasSearch
+                  ? t(
+                      "hr.no_matching_staff_hint",
+                      "Try a different name, email, or role search.",
+                    )
+                  : t(
+                      "hr.no_staff_members_hint",
+                      "Teachers and staff will appear here after they are created for this school.",
+                    )}
+              </p>
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {staff
-                ?.filter((person: User) => {
-                  if (!searchQuery) return true;
-                  const q = searchQuery.toLowerCase();
-                  return (
-                    (person.name || "").toLowerCase().includes(q) ||
-                    (person.email || "").toLowerCase().includes(q) ||
-                    (person.role || "").toLowerCase().includes(q)
-                  );
-                })
-                .map((person: User) => (
-                  <div
-                    key={person.id}
-                    className="p-4 border border-gray-100 rounded-2xl hover:border-indigo-200 transition-colors bg-gray-50/20"
-                  >
-                    <div className="flex items-center gap-4">
-                      <div className="w-12 h-12 bg-indigo-100 rounded-full flex items-center justify-center text-indigo-700 font-bold uppercase">
-                        {person.name?.charAt(0)}
-                      </div>
-                      <div>
-                        <h4 className="font-bold text-gray-900">
-                          {person.name}
-                        </h4>
-                        <p className="text-xs text-indigo-600 font-medium uppercase tracking-wider flex items-center gap-1">
-                          <Briefcase className="w-3 h-3" />
-                          {person.role}
-                        </p>
-                      </div>
+              {filteredDirectory.map((person) => (
+                <div
+                  key={person.id}
+                  className="p-4 border border-gray-100 rounded-2xl hover:border-indigo-200 transition-colors bg-gray-50/20"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="w-12 h-12 bg-indigo-100 rounded-full flex items-center justify-center text-indigo-700 font-bold uppercase">
+                      {displayName(person).charAt(0)}
                     </div>
-                    <div className="mt-4 pt-4 border-t border-gray-100 flex items-center gap-2 text-gray-500 text-sm">
-                      <Mail className="w-4 h-4" />
-                      <span className="truncate">{person.email}</span>
+                    <div className="min-w-0">
+                      <h4 className="truncate font-bold text-gray-900">
+                        {displayName(person)}
+                      </h4>
+                      <p className="flex items-center gap-1 text-xs font-medium uppercase tracking-wider text-indigo-600">
+                        <Briefcase className="w-3 h-3" />
+                        {t(`hr.role.${person.role}`, person.role)}
+                      </p>
                     </div>
                   </div>
-                ))}
+                  <div className="mt-4 pt-4 border-t border-gray-100 flex items-center gap-2 text-gray-500 text-sm">
+                    <Mail className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{person.email}</span>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

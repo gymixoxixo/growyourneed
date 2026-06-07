@@ -1,95 +1,102 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import toast from "react-hot-toast";
+import type {
+  AdminInvoice,
+  AdminInvoiceCreatePayload,
+  AdminInvoiceDeleteResponse,
+  AdminInvoiceFilters,
+  AdminInvoiceListResponse,
+  AdminInvoiceResponse,
+  AdminInvoiceStatus,
+  AdminInvoiceType,
+  AdminInvoiceUpdatePayload,
+} from "../../../shared/admin-invoices";
 import apiClient from "../../lib/api-client";
-import type { ApiError } from "../../types";
 
-export interface Invoice {
-  id: string;
-  invoice_number: string;
-  type: "sent" | "received";
-  student_id: string | null;
-  student_name: string | null;
-  vendor_name: string | null;
-  amount: number;
-  status: "paid" | "pending" | "overdue" | "cancelled";
-  due_date: string;
-  description: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+const INVOICES_QUERY_KEY = ["invoices"] as const;
+
+export type Invoice = AdminInvoice;
+export type InvoiceFilters = AdminInvoiceFilters;
+export type InvoiceType = AdminInvoiceType;
+export type InvoiceStatus = AdminInvoiceStatus;
+export type CreateInvoicePayload = AdminInvoiceCreatePayload;
+export type UpdateInvoicePayload = AdminInvoiceUpdatePayload;
+
+function invoiceQueryKey(filters?: AdminInvoiceFilters) {
+  return [
+    ...INVOICES_QUERY_KEY,
+    {
+      type: filters?.type ?? "",
+      status: filters?.status ?? "",
+      student_id: filters?.student_id ?? "",
+      page: filters?.page ?? 1,
+      limit: filters?.limit ?? 25,
+    },
+  ] as const;
 }
 
-export interface CreateInvoicePayload {
-  type: "sent" | "received";
-  student_id?: string;
-  vendor_name?: string;
-  amount: number;
-  due_date: string;
-  status?: "paid" | "pending" | "overdue" | "cancelled";
-  description?: string;
+function invoiceRequestParams(filters?: AdminInvoiceFilters) {
+  return {
+    type: filters?.type || undefined,
+    status: filters?.status || undefined,
+    student_id: filters?.student_id || undefined,
+    page: filters?.page,
+    limit: filters?.limit,
+  };
 }
 
-export function useInvoices(type?: "sent" | "received") {
-  return useQuery({
-    queryKey: ["invoices", type],
+export function useInvoices(filters?: AdminInvoiceFilters) {
+  return useQuery<AdminInvoice[]>({
+    queryKey: invoiceQueryKey(filters),
     queryFn: async () => {
-      const params = type ? `?type=${type}` : "";
-      const { data } = await apiClient.get(`/invoices${params}`);
-      return data.data as Invoice[];
+      const { data } = await apiClient.get<AdminInvoiceListResponse>(
+        "/invoices",
+        { params: invoiceRequestParams(filters) },
+      );
+      return data.data;
     },
   });
 }
 
 export function useCreateInvoice() {
   const queryClient = useQueryClient();
-  return useMutation<Invoice, ApiError, CreateInvoicePayload>({
+  return useMutation<AdminInvoice, Error, AdminInvoiceCreatePayload>({
     mutationFn: async (payload) => {
-      const { data } = await apiClient.post("/invoices", payload);
-      return data.data as Invoice;
+      const { data } = await apiClient.post<AdminInvoiceResponse>(
+        "/invoices",
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["invoices"] });
-      toast.success("Invoice created successfully");
-    },
-    onError: (error) => {
-      toast.error(error.response?.data?.message || "Failed to create invoice");
-    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: INVOICES_QUERY_KEY }),
   });
 }
 
 export function useUpdateInvoice() {
   const queryClient = useQueryClient();
-  return useMutation<
-    Invoice,
-    ApiError,
-    { id: string } & Partial<CreateInvoicePayload>
-  >({
+  return useMutation<AdminInvoice, Error, AdminInvoiceUpdatePayload>({
     mutationFn: async ({ id, ...invoice }) => {
-      const { data } = await apiClient.put(`/invoices/${id}`, invoice);
-      return data.data as Invoice;
+      const { data } = await apiClient.put<AdminInvoiceResponse>(
+        `/invoices/${id}`,
+        invoice,
+      );
+      return data.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["invoices"] });
-      toast.success("Invoice updated successfully");
-    },
-    onError: (error) => {
-      toast.error(error.response?.data?.message || "Failed to update invoice");
-    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: INVOICES_QUERY_KEY }),
   });
 }
 
 export function useDeleteInvoice() {
   const queryClient = useQueryClient();
-  return useMutation<void, ApiError, string>({
+  return useMutation<string, Error, string>({
     mutationFn: async (id) => {
-      await apiClient.delete(`/invoices/${id}`);
+      const { data } = await apiClient.delete<AdminInvoiceDeleteResponse>(
+        `/invoices/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["invoices"] });
-      toast.success("Invoice deleted successfully");
-    },
-    onError: (error) => {
-      toast.error(error.response?.data?.message || "Failed to delete invoice");
-    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: INVOICES_QUERY_KEY }),
   });
 }

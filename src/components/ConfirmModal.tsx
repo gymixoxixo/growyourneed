@@ -1,11 +1,14 @@
 import { AlertTriangle, Loader2, X } from "lucide-react";
 import { useEffect, useId } from "react";
+import { useTranslation } from "react-i18next";
 
 export interface ConfirmModalProps {
   isOpen: boolean;
   title: string;
   message: string;
   confirmLabel?: string;
+  cancelLabel?: string;
+  closeLabel?: string;
   variant?: "danger" | "warning" | "info";
   loading?: boolean;
   onConfirm: () => void;
@@ -17,17 +20,23 @@ export default function ConfirmModal({
   isOpen,
   title,
   message,
-  confirmLabel = "Delete",
+  confirmLabel,
+  cancelLabel,
+  closeLabel,
   variant = "danger",
   loading,
   onConfirm,
   onCancel,
   onClose,
 }: ConfirmModalProps) {
+  const { t } = useTranslation();
   const cancel = onCancel ?? onClose ?? (() => {});
   const uid = useId();
   const titleId = `${uid}-title`;
   const descId = `${uid}-desc`;
+  const resolvedConfirmLabel = confirmLabel ?? t("common.delete", "Delete");
+  const resolvedCancelLabel = cancelLabel ?? t("common.cancel", "Cancel");
+  const resolvedCloseLabel = closeLabel ?? t("common.close", "Close");
 
   const variantColors = {
     danger: {
@@ -89,8 +98,9 @@ export default function ConfirmModal({
             </p>
           </div>
           <button
+            type="button"
             onClick={cancel}
-            aria-label="Close"
+            aria-label={resolvedCloseLabel}
             className="btn-magnetic p-1.5 hover:bg-white/60 bg-white/20 border border-white/30 rounded-lg shadow-sm"
           >
             <X className="w-4 h-4 text-slate-500" aria-hidden="true" />
@@ -98,19 +108,21 @@ export default function ConfirmModal({
         </div>
         <div className="flex justify-end gap-2">
           <button
+            type="button"
             onClick={cancel}
             disabled={loading}
             className="btn-magnetic px-4 py-2 text-sm font-semibold text-slate-700 bg-white/60 border border-white/40 rounded-xl hover:bg-white hover:shadow-md transition-all disabled:opacity-50"
           >
-            Cancel
+            {resolvedCancelLabel}
           </button>
           <button
+            type="button"
             onClick={onConfirm}
             disabled={loading}
             className={`btn-magnetic px-4 py-2 text-sm font-semibold text-white ${colors.btn} rounded-xl shadow-md hover:shadow-lg transition-all disabled:opacity-50 flex items-center gap-2`}
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-            {confirmLabel}
+            {resolvedConfirmLabel}
           </button>
         </div>
       </div>

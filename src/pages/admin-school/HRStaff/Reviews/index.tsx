@@ -3,37 +3,28 @@ import { useState } from "react";
 import { motion } from "motion/react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
-import ConfirmModal from "../../../../components/ConfirmModal";
 import {
+  adminTeacherReviewStatuses,
+  type AdminTeacherReviewStatus,
+} from "../../../../../shared/admin-hr-performance";
+import ConfirmModal from "../../../../components/ConfirmModal";
+import { useTeacherDirectory } from "../../../../hooks/admin-school/useStaff";
+import {
+  type TeacherReview,
   useCreateTeacherReview,
   useDeleteTeacherReview,
   useTeacherReviews,
   useUpdateTeacherReview,
 } from "../../../../hooks/admin-school/useAdminReviews";
 
-interface TeacherReview {
-  id: string;
-  teacher_id: string;
-  reviewer_id: string;
-  review_period: string;
-  overall_score: number | null;
-  categories_json: string | null;
-  goals_json: string | null;
-  strengths: string | null;
-  areas_for_growth: string | null;
-  status: "draft" | "submitted" | "acknowledged" | "final";
-  teacher_name?: string;
-  reviewer_name?: string;
-}
-
-const STATUS_STYLE: Record<string, string> = {
+const STATUS_STYLE: Record<AdminTeacherReviewStatus, string> = {
   draft: "bg-gray-100 text-gray-500",
   submitted: "bg-blue-50 text-blue-600",
   acknowledged: "bg-green-50 text-green-600",
   final: "bg-indigo-50 text-indigo-700",
 };
 
-const STATUSES = ["draft", "submitted", "acknowledged", "final"] as const;
+const STATUSES = adminTeacherReviewStatuses;
 
 function StarRating({ value }: { value: number }) {
   return (
@@ -51,7 +42,17 @@ function StarRating({ value }: { value: number }) {
 
 export default function Reviews() {
   const { t } = useTranslation();
-  const { data: reviews = [], isLoading } = useTeacherReviews();
+  const [statusFilter, setStatusFilter] = useState<AdminTeacherReviewStatus | "">("");
+  const {
+    data: reviews = [],
+    isLoading,
+    isError,
+  } = useTeacherReviews(statusFilter ? { status: statusFilter } : undefined);
+  const {
+    data: teachers = [],
+    isLoading: teachersLoading,
+    isError: teachersError,
+  } = useTeacherDirectory();
   const createReview = useCreateTeacherReview();
   const updateReview = useUpdateTeacherReview();
   const deleteReview = useDeleteTeacherReview();
@@ -59,7 +60,6 @@ export default function Reviews() {
   const [showModal, setShowModal] = useState(false);
   const [editTarget, setEditTarget] = useState<TeacherReview | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState("");
 
   const [teacherId, setTeacherId] = useState("");
   const [reviewPeriod, setReviewPeriod] = useState("");
@@ -67,11 +67,11 @@ export default function Reviews() {
   const [hoverRating, setHoverRating] = useState(0);
   const [strengths, setStrengths] = useState("");
   const [areasForGrowth, setAreasForGrowth] = useState("");
-  const [status, setStatus] = useState<(typeof STATUSES)[number]>("draft");
+  const [status, setStatus] = useState<AdminTeacherReviewStatus>("draft");
 
   const openCreate = () => {
     setEditTarget(null);
-    setTeacherId("");
+    setTeacherId(teachers[0]?.id ?? "");
     setReviewPeriod("");
     setOverallScore(3);
     setStrengths("");
@@ -92,7 +92,7 @@ export default function Reviews() {
   };
 
   const handleSave = async () => {
-    if (!reviewPeriod.trim()) {
+    if ((!editTarget && !teacherId) || !reviewPeriod.trim()) {
       toast.error(t("reviews.fill_required", "Fill in all required fields"));
       return;
     }
@@ -102,8 +102,8 @@ export default function Reviews() {
           id: editTarget.id,
           review_period: reviewPeriod,
           overall_score: overallScore,
-          strengths: strengths || undefined,
-          areas_for_growth: areasForGrowth || undefined,
+          strengths: strengths.trim(),
+          areas_for_growth: areasForGrowth.trim(),
           status,
         });
         toast.success(t("reviews.updated", "Review updated"));
@@ -112,8 +112,8 @@ export default function Reviews() {
           teacher_id: teacherId.trim(),
           review_period: reviewPeriod,
           overall_score: overallScore,
-          strengths: strengths || undefined,
-          areas_for_growth: areasForGrowth || undefined,
+          strengths: strengths.trim(),
+          areas_for_growth: areasForGrowth.trim(),
           status,
         });
         toast.success(t("reviews.created", "Review created"));
@@ -136,10 +136,6 @@ export default function Reviews() {
     }
   };
 
-  const filtered = statusFilter
-    ? (reviews as TeacherReview[]).filter((r) => r.status === statusFilter)
-    : (reviews as TeacherReview[]);
-
   return (
     <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, type: "spring", bounce: 0.18 }} className="flex-1 p-4 md:p-6">
       {/* Header */}
@@ -153,7 +149,9 @@ export default function Reviews() {
         <div className="flex items-center gap-2">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) =>
+              setStatusFilter(e.target.value as AdminTeacherReviewStatus | "")
+            }
             className="text-sm border border-gray-200 rounded-xl px-3 py-1.5 bg-white focus:outline-none"
           >
             <option value="">
@@ -167,7 +165,8 @@ export default function Reviews() {
           </select>
           <button
             onClick={openCreate}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 cursor-pointer"
+            disabled={teachersLoading || teachers.length === 0}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             {t("reviews.new_review", "New Review")}
@@ -179,7 +178,11 @@ export default function Reviews() {
         <div className="flex justify-center py-24">
           <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
         </div>
-      ) : filtered.length === 0 ? (
+      ) : isError ? (
+        <div className="rounded-2xl border border-red-100 bg-red-50 px-4 py-8 text-center text-sm text-red-600">
+          {t("reviews.load_error", "Could not load teacher reviews")}
+        </div>
+      ) : reviews.length === 0 ? (
         <div className="flex flex-col items-center py-20 text-gray-400 gap-2">
           <Star className="w-10 h-10 text-gray-200" />
           <p className="text-sm">
@@ -210,7 +213,7 @@ export default function Reviews() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {filtered.map((r) => (
+              {reviews.map((r) => (
                 <tr key={r.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-4 py-3 font-medium text-gray-800">
                     {r.teacher_name || r.teacher_id}
@@ -232,7 +235,7 @@ export default function Reviews() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-gray-500 max-w-[200px] truncate">
-                    {r.strengths || "—"}
+                    {r.strengths || "-"}
                   </td>
                   <td className="px-4 py-3 flex items-center gap-1">
                     <button
@@ -276,13 +279,29 @@ export default function Reviews() {
               {!editTarget && (
                 <div>
                   <label className="text-xs font-medium text-gray-500 mb-1 block">
-                    {t("reviews.teacher_id", "Teacher ID")} *
+                    {t("reviews.teacher", "Teacher")} *
                   </label>
-                  <input
+                  <select
                     value={teacherId}
                     onChange={(e) => setTeacherId(e.target.value)}
+                    disabled={teachersLoading || teachers.length === 0}
                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
-                  />
+                  >
+                    <option value="">
+                      {teachersLoading
+                        ? t("reviews.loading_teachers", "Loading teachers...")
+                        : teachersError
+                          ? t("reviews.teachers_error", "Could not load teachers")
+                          : teachers.length === 0
+                        ? t("reviews.no_teachers", "No teachers available")
+                        : t("reviews.select_teacher", "Select a teacher")}
+                    </option>
+                    {teachers.map((teacher) => (
+                      <option key={teacher.id} value={teacher.id}>
+                        {teacher.name || teacher.email}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               )}
               <div>

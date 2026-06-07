@@ -1,4 +1,5 @@
 import { chromium, type BrowserContext, type Page } from "playwright";
+import { footerAppIds, footerAppTabIds } from "../src/types/footer-apps";
 import { getDemoLoginCredentials } from "./demo-auth-fixture";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
@@ -6,7 +7,12 @@ const PLAYWRIGHT_HEADLESS = process.env.PLAYWRIGHT_HEADLESS !== "0";
 
 const PROVIDER_DEMO = getDemoLoginCredentials("provider");
 
-const providerRoutes = [
+interface ProviderRouteConfig {
+  route: string;
+  view?: string;
+}
+
+const providerShellRoutes: ProviderRouteConfig[] = [
   { route: "/pv/overview/dashboard", view: "overview-dashboard" },
   { route: "/pv/overview/alerts", view: "overview-alerts" },
   { route: "/pv/overview/activity", view: "overview-activity" },
@@ -36,7 +42,19 @@ const providerRoutes = [
   { route: "/pv/settings/profile", view: "settings-profile" },
   { route: "/pv/settings/theme", view: "settings-theme" },
   { route: "/pv/settings/integrations", view: "settings-integrations" },
-] as const;
+];
+
+const providerFooterAppRoutes: ProviderRouteConfig[] = footerAppIds.flatMap(
+  (appId) =>
+    footerAppTabIds[appId].map((tabId) => ({
+      route: `/pv/apps/${appId}/${tabId}`,
+    })),
+);
+
+const providerRoutes: ProviderRouteConfig[] = [
+  ...providerShellRoutes,
+  ...providerFooterAppRoutes,
+];
 
 interface AuditResult {
   route: string;
@@ -321,14 +339,18 @@ async function main() {
           pageErrors.push("404 - Page not found");
         }
 
-        const providerView = page.locator(
-          `[data-provider-view="${routeConfig.view}"]`,
-        );
-        const hasExpectedView = await providerView.isVisible().catch(() => false);
-        if (!hasExpectedView) {
-          pageErrors.push(
-            `Expected provider subview '${routeConfig.view}' was not rendered`,
+        if (routeConfig.view) {
+          const providerView = page.locator(
+            `[data-provider-view="${routeConfig.view}"]`,
           );
+          const hasExpectedView = await providerView
+            .isVisible()
+            .catch(() => false);
+          if (!hasExpectedView) {
+            pageErrors.push(
+              `Expected provider subview '${routeConfig.view}' was not rendered`,
+            );
+          }
         }
 
         const bodyText = await page.textContent("body");

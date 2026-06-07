@@ -1,116 +1,80 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 import toast from "react-hot-toast";
+import type {
+  AccountProfile,
+  AccountProfileResponse,
+  AccountProfileStats,
+  AccountProfileStatsResponse,
+  AccountProfileUpdatePayload,
+  AvatarUploadResponse,
+} from "../../../shared/account-profile";
+import type {
+  AppearanceSettings,
+  AppearanceSettingsResponse,
+  AppearanceSettingsUpdatePayload,
+  AppearanceStatusResponse,
+  AppearanceThemeExportDownloadResult,
+  AppearanceThemeExportResponse,
+  AppearanceThemeImportPayload,
+  AppearanceThemeImportResponse,
+  AppearanceUploadResponse,
+} from "../../../shared/appearance";
+import type {
+  DataManagementDbStatsResponse,
+  DbStats,
+} from "../../../shared/data-management";
+import type {
+  PlatformSuccessResponse,
+  SessionRegistryEntry,
+} from "../../../shared/platform";
+import type {
+  SchoolGeneralSettings,
+  SchoolGeneralSettingsResponse,
+  SchoolLocalizationSettings,
+  SchoolLocalizationSettingsResponse,
+  SchoolLoginHistoryEntry,
+  SchoolLoginHistoryResponse,
+  SchoolSecuritySettings,
+  SchoolSecuritySettingsResponse,
+  SchoolSettingsStatusResponse,
+  SchoolUserPreferences,
+  SchoolUserPreferencesResponse,
+} from "../../../shared/school-settings";
 import apiClient from "../../lib/api-client";
+import { mergeStoredUser } from "../../lib/auth-session";
+import {
+  downloadBlob,
+  getFilenameFromContentDisposition,
+} from "../../lib/download-file";
 import type { ApiError } from "../../types";
-import type { SessionRegistryEntry } from "../../types/platform";
 
-export interface GeneralSettings {
-  school_name: string;
-  contact_email: string;
-  phone_number: string;
-  address: string;
-  academic_year: string;
-}
+export type { AppearanceSettings } from "../../../shared/appearance";
+export type {
+  AppearanceSettingsUpdatePayload,
+  AppearanceThemeExportDownloadResult,
+  AppearanceThemeImportPayload,
+} from "../../../shared/appearance";
+export type GeneralSettings = SchoolGeneralSettings;
+export type LocalizationSettings = SchoolLocalizationSettings;
+export type SecuritySettings = SchoolSecuritySettings;
+export type UserPreferences = SchoolUserPreferences;
+export type LoginHistoryEntry = SchoolLoginHistoryEntry;
+export type AdminProfile = AccountProfile;
+export type AdminProfileResponse = AccountProfileResponse;
+export type AdminProfileStats = AccountProfileStats;
+export type AdminProfileUpdatePayload = AccountProfileUpdatePayload;
 
-export interface SecuritySettings {
-  session_timeout_minutes: number;
-  min_password_length: number;
-  require_uppercase: boolean;
-  require_numbers: boolean;
-}
+export const adminProfileQueryKey = ["me"] as const;
+export const adminProfileStatsQueryKey = ["me-stats"] as const;
 
-export interface LocalizationSettings {
-  timezone: string;
-  date_format: string;
-  currency: string;
-  language: string;
-}
-
-export interface UserPreferences {
-  notifications: boolean;
-  compact_mode: boolean;
-  theme: string;
-}
-
-export interface AppearanceSettings {
-  // Theme
-  theme: string;
-  primary_color: string;
-  page_bg: string;
-  border_radius: string;
-  // Layout areas
-  header_bg: string;
-  header_text: string;
-  subnav_bg: string;
-  subnav_text: string;
-  sidebar_bg: string;
-  sidebar_text: string;
-  sidebar_accent_bg: string;
-  left_panel_bg: string;
-  left_panel_text: string;
-  footer_bg: string;
-  footer_text: string;
-  // Typography
-  font_family: string;
-  font_size_base: string;
-  font_size_heading: string;
-  font_size_small: string;
-  font_weight_heading: string;
-  line_height: string;
-  // Content cards
-  card_bg: string;
-  card_text: string;
-  card_border: string;
-  card_radius: string;
-  card_shadow: string;
-  card_padding: string;
-  // Content text colors
-  content_heading_color: string;
-  content_text_color: string;
-  content_muted_color: string;
-  content_link_color: string;
-  // Layout
-  content_density: string;
-  content_max_width: string;
-  sidebar_width: string;
-  // Branding
-  logo_url: string;
-  favicon_url: string;
-  // Status colors
-  status_success: string;
-  status_warning: string;
-  status_danger: string;
-  status_info: string;
-  // Buttons
-  button_primary_bg: string;
-  button_primary_text: string;
-  button_secondary_bg: string;
-  button_secondary_text: string;
-  button_danger_bg: string;
-  button_danger_text: string;
-  button_radius: string;
-  // Inputs
-  input_bg: string;
-  input_border: string;
-  input_focus_ring: string;
-  input_radius: string;
-  input_placeholder: string;
-  // Tables
-  table_header_bg: string;
-  table_header_text: string;
-  table_row_alt_bg: string;
-  table_row_hover_bg: string;
-  table_border: string;
-  // Animation
-  animations_enabled: string;
-  animation_speed: string;
-  // Login page
-  login_bg_color: string;
-  login_card_bg: string;
-  login_card_shadow: string;
-  // Custom CSS
-  custom_css: string;
-}
+const getApiErrorMessage = (error: ApiError, fallback: string) =>
+  error.response?.data?.message || error.message || fallback;
 
 export function useGeneralSettings() {
   const queryClient = useQueryClient();
@@ -118,15 +82,21 @@ export function useGeneralSettings() {
   const query = useQuery({
     queryKey: ["settings", "general"],
     queryFn: async () => {
-      const response = await apiClient.get("/settings/general");
-      return response.data as GeneralSettings;
+      const { data } =
+        await apiClient.get<SchoolGeneralSettingsResponse>(
+          "/settings/general",
+        );
+      return data.data;
     },
   });
 
   const mutation = useMutation({
     mutationFn: async (newSettings: GeneralSettings) => {
-      const response = await apiClient.post("/settings/general", newSettings);
-      return response.data;
+      const { data } = await apiClient.post<SchoolSettingsStatusResponse>(
+        "/settings/general",
+        newSettings,
+      );
+      return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["settings", "general"] });
@@ -148,15 +118,20 @@ export function useSecuritySettings() {
   const query = useQuery({
     queryKey: ["settings", "security"],
     queryFn: async () => {
-      const response = await apiClient.get("/settings/security");
-      return response.data as SecuritySettings;
+      const { data } = await apiClient.get<SchoolSecuritySettingsResponse>(
+        "/settings/security",
+      );
+      return data.data;
     },
   });
 
   const mutation = useMutation({
     mutationFn: async (newSettings: Partial<SecuritySettings>) => {
-      const response = await apiClient.post("/settings/security", newSettings);
-      return response.data;
+      const { data } = await apiClient.post<SchoolSettingsStatusResponse>(
+        "/settings/security",
+        newSettings,
+      );
+      return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["settings", "security"] });
@@ -178,18 +153,21 @@ export function useLocalizationSettings() {
   const query = useQuery({
     queryKey: ["settings", "localization"],
     queryFn: async () => {
-      const response = await apiClient.get("/settings/localization");
-      return response.data as LocalizationSettings;
+      const { data } =
+        await apiClient.get<SchoolLocalizationSettingsResponse>(
+          "/settings/localization",
+        );
+      return data.data;
     },
   });
 
   const mutation = useMutation({
     mutationFn: async (newSettings: LocalizationSettings) => {
-      const response = await apiClient.post(
+      const { data } = await apiClient.post<SchoolSettingsStatusResponse>(
         "/settings/localization",
         newSettings,
       );
-      return response.data;
+      return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["settings", "localization"] });
@@ -205,22 +183,23 @@ export function useLocalizationSettings() {
   };
 }
 
-// ── User Preferences ────────────────────────────────
-
+// User preferences
 export function usePreferences() {
   const queryClient = useQueryClient();
 
   const query = useQuery({
     queryKey: ["settings", "preferences"],
     queryFn: async () => {
-      const { data } = await apiClient.get("/settings/general/preferences");
-      return data.data as UserPreferences;
+      const { data } = await apiClient.get<SchoolUserPreferencesResponse>(
+        "/settings/general/preferences",
+      );
+      return data.data;
     },
   });
 
   const mutation = useMutation({
     mutationFn: async (prefs: Partial<UserPreferences>) => {
-      const { data } = await apiClient.post(
+      const { data } = await apiClient.post<SchoolSettingsStatusResponse>(
         "/settings/general/preferences",
         prefs,
       );
@@ -239,34 +218,91 @@ export function usePreferences() {
   };
 }
 
-// ── Profile ─────────────────────────────────────────
-
+// Profile
 export function useProfile() {
-  return useQuery({
-    queryKey: ["me"],
+  return useQuery<AdminProfile>({
+    queryKey: adminProfileQueryKey,
     queryFn: async () => {
-      const { data } = await apiClient.get("/auth/me");
-      return data.data as {
-        id: string;
-        email: string;
-        name: string;
-        role: string;
-        phone: string;
-        avatar_url: string | null;
-      };
+      const { data } = await apiClient.get<AdminProfileResponse>("/auth/me");
+      return data.data;
     },
   });
 }
 
-// ── Change Password ─────────────────────────────────
+export function useProfileStats() {
+  return useQuery<AdminProfileStats>({
+    queryKey: adminProfileStatsQueryKey,
+    queryFn: async () => {
+      const { data } =
+        await apiClient.get<AccountProfileStatsResponse>("/auth/me/stats");
+      return data.data;
+    },
+  });
+}
 
+export function useUpdateProfile() {
+  const queryClient = useQueryClient();
+
+  return useMutation<AdminProfile, ApiError, AdminProfileUpdatePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.patch<AdminProfileResponse>(
+        "/auth/me",
+        payload,
+      );
+      return data.data;
+    },
+    onSuccess: (profile) => {
+      mergeStoredUser(profile);
+      queryClient.invalidateQueries({ queryKey: adminProfileQueryKey });
+      queryClient.invalidateQueries({ queryKey: adminProfileStatsQueryKey });
+    },
+  });
+}
+
+export function useUploadProfileAvatar() {
+  const queryClient = useQueryClient();
+
+  return useMutation<AdminProfile, ApiError, File>({
+    mutationFn: async (file) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      const uploadResponse = await apiClient.post<AvatarUploadResponse>(
+        "/uploads/avatars",
+        formData,
+        {
+          headers: { "Content-Type": "multipart/form-data" },
+        },
+      );
+      const profileResponse = await apiClient.patch<AdminProfileResponse>(
+        "/auth/me",
+        {
+          avatar_url: uploadResponse.data.data.url,
+        },
+      );
+
+      return profileResponse.data.data;
+    },
+    onSuccess: (profile) => {
+      mergeStoredUser(profile);
+      queryClient.invalidateQueries({ queryKey: adminProfileQueryKey });
+      queryClient.invalidateQueries({ queryKey: adminProfileStatsQueryKey });
+    },
+  });
+}
+
+export { getApiErrorMessage as getAdminSettingsApiErrorMessage };
+
+// Change password
 export function useChangePassword() {
   return useMutation({
     mutationFn: async (payload: {
       currentPassword: string;
       newPassword: string;
     }) => {
-      const { data } = await apiClient.post("/auth/change-password", payload);
+      const { data } = await apiClient.post<SchoolSettingsStatusResponse>(
+        "/auth/change-password",
+        payload,
+      );
       return data;
     },
     onSuccess: () => toast.success("Password changed successfully"),
@@ -275,33 +311,28 @@ export function useChangePassword() {
   });
 }
 
-// ── Login History ───────────────────────────────────
-
+// Login history
 export function useLoginHistory() {
   return useQuery({
     queryKey: ["security", "login-history"],
     queryFn: async () => {
-      const { data } = await apiClient.get("/settings/security/login-history");
-      return data.data as Array<{
-        id: string;
-        user_id: string;
-        action: string;
-        details: string;
-        ip_address: string;
-        created_at: string;
-      }>;
+      const { data } = await apiClient.get<SchoolLoginHistoryResponse>(
+        "/settings/security/login-history",
+      );
+      return data.data;
     },
   });
 }
 
-// ── Active Sessions ─────────────────────────────────
-
+// Active sessions
 export function useActiveSessions() {
   return useQuery({
     queryKey: ["security", "sessions"],
     queryFn: async () => {
-      const { data } = await apiClient.get("/settings/security/sessions");
-      return data.data as SessionRegistryEntry[];
+      const { data } = await apiClient.get<
+        PlatformSuccessResponse<SessionRegistryEntry[]>
+      >("/settings/security/sessions");
+      return data.data;
     },
   });
 }
@@ -311,7 +342,10 @@ export function useRevokeActiveSession() {
 
   return useMutation({
     mutationFn: async (sessionId: string) => {
-      await apiClient.delete(`/settings/security/sessions/${sessionId}`);
+      const { data } = await apiClient.delete<SchoolSettingsStatusResponse>(
+        `/settings/security/sessions/${sessionId}`,
+      );
+      return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["security", "sessions"] });
@@ -321,41 +355,43 @@ export function useRevokeActiveSession() {
   });
 }
 
-// ── DB Stats ────────────────────────────────────────
-
+// DB stats
 export function useDbStats() {
-  return useQuery({
+  return useQuery<DbStats>({
     queryKey: ["data", "stats"],
     queryFn: async () => {
-      const { data } = await apiClient.get("/data/stats");
-      return data.data as {
-        engine: string;
-        journal_mode: string;
-        table_count: number;
-        settings_count: number;
-        db_size_bytes: number;
-        multi_tenant: boolean;
-      };
+      const { data } =
+        await apiClient.get<DataManagementDbStatsResponse>("/data/stats");
+      return data.data;
     },
   });
 }
 
-// ── Appearance Settings ─────────────────────────────
-
-export function useAppearanceSettings() {
+// Appearance settings
+export function useAppearanceSettings(): UseQueryResult<
+  AppearanceSettings,
+  Error
+> & {
+  updateAppearance: (settings: AppearanceSettingsUpdatePayload) => void;
+  isUpdating: boolean;
+} {
   const queryClient = useQueryClient();
 
-  const query = useQuery({
+  const query = useQuery<AppearanceSettings>({
     queryKey: ["settings", "appearance"],
     queryFn: async () => {
-      const { data } = await apiClient.get("/settings/appearance");
-      return data.data as AppearanceSettings;
+      const { data } =
+        await apiClient.get<AppearanceSettingsResponse>("/settings/appearance");
+      return data.data;
     },
   });
 
   const mutation = useMutation({
-    mutationFn: async (settings: Partial<AppearanceSettings>) => {
-      const { data } = await apiClient.post("/settings/appearance", settings);
+    mutationFn: async (settings: AppearanceSettingsUpdatePayload) => {
+      const { data } = await apiClient.post<AppearanceStatusResponse>(
+        "/settings/appearance",
+        settings,
+      );
       return data;
     },
     onSuccess: () => {
@@ -372,20 +408,24 @@ export function useAppearanceSettings() {
   };
 }
 
-export function useUploadLogo() {
+export function useUploadLogo(): UseMutationResult<
+  AppearanceUploadResponse["data"],
+  Error,
+  File
+> {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<AppearanceUploadResponse["data"], Error, File>({
     mutationFn: async (file: File) => {
       const formData = new FormData();
       formData.append("file", file);
-      const { data } = await apiClient.post(
+      const { data } = await apiClient.post<AppearanceUploadResponse>(
         "/settings/appearance/logo",
         formData,
         {
           headers: { "Content-Type": "multipart/form-data" },
         },
       );
-      return data.data as { url: string };
+      return data.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["settings", "appearance"] });
@@ -395,11 +435,17 @@ export function useUploadLogo() {
   });
 }
 
-export function useDeleteLogo() {
+export function useDeleteLogo(): UseMutationResult<
+  AppearanceStatusResponse,
+  Error,
+  void
+> {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<AppearanceStatusResponse, Error, void>({
     mutationFn: async () => {
-      const { data } = await apiClient.delete("/settings/appearance/logo");
+      const { data } = await apiClient.delete<AppearanceStatusResponse>(
+        "/settings/appearance/logo",
+      );
       return data;
     },
     onSuccess: () => {
@@ -410,20 +456,24 @@ export function useDeleteLogo() {
   });
 }
 
-export function useUploadFavicon() {
+export function useUploadFavicon(): UseMutationResult<
+  AppearanceUploadResponse["data"],
+  Error,
+  File
+> {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<AppearanceUploadResponse["data"], Error, File>({
     mutationFn: async (file: File) => {
       const formData = new FormData();
       formData.append("file", file);
-      const { data } = await apiClient.post(
+      const { data } = await apiClient.post<AppearanceUploadResponse>(
         "/settings/appearance/favicon",
         formData,
         {
           headers: { "Content-Type": "multipart/form-data" },
         },
       );
-      return data.data as { url: string };
+      return data.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["settings", "appearance"] });
@@ -433,12 +483,18 @@ export function useUploadFavicon() {
   });
 }
 
-export function useResetAppearance() {
+export function useResetAppearance(): UseMutationResult<
+  AppearanceSettings,
+  Error,
+  void
+> {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<AppearanceSettings, Error, void>({
     mutationFn: async () => {
-      const { data } = await apiClient.post("/settings/appearance/reset");
-      return data.data as AppearanceSettings;
+      const { data } = await apiClient.post<AppearanceSettingsResponse>(
+        "/settings/appearance/reset",
+      );
+      return data.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["settings", "appearance"] });
@@ -448,25 +504,44 @@ export function useResetAppearance() {
   });
 }
 
-export function useExportTheme() {
-  return useMutation({
+export function useExportTheme(): UseMutationResult<
+  AppearanceThemeExportDownloadResult,
+  Error,
+  void
+> {
+  return useMutation<AppearanceThemeExportDownloadResult, Error, void>({
     mutationFn: async () => {
-      const { data } = await apiClient.get("/settings/appearance/export");
-      return data.data as Record<string, string>;
+      const response = await apiClient.get<AppearanceThemeExportResponse>(
+        "/settings/appearance/export",
+      );
+      const contentDisposition = response.headers["content-disposition"];
+      const filename = getFilenameFromContentDisposition(
+        typeof contentDisposition === "string" ? contentDisposition : undefined,
+        `theme-${new Date().toISOString().slice(0, 10)}.json`,
+      );
+      const blob = new Blob([JSON.stringify(response.data.data, null, 2)], {
+        type: "application/json",
+      });
+      return downloadBlob(blob, filename);
     },
+    onSuccess: () => toast.success("Theme exported"),
     onError: () => toast.error("Failed to export theme"),
   });
 }
 
-export function useImportTheme() {
+export function useImportTheme(): UseMutationResult<
+  AppearanceSettings,
+  Error,
+  AppearanceThemeImportPayload
+> {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (theme: Record<string, string>) => {
-      const { data } = await apiClient.post(
+  return useMutation<AppearanceSettings, Error, AppearanceThemeImportPayload>({
+    mutationFn: async (theme) => {
+      const { data } = await apiClient.post<AppearanceThemeImportResponse>(
         "/settings/appearance/import",
         theme,
       );
-      return data.data as AppearanceSettings;
+      return data.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["settings", "appearance"] });

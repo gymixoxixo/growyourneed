@@ -24,7 +24,6 @@ import ErrorState from "../../../../components/ErrorState";
 import {
   type CreateWebhookPayload,
   type UpdateWebhookPayload,
-  type WebhookEvent,
   type Webhook as WebhookType,
   useCreateWebhook,
   useDeleteWebhook,
@@ -33,44 +32,51 @@ import {
   useWebhookDeliveries,
   useWebhooks,
 } from "../../../../hooks/admin-school/useWebhooks";
+import {
+  type WebhookSubscriptionEvent,
+  webhookSubscriptionEvents,
+} from "../../../../../shared/webhooks";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const ALL_EVENTS: { value: WebhookEvent; label: string; group: string }[] = [
-  { value: "student.created", label: "Student Created", group: "Students" },
-  { value: "student.updated", label: "Student Updated", group: "Students" },
-  { value: "student.deleted", label: "Student Deleted", group: "Students" },
-  { value: "invoice.created", label: "Invoice Created", group: "Finance" },
-  { value: "invoice.paid", label: "Invoice Paid", group: "Finance" },
-  { value: "invoice.overdue", label: "Invoice Overdue", group: "Finance" },
-  {
-    value: "announcement.created",
+interface WebhookEventOption {
+  value: WebhookSubscriptionEvent;
+  label: string;
+  group: string;
+}
+
+const WEBHOOK_EVENT_LABELS: Record<
+  WebhookSubscriptionEvent,
+  Omit<WebhookEventOption, "value">
+> = {
+  "student.created": { label: "Student Created", group: "Students" },
+  "student.updated": { label: "Student Updated", group: "Students" },
+  "student.deleted": { label: "Student Deleted", group: "Students" },
+  "invoice.created": { label: "Invoice Created", group: "Finance" },
+  "invoice.paid": { label: "Invoice Paid", group: "Finance" },
+  "invoice.overdue": { label: "Invoice Overdue", group: "Finance" },
+  "announcement.created": {
     label: "Announcement Created",
     group: "Communication",
   },
-  {
-    value: "attendance.marked",
-    label: "Attendance Marked",
-    group: "Academics",
-  },
-  { value: "grade.recorded", label: "Grade Recorded", group: "Academics" },
-  {
-    value: "enrollment.created",
-    label: "Enrollment Created",
-    group: "Admissions",
-  },
-  { value: "leave.approved", label: "Leave Approved", group: "HR" },
-  { value: "leave.rejected", label: "Leave Rejected", group: "HR" },
-  { value: "user.created", label: "User Created", group: "Users" },
-  {
-    value: "assignment.created",
-    label: "Assignment Created",
-    group: "Academics",
-  },
-  { value: "*", label: "All Events", group: "Wildcard" },
-];
+  "attendance.marked": { label: "Attendance Marked", group: "Academics" },
+  "grade.recorded": { label: "Grade Recorded", group: "Academics" },
+  "enrollment.created": { label: "Enrollment Created", group: "Admissions" },
+  "leave.approved": { label: "Leave Approved", group: "HR" },
+  "leave.rejected": { label: "Leave Rejected", group: "HR" },
+  "user.created": { label: "User Created", group: "Users" },
+  "assignment.created": { label: "Assignment Created", group: "Academics" },
+  "*": { label: "All Events", group: "Wildcard" },
+};
 
-const EVENT_GROUPS = [...new Set(ALL_EVENTS.map((e) => e.group))];
+const ALL_EVENTS: WebhookEventOption[] = webhookSubscriptionEvents.map(
+  (value) => ({
+    value,
+    ...WEBHOOK_EVENT_LABELS[value],
+  }),
+);
+
+const EVENT_GROUPS = Array.from(new Set(ALL_EVENTS.map((event) => event.group)));
 
 // ── Webhook form ──────────────────────────────────────────────────────────────
 
@@ -82,7 +88,9 @@ interface WebhookFormProps {
 function WebhookForm({ initial, onClose }: WebhookFormProps) {
   const [name, setName] = useState(initial?.name ?? "");
   const [url, setUrl] = useState(initial?.url ?? "");
-  const [selectedEvents, setSelectedEvents] = useState<Set<WebhookEvent>>(
+  const [selectedEvents, setSelectedEvents] = useState<
+    Set<WebhookSubscriptionEvent>
+  >(
     new Set(initial?.events ?? []),
   );
   const [isActive, setIsActive] = useState(initial?.is_active ?? true);
@@ -91,7 +99,7 @@ function WebhookForm({ initial, onClose }: WebhookFormProps) {
   const updateMutation = useUpdateWebhook();
   const isPending = createMutation.isPending || updateMutation.isPending;
 
-  function toggleEvent(ev: WebhookEvent) {
+  function toggleEvent(ev: WebhookSubscriptionEvent) {
     setSelectedEvents((prev) => {
       const next = new Set(prev);
       if (ev === "*") {
@@ -116,7 +124,7 @@ function WebhookForm({ initial, onClose }: WebhookFormProps) {
       toast.error("Select at least one event");
       return;
     }
-    const events = [...selectedEvents] as WebhookEvent[];
+    const events = [...selectedEvents];
     if (initial) {
       const payload: UpdateWebhookPayload = {
         name,
@@ -330,7 +338,7 @@ function DeliveryLog({
                 onClick={() => setPage((p) => p - 1)}
                 className="text-xs font-medium text-indigo-600 hover:text-indigo-700 disabled:text-gray-300 disabled:cursor-not-allowed"
               >
-                ← Prev
+                Prev
               </button>
               <span className="text-xs text-gray-400">
                 {page} / {data.meta.totalPages}
@@ -340,7 +348,7 @@ function DeliveryLog({
                 onClick={() => setPage((p) => p + 1)}
                 className="text-xs font-medium text-indigo-600 hover:text-indigo-700 disabled:text-gray-300 disabled:cursor-not-allowed"
               >
-                Next →
+                Next
               </button>
             </div>
           )}
@@ -440,7 +448,7 @@ function WebhookCard({ hook, onEdit, onDelete, onViewLog }: WebhookCardProps) {
             Secret:
           </span>
           <code className="text-[10px] font-mono text-gray-600 flex-1 truncate">
-            {showSecret ? hook.secret : "••••••••••••••••••••••••••••••••"}
+            {showSecret ? hook.secret : "********************************"}
           </code>
           <button
             onClick={() => setShowSecret((v) => !v)}
@@ -535,7 +543,7 @@ export default function Webhooks() {
     );
   }
 
-  if (isError) return <ErrorState />;
+  if (isError) return <ErrorState onRetry={() => void refetch()} />;
 
   return (
     <div className="space-y-6">

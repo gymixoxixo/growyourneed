@@ -1,33 +1,55 @@
 import { Response, Router } from "express";
-import db from "../../db";
+import type {
+  StudentTransportAssignment,
+  StudentTransportResponse,
+} from "../../../shared/student-transport";
+import { getSafeStudentTransportDriverPhone } from "../../../shared/student-transport";
 import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { getTransportAssignmentForStudent } from "../../services/school-transport";
-import { AppError, catchAsync } from "../../utils/error-handler";
-
-interface StudentIdentityRow {
-  id: string;
-}
+import { catchAsync } from "../../utils/error-handler";
+import {
+  getActiveStudentIdentity,
+  requireStudentSchoolId,
+} from "../../utils/student-identity";
+import { studentTransportQuerySchema } from "../../validations";
 
 const router = Router();
 router.use(protect);
 router.use(restrictTo("student"));
 
+function serializeStudentTransportAssignment(
+  assignment: StudentTransportAssignment,
+): StudentTransportAssignment {
+  return {
+    ...assignment,
+    driver_phone: getSafeStudentTransportDriverPhone(assignment.driver_phone),
+  };
+}
+
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    if (!req.user.school_id) {
-      throw new AppError("School-scoped access required", 403);
-    }
+  validate(studentTransportQuerySchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentTransportResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
 
-    const student = db
-      .prepare("SELECT id FROM students WHERE email = ? AND school_id = ?")
-      .get(req.user.email, req.user.school_id) as StudentIdentityRow | undefined;
+    const response: StudentTransportResponse = {
+      status: "success",
+      data: student
+        ? (() => {
+            const assignment = getTransportAssignmentForStudent(
+              schoolId,
+              student.id,
+            );
+            return assignment
+              ? serializeStudentTransportAssignment(assignment)
+              : null;
+          })()
+        : null,
+    };
 
-    const data = student
-      ? getTransportAssignmentForStudent(req.user.school_id, student.id)
-      : null;
-
-    res.json({ status: "success", data });
+    res.json(response);
   }),
 );
 

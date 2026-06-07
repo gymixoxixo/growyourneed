@@ -1,93 +1,136 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  ParentVolunteerOpportunitiesResponse,
+  ParentVolunteerOpportunity,
+  ParentVolunteerOpportunityStatus,
+  ParentVolunteerSignup,
+  ParentVolunteerSignupEmptyResponse,
+  ParentVolunteerSignupPayload,
+  ParentVolunteerSignupResponse,
+  ParentVolunteerSignupStatus,
+  ParentVolunteerSignupsResponse,
+} from "../../../shared/parent-volunteers";
 import apiClient from "../../lib/api-client";
+import {
+  SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+  useSchoolLiveUpdates,
+} from "../school-live";
 
-export interface VolunteerOpportunity {
-  id: string;
-  title: string;
-  description: string | null;
-  event_date: string;
-  start_time: string | null;
-  end_time: string | null;
-  location: string | null;
-  max_volunteers: number;
-  signed_up: number;
-  status: "open" | "full" | "closed" | "cancelled";
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-  my_signup_id: string | null;
-  my_signup_status: "confirmed" | "cancelled" | "waitlisted" | null;
-}
+export type {
+  ParentVolunteerOpportunity,
+  ParentVolunteerOpportunityStatus,
+  ParentVolunteerSignup,
+  ParentVolunteerSignupPayload,
+  ParentVolunteerSignupStatus,
+};
 
-export interface VolunteerSignup {
-  id: string;
-  opportunity_id: string;
-  opportunity_title: string | null;
-  opportunity_date: string | null;
-  parent_id: string;
-  notes: string | null;
-  status: "confirmed" | "cancelled" | "waitlisted";
-  school_id: string;
-  created_at: string;
-}
+export const PARENT_VOLUNTEER_OPPORTUNITIES_QUERY_KEY = [
+  "parent-volunteers",
+  "opportunities",
+] as const;
+export const PARENT_VOLUNTEER_SIGNUPS_QUERY_KEY = [
+  "parent-volunteers",
+  "signups",
+] as const;
 
-interface SignupPayload {
-  opportunity_id: string;
-  notes?: string;
+const PARENT_VOLUNTEER_LIVE_EVENTS = [
+  "volunteer-opportunity:created",
+  "volunteer-opportunity:updated",
+  "volunteer-opportunity:deleted",
+  "volunteer-signup:created",
+  "volunteer-signup:updated",
+] as const;
+
+const PARENT_VOLUNTEER_LIVE_QUERY_KEYS = [
+  PARENT_VOLUNTEER_OPPORTUNITIES_QUERY_KEY,
+  PARENT_VOLUNTEER_SIGNUPS_QUERY_KEY,
+] as const;
+
+function useParentVolunteerLiveUpdates() {
+  useSchoolLiveUpdates(
+    PARENT_VOLUNTEER_LIVE_EVENTS,
+    PARENT_VOLUNTEER_LIVE_QUERY_KEYS,
+  );
 }
 
 export function useVolunteerOpportunities() {
-  return useQuery({
-    queryKey: ["volunteer-opportunities"],
+  useParentVolunteerLiveUpdates();
+
+  return useQuery<ParentVolunteerOpportunity[]>({
+    queryKey: PARENT_VOLUNTEER_OPPORTUNITIES_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: VolunteerOpportunity[];
-      }>("/parent/volunteers");
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<ParentVolunteerOpportunitiesResponse>(
+          "/parent/volunteers",
+        );
+      return data.data;
     },
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
 export function useMyVolunteerSignups() {
-  return useQuery({
-    queryKey: ["volunteer-signups"],
+  useParentVolunteerLiveUpdates();
+
+  return useQuery<ParentVolunteerSignup[]>({
+    queryKey: PARENT_VOLUNTEER_SIGNUPS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: VolunteerSignup[];
-      }>("/parent/volunteers/my-signups");
-      return data.data ?? [];
+      const { data } = await apiClient.get<ParentVolunteerSignupsResponse>(
+        "/parent/volunteers/my-signups",
+      );
+      return data.data;
     },
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+function invalidateParentVolunteerQueries(
+  queryClient: ReturnType<typeof useQueryClient>,
+) {
+  void queryClient.invalidateQueries({
+    queryKey: PARENT_VOLUNTEER_OPPORTUNITIES_QUERY_KEY,
+  });
+  void queryClient.invalidateQueries({
+    queryKey: PARENT_VOLUNTEER_SIGNUPS_QUERY_KEY,
   });
 }
 
 export function useSignUpVolunteer() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: SignupPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string; status: string };
-      }>("/parent/volunteers/signup", payload);
+
+  return useMutation<
+    ParentVolunteerSignup,
+    Error,
+    ParentVolunteerSignupPayload
+  >({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<ParentVolunteerSignupResponse>(
+        "/parent/volunteers/signup",
+        payload,
+      );
       return data.data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["volunteer-opportunities"] });
-      queryClient.invalidateQueries({ queryKey: ["volunteer-signups"] });
+      invalidateParentVolunteerQueries(queryClient);
     },
   });
 }
 
 export function useCancelVolunteerSignup() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/parent/volunteers/signup/${id}`);
+
+  return useMutation<ParentVolunteerSignupEmptyResponse, Error, string>({
+    mutationFn: async (id) => {
+      const { data } =
+        await apiClient.delete<ParentVolunteerSignupEmptyResponse>(
+          `/parent/volunteers/signup/${id}`,
+        );
+      return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["volunteer-opportunities"] });
-      queryClient.invalidateQueries({ queryKey: ["volunteer-signups"] });
+      invalidateParentVolunteerQueries(queryClient);
     },
   });
 }

@@ -2,6 +2,7 @@ import {
   BarChart2,
   Bell,
   Brain,
+  Clock3,
   CreditCard,
   DollarSign,
   FilePlus,
@@ -15,6 +16,7 @@ import {
   Search,
   Settings,
   Sparkles,
+  Target,
   Upload,
   User,
   Users,
@@ -49,9 +51,7 @@ import {
   useFooterAppManager,
   WorkspaceShell,
 } from "../../components/workspace-shell";
-import apiClient from "../../lib/api-client";
 import { logoutAuthSession, useAuthSession } from "../../lib/auth-session";
-import type { SearchResultItem } from "../../types";
 import {
   findFooterAppConfigByPath,
   getFooterAppTab,
@@ -60,8 +60,19 @@ import {
   isIndividualFooterAppId,
 } from "./footer-apps";
 import IndividualFooterAppsPanel from "./IndividualFooterAppsPanel";
-import { useUpdateAnyIndividualFooterAppPreference } from "../../hooks/individual";
-import type { IndividualFooterAppId } from "../../types/individual";
+import IndividualNotificationCenterPanel from "./IndividualNotificationCenterPanel";
+import {
+  useIndividualNotifications,
+  useIndividualSearch,
+  normalizeIndividualSearchQuery,
+  useRealtimeIndividualNotifications,
+  useUpdateAnyIndividualFooterAppPreference,
+} from "../../hooks/individual";
+import type {
+  IndividualFooterAppId,
+  IndividualSearchResultItem,
+  IndividualSearchResultType,
+} from "../../types/individual";
 
 const IndividualHome = lazy(() => import("./Home"));
 const IndividualDocuments = lazy(() => import("./Documents"));
@@ -104,18 +115,39 @@ const pageToPathMap: Record<string, string> = {
   Account: "account",
 };
 
+const searchResultTypeLabels: Record<IndividualSearchResultType, string> = {
+  document: "Document",
+  conversation: "Conversation",
+  knowledge: "Knowledge",
+  "support-ticket": "Support",
+  "finance-client": "Client",
+  "finance-invoice": "Invoice",
+  "finance-template": "Template",
+  "footer-saved-item": "Saved App",
+  "help-article": "Help",
+  notification: "Notification",
+};
+
+const getSearchResultTypeLabel = (type: IndividualSearchResultType) =>
+  searchResultTypeLabels[type];
+
 const headerButtonsConfig: Record<
   string,
   { icon: ElementType; label: string; key: string }[]
 > = {
   Home: [
     { icon: LayoutDashboard, label: "Overview", key: "overview" },
-    { icon: Sparkles, label: "Activity", key: "activity" },
+    { icon: Target, label: "Today", key: "today" },
+    { icon: Brain, label: "Insights", key: "insights" },
+    { icon: Sparkles, label: "Recommendations", key: "recommendations" },
+    { icon: Clock3, label: "Activity", key: "activity" },
+    { icon: BarChart2, label: "Timeline", key: "timeline" },
     { icon: Bell, label: "Notifications", key: "notifications" },
   ],
   Documents: [
     { icon: FileText, label: "Library", key: "library" },
     { icon: Upload, label: "Uploads", key: "uploads" },
+    { icon: Brain, label: "Knowledge", key: "knowledge" },
   ],
   "AI Assistant": [
     { icon: MessageSquare, label: "Chat", key: "chat" },
@@ -142,6 +174,8 @@ const headerButtonsConfig: Record<
   ],
 };
 
+export const individualHeaderButtonsConfig = headerButtonsConfig;
+
 export default function IndividualApp() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -157,9 +191,17 @@ export default function IndividualApp() {
     useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const updateFooterAppPreference = useUpdateAnyIndividualFooterAppPreference();
+  const {
+    data: searchResults = [],
+    isFetching: searchFetching,
+    isError: searchError,
+  } = useIndividualSearch(debouncedSearchQuery);
+  const { data: shellNotifications = [] } = useIndividualNotifications();
+
+  useRealtimeIndividualNotifications();
 
   const profileDropdownRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -221,6 +263,23 @@ export default function IndividualApp() {
     .join("")
     .toUpperCase()
     .slice(0, 2);
+  const normalizedSearchQuery = normalizeIndividualSearchQuery(searchQuery);
+  const searchPending =
+    normalizedSearchQuery.length >= 2 &&
+    normalizedSearchQuery !== debouncedSearchQuery;
+  const searchLoading = searchPending || searchFetching;
+  const unreadNotificationCount = shellNotifications.filter(
+    (notification) => !notification.read,
+  ).length;
+  const notificationButtonLabel =
+    unreadNotificationCount > 0
+      ? t("individual.notifications.openWithUnread", {
+          defaultValue: `Open notifications (${unreadNotificationCount} unread)`,
+          count: unreadNotificationCount,
+        })
+      : t("individual.notifications.open", {
+          defaultValue: "Open notifications",
+        });
 
   const handlePageChange = (pageLabel: string) => {
     const pagePath = pageToPathMap[pageLabel];
@@ -236,24 +295,25 @@ export default function IndividualApp() {
     setSearchQuery(value);
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
 
-    if (value.trim().length < 2) {
-      setSearchResults([]);
+    const normalizedQuery = normalizeIndividualSearchQuery(value);
+
+    if (normalizedQuery.length < 2) {
+      setDebouncedSearchQuery("");
       setSearchOpen(false);
       return;
     }
 
+    setSearchOpen(true);
     searchTimerRef.current = setTimeout(() => {
-      apiClient
-        .get("/search", { params: { q: value.trim() } })
-        .then((response) => {
-          setSearchResults(response.data?.data || []);
-          setSearchOpen(true);
-        })
-        .catch(() => {
-          setSearchResults([]);
-          setSearchOpen(true);
-        });
+      setDebouncedSearchQuery(normalizedQuery);
     }, 250);
+  };
+
+  const handleSearchResultSelect = (result: IndividualSearchResultItem) => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setDebouncedSearchQuery("");
+    navigate(result.path);
   };
 
   const rightRailItems = [
@@ -299,6 +359,10 @@ export default function IndividualApp() {
     () => findFooterAppConfigByPath(location.pathname),
     [location.pathname],
   );
+  const requestedFooterAppTabId = useMemo(() => {
+    const segment = location.pathname.split("/").filter(Boolean)[3];
+    return segment || null;
+  }, [location.pathname]);
 
   const activeFooterAppConfig =
     matchedFooterAppConfig ||
@@ -317,6 +381,30 @@ export default function IndividualApp() {
     const segment = location.pathname.split("/").filter(Boolean)[3];
     return getFooterAppTab(activeFooterAppId, segment);
   }, [activeFooterAppId, location.pathname]);
+
+  useEffect(() => {
+    if (!matchedFooterAppConfig) {
+      return;
+    }
+
+    const hasRequestedTab =
+      requestedFooterAppTabId &&
+      matchedFooterAppConfig.tabs.some(
+        (tab) => tab.id === requestedFooterAppTabId,
+      );
+
+    if (hasRequestedTab) {
+      return;
+    }
+
+    const fallbackTab = matchedFooterAppConfig.tabs[0] ?? null;
+
+    navigate(fallbackTab?.route || "/i/home/overview", { replace: true });
+  }, [
+    matchedFooterAppConfig,
+    navigate,
+    requestedFooterAppTabId,
+  ]);
 
   const handleFooterAppTabChange = (
     appId: IndividualFooterAppId,
@@ -394,27 +482,34 @@ export default function IndividualApp() {
             />
             {searchOpen ? (
               <div className="absolute inset-s-0 top-full z-50 mt-1 w-72 rounded-xl border border-gray-100 bg-white py-1 shadow-lg">
-                {searchResults.length > 0 ? (
+                {searchLoading ? (
+                  <div className="px-4 py-4 text-center text-sm text-gray-500">
+                    {t("common.searching", "Searching workspace...")}
+                  </div>
+                ) : searchError ? (
+                  <div className="px-4 py-4 text-center text-sm text-rose-600">
+                    {t(
+                      "common.search_unavailable",
+                      "Search is unavailable. Try again.",
+                    )}
+                  </div>
+                ) : searchResults.length > 0 ? (
                   searchResults.map((result) => (
                     <button
                       key={`${result.type}-${result.id}`}
                       className="flex w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-gray-50"
-                      onClick={() => {
-                        setSearchOpen(false);
-                        setSearchQuery("");
-                        if (result.path) navigate(result.path);
-                      }}
+                      onClick={() => handleSearchResultSelect(result)}
                     >
                       <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-indigo-600">
-                        {result.type}
+                        {getSearchResultTypeLabel(result.type)}
                       </span>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-gray-900">
                           {result.name}
                         </p>
-                        {result.email ? (
+                        {result.email || result.description ? (
                           <p className="truncate text-xs text-gray-500">
-                            {result.email}
+                            {result.email || result.description}
                           </p>
                         ) : null}
                       </div>
@@ -431,11 +526,15 @@ export default function IndividualApp() {
 
           <button
             onClick={() => setIsNotificationDrawerOpen(true)}
-            aria-label="Open notifications"
+            aria-label={notificationButtonLabel}
             className="relative text-gray-500 transition hover:text-gray-700"
           >
             <Bell className="h-4 w-4 xl:h-5 xl:w-5" />
-            <span className="absolute -top-0.5 -inset-e-0.5 h-1.5 w-1.5 rounded-full border-2 border-[#F4F5F7] bg-red-500 xl:h-2 xl:w-2"></span>
+            {unreadNotificationCount > 0 ? (
+              <span className="absolute -top-0.5 -inset-e-0.5 h-1.5 w-1.5 rounded-full border-2 border-[#F4F5F7] bg-red-500 xl:h-2 xl:w-2">
+                <span className="sr-only">{notificationButtonLabel}</span>
+              </span>
+            ) : null}
           </button>
 
           <div className="relative" ref={profileDropdownRef}>
@@ -551,7 +650,7 @@ export default function IndividualApp() {
         <Route path="/i/support/*" element={<IndividualSupport />} />
         <Route path="/i/account/*" element={<IndividualAccount />} />
         <Route path="/i/apps/:appId" element={<FooterAppRouteFallback />} />
-        <Route path="/i/apps/:appId/:tabId" element={<div className="flex h-full w-full" />} />
+        <Route path="/i/apps/:appId/:tabId" element={<FooterAppRouteFallback />} />
         <Route
           path="*"
           element={
@@ -609,7 +708,12 @@ export default function IndividualApp() {
       <NotificationDrawer
         isOpen={isNotificationDrawerOpen}
         onClose={() => setIsNotificationDrawerOpen(false)}
-      />
+      >
+        <IndividualNotificationCenterPanel
+          variant="drawer"
+          onClose={() => setIsNotificationDrawerOpen(false)}
+        />
+      </NotificationDrawer>
     </WorkspaceShell>
   );
 }

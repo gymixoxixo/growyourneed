@@ -3,83 +3,149 @@ import { v4 as uuidv4 } from "uuid";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import { PLATFORM_MODULE_CATALOG } from "../services/module-catalog";
 import { AppError, catchAsync } from "../utils/error-handler";
-import { moduleConfigUpdateSchema } from "../validations";
+import { moduleConfigReadSchema, moduleConfigUpdateSchema } from "../validations";
+import {
+  isPlatformModuleKey,
+  platformModuleCatalog,
+  type ModuleConfig,
+  type ModuleConfigJson,
+  type ModuleConfigValue,
+  type ModuleConfigListResponse,
+  type ModuleConfigResponse,
+  type PlatformModuleCatalogItem,
+  type UpdateModuleConfigPayload,
+} from "../../shared/modules";
 
 const router = Router();
 router.use(protect);
 router.use(restrictTo("admin"));
 
 interface ModuleConfigRow {
+  module_key: string;
+  is_enabled: number;
+  config_json: string;
+  updated_at: string | null;
+}
+
+interface ExistingModuleConfigRow {
   id: string;
   module_key: string;
   is_enabled: number;
   config_json: string;
-  school_id: string;
-  updated_at: string;
+  updated_at: string | null;
 }
 
-function parseRow(row: ModuleConfigRow) {
+const moduleCatalogByKey = new Map(
+  platformModuleCatalog.map((module) => [module.key, module]),
+);
+
+function requireSchoolId(req: AuthRequest): string {
+  if (!req.user.school_id) {
+    throw new AppError("School context is required", 403);
+  }
+
+  return req.user.school_id;
+}
+
+function parseConfigJson(row: ModuleConfigRow): ModuleConfigJson {
+  let parsed: ModuleConfigValue;
+
+  try {
+    parsed = JSON.parse(row.config_json) as ModuleConfigValue;
+  } catch {
+    throw new AppError(
+      `Stored module configuration is invalid for ${row.module_key}`,
+      500,
+    );
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new AppError(
+      `Stored module configuration must be an object for ${row.module_key}`,
+      500,
+    );
+  }
+
+  return parsed as ModuleConfigJson;
+}
+
+function toModuleConfig(
+  catalogItem: PlatformModuleCatalogItem,
+  row?: ModuleConfigRow,
+): ModuleConfig {
+  if (!row) {
+    return {
+      ...catalogItem,
+      is_enabled: true,
+      config_json: {},
+      updated_at: null,
+    };
+  }
+
   return {
-    module_key: row.module_key,
+    ...catalogItem,
     is_enabled: row.is_enabled === 1,
-    config_json: (() => {
-      try {
-        return JSON.parse(row.config_json) as Record<string, unknown>;
-      } catch {
-        return {};
-      }
-    })(),
+    config_json: parseConfigJson(row),
     updated_at: row.updated_at,
   };
 }
 
-// GET / — list all modules with their enabled state
+function findCatalogItem(key: string): PlatformModuleCatalogItem | undefined {
+  if (!isPlatformModuleKey(key)) {
+    return undefined;
+  }
+
+  return moduleCatalogByKey.get(key);
+}
+
 router.get(
   "/",
+  validate(moduleConfigReadSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const rows = db
       .prepare(
-        "SELECT module_key, is_enabled, config_json, updated_at FROM module_config WHERE school_id = ?",
+        `SELECT module_key, is_enabled, config_json, updated_at
+         FROM module_config
+         WHERE school_id = ?`,
       )
-      .all(req.user.school_id) as ModuleConfigRow[];
+      .all(schoolId) as ModuleConfigRow[];
 
-    const configMap = new Map(rows.map((r) => [r.module_key, parseRow(r)]));
+    const configMap = new Map(rows.map((row) => [row.module_key, row]));
+    const modules = platformModuleCatalog.map((module) =>
+      toModuleConfig(module, configMap.get(module.key)),
+    );
 
-    const result = PLATFORM_MODULE_CATALOG.map((mod) => {
-      const saved = configMap.get(mod.key);
-      return {
-        ...mod,
-        is_enabled: saved ? saved.is_enabled : true, // default enabled
-        config_json: saved ? saved.config_json : {},
-        updated_at: saved?.updated_at ?? null,
-      };
-    });
-
-    res.json({ status: "success", data: result });
+    const response: ModuleConfigListResponse = {
+      status: "success",
+      data: modules,
+    };
+    res.json(response);
   }),
 );
 
-// PUT /:key — update module enabled state and config
 router.put(
   "/:key",
   validate(moduleConfigUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { key } = req.params;
-    const moduleExists = PLATFORM_MODULE_CATALOG.find((m) => m.key === key);
-    if (!moduleExists) throw new AppError("Unknown module key", 404);
+    const schoolId = requireSchoolId(req);
+    const moduleKey = req.params.key;
+    const catalogItem = findCatalogItem(moduleKey);
 
-    const { is_enabled, config_json } = req.body as {
-      is_enabled: boolean;
-      config_json: Record<string, unknown>;
-    };
+    if (!catalogItem) {
+      throw new AppError("Unknown module key", 404);
+    }
 
+    const payload = req.body as UpdateModuleConfigPayload;
     const existing = db
       .prepare(
-        "SELECT id FROM module_config WHERE module_key = ? AND school_id = ?",
+        `SELECT id, module_key, is_enabled, config_json, updated_at
+         FROM module_config
+         WHERE module_key = ? AND school_id = ?`,
       )
-      .get(key, req.user.school_id);
+      .get(moduleKey, schoolId) as ExistingModuleConfigRow | undefined;
+    const configJson = payload.config_json ?? (existing ? parseConfigJson(existing) : {});
 
     if (existing) {
       db.prepare(
@@ -87,34 +153,47 @@ router.put(
          SET is_enabled = ?, config_json = ?, updated_at = CURRENT_TIMESTAMP
          WHERE module_key = ? AND school_id = ?`,
       ).run(
-        is_enabled ? 1 : 0,
-        JSON.stringify(config_json ?? {}),
-        key,
-        req.user.school_id,
+        payload.is_enabled ? 1 : 0,
+        JSON.stringify(configJson),
+        moduleKey,
+        schoolId,
       );
     } else {
       db.prepare(
-        `INSERT INTO module_config (id, module_key, is_enabled, config_json, school_id)
+        `INSERT INTO module_config (
+           id,
+           module_key,
+           is_enabled,
+           config_json,
+           school_id
+         )
          VALUES (?, ?, ?, ?, ?)`,
       ).run(
         uuidv4(),
-        key,
-        is_enabled ? 1 : 0,
-        JSON.stringify(config_json ?? {}),
-        req.user.school_id,
+        moduleKey,
+        payload.is_enabled ? 1 : 0,
+        JSON.stringify(configJson),
+        schoolId,
       );
     }
 
     const updated = db
       .prepare(
-        "SELECT module_key, is_enabled, config_json, updated_at FROM module_config WHERE module_key = ? AND school_id = ?",
+        `SELECT module_key, is_enabled, config_json, updated_at
+         FROM module_config
+         WHERE module_key = ? AND school_id = ?`,
       )
-      .get(key, req.user.school_id) as ModuleConfigRow;
+      .get(moduleKey, schoolId) as ModuleConfigRow | undefined;
 
-    res.json({
+    if (!updated) {
+      throw new AppError("Module configuration was not saved", 500);
+    }
+
+    const response: ModuleConfigResponse = {
       status: "success",
-      data: { ...moduleExists, ...parseRow(updated) },
-    });
+      data: toModuleConfig(catalogItem, updated),
+    };
+    res.json(response);
   }),
 );
 

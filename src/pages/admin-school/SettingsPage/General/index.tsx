@@ -1,4 +1,3 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Bell,
   BellOff,
@@ -30,8 +29,9 @@ import {
   useGeneralSettings,
   usePreferences,
   useProfile,
+  useUpdateProfile,
+  useUploadProfileAvatar,
 } from "../../../../hooks/admin-school/useSettings";
-import apiClient from "../../../../lib/api-client";
 
 const LANGUAGES = [
   { code: "en", label: "English", flag: "🇬🇧" },
@@ -40,6 +40,14 @@ const LANGUAGES = [
   { code: "ru", label: "Русский", flag: "🇷🇺" },
   { code: "ar", label: "العربية", flag: "🇸🇦" },
 ];
+
+const LANGUAGE_LABELS: Record<string, string> = {
+  en: "English",
+  es: "Espanol",
+  fr: "Francais",
+  ru: "Russian",
+  ar: "Arabic",
+};
 
 export default function General() {
   const { t, i18n } = useTranslation();
@@ -56,21 +64,10 @@ export default function General() {
     isSaving: prefsSaving,
   } = usePreferences();
   const { data: profile, isLoading: profileLoading } = useProfile();
-  const profileQueryClient = useQueryClient();
-  const updateProfileMutation = useMutation({
-    mutationFn: async (payload: { name: string; phone?: string }) => {
-      const { data } = await apiClient.patch("/auth/me", payload);
-      return data.data;
-    },
-    onSuccess: () => {
-      profileQueryClient.invalidateQueries({ queryKey: ["me"] });
-      toast.success(t("settings.profile_saved") || "Profile saved");
-    },
-    onError: () => toast.error("Failed to save profile"),
-  });
+  const updateProfileMutation = useUpdateProfile();
+  const uploadProfileAvatarMutation = useUploadProfileAvatar();
   const [activeTab, setActiveTab] = useState("system");
   const avatarInputRef = useRef<HTMLInputElement>(null);
-  const [avatarUploading, setAvatarUploading] = useState(false);
   const [formData, setFormData] = useState({
     school_name: "",
     contact_email: "",
@@ -116,18 +113,18 @@ export default function General() {
   }, [profile]);
 
   useEffect(() => {
+    const language = i18n.resolvedLanguage || i18n.language || "en";
     if (prefs) {
       setLocalPrefs({
-        language: localStorage.getItem("i18nextLng") || "en",
+        language,
         notifications: prefs.notifications ?? true,
         compact_mode: prefs.compact_mode ?? false,
         theme: prefs.theme || "light",
       });
     } else {
-      const savedLang = localStorage.getItem("i18nextLng") || "en";
-      setLocalPrefs((prev) => ({ ...prev, language: savedLang }));
+      setLocalPrefs((prev) => ({ ...prev, language }));
     }
-  }, [prefs]);
+  }, [i18n.language, i18n.resolvedLanguage, prefs]);
 
   // Apply theme on load and change
   useEffect(() => {
@@ -137,32 +134,51 @@ export default function General() {
     );
   }, [localPrefs.theme]);
 
-  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setAvatarUploading(true);
-    const formDataUpload = new FormData();
-    formDataUpload.append("file", file);
-    try {
-      const { data } = await apiClient.post(
-        "/uploads/avatars",
-        formDataUpload,
-        {
-          headers: { "Content-Type": "multipart/form-data" },
-        },
-      );
-      await apiClient.patch("/auth/me", { avatar_url: data.data.url });
-      profileQueryClient.invalidateQueries({ queryKey: ["me"] });
-      toast.success(
-        t("settings.avatar_updated") || "Avatar updated successfully",
-      );
-    } catch {
-      toast.error(t("settings.avatar_failed") || "Failed to upload avatar");
-    } finally {
-      setAvatarUploading(false);
-      if (avatarInputRef.current) avatarInputRef.current.value = "";
-    }
+
+    uploadProfileAvatarMutation.mutate(file, {
+      onSuccess: () => {
+        toast.success(
+          t("settings.avatar_updated") || "Avatar updated successfully",
+        );
+      },
+      onError: () => {
+        toast.error(t("settings.avatar_failed") || "Failed to upload avatar");
+      },
+      onSettled: () => {
+        if (avatarInputRef.current) avatarInputRef.current.value = "";
+      },
+    });
   };
+
+  const handleSaveProfile = () => {
+    const displayName = profileData.display_name.trim();
+    if (displayName.length < 2) {
+      toast.error(t("settings.display_name_required") || "Enter a valid name");
+      return;
+    }
+
+    updateProfileMutation.mutate(
+      {
+        name: displayName,
+        phone: profileData.phone.trim() || null,
+      },
+      {
+        onSuccess: () => {
+          toast.success(t("settings.profile_saved") || "Profile saved");
+        },
+        onError: () => {
+          toast.error(
+            t("settings.profile_save_failed") || "Failed to save profile",
+          );
+        },
+      },
+    );
+  };
+
+  const avatarUploading = uploadProfileAvatarMutation.isPending;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -255,7 +271,7 @@ export default function General() {
                     <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
                   </div>
                   <p className="text-xs font-semibold text-gray-400 tracking-wide">
-                    {t("common.loading")}…
+                    {t("common.loading")}...
                   </p>
                 </div>
               </div>
@@ -352,7 +368,7 @@ export default function General() {
                         )}
                       </button>
 
-                      {/* Online indicator */}
+                      {/* Email verification indicator */}
                       <div
                         className="absolute -top-1 -inset-e-1 w-5 h-5 rounded-full bg-white flex items-center justify-center"
                         style={{
@@ -361,8 +377,16 @@ export default function General() {
                         }}
                       >
                         <div
-                          className="w-2.5 h-2.5 rounded-full bg-emerald-400"
-                          style={{ boxShadow: "0 0 6px rgba(52,211,153,.5)" }}
+                          className={`w-2.5 h-2.5 rounded-full ${
+                            profile?.email_verified
+                              ? "bg-emerald-400"
+                              : "bg-amber-400"
+                          }`}
+                          style={{
+                            boxShadow: profile?.email_verified
+                              ? "0 0 6px rgba(52,211,153,.5)"
+                              : "0 0 6px rgba(251,191,36,.5)",
+                          }}
                         />
                       </div>
                     </div>
@@ -394,7 +418,10 @@ export default function General() {
                           }}
                         >
                           <CheckCircle2 className="w-3 h-3" />
-                          {t("common.verified") || "Verified"}
+                          {profile?.email_verified
+                            ? t("common.verified") || "Verified"
+                            : t("settings.email_unverified") ||
+                              "Email unverified"}
                         </span>
                       </div>
 
@@ -407,7 +434,7 @@ export default function General() {
                       >
                         <Upload className="w-3.5 h-3.5" />
                         {avatarUploading
-                          ? t("common.uploading") || "Uploading…"
+                          ? t("common.uploading") || "Uploading..."
                           : t("settings.upload_photo") || "Upload photo"}
                       </button>
                     </div>
@@ -492,12 +519,8 @@ export default function General() {
                 {/* Submit */}
                 <div className="pt-2 max-w-2xl">
                   <button
-                    onClick={() =>
-                      updateProfileMutation.mutate({
-                        name: profileData.display_name,
-                        phone: profileData.phone,
-                      })
-                    }
+                    type="button"
+                    onClick={handleSaveProfile}
                     disabled={updateProfileMutation.isPending}
                     className="inline-flex items-center gap-2.5 px-8 py-3 rounded-xl text-sm font-bold text-white transition-all disabled:opacity-50 hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0"
                     style={{
@@ -545,7 +568,10 @@ export default function General() {
                   </div>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {LANGUAGES.map((l) => (
+                  {LANGUAGES.map((l) => {
+                    const languageLabel =
+                      LANGUAGE_LABELS[l.code] ?? l.code.toUpperCase();
+                    return (
                     <button
                       key={l.code}
                       onClick={() => {
@@ -553,15 +579,16 @@ export default function General() {
                         i18n.changeLanguage(l.code);
                         document.dir = l.code === "ar" ? "rtl" : "ltr";
                         toast.success(
-                          `${t("settings.language_changed") || "Language changed to"} ${l.label}`,
+                          `${t("settings.language_changed") || "Language changed to"} ${languageLabel}`,
                         );
                       }}
                       className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-medium transition-all ${localPrefs.language === l.code ? "border-indigo-300 bg-indigo-50 text-indigo-700 shadow-sm" : "border-gray-200 text-gray-600 hover:border-gray-300"}`}
                     >
-                      <span>{l.flag}</span>
-                      <span>{l.label}</span>
+                      <span>{l.code.toUpperCase()}</span>
+                      <span>{languageLabel}</span>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 

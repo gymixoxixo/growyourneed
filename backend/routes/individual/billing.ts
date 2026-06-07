@@ -6,16 +6,13 @@ import { getIndividualAccountById } from "../../utils/ownership";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import type {
   IndividualAccountRow,
+  IndividualBillingInvoiceRow,
+  IndividualBillingPaymentMethodRow,
   IndividualBillingEventRow,
+  IndividualBillingSummary,
+  IndividualBillingSubscriptionRow,
+  IndividualUsageRow,
 } from "../../types/individual";
-
-interface UsageRow {
-  documents: number;
-  conversations: number;
-  tickets: number;
-  training_sources: number;
-  notifications: number;
-}
 
 const router = Router();
 
@@ -40,9 +37,9 @@ router.get(
         `SELECT
            (SELECT COUNT(*) FROM documents WHERE individual_account_id = ?) AS documents,
            (SELECT COUNT(*) FROM conversations WHERE individual_account_id = ? AND user_id = ?) AS conversations,
-           (SELECT COUNT(*) FROM support_tickets WHERE individual_account_id = ?) AS tickets,
+           (SELECT COUNT(*) FROM support_tickets WHERE individual_account_id = ? AND status IN ('open', 'in-progress')) AS tickets,
            (SELECT COUNT(*) FROM training_sources WHERE individual_account_id = ?) AS training_sources,
-           (SELECT COUNT(*) FROM notifications WHERE individual_account_id = ? AND user_id = ?) AS notifications`,
+           (SELECT COUNT(*) FROM notifications WHERE individual_account_id = ? AND (user_id = ? OR user_id IS NULL)) AS notifications`,
       )
       .get(
         accountId,
@@ -52,7 +49,7 @@ router.get(
         accountId,
         accountId,
         req.user.id,
-      ) as UsageRow;
+      ) as IndividualUsageRow;
 
     const history = db
       .prepare(
@@ -98,20 +95,7 @@ router.get(
          LIMIT 1`,
       )
       .get(accountId) as
-      | {
-          id: string;
-          provider_subscription_id: string;
-          plan_id: string | null;
-          status: string;
-          billing_interval: string | null;
-          currency: string | null;
-          unit_amount: number | null;
-          cancel_at_period_end: number;
-          current_period_start: string | null;
-          current_period_end: string | null;
-          trial_ends_at: string | null;
-          canceled_at: string | null;
-        }
+      | IndividualBillingSubscriptionRow
       | undefined;
 
     const paymentMethod = db
@@ -122,22 +106,14 @@ router.get(
            exp_month,
            exp_year,
            funding,
-           country
+           country,
+           type
          FROM billing_payment_methods
          WHERE individual_account_id = ?
          ORDER BY is_default DESC, updated_at DESC
          LIMIT 1`,
       )
-      .get(accountId) as
-      | {
-          brand: string | null;
-          last4: string | null;
-          exp_month: number | null;
-          exp_year: number | null;
-          funding: string | null;
-          country: string | null;
-        }
-      | undefined;
+      .get(accountId) as IndividualBillingPaymentMethodRow | undefined;
 
     const invoices = db
       .prepare(
@@ -162,23 +138,25 @@ router.get(
          ORDER BY created_at DESC
          LIMIT 8`,
       )
-      .all(accountId) as Array<Record<string, unknown>>;
+      .all(accountId) as IndividualBillingInvoiceRow[];
+
+    const summary: IndividualBillingSummary = {
+      account,
+      usage,
+      history,
+      subscription: subscription
+        ? {
+            ...subscription,
+            cancel_at_period_end: subscription.cancel_at_period_end === 1,
+          }
+        : null,
+      payment_method: paymentMethod ?? null,
+      invoices,
+    };
 
     res.json({
       status: "success",
-      data: {
-        account,
-        usage,
-        history,
-        subscription: subscription
-          ? {
-              ...subscription,
-              cancel_at_period_end: subscription.cancel_at_period_end === 1,
-            }
-          : null,
-        payment_method: paymentMethod ?? null,
-        invoices,
-      },
+      data: summary,
     });
   }),
 );

@@ -1,18 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
-import apiClient from "../../lib/api-client";
-import type { IndividualStudioAppData } from "../../types/individual";
-import { individualQueryKeys } from "../../types/individual";
+import { useFooterAppQuery } from "../footer-apps/useFooterApps";
 
 export type StudioMode = "canva" | "images" | "video" | "coder" | "office";
 
 export function useIndividualStudioApp() {
-  return useQuery<IndividualStudioAppData>({
-    queryKey: individualQueryKeys.footerApp("studio"),
-    queryFn: async () => {
-      const { data } = await apiClient.get("/individual/apps/studio");
-      return data.data as IndividualStudioAppData;
-    },
-  });
+  return useFooterAppQuery("individual", "studio");
 }
 
 export function useStudioProjects(mode: StudioMode) {
@@ -34,6 +25,7 @@ export function useStudioProjects(mode: StudioMode) {
     providerStatus: query.data?.provider_status ?? null,
     metrics: query.data?.metrics ?? [],
     recentProjects: query.data?.recent_projects ?? [],
+    savedItems: query.data?.saved_items ?? [],
   };
 }
 
@@ -43,5 +35,6 @@ export function useStudioAssets(mode: StudioMode) {
   return {
     ...query,
     recentProjects: query.recentProjects ?? [],
+    savedItems: query.savedItems ?? [],
   };
 }

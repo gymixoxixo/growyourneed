@@ -303,6 +303,31 @@ export interface RenderedInvoiceDelivery {
   template_id: string | null;
 }
 
+export type FinanceTemplatePreviewSource =
+  | "selected_invoice"
+  | "latest_invoice"
+  | "account_only";
+
+export interface RenderedInvoiceTemplatePreview extends RenderedInvoiceDelivery {
+  context: {
+    source: FinanceTemplatePreviewSource;
+    account_name: string;
+    billing_email: string;
+    invoice_id: string | null;
+    invoice_number: string | null;
+    client_id: string | null;
+    client_name: string | null;
+    recipient_email: string | null;
+  };
+}
+
+export interface FinanceTemplateRenderSource {
+  template_id: string | null;
+  subject: string | null;
+  body_html: string | null;
+  config: FinanceTemplateConfig;
+}
+
 const DEFAULT_BILLING_ADDRESS: FinanceBillingAddress = {
   company: null,
   contact_name: null,
@@ -329,6 +354,20 @@ const DEFAULT_TEMPLATE_CONFIG: FinanceTemplateConfig = {
   reply_to: null,
   cta_label: null,
 };
+
+const DEFAULT_INVOICE_SUBJECT_TEMPLATE =
+  "Invoice {{invoice_number}} from {{account_name}}";
+
+const DEFAULT_INVOICE_BODY_TEMPLATE = [
+  "Hello {{client_name}},",
+  "",
+  "Your invoice {{invoice_number}} is ready.",
+  "Total due: {{total_amount}}",
+  "Balance due: {{balance_due}}",
+  "Due date: {{due_date}}",
+  "",
+  "{{note}}",
+].join("\n");
 
 const PAYMENT_NET_SQL = `
   COALESCE(
@@ -1411,6 +1450,21 @@ export const fetchInvoiceDetail = (accountId: string, invoiceId: string) => {
   };
 };
 
+export const fetchLatestInvoiceForTemplatePreview = (accountId: string) => {
+  const row = db
+    .prepare(
+      `SELECT id
+       FROM finance_invoices
+       WHERE individual_account_id = ?
+         AND client_id IS NOT NULL
+       ORDER BY datetime(updated_at) DESC, datetime(created_at) DESC
+       LIMIT 1`,
+    )
+    .get(accountId) as { id: string } | undefined;
+
+  return row ? fetchInvoiceDetail(accountId, row.id) : null;
+};
+
 const parseDelimitedLine = (line: string, delimiter: string) => {
   const values: string[] = [];
   let current = "";
@@ -1733,47 +1787,50 @@ const renderMergeTemplate = (
     return escapeValues ? escapeHtml(value) : value;
   });
 
-export const renderInvoiceDelivery = (params: {
-  invoice: FinanceInvoiceRow;
-  client: FinanceClientRow;
-  template: FinanceTemplateRow | null;
+const buildInvoiceTemplateReplacements = (params: {
+  invoice: FinanceInvoiceRow | null;
+  client: FinanceClientRow | null;
   accountProfile: FinanceAccountProfile;
 }) => {
-  const metadata = parseInvoiceMetadata(params.invoice.metadata_json);
-  const templateConfig = params.template?.config ?? DEFAULT_TEMPLATE_CONFIG;
-  const replacements: Record<string, string> = {
+  const metadata = params.invoice
+    ? parseInvoiceMetadata(params.invoice.metadata_json)
+    : {};
+
+  return {
     account_name: params.accountProfile.display_name,
     billing_email: params.accountProfile.billing_email,
-    client_name: params.client.name,
-    client_email: params.client.email ?? "",
-    due_date: formatInvoiceDate(params.invoice.due_date),
-    invoice_number: params.invoice.invoice_number,
+    client_name: params.client?.name ?? "",
+    client_email: params.client?.email ?? "",
+    due_date: params.invoice ? formatInvoiceDate(params.invoice.due_date) : "",
+    invoice_number: params.invoice?.invoice_number ?? "",
     note: typeof metadata.note === "string" ? metadata.note : "",
-    total_amount: formatInvoiceCurrency(
-      Number(params.invoice.total_amount ?? 0),
-      params.invoice.currency,
-    ),
-    balance_due: formatInvoiceCurrency(
-      Number(params.invoice.balance_due ?? 0),
-      params.invoice.currency,
-    ),
-  };
+    total_amount: params.invoice
+      ? formatInvoiceCurrency(
+          Number(params.invoice.total_amount ?? 0),
+          params.invoice.currency,
+        )
+      : "",
+    balance_due: params.invoice
+      ? formatInvoiceCurrency(
+          Number(params.invoice.balance_due ?? 0),
+          params.invoice.currency,
+        )
+      : "",
+  } satisfies Record<string, string>;
+};
 
+const renderInvoiceTemplateContent = (params: {
+  invoice: FinanceInvoiceRow | null;
+  client: FinanceClientRow | null;
+  template: FinanceTemplateRenderSource | null;
+  accountProfile: FinanceAccountProfile;
+}) => {
+  const templateConfig = params.template?.config ?? DEFAULT_TEMPLATE_CONFIG;
+  const replacements = buildInvoiceTemplateReplacements(params);
   const subjectTemplate =
-    params.template?.subject?.trim() ||
-    "Invoice {{invoice_number}} from {{account_name}}";
+    params.template?.subject?.trim() || DEFAULT_INVOICE_SUBJECT_TEMPLATE;
   const bodyTemplate =
-    params.template?.body_html?.trim() ||
-    [
-      "Hello {{client_name}},",
-      "",
-      "Your invoice {{invoice_number}} is ready.",
-      "Total due: {{total_amount}}",
-      "Balance due: {{balance_due}}",
-      "Due date: {{due_date}}",
-      "",
-      "{{note}}",
-    ].join("\n");
+    params.template?.body_html?.trim() || DEFAULT_INVOICE_BODY_TEMPLATE;
 
   const bodyLooksLikeHtml = /<\/?[a-z][\s\S]*>/i.test(bodyTemplate);
   const safeBodyTemplate = bodyLooksLikeHtml
@@ -1791,12 +1848,62 @@ export const renderInvoiceDelivery = (params: {
   }
 
   return {
-    recipient_email: params.client.email ?? "",
+    recipient_email: params.client?.email ?? "",
     subject: renderMergeTemplate(subjectTemplate, replacements, false),
     body_html: bodyHtml,
     text: stripHtml(bodyHtml),
-    template_id: params.template?.id ?? null,
+    template_id: params.template?.template_id ?? null,
   } satisfies RenderedInvoiceDelivery;
+};
+
+export const renderInvoiceDelivery = (params: {
+  invoice: FinanceInvoiceRow;
+  client: FinanceClientRow;
+  template: FinanceTemplateRow | null;
+  accountProfile: FinanceAccountProfile;
+}) => {
+  return renderInvoiceTemplateContent({
+    invoice: params.invoice,
+    client: params.client,
+    template: params.template
+      ? {
+          template_id: params.template.id,
+          subject: params.template.subject,
+          body_html: params.template.body_html,
+          config: params.template.config,
+        }
+      : null,
+    accountProfile: params.accountProfile,
+  });
+};
+
+export const renderInvoiceTemplatePreview = (params: {
+  invoice: FinanceInvoiceRow | null;
+  client: FinanceClientRow | null;
+  template: FinanceTemplateRenderSource | null;
+  accountProfile: FinanceAccountProfile;
+  source: FinanceTemplatePreviewSource;
+}) => {
+  const rendered = renderInvoiceTemplateContent({
+    invoice: params.invoice,
+    client: params.client,
+    template: params.template,
+    accountProfile: params.accountProfile,
+  });
+
+  return {
+    ...rendered,
+    context: {
+      source: params.source,
+      account_name: params.accountProfile.display_name,
+      billing_email: params.accountProfile.billing_email,
+      invoice_id: params.invoice?.id ?? null,
+      invoice_number: params.invoice?.invoice_number ?? null,
+      client_id: params.client?.id ?? null,
+      client_name: params.client?.name ?? null,
+      recipient_email: params.client?.email ?? null,
+    },
+  } satisfies RenderedInvoiceTemplatePreview;
 };
 
 const monthKeyFromDate = (value: string) => {

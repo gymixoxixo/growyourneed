@@ -25,11 +25,26 @@ export async function trackAnalyticsEvent(payload: {
   entity_type?: string;
   entity_id?: string;
   metadata?: AnalyticsMetadata;
-}): Promise<void> {
+}): Promise<boolean> {
   try {
     await apiClient.post("/analytics/events", payload);
-  } catch {
-    // Tracking is intentionally non-blocking.
+    return true;
+  } catch (error) {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("growyourneed:analytics-failed", {
+          detail: {
+            event_name: payload.event_name,
+            route: payload.route ?? null,
+            message:
+              error instanceof Error
+                ? error.message
+                : "Analytics event tracking failed",
+          },
+        }),
+      );
+    }
+    return false;
   }
 }
 

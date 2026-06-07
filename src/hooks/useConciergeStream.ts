@@ -4,33 +4,19 @@
  * and /api/concierge/chat/stream-with-file.
  */
 import { useCallback, useRef, useState } from "react";
-import type { IndividualAssistantAttachment } from "../types/individual";
+import type {
+  ConciergeAttachment,
+  ConciergeCitation,
+  ConciergeConfidence,
+  ConciergeStreamEventPayload,
+  ConciergeStreamMeta,
+} from "../../shared/concierge";
+import { readAuthToken } from "../lib/auth-session";
 
-export interface Citation {
-  index: number;
-  documentId: string;
-  title: string;
-  snippet: string;
-  relevance: number;
-  docType: string;
-}
-
-export interface Confidence {
-  level: "high" | "medium" | "low" | "none";
-  score: number;
-  reason: string;
-  sourcesUsed: number;
-  averageRelevance: number;
-}
-
-export interface StreamMeta {
-  conversationId?: string;
-  confidence?: Confidence;
-  citations?: Citation[];
-  searchMethod?: string;
-  messageId?: string;
-  attachment?: IndividualAssistantAttachment;
-}
+export type Citation = ConciergeCitation;
+export type Confidence = ConciergeConfidence;
+export type StreamAttachment = ConciergeAttachment;
+export type StreamMeta = ConciergeStreamMeta;
 
 export interface StreamCallbacks {
   onStart?: () => void;
@@ -40,17 +26,9 @@ export interface StreamCallbacks {
   onError: (message: string) => void;
 }
 
-interface StreamEventPayload {
-  type: "meta" | "delta" | "chunk" | "done" | "error";
-  text?: string;
-  error?: string;
-  conversationId?: string;
-  confidence?: Confidence;
-  citations?: Citation[];
-  searchMethod?: string;
-  messageId?: string;
-  attachment?: IndividualAssistantAttachment;
-}
+type StreamEventPayload = ConciergeStreamEventPayload;
+
+const missingAuthMessage = "You are not logged in. Please sign in again.";
 
 async function readErrorMessage(response: Response, fallback: string) {
   try {
@@ -83,6 +61,9 @@ function handleStreamPayload(
   }
 
   if (payload.type === "done") {
+    if (payload.messageId) {
+      callbacks.onMeta?.({ messageId: payload.messageId });
+    }
     callbacks.onDone?.();
     return;
   }
@@ -161,6 +142,7 @@ export function useConciergeStream() {
 
   const abort = useCallback(() => {
     abortRef.current?.abort();
+    abortRef.current = null;
     setIsStreaming(false);
   }, []);
 
@@ -170,11 +152,17 @@ export function useConciergeStream() {
       callbacks: StreamCallbacks,
     ) => {
       abortRef.current?.abort();
+      const token = readAuthToken();
+      if (!token) {
+        callbacks.onError(missingAuthMessage);
+        setIsStreaming(false);
+        abortRef.current = null;
+        return;
+      }
+
       const controller = new AbortController();
       abortRef.current = controller;
       setIsStreaming(true);
-
-      const token = localStorage.getItem("auth_token");
 
       try {
         await openStream(
@@ -195,6 +183,9 @@ export function useConciergeStream() {
         callbacks.onError("Connection lost. Please try again.");
       } finally {
         setIsStreaming(false);
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
       }
     },
     [],
@@ -206,11 +197,18 @@ export function useConciergeStream() {
       callbacks: StreamCallbacks,
     ) => {
       abortRef.current?.abort();
+      const token = readAuthToken();
+      if (!token) {
+        callbacks.onError(missingAuthMessage);
+        setIsStreaming(false);
+        abortRef.current = null;
+        return;
+      }
+
       const controller = new AbortController();
       abortRef.current = controller;
       setIsStreaming(true);
 
-      const token = localStorage.getItem("auth_token");
       const formData = new FormData();
       formData.append("file", payload.file);
       formData.append("message", payload.message);
@@ -234,6 +232,9 @@ export function useConciergeStream() {
         callbacks.onError("Connection lost. Please try again.");
       } finally {
         setIsStreaming(false);
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
       }
     },
     [],

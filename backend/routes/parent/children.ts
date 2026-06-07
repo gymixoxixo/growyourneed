@@ -1,27 +1,13 @@
 import { Response, Router } from "express";
-import { AuthRequest, protect } from "../../middleware/auth";
+import type {
+  ParentChild,
+  ParentChildrenListResponse,
+} from "../../../shared/parent-children";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { listGuardianChildren } from "../../services/guardian-access";
 import { catchAsync } from "../../utils/error-handler";
-
-export interface ChildRow {
-  id: string;
-  name: string;
-  email: string;
-  grade: string | null;
-  class_name: string | null;
-  photo_url: string | null;
-  card_number: string | null;
-  academic_year: string | null;
-  status: string;
-  date_of_birth: string | null;
-  address: string | null;
-  parent_name: string | null;
-  parent_email: string | null;
-  parent_phone: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+import { parentChildrenListSchema } from "../../validations";
 
 const COLS =
   `s.id, s.name, s.email, s.grade,
@@ -65,15 +51,23 @@ const COLS =
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("parent"));
 
 // GET /api/parent/children - all students this parent or guardian can view.
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const children = listGuardianChildren<ChildRow>(req.user, COLS, "profile");
+  validate(parentChildrenListSchema),
+  catchAsync(
+    async (req: AuthRequest, res: Response<ParentChildrenListResponse>) => {
+      const children = listGuardianChildren<ParentChild>(
+        req.user,
+        COLS,
+        "profile",
+      );
 
-    res.json({ status: "success", data: children });
-  }),
+      res.json({ status: "success", data: children });
+    },
+  ),
 );
 
 export default router;

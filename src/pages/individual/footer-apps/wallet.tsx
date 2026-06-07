@@ -7,11 +7,17 @@ import {
 } from "lucide-react";
 import { WalletAppIcon } from "../../../footer-apps/icons";
 import { useFooterAppQuery } from "../../../hooks/footer-apps/useFooterApps";
-import type { WalletAppData } from "../../../types/footer-apps";
+import type {
+  FooterSavedItem,
+  FooterVisualCard,
+} from "../../../types/footer-apps";
 import {
+  FooterAppActionError,
   FooterAppFeaturedCard,
   FooterAppMetrics,
   FooterAppProviderBanner,
+  FooterAppQueryState,
+  FooterAppSavedItemsSection,
   FooterAppStatusSection,
   FooterAppVisualSection,
 } from "./components";
@@ -20,21 +26,65 @@ import type {
   FooterAppRuntime,
   FooterAppViewProps,
 } from "./types";
+import { useFooterSavedItemActions } from "./useFooterSavedItemActions";
 
-function WalletFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
-  const wallet = useFooterAppQuery<WalletAppData>(runtime.apiRole, "wallet");
+const savedToCard = (item: FooterSavedItem): FooterVisualCard => ({
+  id: item.external_id,
+  title: item.title,
+  subtitle: item.subtitle,
+  description: "Saved from your wallet workspace.",
+  image_url: item.image_url,
+  badge: "Saved",
+  meta_primary: item.tab_id,
+  meta_secondary: null,
+  saved: true,
+});
+
+function WalletFooterAppView({
+  activeTab,
+  runtime,
+  selectedSavedItemId,
+}: FooterAppViewProps) {
+  const wallet = useFooterAppQuery(runtime.apiRole, "wallet");
+  const savedActions = useFooterSavedItemActions({
+    role: runtime.apiRole,
+    appId: "wallet",
+    activeTabId: activeTab.id,
+  });
   const providerStatus = wallet.data?.provider_status ?? null;
   const metrics = wallet.data?.metrics ?? [];
+  const savedItems = wallet.data?.saved_items ?? [];
+
+  if (wallet.isLoading || wallet.isError) {
+    return (
+      <FooterAppQueryState
+        isLoading={wallet.isLoading}
+        isError={wallet.isError}
+        onRetry={() => {
+          void wallet.refetch();
+        }}
+        title="Wallet is unavailable"
+        description="We couldn't load your wallet footer app right now."
+      />
+    );
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-1 sm:px-2 md:px-4">
       <FooterAppProviderBanner providerStatus={providerStatus} />
       <FooterAppMetrics metrics={metrics} />
+      <FooterAppActionError
+        error={savedActions.actionError}
+        onRetry={savedActions.retryLastAction}
+        onDismiss={savedActions.resetActionError}
+      />
 
       <FooterAppFeaturedCard
         title="Wallet summary"
         description="The current billing and finance status for this workspace."
         card={wallet.data?.featured ?? null}
+        onToggleSaved={savedActions.toggleSaved}
+        savedActionState={savedActions.actionState}
       />
 
       {activeTab.id === "overview" ? (
@@ -44,6 +94,8 @@ function WalletFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
           items={wallet.data?.overview ?? []}
           emptyTitle="No wallet overview yet"
           emptyDescription="Wallet overview cards appear once billing or finance records exist."
+          onToggleSaved={savedActions.toggleSaved}
+          savedActionState={savedActions.actionState}
         />
       ) : null}
 
@@ -54,6 +106,8 @@ function WalletFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
           items={wallet.data?.cards ?? []}
           emptyTitle="No payment cards available"
           emptyDescription="Payment methods appear here after billing is activated."
+          onToggleSaved={savedActions.toggleSaved}
+          savedActionState={savedActions.actionState}
         />
       ) : null}
 
@@ -86,6 +140,18 @@ function WalletFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
           emptyDescription="Billing events and finance ledger activity appear here when they exist."
         />
       ) : null}
+
+      <FooterAppSavedItemsSection
+        title="Saved wallet cards"
+        subtitle="Pinned billing and finance cards remain attached to this workspace."
+        items={savedItems}
+        emptyTitle="No saved wallet cards"
+        emptyDescription="Use the bookmark button on a wallet card to keep it here."
+        toCard={savedToCard}
+        onToggleSaved={savedActions.toggleSaved}
+        savedActionState={savedActions.actionState}
+        selectedItemId={selectedSavedItemId}
+      />
     </div>
   );
 }

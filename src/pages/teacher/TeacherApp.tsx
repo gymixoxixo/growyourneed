@@ -56,6 +56,11 @@ import {
   resolveActiveFooterAppTab,
 } from "../../footer-apps/platform";
 import { useUpdateAnyFooterAppPreference } from "../../hooks/footer-apps/useFooterApps";
+import {
+  useRealtimeTeacherNotifications,
+  useTeacherNotifications,
+} from "../../hooks/teacher/useTeacherNotifications";
+import { useTeacherProfile } from "../../hooks/teacher/useTeacherProfile";
 import apiClient from "../../lib/api-client";
 import { logoutAuthSession } from "../../lib/auth-session";
 import type { FooterAppId } from "../../types/footer-apps";
@@ -78,6 +83,7 @@ import TeacherProfile from "./Profile";
 import TeacherReports from "./Reports";
 import Seating from "./Seating";
 import Support from "./Support";
+import TeacherNotificationCenterPanel from "./TeacherNotificationCenterPanel";
 import Today from "./Today";
 import TeacherTransport from "./Transport";
 
@@ -248,14 +254,18 @@ const sidebarItems = [
 ];
 
 export default function TeacherApp() {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const updateFooterAppPreference = useUpdateAnyFooterAppPreference("teacher");
+  const { data: shellNotifications = [] } = useTeacherNotifications();
+  const { data: shellProfile } = useTeacherProfile();
   const profileRef = useRef<HTMLDivElement>(null);
+
+  useRealtimeTeacherNotifications();
 
   useEffect(() => {
     apiClient
@@ -263,7 +273,13 @@ export default function TeacherApp() {
       .then((res) => {
         if (res.data?.data) applyAppearanceVars(res.data.data);
       })
-      .catch(() => {});
+      .catch((error: unknown) => {
+        if (import.meta.env.DEV) {
+          const message =
+            error instanceof Error ? error.message : "Unknown appearance error";
+          console.warn("Teacher appearance settings could not be loaded", message);
+        }
+      });
   }, []);
 
   useEffect(() => {
@@ -279,20 +295,30 @@ export default function TeacherApp() {
     return () => document.removeEventListener("mousedown", handler);
   }, [profileOpen]);
 
-  const storedUser = useMemo(() => {
-    try {
-      return JSON.parse(localStorage.getItem("user") || "{}");
-    } catch {
-      return {};
-    }
-  }, []);
-  const userName: string = storedUser.name || storedUser.email || "Teacher";
+  const userName =
+    shellProfile?.name ||
+    shellProfile?.email ||
+    t("teacher.profile.fallbackName", { defaultValue: "Teacher" });
+  const userEmail = shellProfile?.email ?? "";
   const userInitials = userName
-    .split(" ")
-    .map((w: string) => w[0])
+    .trim()
+    .split(/\s+/)
+    .map((word) => word[0])
     .join("")
     .toUpperCase()
-    .slice(0, 2);
+    .slice(0, 2) || "T";
+  const unreadNotificationCount = shellNotifications.filter(
+    (notification) => !notification.read,
+  ).length;
+  const notificationButtonLabel =
+    unreadNotificationCount > 0
+      ? t("teacher.notifications.openWithUnread", {
+          defaultValue: `Open notifications (${unreadNotificationCount} unread)`,
+          count: unreadNotificationCount,
+        })
+      : t("teacher.notifications.open", {
+          defaultValue: "Open notifications",
+        });
 
   const activePage = useMemo(() => {
     const segment = location.pathname.split("/").filter(Boolean)[1];
@@ -517,11 +543,15 @@ export default function TeacherApp() {
           <div className="flex items-center gap-2 sm:gap-3 xl:gap-4 shrink-0">
             <button
               onClick={() => setNotificationOpen(true)}
-              aria-label="Open notifications"
+              aria-label={notificationButtonLabel}
               className="relative text-gray-500 hover:text-gray-700 cursor-pointer"
             >
               <Bell className="w-4 h-4 xl:w-5 xl:h-5" aria-hidden="true" />
-              <span className="absolute -top-0.5 -inset-e-0.5 w-1.5 h-1.5 xl:w-2 xl:h-2 bg-red-500 rounded-full border-2 border-gray-100" />
+              {unreadNotificationCount > 0 ? (
+                <span className="absolute -top-0.5 -inset-e-0.5 w-1.5 h-1.5 xl:w-2 xl:h-2 bg-red-500 rounded-full border-2 border-gray-100">
+                  <span className="sr-only">{notificationButtonLabel}</span>
+                </span>
+              ) : null}
             </button>
 
             <div className="relative" ref={profileRef}>
@@ -556,7 +586,7 @@ export default function TeacherApp() {
                       {userName}
                     </p>
                     <p className="text-xs text-gray-500 truncate">
-                      {storedUser.email || ""}
+                      {userEmail}
                     </p>
                     <span className="inline-block mt-1 px-2 py-0.5 text-[10px] font-medium rounded-full bg-indigo-50 text-indigo-600">
                       Teacher
@@ -758,7 +788,12 @@ export default function TeacherApp() {
       <NotificationDrawer
         isOpen={notificationOpen}
         onClose={() => setNotificationOpen(false)}
-      />
+      >
+        <TeacherNotificationCenterPanel
+          variant="drawer"
+          onClose={() => setNotificationOpen(false)}
+        />
+      </NotificationDrawer>
     </div>
   );
 }

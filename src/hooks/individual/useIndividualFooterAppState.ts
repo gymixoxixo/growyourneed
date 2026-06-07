@@ -1,99 +1,34 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import apiClient from "../../lib/api-client";
+import {
+  useFooterAppPreference,
+  useRemoveFooterAppItem,
+  useSaveFooterAppItem,
+  useUpdateAnyFooterAppPreference,
+  useUpdateFooterAppPreference,
+} from "../footer-apps/useFooterApps";
 import type {
   IndividualFooterAppId,
-  IndividualFooterAppPreference,
-  IndividualFooterAppPreferenceInput,
-  IndividualFooterSavedItem,
-  IndividualFooterSavedItemInput,
 } from "../../types/individual";
-import { individualQueryKeys } from "../../types/individual";
+
+export function useIndividualFooterAppPreference(
+  appId: IndividualFooterAppId | null,
+) {
+  return useFooterAppPreference("individual", appId);
+}
 
 export function useUpdateIndividualFooterAppPreference(
   appId: IndividualFooterAppId,
 ) {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (payload: IndividualFooterAppPreferenceInput) => {
-      const { data } = await apiClient.put(
-        `/individual/apps/${appId}/preferences`,
-        payload,
-      );
-      return data.data as IndividualFooterAppPreference | null;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.footerApp(appId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.footerAppPreference(appId),
-      });
-    },
-  });
+  return useUpdateFooterAppPreference("individual", appId);
 }
 
 export function useUpdateAnyIndividualFooterAppPreference() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async ({
-      appId,
-      payload,
-    }: {
-      appId: IndividualFooterAppId;
-      payload: IndividualFooterAppPreferenceInput;
-    }) => {
-      const { data } = await apiClient.put(
-        `/individual/apps/${appId}/preferences`,
-        payload,
-      );
-      return data.data as IndividualFooterAppPreference | null;
-    },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.footerApp(variables.appId),
-      });
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.footerAppPreference(variables.appId),
-      });
-    },
-  });
+  return useUpdateAnyFooterAppPreference("individual");
 }
 
 export function useSaveIndividualFooterAppItem(appId: IndividualFooterAppId) {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (payload: IndividualFooterSavedItemInput) => {
-      const { data } = await apiClient.post(
-        `/individual/apps/${appId}/saved-items`,
-        payload,
-      );
-      return data.data as IndividualFooterSavedItem[];
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.footerApp(appId),
-      });
-    },
-  });
+  return useSaveFooterAppItem("individual", appId);
 }
 
 export function useRemoveIndividualFooterAppItem(appId: IndividualFooterAppId) {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (externalId: string) => {
-      const { data } = await apiClient.delete(
-        `/individual/apps/${appId}/saved-items/${encodeURIComponent(externalId)}`,
-      );
-      return data.data as IndividualFooterSavedItem[];
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.footerApp(appId),
-      });
-    },
-  });
+  return useRemoveFooterAppItem("individual", appId);
 }

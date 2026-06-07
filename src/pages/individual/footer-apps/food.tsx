@@ -6,21 +6,18 @@ import {
   Store,
 } from "lucide-react";
 import { FoodAppIcon } from "../../../footer-apps/icons";
-import {
-  useFooterAppQuery,
-  useRemoveFooterAppItem,
-  useSaveFooterAppItem,
-} from "../../../hooks/footer-apps/useFooterApps";
+import { useFooterAppQuery } from "../../../hooks/footer-apps/useFooterApps";
 import type {
   FooterSavedItem,
   FooterVisualCard,
-  FoodAppData,
 } from "../../../types/footer-apps";
-import { EmptyState, SectionCard, SectionHeader } from "../ui";
 import {
+  FooterAppActionError,
   FooterAppFeaturedCard,
   FooterAppMetrics,
   FooterAppProviderBanner,
+  FooterAppQueryState,
+  FooterAppSavedItemsSection,
   FooterAppStatusSection,
   FooterAppVisualSection,
 } from "./components";
@@ -29,6 +26,7 @@ import type {
   FooterAppRuntime,
   FooterAppViewProps,
 } from "./types";
+import { useFooterSavedItemActions } from "./useFooterSavedItemActions";
 
 const savedToCard = (item: FooterSavedItem): FooterVisualCard => ({
   id: item.external_id,
@@ -42,10 +40,17 @@ const savedToCard = (item: FooterSavedItem): FooterVisualCard => ({
   saved: true,
 });
 
-function FoodFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
-  const food = useFooterAppQuery<FoodAppData>(runtime.apiRole, "food");
-  const saveItem = useSaveFooterAppItem(runtime.apiRole, "food");
-  const removeItem = useRemoveFooterAppItem(runtime.apiRole, "food");
+function FoodFooterAppView({
+  activeTab,
+  runtime,
+  selectedSavedItemId,
+}: FooterAppViewProps) {
+  const food = useFooterAppQuery(runtime.apiRole, "food");
+  const savedActions = useFooterSavedItemActions({
+    role: runtime.apiRole,
+    appId: "food",
+    activeTabId: activeTab.id,
+  });
   const providerStatus = food.data?.provider_status ?? null;
   const metrics = food.data?.metrics ?? [];
   const savedItems = food.data?.saved_items ?? [];
@@ -56,42 +61,40 @@ function FoodFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
       : activeTab.id === "groceries"
         ? food.data?.groceries ?? []
         : activeTab.id === "offers"
-          ? food.data?.offers ?? []
-          : food.data?.favorites ?? [];
+        ? food.data?.offers ?? []
+        : food.data?.favorites ?? [];
 
-  const toggleSaved = async (card: FooterVisualCard) => {
-    if (card.saved) {
-      await removeItem.mutateAsync(card.id);
-      return;
-    }
-
-    await saveItem.mutateAsync({
-      tab_id: activeTab.id,
-      external_id: card.id,
-      title: card.title,
-      subtitle: card.subtitle,
-      image_url: card.image_url,
-      metadata_json: JSON.stringify({
-        badge: card.badge,
-        meta_primary: card.meta_primary,
-        meta_secondary: card.meta_secondary,
-      }),
-    });
-  };
+  if (food.isLoading || food.isError) {
+    return (
+      <FooterAppQueryState
+        isLoading={food.isLoading}
+        isError={food.isError}
+        onRetry={() => {
+          void food.refetch();
+        }}
+        title="Food is unavailable"
+        description="We couldn't load your food footer app right now."
+      />
+    );
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-1 sm:px-2 md:px-4">
       <FooterAppProviderBanner providerStatus={providerStatus} />
       <FooterAppMetrics metrics={metrics} />
+      <FooterAppActionError
+        error={savedActions.actionError}
+        onRetry={savedActions.retryLastAction}
+        onDismiss={savedActions.resetActionError}
+      />
 
       {activeTab.id === "orders" ? null : (
         <FooterAppFeaturedCard
           title="Food spotlight"
           description="The lead restaurant or grocery surface for the current lane."
           card={food.data?.featured ?? null}
-          onToggleSaved={(card) => {
-            void toggleSaved(card);
-          }}
+          onToggleSaved={savedActions.toggleSaved}
+          savedActionState={savedActions.actionState}
         />
       )}
 
@@ -110,50 +113,22 @@ function FoodFooterAppView({ activeTab, runtime }: FooterAppViewProps) {
           items={content}
           emptyTitle={`No ${activeTab.label.toLowerCase()} available yet`}
           emptyDescription="Connect a food provider to load real restaurants, groceries, or offer cards."
-          onToggleSaved={(card) => {
-            void toggleSaved(card);
-          }}
+          onToggleSaved={savedActions.toggleSaved}
+          savedActionState={savedActions.actionState}
         />
       )}
 
-      <SectionCard>
-        <SectionHeader
-          title="Saved food items"
-          subtitle="Pinned restaurants and grocery cards remain attached to this workspace."
-        />
-        {savedItems.length > 0 ? (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {savedItems.map((item) => {
-              const card = savedToCard(item);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    void toggleSaved(card);
-                  }}
-                  className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 text-left transition hover:border-slate-200"
-                >
-                  <p className="text-sm font-black tracking-tight text-slate-900">
-                    {item.title}
-                  </p>
-                  <p className="mt-1 text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
-                    {item.tab_id}
-                  </p>
-                  {item.subtitle ? (
-                    <p className="mt-2 text-sm text-slate-600">{item.subtitle}</p>
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <EmptyState
-            title="No saved food items"
-            description="Use the bookmark button on any food card to keep it close."
-          />
-        )}
-      </SectionCard>
+      <FooterAppSavedItemsSection
+        title="Saved food items"
+        subtitle="Pinned restaurants and grocery cards remain attached to this workspace."
+        items={savedItems}
+        emptyTitle="No saved food items"
+        emptyDescription="Use the bookmark button on a food card to keep it close."
+        toCard={savedToCard}
+        onToggleSaved={savedActions.toggleSaved}
+        savedActionState={savedActions.actionState}
+        selectedItemId={selectedSavedItemId}
+      />
     </div>
   );
 }

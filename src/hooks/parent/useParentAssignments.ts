@@ -1,34 +1,33 @@
-﻿import { useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import {
+  getParentAssignmentTaskStatus,
+  isParentAssignmentCompleted,
+  type ParentAssignmentsListResponse,
+  type ParentAssignmentSubmissionStatus,
+  type ParentAssignmentTaskStatus,
+  type ParentChildAssignment,
+  type ParentVisibleAssignmentStatus,
+} from "../../../shared/parent-assignments";
 import apiClient from "../../lib/api-client";
 import {
   SCHOOL_LIVE_REFETCH_INTERVAL_MS,
   useSchoolLiveUpdates,
 } from "../school-live";
 
-export interface ParentChildAssignment {
-  id: string;
-  title: string;
-  description: string | null;
-  course_id: string | null;
-  course_name: string | null;
-  student_id: string | null;
-  student_name: string | null;
-  due_date: string | null;
-  status: string;
-  max_score: number | null;
-  submission_id: string | null;
-  submission_status: "submitted" | "graded" | "returned" | "late" | null;
-  submitted_at: string | null;
-  submission_score: number | null;
-  submission_feedback: string | null;
-  submission_file_url: string | null;
-  submission_text_content: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+export {
+  getParentAssignmentTaskStatus,
+  isParentAssignmentCompleted,
+};
 
-const PARENT_ASSIGNMENTS_QUERY_KEY = ["parent-assignments"] as const;
+export type {
+  ParentAssignmentsListResponse,
+  ParentAssignmentSubmissionStatus,
+  ParentAssignmentTaskStatus,
+  ParentChildAssignment,
+  ParentVisibleAssignmentStatus,
+};
+
+export const PARENT_ASSIGNMENTS_QUERY_KEY = ["parent-assignments"] as const;
 const PARENT_ASSIGNMENT_LIVE_EVENTS = [
   "assignment:created",
   "assignment:updated",
@@ -40,18 +39,6 @@ const PARENT_ASSIGNMENT_LIVE_QUERY_KEYS = [
   PARENT_ASSIGNMENTS_QUERY_KEY,
 ] as const;
 
-export function getParentAssignmentTaskStatus(
-  assignment: ParentChildAssignment,
-): "pending" | "submitted" | "graded" | "returned" | "late" {
-  return assignment.submission_status ?? "pending";
-}
-
-export function isParentAssignmentCompleted(
-  assignment: ParentChildAssignment,
-): boolean {
-  return assignment.submission_status !== null;
-}
-
 export function useParentAssignments() {
   useSchoolLiveUpdates(
     PARENT_ASSIGNMENT_LIVE_EVENTS,
@@ -61,11 +48,11 @@ export function useParentAssignments() {
   return useQuery<ParentChildAssignment[]>({
     queryKey: PARENT_ASSIGNMENTS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: ParentChildAssignment[];
-      }>("/parent/assignments");
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<ParentAssignmentsListResponse>(
+          "/parent/assignments",
+        );
+      return data.data;
     },
     staleTime: 3 * 60 * 1000,
     refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,

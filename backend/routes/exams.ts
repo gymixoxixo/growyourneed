@@ -1,5 +1,12 @@
 import { NextFunction, Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type { z } from "zod";
+import type {
+  AdminExam,
+  AdminExamAttendee,
+  AdminExamFilters,
+  AdminExamResult,
+} from "../../shared/admin-exams";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
@@ -19,60 +26,25 @@ import {
 } from "../services/exam-access";
 import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
-import { examResultSchema, examSchema } from "../validations";
+import {
+  examAttendeesCreateSchema,
+  examCreateSchema,
+  examIdSchema,
+  examListSchema,
+  examNestedIdSchema,
+  examResultCreateSchema,
+  examResultIdSchema,
+  examResultUpdateSchema,
+  examUpdateSchema,
+} from "../validations";
 
-interface ExamRow {
-  id: string;
-  title: string;
-  course_id: string | null;
-  exam_type: string;
-  date: string;
-  start_time: string;
-  end_time: string;
-  room: string | null;
-  max_marks: number;
-  passing_marks: number;
-  status: string;
-  instructions: string | null;
-  invigilator_id: string | null;
-  invigilator_name: string | null;
-  school_id: string;
-  course_name: string | null;
-  created_at: string;
-  updated_at: string;
-}
+type ExamCreateBody = z.infer<typeof examCreateSchema>["body"];
+type ExamUpdateBody = z.infer<typeof examUpdateSchema>["body"];
+type ExamResultCreateBody = z.infer<typeof examResultCreateSchema>["body"];
+type ExamResultUpdateBody = z.infer<typeof examResultUpdateSchema>["body"];
 
-interface ExamResultRow {
+interface UserIdentityRow {
   id: string;
-  exam_id: string;
-  student_id: string;
-  marks_obtained: number | null;
-  grade: string | null;
-  remarks: string | null;
-  status: string;
-  publish_status: "draft" | "published" | "withheld";
-  published_at: string | null;
-  school_id: string;
-  student_name: string | null;
-  exam_title: string | null;
-  course_id: string | null;
-  course_name: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-interface ExamAttendeeRow {
-  id: string;
-  exam_id: string;
-  student_id: string;
-  student_name: string | null;
-  attendance_status: string;
-  seat_number: string | null;
-  room: string | null;
-  notes: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
 }
 
 const EXAM_COLS = EXAM_JOIN_COLS;
@@ -87,16 +59,112 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("admin", "teacher"));
 
+function parseExamList(req: AuthRequest): AdminExamFilters {
+  return examListSchema.parse({
+    params: req.params,
+    query: req.query,
+    body: req.body,
+  }).query;
+}
+
+function parseExamCreate(req: AuthRequest): ExamCreateBody {
+  return examCreateSchema.parse({
+    params: req.params,
+    query: req.query,
+    body: req.body,
+  }).body;
+}
+
+function parseExamUpdate(req: AuthRequest): ExamUpdateBody {
+  return examUpdateSchema.parse({
+    params: req.params,
+    query: req.query,
+    body: req.body,
+  }).body;
+}
+
+function parseExamResultCreate(req: AuthRequest): ExamResultCreateBody {
+  return examResultCreateSchema.parse({
+    params: req.params,
+    query: req.query,
+    body: req.body,
+  }).body;
+}
+
+function parseExamResultUpdate(req: AuthRequest): ExamResultUpdateBody {
+  return examResultUpdateSchema.parse({
+    params: req.params,
+    query: req.query,
+    body: req.body,
+  }).body;
+}
+
+function hasOwnField<TField extends string>(
+  body: Partial<Record<TField, unknown>>,
+  field: TField,
+) {
+  return Object.prototype.hasOwnProperty.call(body, field);
+}
+
+function normalizeOptionalText(value: string | undefined): string | null {
+  if (value === undefined) return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function assertPassingMarks(passingMarks: number, maxMarks: number) {
+  if (passingMarks > maxMarks) {
+    throw new AppError("Passing marks cannot exceed max marks", 400);
+  }
+}
+
+function assertInvigilatorBelongsToSchool(
+  invigilatorId: string | undefined,
+  schoolId: string,
+) {
+  if (!invigilatorId) return;
+  const row = db
+    .prepare("SELECT id FROM users WHERE id = ? AND school_id = ?")
+    .get(invigilatorId, schoolId) as UserIdentityRow | undefined;
+  if (!row) {
+    throw new AppError("Invigilator not found", 404);
+  }
+}
+
+function getExamById(id: string, schoolId: string): AdminExam | undefined {
+  return db
+    .prepare(
+      `SELECT ${EXAM_COLS}
+       FROM exams e
+       LEFT JOIN courses c ON e.course_id = c.id AND e.school_id = c.school_id
+       LEFT JOIN users u ON e.invigilator_id = u.id AND e.school_id = u.school_id
+       WHERE e.id = ? AND e.school_id = ?`,
+    )
+    .get(id, schoolId) as AdminExam | undefined;
+}
+
+function getExamResultById(
+  id: string,
+  schoolId: string,
+): AdminExamResult | undefined {
+  return db
+    .prepare(
+      `SELECT ${RESULT_COLS}
+       FROM exam_results r
+       INNER JOIN exams e ON e.id = r.exam_id AND e.school_id = r.school_id
+       LEFT JOIN courses c ON c.id = e.course_id AND c.school_id = e.school_id
+       LEFT JOIN students s ON r.student_id = s.id AND r.school_id = s.school_id
+       WHERE r.id = ? AND r.school_id = ?`,
+    )
+    .get(id, schoolId) as AdminExamResult | undefined;
+}
+
 router.get(
   "/",
+  validate(examListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireExamSchoolId(req.user);
-    const course_id =
-      typeof req.query.course_id === "string" ? req.query.course_id : undefined;
-    const status =
-      typeof req.query.status === "string" ? req.query.status : undefined;
-    const exam_type =
-      typeof req.query.exam_type === "string" ? req.query.exam_type : undefined;
+    const filters = parseExamList(req);
 
     let query = `SELECT ${EXAM_COLS}
       FROM exams e
@@ -109,27 +177,28 @@ router.get(
       query += " AND (c.teacher_id = ? OR e.invigilator_id = ?)";
       params.push(req.user.id, req.user.id);
     }
-    if (course_id) {
+    if (filters.course_id) {
       query += " AND e.course_id = ?";
-      params.push(course_id);
+      params.push(filters.course_id);
     }
-    if (status) {
+    if (filters.status) {
       query += " AND e.status = ?";
-      params.push(status);
+      params.push(filters.status);
     }
-    if (exam_type) {
+    if (filters.exam_type) {
       query += " AND e.exam_type = ?";
-      params.push(exam_type);
+      params.push(filters.exam_type);
     }
 
-    query += " ORDER BY e.date DESC";
-    const data = db.prepare(query).all(...params) as ExamRow[];
-    res.json({ status: "success", results: data.length, data });
+    query += " ORDER BY e.date DESC, e.start_time DESC, e.id DESC";
+    const data = db.prepare(query).all(...params) as AdminExam[];
+    res.json({ status: "success", data });
   }),
 );
 
 router.get(
   "/:id",
+  validate(examIdSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireExamSchoolId(req.user);
     const data = db
@@ -142,7 +211,7 @@ router.get(
            AND (? = 'admin' OR c.teacher_id = ? OR e.invigilator_id = ?)`,
       )
       .get(req.params.id, schoolId, req.user.role, req.user.id, req.user.id) as
-      | ExamRow
+      | AdminExam
       | undefined;
 
     if (!data) return next(new AppError("Exam not found", 404));
@@ -152,86 +221,59 @@ router.get(
 
 router.post(
   "/",
-  validate(examSchema),
+  validate(examCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireExamSchoolId(req.user);
-    const {
-      title,
-      course_id,
-      exam_type,
-      date,
-      start_time,
-      end_time,
-      room,
-      max_marks,
-      passing_marks,
-      instructions,
-      invigilator_id,
-    } = req.body as {
-      title: string;
-      course_id?: string;
-      exam_type?: string;
-      date: string;
-      start_time?: string;
-      end_time?: string;
-      room?: string;
-      max_marks?: number;
-      passing_marks?: number;
-      instructions?: string;
-      invigilator_id?: string;
-    };
+    const body = parseExamCreate(req);
+    const maxMarks = body.max_marks ?? 100;
+    const passingMarks = body.passing_marks ?? 40;
 
-    if (!start_time || !end_time) {
-      return next(new AppError("Exam start_time and end_time are required", 400));
-    }
-
-    assertCanManageExamCourse(req.user, course_id);
+    assertPassingMarks(passingMarks, maxMarks);
+    assertCanManageExamCourse(req.user, body.course_id);
+    assertInvigilatorBelongsToSchool(body.invigilator_id, schoolId);
     if (
       req.user.role === "teacher" &&
-      invigilator_id &&
-      invigilator_id !== req.user.id
+      body.invigilator_id &&
+      body.invigilator_id !== req.user.id
     ) {
-      return next(new AppError("Teachers can only assign themselves as invigilator", 403));
+      return next(
+        new AppError("Teachers can only assign themselves as invigilator", 403),
+      );
     }
 
     const id = uuidv4();
     const nextInvigilatorId =
-      invigilator_id ?? (req.user.role === "teacher" ? req.user.id : null);
+      body.invigilator_id ?? (req.user.role === "teacher" ? req.user.id : null);
     db.prepare(
       `INSERT INTO exams
         (id, title, course_id, exam_type, date, start_time, end_time, room,
-         max_marks, passing_marks, instructions, invigilator_id, school_id)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         max_marks, passing_marks, status, instructions, invigilator_id,
+         school_id)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     ).run(
       id,
-      title,
-      course_id ?? null,
-      exam_type ?? "midterm",
-      date,
-      start_time,
-      end_time,
-      room ?? null,
-      max_marks ?? 100,
-      passing_marks ?? 40,
-      instructions ?? null,
+      body.title,
+      body.course_id ?? null,
+      body.exam_type ?? "midterm",
+      body.date,
+      body.start_time,
+      body.end_time,
+      normalizeOptionalText(body.room),
+      maxMarks,
+      passingMarks,
+      body.status ?? "scheduled",
+      normalizeOptionalText(body.instructions),
       nextInvigilatorId,
       schoolId,
     );
 
     const attendeeCount = seedExamAttendeesFromEnrollments(
       id,
-      course_id ?? null,
+      body.course_id ?? null,
       schoolId,
     );
-    const data = db
-      .prepare(
-        `SELECT ${EXAM_COLS}
-         FROM exams e
-         LEFT JOIN courses c ON e.course_id = c.id AND e.school_id = c.school_id
-         LEFT JOIN users u ON e.invigilator_id = u.id AND e.school_id = u.school_id
-         WHERE e.id = ? AND e.school_id = ?`,
-      )
-      .get(id, schoolId) as ExamRow;
+    const data = getExamById(id, schoolId);
+    if (!data) return next(new AppError("Exam not found", 404));
 
     emitToSchool(schoolId, "exam:created", {
       id,
@@ -246,50 +288,32 @@ router.post(
 
 router.put(
   "/:id",
-  validate(examSchema),
+  validate(examUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireExamSchoolId(req.user);
     assertManageableExam(req.user, req.params.id);
-    const {
-      title,
-      course_id,
-      exam_type,
-      date,
-      start_time,
-      end_time,
-      room,
-      max_marks,
-      passing_marks,
-      status,
-      instructions,
-      invigilator_id,
-    } = req.body as {
-      title: string;
-      course_id?: string;
-      exam_type?: string;
-      date: string;
-      start_time?: string;
-      end_time?: string;
-      room?: string;
-      max_marks?: number;
-      passing_marks?: number;
-      status?: string;
-      instructions?: string;
-      invigilator_id?: string;
-    };
+    const current = getExamById(req.params.id, schoolId);
+    if (!current) return next(new AppError("Exam not found", 404));
 
-    if (!start_time || !end_time) {
-      return next(new AppError("Exam start_time and end_time are required", 400));
+    const body = parseExamUpdate(req);
+    if (body.course_id !== undefined) {
+      assertCanManageExamCourse(req.user, body.course_id);
     }
-
-    assertCanManageExamCourse(req.user, course_id);
+    assertInvigilatorBelongsToSchool(body.invigilator_id, schoolId);
     if (
       req.user.role === "teacher" &&
-      invigilator_id &&
-      invigilator_id !== req.user.id
+      body.invigilator_id &&
+      body.invigilator_id !== req.user.id
     ) {
-      return next(new AppError("Teachers can only assign themselves as invigilator", 403));
+      return next(
+        new AppError("Teachers can only assign themselves as invigilator", 403),
+      );
     }
+
+    const nextMaxMarks = body.max_marks ?? current.max_marks;
+    const nextPassingMarks = body.passing_marks ?? current.passing_marks;
+    assertPassingMarks(nextPassingMarks, nextMaxMarks);
+    const nextCourseId = body.course_id ?? current.course_id;
 
     db.prepare(
       `UPDATE exams SET
@@ -308,35 +332,32 @@ router.put(
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
     ).run(
-      title,
-      course_id ?? null,
-      exam_type ?? "midterm",
-      date,
-      start_time,
-      end_time,
-      room ?? null,
-      max_marks ?? 100,
-      passing_marks ?? 40,
-      status ?? "scheduled",
-      instructions ?? null,
-      invigilator_id ?? null,
+      body.title ?? current.title,
+      nextCourseId,
+      body.exam_type ?? current.exam_type,
+      body.date ?? current.date,
+      body.start_time ?? current.start_time,
+      body.end_time ?? current.end_time,
+      hasOwnField(body, "room")
+        ? normalizeOptionalText(body.room)
+        : current.room,
+      nextMaxMarks,
+      nextPassingMarks,
+      body.status ?? current.status,
+      hasOwnField(body, "instructions")
+        ? normalizeOptionalText(body.instructions)
+        : current.instructions,
+      body.invigilator_id ?? current.invigilator_id,
       req.params.id,
       schoolId,
     );
 
-    if (course_id) {
-      seedExamAttendeesFromEnrollments(req.params.id, course_id, schoolId);
+    if (body.course_id !== undefined && body.course_id !== current.course_id) {
+      seedExamAttendeesFromEnrollments(req.params.id, body.course_id, schoolId);
     }
 
-    const data = db
-      .prepare(
-        `SELECT ${EXAM_COLS}
-         FROM exams e
-         LEFT JOIN courses c ON e.course_id = c.id AND e.school_id = c.school_id
-         LEFT JOIN users u ON e.invigilator_id = u.id AND e.school_id = u.school_id
-         WHERE e.id = ? AND e.school_id = ?`,
-      )
-      .get(req.params.id, schoolId) as ExamRow;
+    const data = getExamById(req.params.id, schoolId);
+    if (!data) return next(new AppError("Exam not found", 404));
 
     emitToSchool(schoolId, "exam:updated", {
       id: req.params.id,
@@ -350,6 +371,7 @@ router.put(
 
 router.delete(
   "/:id",
+  validate(examIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireExamSchoolId(req.user);
     const existing = assertManageableExam(req.user, req.params.id);
@@ -362,12 +384,13 @@ router.delete(
       course_id: existing.course_id,
       action: "deleted",
     });
-    res.json({ status: "success", message: "Exam deleted" });
+    res.json({ status: "success", data: { id: existing.id } });
   }),
 );
 
 router.get(
   "/:examId/attendees",
+  validate(examNestedIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireExamSchoolId(req.user);
     assertManageableExam(req.user, req.params.examId);
@@ -382,29 +405,27 @@ router.get(
            ON s.id = ea.student_id
           AND s.school_id = ea.school_id
          WHERE ea.exam_id = ? AND ea.school_id = ?
-         ORDER BY s.name ASC`,
+         ORDER BY s.name ASC, ea.student_id ASC`,
       )
-      .all(req.params.examId, schoolId) as ExamAttendeeRow[];
+      .all(req.params.examId, schoolId) as AdminExamAttendee[];
 
-    res.json({ status: "success", results: data.length, data });
+    res.json({ status: "success", data });
   }),
 );
 
 router.post(
   "/:examId/attendees",
+  validate(examAttendeesCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireExamSchoolId(req.user);
     const exam = assertManageableExam(req.user, req.params.examId);
-    const { student_ids } = req.body as { student_ids?: string[] };
+    const body = examAttendeesCreateSchema.parse({
+      params: req.params,
+      query: req.query,
+      body: req.body,
+    }).body;
 
-    if (!Array.isArray(student_ids) || student_ids.length === 0) {
-      res
-        .status(400)
-        .json({ status: "error", message: "student_ids array is required" });
-      return;
-    }
-
-    const uniqueStudentIds = [...new Set(student_ids)];
+    const uniqueStudentIds = [...new Set(body.student_ids)];
     for (const studentId of uniqueStudentIds) {
       assertActiveStudentInSchool(studentId, schoolId);
       assertStudentEnrolledForExamCourse(exam, studentId, schoolId);
@@ -424,7 +445,6 @@ router.post(
     });
     res.status(201).json({
       status: "success",
-      created: uniqueStudentIds.length,
       data: { student_ids: uniqueStudentIds },
     });
   }),
@@ -432,6 +452,7 @@ router.post(
 
 router.get(
   "/:examId/results",
+  validate(examNestedIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireExamSchoolId(req.user);
     assertManageableExam(req.user, req.params.examId);
@@ -444,9 +465,9 @@ router.get(
          LEFT JOIN courses c ON c.id = e.course_id AND c.school_id = e.school_id
          LEFT JOIN students s ON r.student_id = s.id AND r.school_id = s.school_id
          WHERE r.exam_id = ? AND r.school_id = ?
-         ORDER BY s.name ASC`,
+         ORDER BY s.name ASC, r.student_id ASC`,
       )
-      .all(req.params.examId, schoolId) as ExamResultRow[];
+      .all(req.params.examId, schoolId) as AdminExamResult[];
 
     res.json({ status: "success", data });
   }),
@@ -454,23 +475,15 @@ router.get(
 
 router.post(
   "/:examId/results",
-  validate(examResultSchema),
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  validate(examResultCreateSchema),
+  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireExamSchoolId(req.user);
     const exam = assertManageableExam(req.user, req.params.examId);
-    const { student_id, marks_obtained, grade, remarks, status, publish_status } =
-      req.body as {
-        student_id: string;
-        marks_obtained?: number;
-        grade?: string;
-        remarks?: string;
-        status?: string;
-        publish_status?: "draft" | "published" | "withheld";
-      };
+    const body = parseExamResultCreate(req);
 
-    assertExamStudentEligible(req.user, exam, student_id);
-    assertExamScore(marks_obtained, Number(exam.max_marks ?? 100));
-    const nextPublishStatus = publish_status ?? "draft";
+    assertExamStudentEligible(req.user, exam, body.student_id);
+    assertExamScore(body.marks_obtained, Number(exam.max_marks ?? 100));
+    const nextPublishStatus = body.publish_status ?? "draft";
     assertExamResultPublishStatus(nextPublishStatus);
     const now = new Date().toISOString();
 
@@ -483,31 +496,23 @@ router.post(
     ).run(
       id,
       req.params.examId,
-      student_id,
-      marks_obtained ?? null,
-      grade ?? null,
-      remarks ?? null,
-      status ?? "graded",
+      body.student_id,
+      body.marks_obtained,
+      normalizeOptionalText(body.grade),
+      normalizeOptionalText(body.remarks),
+      body.status ?? "graded",
       nextPublishStatus,
       nextPublishStatus === "published" ? now : null,
       schoolId,
     );
 
-    const data = db
-      .prepare(
-        `SELECT ${RESULT_COLS}
-         FROM exam_results r
-         INNER JOIN exams e ON e.id = r.exam_id AND e.school_id = r.school_id
-         LEFT JOIN courses c ON c.id = e.course_id AND c.school_id = e.school_id
-         LEFT JOIN students s ON r.student_id = s.id AND r.school_id = s.school_id
-         WHERE r.id = ? AND r.school_id = ?`,
-      )
-      .get(id, schoolId) as ExamResultRow;
+    const data = getExamResultById(id, schoolId);
+    if (!data) return next(new AppError("Exam result not found", 404));
 
     emitToSchool(schoolId, "exam-result:created", {
       id,
       exam_id: req.params.examId,
-      student_id,
+      student_id: body.student_id,
       publish_status: nextPublishStatus,
       action: "created",
     });
@@ -517,68 +522,62 @@ router.post(
 
 router.put(
   "/results/:id",
-  validate(examResultSchema),
+  validate(examResultUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireExamSchoolId(req.user);
     const existing = getManageableExamResult(req.user, req.params.id);
     if (!existing) return next(new AppError("Exam result not found", 404));
+    const current = getExamResultById(req.params.id, schoolId);
+    if (!current) return next(new AppError("Exam result not found", 404));
     const exam = assertManageableExam(req.user, existing.exam_id);
-    const { student_id, marks_obtained, grade, remarks, status, publish_status } =
-      req.body as {
-        student_id?: string;
-        marks_obtained?: number;
-        grade?: string;
-        remarks?: string;
-        status?: string;
-        publish_status?: "draft" | "published" | "withheld";
-      };
-    const nextStudentId = student_id ?? existing.student_id;
+    const body = parseExamResultUpdate(req);
+    const nextStudentId = body.student_id ?? existing.student_id;
+    const nextMarks = hasOwnField(body, "marks_obtained")
+      ? body.marks_obtained ?? null
+      : current.marks_obtained;
+    const nextPublishStatus = body.publish_status ?? current.publish_status;
+    const now = new Date().toISOString();
+    const nextPublishedAt = body.publish_status
+      ? body.publish_status === "published"
+        ? current.published_at ?? now
+        : null
+      : current.published_at;
 
     assertExamStudentEligible(req.user, exam, nextStudentId);
-    assertExamScore(marks_obtained, Number(exam.max_marks ?? 100));
-    if (publish_status) {
-      assertExamResultPublishStatus(publish_status);
+    assertExamScore(nextMarks ?? undefined, Number(exam.max_marks ?? 100));
+    if (body.publish_status) {
+      assertExamResultPublishStatus(body.publish_status);
     }
 
     db.prepare(
       `UPDATE exam_results SET
         student_id = ?,
-        marks_obtained = COALESCE(?, marks_obtained),
-        grade = COALESCE(?, grade),
-        remarks = COALESCE(?, remarks),
-        status = COALESCE(?, status),
-        publish_status = COALESCE(?, publish_status),
-        published_at = CASE
-          WHEN ? = 'published' THEN COALESCE(published_at, ?)
-          WHEN ? IN ('draft','withheld') THEN NULL
-          ELSE published_at
-        END,
+        marks_obtained = ?,
+        grade = ?,
+        remarks = ?,
+        status = ?,
+        publish_status = ?,
+        published_at = ?,
         updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
     ).run(
       nextStudentId,
-      marks_obtained ?? null,
-      grade ?? null,
-      remarks ?? null,
-      status ?? null,
-      publish_status ?? null,
-      publish_status ?? null,
-      new Date().toISOString(),
-      publish_status ?? null,
+      nextMarks,
+      hasOwnField(body, "grade")
+        ? normalizeOptionalText(body.grade)
+        : current.grade,
+      hasOwnField(body, "remarks")
+        ? normalizeOptionalText(body.remarks)
+        : current.remarks,
+      body.status ?? current.status,
+      nextPublishStatus,
+      nextPublishedAt,
       req.params.id,
       schoolId,
     );
 
-    const data = db
-      .prepare(
-        `SELECT ${RESULT_COLS}
-         FROM exam_results r
-         INNER JOIN exams e ON e.id = r.exam_id AND e.school_id = r.school_id
-         LEFT JOIN courses c ON c.id = e.course_id AND c.school_id = e.school_id
-         LEFT JOIN students s ON r.student_id = s.id AND r.school_id = s.school_id
-         WHERE r.id = ? AND r.school_id = ?`,
-      )
-      .get(req.params.id, schoolId) as ExamResultRow;
+    const data = getExamResultById(req.params.id, schoolId);
+    if (!data) return next(new AppError("Exam result not found", 404));
 
     emitToSchool(schoolId, "exam-result:updated", {
       id: existing.id,
@@ -593,6 +592,7 @@ router.put(
 
 router.patch(
   "/results/:id/publish",
+  validate(examResultIdSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireExamSchoolId(req.user);
     const existing = getManageableExamResult(req.user, req.params.id);
@@ -608,16 +608,8 @@ router.patch(
        WHERE id = ? AND school_id = ?`,
     ).run(now, req.params.id, schoolId);
 
-    const data = db
-      .prepare(
-        `SELECT ${RESULT_COLS}
-         FROM exam_results r
-         INNER JOIN exams e ON e.id = r.exam_id AND e.school_id = r.school_id
-         LEFT JOIN courses c ON c.id = e.course_id AND c.school_id = e.school_id
-         LEFT JOIN students s ON r.student_id = s.id AND r.school_id = s.school_id
-         WHERE r.id = ? AND r.school_id = ?`,
-      )
-      .get(req.params.id, schoolId) as ExamResultRow;
+    const data = getExamResultById(req.params.id, schoolId);
+    if (!data) return next(new AppError("Exam result not found", 404));
 
     emitToSchool(schoolId, "exam-result:published", {
       id: data.id,
@@ -632,6 +624,7 @@ router.patch(
 
 router.patch(
   "/results/:id/withhold",
+  validate(examResultIdSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireExamSchoolId(req.user);
     const existing = getManageableExamResult(req.user, req.params.id);
@@ -646,16 +639,8 @@ router.patch(
        WHERE id = ? AND school_id = ?`,
     ).run(req.params.id, schoolId);
 
-    const data = db
-      .prepare(
-        `SELECT ${RESULT_COLS}
-         FROM exam_results r
-         INNER JOIN exams e ON e.id = r.exam_id AND e.school_id = r.school_id
-         LEFT JOIN courses c ON c.id = e.course_id AND c.school_id = e.school_id
-         LEFT JOIN students s ON r.student_id = s.id AND r.school_id = s.school_id
-         WHERE r.id = ? AND r.school_id = ?`,
-      )
-      .get(req.params.id, schoolId) as ExamResultRow;
+    const data = getExamResultById(req.params.id, schoolId);
+    if (!data) return next(new AppError("Exam result not found", 404));
 
     emitToSchool(schoolId, "exam-result:withheld", {
       id: data.id,

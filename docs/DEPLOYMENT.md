@@ -93,9 +93,9 @@ This runs `tsx backend/server.ts` which:
 - Starts Express on port 5000
 - Mounts Vite dev middleware for HMR
 - Can auto-create `school.db` with the full schema on first run when using the local SQLite fallback
-- Seeds default demo accounts:
-  - School admin: `admin@school.edu` / `admin123` / `school_1`
-  - Provider: `super@eduflow.dev` / `SuperAdmin@2024!`
+- Can seed local demo accounts outside production. Production must keep
+  `SEED_DEMO_ACCOUNTS` unset or `false`; raw demo passwords are not published in
+  deployment docs.
 
 Visit `http://localhost:5000` to access the app.
 

@@ -4,14 +4,17 @@ import {
   Layers,
   Loader2,
   MapPin,
+  Pencil,
   Plus,
   Search,
   Trash2,
   X,
 } from "lucide-react";
+import { isAxiosError } from "axios";
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
+import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
@@ -21,7 +24,13 @@ import {
   useDeleteFacility,
   useFacilities,
 } from "../../../../hooks/admin-school/useAdminOps";
-import type { Facility, FacilityDetailItem } from "../../../../types";
+import type {
+  AdminBuilding,
+  AdminBuildingStatus,
+  AdminFacility,
+  AdminFacilityDetailItem,
+  AdminFacilityStatus,
+} from "../../../../../shared/admin-physical-ops";
 import AddBuildingModal from "./AddBuildingModal";
 import AddSpaceModal from "./AddSpaceModal";
 
@@ -36,42 +45,79 @@ const STATUS_COLORS: Record<string, string> = {
   decommissioned: "bg-gray-100 text-gray-500 border-gray-200",
 };
 
-const TABS = [
-  { key: "buildings", label: "Buildings", icon: Building2 },
-  { key: "spaces", label: "Spaces", icon: Layers },
+type FacilitiesTabKey = "buildings" | "spaces";
+
+const TABS: Array<{
+  key: FacilitiesTabKey;
+  labelKey: string;
+  fallback: string;
+  icon: typeof Building2;
+}> = [
+  {
+    key: "buildings",
+    labelKey: "admin_ops.buildings",
+    fallback: "Buildings",
+    icon: Building2,
+  },
+  {
+    key: "spaces",
+    labelKey: "admin_ops.spaces",
+    fallback: "Spaces",
+    icon: Layers,
+  },
 ];
 
+function formatStatus(status: AdminBuildingStatus | AdminFacilityStatus) {
+  return status
+    .split("_")
+    .join(" ")
+    .split("-")
+    .join(" ");
+}
+
+function mutationErrorMessage(error: Error, fallback: string) {
+  if (isAxiosError<{ message?: string }>(error)) {
+    return error.response?.data?.message ?? fallback;
+  }
+  return fallback;
+}
+
 export default function Facilities() {
+  const { t } = useTranslation();
   const {
     data: buildings,
     isLoading: bLoading,
     isError: bError,
+    refetch: refetchBuildings,
   } = useBuildings();
   const {
     data: facilities,
     isLoading: fLoading,
     isError: fError,
+    refetch: refetchFacilities,
   } = useFacilities();
   const deleteBuilding = useDeleteBuilding();
   const deleteFacility = useDeleteFacility();
 
-  const [activeTab, setActiveTab] = useState("buildings");
+  const [activeTab, setActiveTab] = useState<FacilitiesTabKey>("buildings");
   const [search, setSearch] = useState("");
   const [showAddBuilding, setShowAddBuilding] = useState(false);
   const [showAddSpace, setShowAddSpace] = useState(false);
+  const [editBuilding, setEditBuilding] = useState<AdminBuilding | null>(null);
+  const [editSpace, setEditSpace] = useState<AdminFacility | null>(null);
 
   const facStats = useMemo(() => {
     const totalBuildings = buildings?.length ?? 0;
     const totalSpaces = facilities?.length ?? 0;
     const available = (facilities ?? []).filter(
-      (f: Facility) => f.status === "available",
+      (f: AdminFacility) => f.status === "available",
     ).length;
     return { totalBuildings, totalSpaces, available };
   }, [buildings, facilities]);
   const summaryItems = [
     {
       key: "buildings",
-      label: "Buildings",
+      label: t("admin_ops.buildings", "Buildings"),
       value: facStats.totalBuildings,
       icon: Building2,
       iconClassName: "text-indigo-600",
@@ -80,7 +126,7 @@ export default function Facilities() {
     },
     {
       key: "spaces",
-      label: "Spaces",
+      label: t("admin_ops.spaces", "Spaces"),
       value: facStats.totalSpaces,
       icon: Layers,
       iconClassName: "text-violet-600",
@@ -89,7 +135,7 @@ export default function Facilities() {
     },
     {
       key: "available",
-      label: "Available",
+      label: t("admin_ops.space_status.available", "Available"),
       value: facStats.available,
       icon: MapPin,
       iconClassName: "text-emerald-600",
@@ -101,7 +147,7 @@ export default function Facilities() {
     id: string;
     type: "building" | "space";
   } | null>(null);
-  const [detailItem, setDetailItem] = useState<FacilityDetailItem | null>(null);
+  const [detailItem, setDetailItem] = useState<AdminFacilityDetailItem | null>(null);
 
   const filteredBuildings = (buildings ?? []).filter(
     (b) =>
@@ -122,10 +168,17 @@ export default function Facilities() {
       if (deleteTarget.type === "building")
         await deleteBuilding.mutateAsync(deleteTarget.id);
       else await deleteFacility.mutateAsync(deleteTarget.id);
-      toast.success("Deleted successfully");
+      toast.success(t("admin_ops.physical_ops_deleted", "Deleted successfully"));
       setDeleteTarget(null);
-    } catch {
-      toast.error("Failed to delete");
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? mutationErrorMessage(
+              error,
+              t("admin_ops.physical_ops_delete_failed", "Failed to delete"),
+            )
+          : t("admin_ops.physical_ops_delete_failed", "Failed to delete"),
+      );
     }
   };
 
@@ -136,7 +189,20 @@ export default function Facilities() {
         <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
       </div>
     );
-  if (bError || fError) return <ErrorState />;
+  if (bError || fError) {
+    return (
+      <ErrorState
+        message={t(
+          "admin_ops.physical_ops_load_failed",
+          "Failed to load buildings and spaces.",
+        )}
+        onRetry={() => {
+          void refetchBuildings();
+          void refetchFacilities();
+        }}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -156,7 +222,7 @@ export default function Facilities() {
               onClick={() => setActiveTab(tab.key)}
               className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${activeTab === tab.key ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}
             >
-              {tab.label}
+              {t(tab.labelKey, tab.fallback)}
             </button>
           ))}
         </div>
@@ -164,12 +230,18 @@ export default function Facilities() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 shrink-0">
           <div>
             <h2 className="text-xl font-bold text-gray-900">
-              {activeTab === "buildings" ? "Buildings" : "Spaces & Rooms"}
+              {activeTab === "buildings"
+                ? t("admin_ops.buildings", "Buildings")
+                : t("admin_ops.spaces_rooms", "Spaces & Rooms")}
             </h2>
             <p className="text-sm text-gray-500 mt-0.5">
               {activeTab === "buildings"
-                ? `${buildings?.length ?? 0} buildings`
-                : `${facilities?.length ?? 0} spaces`}
+                ? t("admin_ops.building_count", "{{count}} buildings", {
+                    count: buildings?.length ?? 0,
+                  })
+                : t("admin_ops.space_count", "{{count}} spaces", {
+                    count: facilities?.length ?? 0,
+                  })}
             </p>
           </div>
           <button
@@ -180,8 +252,10 @@ export default function Facilities() {
             }
             className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-indigo-700 flex items-center gap-2 cursor-pointer shrink-0 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all"
           >
-            <Plus className="w-4 h-4" /> Add{" "}
-            {activeTab === "buildings" ? "Building" : "Space"}
+            <Plus className="w-4 h-4" />
+            {activeTab === "buildings"
+              ? t("admin_ops.add_building", "Add Building")
+              : t("admin_ops.add_space", "Add Space")}
           </button>
         </div>
 
@@ -189,7 +263,7 @@ export default function Facilities() {
           <Search className="absolute inset-s-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
           <input
             type="text"
-            placeholder="Search..."
+            placeholder={t("common.search", "Search...")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full ps-10 pe-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -208,7 +282,7 @@ export default function Facilities() {
                     <div className="flex justify-between items-start mb-3">
                       <div>
                         <span className="inline-block px-2.5 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-lg mb-2">
-                          {b.code || "N/A"}
+                          {b.code || t("common.not_available", "N/A")}
                         </span>
                         <h3 className="text-lg font-bold text-gray-900">
                           {b.name}
@@ -217,7 +291,10 @@ export default function Facilities() {
                       <span
                         className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-medium border ${STATUS_COLORS[b.status] || "bg-gray-50 text-gray-600 border-gray-200"}`}
                       >
-                        {b.status?.replace("_", " ")}
+                        {t(
+                          `admin_ops.building_status.${b.status}`,
+                          formatStatus(b.status),
+                        )}
                       </span>
                     </div>
                     {b.address && (
@@ -228,18 +305,35 @@ export default function Facilities() {
                     )}
                     <div className="grid grid-cols-3 gap-2 text-xs text-gray-600 mb-4">
                       <div>
-                        <span className="text-gray-400 block">Floors</span>
-                        {b.floors || "—"}
+                        <span className="text-gray-400 block">
+                          {t("admin_ops.floors", "Floors")}
+                        </span>
+                        {b.floors ?? t("common.empty_dash", "-")}
                       </div>
                       <div>
-                        <span className="text-gray-400 block">Type</span>
-                        {b.building_type || "—"}
+                        <span className="text-gray-400 block">
+                          {t("admin_ops.type", "Type")}
+                        </span>
+                        {b.building_type
+                          ? t(
+                              `admin_ops.building_types.${b.building_type}`,
+                              b.building_type,
+                            )
+                          : t("common.empty_dash", "-")}
                       </div>
                       <div>
-                        <span className="text-gray-400 block">Area</span>
-                        {b.area_sqft
-                          ? `${b.area_sqft.toLocaleString()} sqft`
-                          : "—"}
+                        <span className="text-gray-400 block">
+                          {t("admin_ops.area", "Area")}
+                        </span>
+                        {b.area_sqft !== null
+                          ? t(
+                              "admin_ops.area_sqft_value",
+                              "{{area}} sq ft",
+                              {
+                                area: b.area_sqft.toLocaleString(),
+                              },
+                            )
+                          : t("common.empty_dash", "-")}
                       </div>
                     </div>
                     <div className="mt-auto flex gap-2 pt-3 border-t border-gray-100">
@@ -248,14 +342,24 @@ export default function Facilities() {
                           setDetailItem({ ...b, _type: "building" })
                         }
                         className="flex-1 bg-gray-50 hover:bg-gray-100 text-gray-700 py-2 rounded-xl text-xs font-medium flex items-center justify-center gap-1"
+                        aria-label={t("common.view", "View")}
                       >
-                        <Eye className="w-3 h-3" /> View
+                        <Eye className="w-3 h-3" />
+                        {t("common.view", "View")}
+                      </button>
+                      <button
+                        onClick={() => setEditBuilding(b)}
+                        className="bg-gray-50 hover:bg-indigo-50 text-gray-400 hover:text-indigo-600 py-2 px-3 rounded-xl text-xs"
+                        aria-label={t("common.edit", "Edit")}
+                      >
+                        <Pencil className="w-3 h-3" />
                       </button>
                       <button
                         onClick={() =>
                           setDeleteTarget({ id: b.id, type: "building" })
                         }
                         className="bg-gray-50 hover:bg-red-50 text-gray-400 hover:text-red-600 py-2 px-3 rounded-xl text-xs"
+                        aria-label={t("common.delete", "Delete")}
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -264,7 +368,7 @@ export default function Facilities() {
                 ))
               ) : (
                 <div className="col-span-full py-12 text-center text-gray-400 border-2 border-dashed border-gray-100 rounded-2xl">
-                  No buildings found
+                  {t("admin_ops.no_buildings_found", "No buildings found")}
                 </div>
               )}
             </div>
@@ -275,22 +379,22 @@ export default function Facilities() {
               <thead className="bg-gray-50/50 sticky top-0 z-10 backdrop-blur-sm">
                 <tr>
                   <th className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
-                    Name
+                    {t("common.name", "Name")}
                   </th>
                   <th className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100 hidden md:table-cell">
-                    Type
+                    {t("admin_ops.type", "Type")}
                   </th>
                   <th className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
-                    Capacity
+                    {t("admin_ops.capacity", "Capacity")}
                   </th>
                   <th className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100 hidden lg:table-cell">
-                    Location
+                    {t("admin_ops.location", "Location")}
                   </th>
                   <th className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
-                    Status
+                    {t("admin_ops.status", "Status")}
                   </th>
                   <th className="py-3 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
-                    Actions
+                    {t("common.actions", "Actions")}
                   </th>
                 </tr>
               </thead>
@@ -302,19 +406,24 @@ export default function Facilities() {
                         {f.name}
                       </td>
                       <td className="py-3 px-4 text-sm text-gray-500 hidden md:table-cell">
-                        {f.type || "—"}
+                        {f.type
+                          ? t(`admin_ops.space_types.${f.type}`, f.type)
+                          : t("common.empty_dash", "-")}
                       </td>
                       <td className="py-3 px-4 text-sm text-gray-900 font-medium">
-                        {f.capacity ?? "—"}
+                        {f.capacity ?? t("common.empty_dash", "-")}
                       </td>
                       <td className="py-3 px-4 text-sm text-gray-500 hidden lg:table-cell">
-                        {f.location || "—"}
+                        {f.location || t("common.empty_dash", "-")}
                       </td>
                       <td className="py-3 px-4">
                         <span
                           className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium border ${STATUS_COLORS[f.status] || "bg-gray-50 text-gray-600 border-gray-200"}`}
                         >
-                          {f.status}
+                          {t(
+                            `admin_ops.space_status.${f.status}`,
+                            formatStatus(f.status),
+                          )}
                         </span>
                       </td>
                       <td className="py-3 px-4">
@@ -324,14 +433,23 @@ export default function Facilities() {
                               setDetailItem({ ...f, _type: "space" })
                             }
                             className="p-1.5 hover:bg-gray-100 rounded-lg"
+                            aria-label={t("common.view", "View")}
                           >
                             <Eye className="w-4 h-4 text-gray-500" />
+                          </button>
+                          <button
+                            onClick={() => setEditSpace(f)}
+                            className="p-1.5 hover:bg-indigo-50 rounded-lg"
+                            aria-label={t("common.edit", "Edit")}
+                          >
+                            <Pencil className="w-4 h-4 text-indigo-500" />
                           </button>
                           <button
                             onClick={() =>
                               setDeleteTarget({ id: f.id, type: "space" })
                             }
                             className="p-1.5 hover:bg-red-50 rounded-lg"
+                            aria-label={t("common.delete", "Delete")}
                           >
                             <Trash2 className="w-4 h-4 text-red-400" />
                           </button>
@@ -342,7 +460,7 @@ export default function Facilities() {
                 ) : (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-gray-400">
-                      No spaces found
+                      {t("admin_ops.no_spaces_found", "No spaces found")}
                     </td>
                   </tr>
                 )}
@@ -364,12 +482,14 @@ export default function Facilities() {
             <div className="p-6 border-b bg-linear-to-r from-indigo-600 to-purple-600 text-white">
               <div className="flex items-center justify-between mb-2">
                 <h2 className="text-lg font-bold">
-                  {detailItem._type === "building" ? "Building" : "Space"}{" "}
-                  Details
+                  {detailItem._type === "building"
+                    ? t("admin_ops.building_details", "Building Details")
+                    : t("admin_ops.space_details", "Space Details")}
                 </h2>
                 <button
                   onClick={() => setDetailItem(null)}
                   className="p-2 hover:bg-white/10 rounded-xl"
+                  aria-label={t("common.close", "Close")}
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -381,60 +501,74 @@ export default function Facilities() {
                 <div className="grid grid-cols-2 gap-4 text-sm">
                   <div>
                     <span className="text-gray-400 text-xs uppercase block mb-1">
-                      Code
+                      {t("admin_ops.code", "Code")}
                     </span>
                     <span className="font-medium">
-                      {detailItem.code || "—"}
+                      {detailItem.code || t("common.empty_dash", "-")}
                     </span>
                   </div>
                   <div>
                     <span className="text-gray-400 text-xs uppercase block mb-1">
-                      Type
+                      {t("admin_ops.type", "Type")}
                     </span>
                     <span className="font-medium">
-                      {detailItem.building_type || "—"}
+                      {detailItem.building_type
+                        ? t(
+                            `admin_ops.building_types.${detailItem.building_type}`,
+                            detailItem.building_type,
+                          )
+                        : t("common.empty_dash", "-")}
                     </span>
                   </div>
                   <div>
                     <span className="text-gray-400 text-xs uppercase block mb-1">
-                      Floors
+                      {t("admin_ops.floors", "Floors")}
                     </span>
                     <span className="font-medium">
-                      {detailItem.floors || "—"}
+                      {detailItem.floors ?? t("common.empty_dash", "-")}
                     </span>
                   </div>
                   <div>
                     <span className="text-gray-400 text-xs uppercase block mb-1">
-                      Area
+                      {t("admin_ops.area", "Area")}
                     </span>
                     <span className="font-medium">
-                      {detailItem.area_sqft
-                        ? `${detailItem.area_sqft.toLocaleString()} sqft`
-                        : "—"}
+                      {detailItem.area_sqft !== null
+                        ? t(
+                            "admin_ops.area_sqft_value",
+                            "{{area}} sq ft",
+                            {
+                              area: detailItem.area_sqft.toLocaleString(),
+                            },
+                          )
+                        : t("common.empty_dash", "-")}
                     </span>
                   </div>
                   <div>
                     <span className="text-gray-400 text-xs uppercase block mb-1">
-                      Year Built
+                      {t("admin_ops.year_built", "Year Built")}
                     </span>
                     <span className="font-medium">
-                      {detailItem.year_built || "—"}
+                      {detailItem.year_built ?? t("common.empty_dash", "-")}
                     </span>
                   </div>
                   <div>
                     <span className="text-gray-400 text-xs uppercase block mb-1">
-                      Status
+                      {t("admin_ops.status", "Status")}
                     </span>
                     <span
                       className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium border ${STATUS_COLORS[detailItem.status]}`}
                     >
-                      {detailItem.status?.replace("_", " ")}
+                      {t(
+                        `admin_ops.building_status.${detailItem.status}`,
+                        formatStatus(detailItem.status),
+                      )}
                     </span>
                   </div>
                   {detailItem.address && (
                     <div className="col-span-2">
                       <span className="text-gray-400 text-xs uppercase block mb-1">
-                        Address
+                        {t("admin_ops.address", "Address")}
                       </span>
                       <span className="font-medium">{detailItem.address}</span>
                     </div>
@@ -442,7 +576,7 @@ export default function Facilities() {
                   {detailItem.description && (
                     <div className="col-span-2">
                       <span className="text-gray-400 text-xs uppercase block mb-1">
-                        Description
+                        {t("admin_ops.description", "Description")}
                       </span>
                       <p className="text-gray-700 bg-gray-50 p-3 rounded-xl">
                         {detailItem.description}
@@ -454,36 +588,41 @@ export default function Facilities() {
                 <div className="grid grid-cols-2 gap-4 text-sm">
                   <div>
                     <span className="text-gray-400 text-xs uppercase block mb-1">
-                      Type
+                      {t("admin_ops.type", "Type")}
                     </span>
                     <span className="font-medium">
-                      {detailItem.type || "—"}
+                      {detailItem.type
+                        ? t(`admin_ops.space_types.${detailItem.type}`, detailItem.type)
+                        : t("common.empty_dash", "-")}
                     </span>
                   </div>
                   <div>
                     <span className="text-gray-400 text-xs uppercase block mb-1">
-                      Capacity
+                      {t("admin_ops.capacity", "Capacity")}
                     </span>
                     <span className="font-medium">
-                      {detailItem.capacity ?? "—"}
+                      {detailItem.capacity ?? t("common.empty_dash", "-")}
                     </span>
                   </div>
                   <div>
                     <span className="text-gray-400 text-xs uppercase block mb-1">
-                      Location
+                      {t("admin_ops.location", "Location")}
                     </span>
                     <span className="font-medium">
-                      {detailItem.location || "—"}
+                      {detailItem.location || t("common.empty_dash", "-")}
                     </span>
                   </div>
                   <div>
                     <span className="text-gray-400 text-xs uppercase block mb-1">
-                      Status
+                      {t("admin_ops.status", "Status")}
                     </span>
                     <span
                       className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium border ${STATUS_COLORS[detailItem.status]}`}
                     >
-                      {detailItem.status}
+                      {t(
+                        `admin_ops.space_status.${detailItem.status}`,
+                        formatStatus(detailItem.status),
+                      )}
                     </span>
                   </div>
                 </div>
@@ -493,22 +632,33 @@ export default function Facilities() {
         </div>
       )}
 
-      {showAddBuilding && (
+      {(showAddBuilding || editBuilding) && (
         <AddBuildingModal
-          isOpen={showAddBuilding}
-          onClose={() => setShowAddBuilding(false)}
+          isOpen={showAddBuilding || !!editBuilding}
+          building={editBuilding}
+          onClose={() => {
+            setShowAddBuilding(false);
+            setEditBuilding(null);
+          }}
         />
       )}
-      {showAddSpace && (
+      {(showAddSpace || editSpace) && (
         <AddSpaceModal
-          isOpen={showAddSpace}
-          onClose={() => setShowAddSpace(false)}
+          isOpen={showAddSpace || !!editSpace}
+          facility={editSpace}
+          onClose={() => {
+            setShowAddSpace(false);
+            setEditSpace(null);
+          }}
         />
       )}
       <ConfirmModal
         isOpen={!!deleteTarget}
-        title="Delete"
-        message="Are you sure? This action cannot be undone."
+        title={t("common.delete", "Delete")}
+        message={t(
+          "admin_ops.delete_physical_ops_confirm",
+          "Are you sure? This action cannot be undone.",
+        )}
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
         loading={deleteBuilding.isPending || deleteFacility.isPending}

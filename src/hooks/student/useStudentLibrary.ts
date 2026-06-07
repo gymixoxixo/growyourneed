@@ -1,43 +1,64 @@
 import { useQuery } from "@tanstack/react-query";
+import type {
+  StudentLibraryBook,
+  StudentLibraryBookFilters,
+  StudentLibraryBookListResponse,
+  StudentLibraryBookStatus,
+  StudentLibraryTransaction,
+  StudentLibraryTransactionListResponse,
+  StudentLibraryTransactionStatus,
+} from "../../../shared/student-library";
 import apiClient from "../../lib/api-client";
 
-export interface LibraryBook {
-  id: string;
-  title: string;
-  author: string | null;
-  isbn: string | null;
-  category: string | null;
-  publisher: string | null;
-  year_published: number | null;
-  total_copies: number;
-  available_copies: number;
-  location: string | null;
-  status: string;
-  school_id: string;
-  created_at: string;
+export type {
+  StudentLibraryBook,
+  StudentLibraryBookFilters,
+  StudentLibraryBookListResponse,
+  StudentLibraryBookStatus,
+  StudentLibraryTransaction,
+  StudentLibraryTransactionListResponse,
+  StudentLibraryTransactionStatus,
+};
+
+export type LibraryBook = StudentLibraryBook;
+export type LibraryBookFilters = StudentLibraryBookFilters;
+export type LibraryBookStatus = StudentLibraryBookStatus;
+export type LibraryTransaction = StudentLibraryTransaction;
+export type LibraryTransactionStatus = StudentLibraryTransactionStatus;
+
+export const STUDENT_LIBRARY_QUERY_KEY = ["student-library"] as const;
+
+function normalizeBookFilters(
+  filters?: string | LibraryBookFilters,
+): LibraryBookFilters {
+  if (typeof filters === "string") {
+    const search = filters.trim();
+    return search ? { search } : {};
+  }
+
+  return {
+    search: filters?.search?.trim() || undefined,
+    category: filters?.category?.trim() || undefined,
+    status: filters?.status,
+  };
 }
 
-export interface LibraryTransaction {
-  id: string;
-  book_id: string;
-  borrower_id: string;
-  borrower_type: string;
-  issue_date: string | null;
-  due_date: string | null;
-  return_date: string | null;
-  fine_amount: number | null;
-  status: string;
-  school_id: string;
-  created_at: string;
-}
+export function useLibraryBooks(filters?: string | LibraryBookFilters) {
+  const normalizedFilters = normalizeBookFilters(filters);
 
-export function useLibraryBooks(search?: string) {
   return useQuery<LibraryBook[]>({
-    queryKey: ["library-books", search],
+    queryKey: [...STUDENT_LIBRARY_QUERY_KEY, "books", normalizedFilters],
     queryFn: async () => {
-      const params = search ? `?search=${encodeURIComponent(search)}` : "";
-      const { data } = await apiClient.get(`/library/books${params}`);
-      return data.data as LibraryBook[];
+      const { data } = await apiClient.get<StudentLibraryBookListResponse>(
+        "/student/library/books",
+        {
+          params:
+            Object.keys(normalizedFilters).length > 0
+              ? normalizedFilters
+              : undefined,
+        },
+      );
+      return data.data;
     },
     staleTime: 5 * 60 * 1000,
   });
@@ -45,10 +66,13 @@ export function useLibraryBooks(search?: string) {
 
 export function useLibraryTransactions() {
   return useQuery<LibraryTransaction[]>({
-    queryKey: ["library-transactions"],
+    queryKey: [...STUDENT_LIBRARY_QUERY_KEY, "transactions"],
     queryFn: async () => {
-      const { data } = await apiClient.get("/library/transactions");
-      return data.data as LibraryTransaction[];
+      const { data } =
+        await apiClient.get<StudentLibraryTransactionListResponse>(
+          "/student/library/transactions",
+        );
+      return data.data;
     },
     staleTime: 5 * 60 * 1000,
   });

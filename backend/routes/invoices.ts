@@ -1,5 +1,17 @@
-import { NextFunction, Response, Router } from "express";
+import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  AdminInvoice,
+  AdminInvoiceCreatePayload,
+  AdminInvoiceStatus,
+  AdminInvoiceType,
+  AdminInvoiceUpdatePayload,
+} from "../../shared/admin-invoices";
+import {
+  adminInvoiceDefaultLimit,
+  adminInvoiceDefaultPage,
+  adminInvoiceMaxLimit,
+} from "../../shared/admin-invoices";
 import { qAll, qGet, qRun } from "../db-query";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
@@ -8,9 +20,15 @@ import type { CountRow, InvoiceCountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { invoiceOverdueSms, invoicePaidSms, sendSms } from "../utils/sms";
 import { dispatchWebhook } from "../utils/webhook-delivery";
-import { invoiceSchema } from "../validations";
+import {
+  invoiceCreateSchema,
+  invoiceIdSchema,
+  invoiceListSchema,
+  invoiceUpdateSchema,
+} from "../validations";
 
 interface StudentParentRow {
+  id: string;
   parent_phone: string | null;
 }
 
@@ -18,7 +36,7 @@ interface InvoiceStatusRow {
   invoice_number: string;
   amount: number;
   due_date: string;
-  status: string;
+  status: AdminInvoiceStatus;
   student_id: string | null;
 }
 
@@ -26,13 +44,49 @@ interface InvoiceIdentityRow {
   id: string;
   invoice_number: string;
   student_id: string | null;
-  status: string;
+  status: AdminInvoiceStatus;
 }
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("admin"));
 
-// Generate invoice number like INV-2026-0001
+const JOIN_COLS =
+  "i.id, i.invoice_number, i.type, i.student_id, i.vendor_name, i.amount, i.status, i.due_date, i.description, i.school_id, i.created_at, i.updated_at, s.name as student_name";
+
+function requireSchoolId(req: AuthRequest) {
+  if (!req.user.school_id) {
+    throw new AppError("School-scoped admin access required", 403);
+  }
+  return req.user.school_id;
+}
+
+function queryString(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function queryNumber(value: unknown, fallback: number) {
+  if (typeof value !== "string") return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function normalizeOptionalText(value: string | undefined) {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function nextOptionalText(value: string | undefined, fallback: string | null) {
+  const normalized = normalizeOptionalText(value);
+  return normalized === undefined ? fallback : normalized;
+}
+
+function logAsyncFailure(context: string, error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  console.warn(`${context}: ${message}`);
+}
+
 async function generateInvoiceNumber(schoolId: string): Promise<string> {
   const year = new Date().getFullYear();
   const row = await qGet<InvoiceCountRow>(
@@ -43,101 +97,108 @@ async function generateInvoiceNumber(schoolId: string): Promise<string> {
   return `INV-${year}-${seq}`;
 }
 
-const COLS =
-  "id, invoice_number, type, student_id, vendor_name, amount, status, due_date, description, school_id, created_at, updated_at";
-const JOIN_COLS =
-  "i.id, i.invoice_number, i.type, i.student_id, i.vendor_name, i.amount, i.status, i.due_date, i.description, i.school_id, i.created_at, i.updated_at, s.name as student_name";
+async function getInvoice(id: string, schoolId: string) {
+  return qGet<AdminInvoice>(
+    `SELECT ${JOIN_COLS}
+       FROM invoices i
+       LEFT JOIN students s ON i.student_id = s.id AND s.school_id = i.school_id
+      WHERE i.id = ? AND i.school_id = ? AND i.deleted_at IS NULL`,
+    [id, schoolId],
+  );
+}
 
-/**
- * @openapi
- * /invoices:
- *   get:
- *     tags: [Finance]
- *     summary: List invoices (paginated, filterable)
- *     parameters:
- *       - in: query
- *         name: status
- *         schema: { type: string, enum: [pending, paid, overdue, cancelled] }
- *       - in: query
- *         name: student_id
- *         schema: { type: string, format: uuid }
- *       - in: query
- *         name: type
- *         schema: { type: string }
- *         description: Invoice type (tuition, fee, other)
- *       - in: query
- *         name: page
- *         schema: { type: integer, default: 1 }
- *       - in: query
- *         name: limit
- *         schema: { type: integer, default: 25, maximum: 100 }
- *     responses:
- *       200:
- *         description: Paginated invoice list with student names joined
- *         content:
- *           application/json:
- *             schema:
- *               type: object
- *               properties:
- *                 status: { type: string, example: success }
- *                 data:
- *                   type: array
- *                   items:
- *                     $ref: '#/components/schemas/Invoice'
- *                 pagination:
- *                   $ref: '#/components/schemas/PaginationMeta'
- *       401:
- *         $ref: '#/components/responses/Unauthorized'
- *   post:
- *     tags: [Finance]
- *     summary: Create an invoice (admin only)
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [amount, due_date]
- *             properties:
- *               type: { type: string, example: tuition }
- *               student_id: { type: string, format: uuid }
- *               vendor_name: { type: string }
- *               amount: { type: number, example: 1500.00 }
- *               status: { type: string, enum: [pending, paid, overdue, cancelled], default: pending }
- *               due_date: { type: string, format: date }
- *               description: { type: string }
- *     responses:
- *       201:
- *         description: Invoice created with auto-generated invoice number
- *       400:
- *         $ref: '#/components/responses/BadRequest'
- *       403:
- *         $ref: '#/components/responses/Forbidden'
- */
+async function getSameSchoolStudent(studentId: string, schoolId: string) {
+  return qGet<StudentParentRow>(
+    "SELECT id, parent_phone FROM students WHERE id = ? AND school_id = ?",
+    [studentId, schoolId],
+  );
+}
+
+async function requireSameSchoolStudent(studentId: string, schoolId: string) {
+  const student = await getSameSchoolStudent(studentId, schoolId);
+  if (!student) {
+    throw new AppError("Student not found", 404);
+  }
+  return student;
+}
+
+function validateInvoiceOwnershipShape(
+  type: AdminInvoiceType,
+  studentId: string | null,
+  vendorName: string | null,
+) {
+  if (type === "sent" && !studentId) {
+    throw new AppError("Student is required for sent invoices", 400);
+  }
+  if (type === "received" && !vendorName) {
+    throw new AppError("Vendor name is required for received invoices", 400);
+  }
+}
+
+async function notifyInvoiceStatus(
+  schoolId: string,
+  invoiceId: string,
+  status: AdminInvoiceStatus,
+) {
+  if (status !== "paid" && status !== "overdue") return;
+
+  dispatchWebhook(
+    schoolId,
+    status === "paid" ? "invoice.paid" : "invoice.overdue",
+    { id: invoiceId, status },
+  ).catch((error: unknown) =>
+    logAsyncFailure("Invoice status webhook delivery failed", error),
+  );
+
+  const invoiceRow = await qGet<InvoiceStatusRow>(
+    "SELECT invoice_number, amount, due_date, status, student_id FROM invoices WHERE id = ? AND school_id = ?",
+    [invoiceId, schoolId],
+  );
+  if (!invoiceRow?.student_id) return;
+
+  const student = await getSameSchoolStudent(invoiceRow.student_id, schoolId);
+  if (!student?.parent_phone) return;
+
+  const message =
+    status === "paid"
+      ? invoicePaidSms(invoiceRow.invoice_number, invoiceRow.amount)
+      : invoiceOverdueSms(
+          invoiceRow.invoice_number,
+          invoiceRow.amount,
+          invoiceRow.due_date,
+        );
+  sendSms(student.parent_phone, message).catch((error: unknown) =>
+    logAsyncFailure("Invoice status SMS delivery failed", error),
+  );
+}
+
 router.get(
   "/",
+  validate(invoiceListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const status =
-      typeof req.query.status === "string" ? req.query.status : undefined;
-    const student_id =
-      typeof req.query.student_id === "string"
-        ? req.query.student_id
-        : undefined;
-    const type =
-      typeof req.query.type === "string" ? req.query.type : undefined;
-    const page = Math.max(1, Number(req.query.page) || 1);
-    const limit = Math.min(Math.max(1, Number(req.query.limit) || 25), 100);
+    const schoolId = requireSchoolId(req);
+    const status = queryString(req.query.status);
+    const studentId = queryString(req.query.student_id);
+    const type = queryString(req.query.type);
+    const page = Math.max(
+      adminInvoiceDefaultPage,
+      queryNumber(req.query.page, adminInvoiceDefaultPage),
+    );
+    const limit = Math.min(
+      Math.max(1, queryNumber(req.query.limit, adminInvoiceDefaultLimit)),
+      adminInvoiceMaxLimit,
+    );
     const offset = (page - 1) * limit;
 
-    const params: (string | number)[] = [req.user.school_id];
+    const params: (string | number)[] = [schoolId];
     let whereClause = "WHERE i.school_id = ? AND i.deleted_at IS NULL";
     if (status) {
       whereClause += " AND i.status = ?";
       params.push(status);
     }
-    if (student_id) {
+    if (studentId) {
       whereClause += " AND i.student_id = ?";
-      params.push(student_id);
+      params.push(studentId);
     }
     if (type) {
       whereClause += " AND i.type = ?";
@@ -149,8 +210,13 @@ router.get(
       params,
     );
     const total = Number(countRow?.count || 0);
-    const data = await qAll(
-      `SELECT ${JOIN_COLS} FROM invoices i LEFT JOIN students s ON i.student_id = s.id ${whereClause} ORDER BY i.created_at DESC LIMIT ? OFFSET ?`,
+    const data = await qAll<AdminInvoice>(
+      `SELECT ${JOIN_COLS}
+         FROM invoices i
+         LEFT JOIN students s ON i.student_id = s.id AND s.school_id = i.school_id
+        ${whereClause}
+        ORDER BY i.created_at DESC
+        LIMIT ? OFFSET ?`,
       [...params, limit, offset],
     );
 
@@ -164,21 +230,20 @@ router.get(
 
 router.get(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const data = await qGet(
-      `SELECT ${JOIN_COLS} FROM invoices i LEFT JOIN students s ON i.student_id = s.id WHERE i.id = ? AND i.school_id = ? AND i.deleted_at IS NULL`,
-      [req.params.id, req.user.school_id],
-    );
-    if (!data) return next(new AppError("Invoice not found", 404));
+  validate(invoiceIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const data = await getInvoice(req.params.id, schoolId);
+    if (!data) throw new AppError("Invoice not found", 404);
     res.json({ status: "success", data });
   }),
 );
 
 router.post(
   "/",
-  restrictTo("admin"),
-  validate(invoiceSchema),
+  validate(invoiceCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const {
       type,
       student_id,
@@ -187,22 +252,35 @@ router.post(
       status,
       due_date,
       description,
-    } = req.body;
+    } = req.body as AdminInvoiceCreatePayload;
+    const nextType = type ?? "sent";
+    const nextStudentId = nextType === "sent" ? student_id ?? null : null;
+    const nextVendorName =
+      nextType === "received" ? normalizeOptionalText(vendor_name) ?? null : null;
+    validateInvoiceOwnershipShape(nextType, nextStudentId, nextVendorName);
+    if (nextStudentId) {
+      await requireSameSchoolStudent(nextStudentId, schoolId);
+    }
+
     const id = uuidv4();
-    const invoice_number = await generateInvoiceNumber(req.user.school_id);
+    const invoiceNumber = await generateInvoiceNumber(schoolId);
+    const nextStatus = status ?? "pending";
     await qRun(
-      "INSERT INTO invoices (id, invoice_number, type, student_id, vendor_name, amount, status, due_date, description, school_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      `INSERT INTO invoices (
+         id, invoice_number, type, student_id, vendor_name, amount, status,
+         due_date, description, school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
-        invoice_number,
-        type || "sent",
-        student_id || null,
-        vendor_name || null,
+        invoiceNumber,
+        nextType,
+        nextStudentId,
+        nextVendorName,
         amount,
-        status || "pending",
-        due_date,
-        description || null,
-        req.user.school_id,
+        nextStatus,
+        due_date.trim(),
+        normalizeOptionalText(description) ?? null,
+        schoolId,
       ],
     );
     await qRun(
@@ -213,54 +291,84 @@ router.post(
         "CREATE",
         "INVOICE",
         id,
-        `Created invoice ${invoice_number}`,
-        req.user.school_id,
+        `Created invoice ${invoiceNumber}`,
+        schoolId,
       ],
     );
-    const invoice = await qGet(
-      `SELECT ${COLS} FROM invoices WHERE id = ? AND school_id = ?`,
-      [id, req.user.school_id],
-    );
-    emitToSchool(req.user.school_id, "invoice:created", {
+
+    const invoice = await getInvoice(id, schoolId);
+    if (!invoice) throw new AppError("Invoice could not be loaded", 500);
+
+    emitToSchool(schoolId, "invoice:created", {
       id,
-      invoice_number,
+      invoice_number: invoiceNumber,
       amount,
-      status: status || "pending",
+      status: nextStatus,
       action: "created",
     });
-    dispatchWebhook(req.user.school_id, "invoice.created", {
+    dispatchWebhook(schoolId, "invoice.created", {
       id,
-      invoice_number,
+      invoice_number: invoiceNumber,
       amount,
-      status: status ?? "pending",
-    }).catch(() => undefined);
+      status: nextStatus,
+    }).catch((error: unknown) =>
+      logAsyncFailure("Invoice created webhook delivery failed", error),
+    );
     res.status(201).json({ status: "success", data: invoice });
   }),
 );
 
 router.put(
   "/:id",
-  restrictTo("admin"),
-  validate(invoiceSchema),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = await qGet(
-      "SELECT id FROM invoices WHERE id = ? AND school_id = ?",
-      [req.params.id, req.user.school_id],
-    );
-    if (!existing) return next(new AppError("Invoice not found", 404));
-    const { student_id, vendor_name, amount, status, due_date, description } =
-      req.body;
+  validate(invoiceUpdateSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const existing = await getInvoice(req.params.id, schoolId);
+    if (!existing) throw new AppError("Invoice not found", 404);
+
+    const {
+      type,
+      student_id,
+      vendor_name,
+      amount,
+      status,
+      due_date,
+      description,
+    } = req.body as Omit<AdminInvoiceUpdatePayload, "id">;
+    const nextType = type ?? existing.type;
+    const nextStudentId =
+      nextType === "sent" ? student_id ?? existing.student_id : null;
+    const nextVendorName =
+      nextType === "received"
+        ? nextOptionalText(vendor_name, existing.vendor_name)
+        : null;
+    validateInvoiceOwnershipShape(nextType, nextStudentId, nextVendorName);
+    if (nextStudentId) {
+      await requireSameSchoolStudent(nextStudentId, schoolId);
+    }
+
+    const nextStatus = status ?? existing.status;
     await qRun(
-      "UPDATE invoices SET student_id = ?, vendor_name = ?, amount = ?, status = ?, due_date = ?, description = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
+      `UPDATE invoices
+          SET type = ?,
+              student_id = ?,
+              vendor_name = ?,
+              amount = ?,
+              status = ?,
+              due_date = ?,
+              description = ?,
+              updated_at = CURRENT_TIMESTAMP
+        WHERE id = ? AND school_id = ? AND deleted_at IS NULL`,
       [
-        student_id || null,
-        vendor_name || null,
-        amount,
-        status || "pending",
-        due_date,
-        description || null,
+        nextType,
+        nextStudentId,
+        nextVendorName,
+        amount ?? existing.amount,
+        nextStatus,
+        due_date?.trim() ?? existing.due_date,
+        nextOptionalText(description, existing.description),
         req.params.id,
-        req.user.school_id,
+        schoolId,
       ],
     );
     await qRun(
@@ -272,49 +380,21 @@ router.put(
         "INVOICE",
         req.params.id,
         `Updated invoice ${req.params.id}`,
-        req.user.school_id,
+        schoolId,
       ],
     );
-    const data = await qGet(
-      `SELECT ${COLS} FROM invoices WHERE id = ? AND school_id = ?`,
-      [req.params.id, req.user.school_id],
-    );
-    emitToSchool(req.user.school_id, "invoice:updated", {
+    const data = await getInvoice(req.params.id, schoolId);
+    if (!data) throw new AppError("Invoice could not be loaded", 500);
+
+    emitToSchool(schoolId, "invoice:updated", {
       id: req.params.id,
-      student_id: student_id || null,
-      amount,
-      status: status || "pending",
+      student_id: data.student_id,
+      amount: data.amount,
+      status: data.status,
       action: "updated",
     });
-
-    // Send SMS when invoice is marked paid or overdue (if linked to a student with a guardian phone)
-    if (status === "paid" || status === "overdue") {
-      dispatchWebhook(
-        req.user.school_id,
-        status === "paid" ? "invoice.paid" : "invoice.overdue",
-        { id: req.params.id, status },
-      ).catch(() => undefined);
-      const invoiceRow = await qGet<InvoiceStatusRow>(
-        "SELECT invoice_number, amount, due_date, status, student_id FROM invoices WHERE id = ? AND school_id = ?",
-        [req.params.id, req.user.school_id],
-      );
-      if (invoiceRow?.student_id) {
-        const student = await qGet<StudentParentRow>(
-          "SELECT parent_phone FROM students WHERE id = ?",
-          [invoiceRow.student_id],
-        );
-        if (student?.parent_phone) {
-          const msg =
-            status === "paid"
-              ? invoicePaidSms(invoiceRow.invoice_number, invoiceRow.amount)
-              : invoiceOverdueSms(
-                  invoiceRow.invoice_number,
-                  invoiceRow.amount,
-                  invoiceRow.due_date,
-                );
-          sendSms(student.parent_phone, msg).catch(() => undefined);
-        }
-      }
+    if (status) {
+      await notifyInvoiceStatus(schoolId, req.params.id, nextStatus);
     }
 
     res.json({ status: "success", data });
@@ -323,16 +403,17 @@ router.put(
 
 router.delete(
   "/:id",
-  restrictTo("admin"),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+  validate(invoiceIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const existing = await qGet<InvoiceIdentityRow>(
       "SELECT id, invoice_number, student_id, status FROM invoices WHERE id = ? AND school_id = ? AND deleted_at IS NULL",
-      [req.params.id, req.user.school_id],
+      [req.params.id, schoolId],
     );
-    if (!existing) return next(new AppError("Invoice not found", 404));
+    if (!existing) throw new AppError("Invoice not found", 404);
     await qRun(
-      "UPDATE invoices SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-      [req.params.id, req.user.school_id],
+      "UPDATE invoices SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ? AND deleted_at IS NULL",
+      [req.params.id, schoolId],
     );
     await qRun(
       "INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, details, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -343,17 +424,17 @@ router.delete(
         "INVOICE",
         req.params.id,
         `Voided invoice ${req.params.id}`,
-        req.user.school_id,
+        schoolId,
       ],
     );
-    emitToSchool(req.user.school_id, "invoice:deleted", {
+    emitToSchool(schoolId, "invoice:deleted", {
       id: existing.id,
       invoice_number: existing.invoice_number,
       student_id: existing.student_id,
       status: existing.status,
       action: "deleted",
     });
-    res.json({ status: "success", message: "Invoice voided" });
+    res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
+import type { ApiError } from "../../types";
 import type {
   AssistantFeedbackRating,
   IndividualAssistantFeedbackSummary,
@@ -12,6 +13,16 @@ import type {
   IndividualSearchAnalyticsSummary,
 } from "../../types/individual";
 import { individualQueryKeys } from "../../types/individual";
+import { invalidateIndividualAssistantConversationCaches } from "./cache";
+
+interface IndividualApiResponse<T> {
+  status: "success";
+  data: T;
+}
+
+interface IndividualStatusResponse {
+  status: "success";
+}
 
 export interface IndividualAIProviderInfo {
   provider: "ollama" | "gemini";
@@ -32,13 +43,38 @@ export interface IndividualAIProviderInfo {
   };
 }
 
-const individualAssistantProviderKey = ["individual", "assistant", "provider"];
+interface IndividualAssistantFeedbackPayload {
+  messageId: string;
+  conversationId?: string;
+  rating: AssistantFeedbackRating;
+  comment?: string;
+}
+
+interface IndividualAssistantFeedbackResult {
+  id: string;
+}
+
+interface IndividualKnowledgeAnalyticsResponse {
+  recent: IndividualSearchAnalyticsRecord[];
+  summary: IndividualSearchAnalyticsSummary;
+}
+
+const individualAssistantProviderKey = [
+  "individual",
+  "assistant",
+  "provider",
+] as const;
 
 export function useIndividualConversations() {
   return useQuery<IndividualConversation[]>({
     queryKey: individualQueryKeys.assistantConversations(),
     queryFn: async () => {
-      const { data } = await apiClient.get("/concierge/conversations");
+      const { data } = await apiClient.get<
+        IndividualApiResponse<IndividualConversation[]>
+      >("/concierge/conversations");
+      if (!Array.isArray(data.data)) {
+        throw new Error("Conversation list response was incomplete.");
+      }
       return data.data;
     },
   });
@@ -48,9 +84,18 @@ export function useIndividualConversationMessages(conversationId: string | null)
   return useQuery<IndividualChatMessage[]>({
     queryKey: individualQueryKeys.assistantMessages(conversationId),
     queryFn: async () => {
-      const { data } = await apiClient.get(
+      if (!conversationId) {
+        throw new Error("Conversation id is required.");
+      }
+
+      const { data } = await apiClient.get<
+        IndividualApiResponse<IndividualChatMessage[]>
+      >(
         `/concierge/conversations/${conversationId}/messages`,
       );
+      if (!Array.isArray(data.data)) {
+        throw new Error("Conversation messages response was incomplete.");
+      }
       return data.data;
     },
     enabled: Boolean(conversationId),
@@ -60,14 +105,15 @@ export function useIndividualConversationMessages(conversationId: string | null)
 export function useDeleteIndividualConversation() {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/concierge/conversations/${id}`);
+  return useMutation<IndividualStatusResponse, ApiError, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<IndividualStatusResponse>(
+        `/concierge/conversations/${id}`,
+      );
+      return data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.assistantConversations(),
-      });
+    onSuccess: (_data, id) => {
+      invalidateIndividualAssistantConversationCaches(queryClient, id);
     },
   });
 }
@@ -75,29 +121,32 @@ export function useDeleteIndividualConversation() {
 export function useRenameIndividualConversation() {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: async ({ id, title }: { id: string; title: string }) => {
-      const { data } = await apiClient.put(`/concierge/conversations/${id}`, {
+  return useMutation<
+    IndividualConversation,
+    ApiError,
+    { id: string; title: string }
+  >({
+    mutationFn: async ({ id, title }) => {
+      const { data } = await apiClient.put<
+        IndividualApiResponse<IndividualConversation>
+      >(`/concierge/conversations/${id}`, {
         title,
       });
-      return data.data as IndividualConversation;
+      return data.data;
     },
     onSuccess: (_conversation, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.assistantConversations(),
-      });
-      queryClient.invalidateQueries({
-        queryKey: individualQueryKeys.assistantMessages(variables.id),
-      });
+      invalidateIndividualAssistantConversationCaches(queryClient, variables.id);
     },
   });
 }
 
 export function useExportIndividualConversation() {
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const { data } = await apiClient.get(`/concierge/conversations/${id}/export`);
-      return data.data as IndividualConversationExport;
+  return useMutation<IndividualConversationExport, ApiError, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.get<
+        IndividualApiResponse<IndividualConversationExport>
+      >(`/concierge/conversations/${id}/export`);
+      return data.data;
     },
   });
 }
@@ -106,7 +155,9 @@ export function useIndividualAIProvider() {
   return useQuery<IndividualAIProviderInfo>({
     queryKey: individualAssistantProviderKey,
     queryFn: async () => {
-      const { data } = await apiClient.get("/concierge/provider");
+      const { data } = await apiClient.get<
+        IndividualApiResponse<IndividualAIProviderInfo>
+      >("/concierge/provider");
       return data.data;
     },
     staleTime: 60_000,
@@ -118,10 +169,12 @@ export function useIndividualAIProvider() {
 export function useStartIndividualAIProvider() {
   const queryClient = useQueryClient();
 
-  return useMutation({
+  return useMutation<IndividualAIProviderInfo, ApiError>({
     mutationFn: async () => {
-      const { data } = await apiClient.post("/concierge/provider/start");
-      return data.data as IndividualAIProviderInfo;
+      const { data } = await apiClient.post<
+        IndividualApiResponse<IndividualAIProviderInfo>
+      >("/concierge/provider/start");
+      return data.data;
     },
     onSettled: () => {
       queryClient.invalidateQueries({
@@ -134,15 +187,16 @@ export function useStartIndividualAIProvider() {
 export function useSubmitIndividualAssistantFeedback() {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: async (payload: {
-      messageId: string;
-      conversationId?: string;
-      rating: AssistantFeedbackRating;
-      comment?: string;
-    }) => {
-      const { data } = await apiClient.post("/concierge/feedback", payload);
-      return data.data as { id: string };
+  return useMutation<
+    IndividualAssistantFeedbackResult,
+    ApiError,
+    IndividualAssistantFeedbackPayload
+  >({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<
+        IndividualApiResponse<IndividualAssistantFeedbackResult>
+      >("/concierge/feedback", payload);
+      return data.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({
@@ -156,7 +210,9 @@ export function useIndividualAssistantFeedbackSummary() {
   return useQuery<IndividualAssistantFeedbackSummary>({
     queryKey: individualQueryKeys.assistantFeedbackSummary(),
     queryFn: async () => {
-      const { data } = await apiClient.get("/concierge/feedback/stats");
+      const { data } = await apiClient.get<
+        IndividualApiResponse<IndividualAssistantFeedbackSummary>
+      >("/concierge/feedback/stats");
       return data.data;
     },
   });
@@ -166,7 +222,12 @@ export function useIndividualKnowledgeEntities() {
   return useQuery<IndividualKnowledgeEntity[]>({
     queryKey: individualQueryKeys.assistantEntities(),
     queryFn: async () => {
-      const { data } = await apiClient.get("/concierge/knowledge/entities");
+      const { data } = await apiClient.get<
+        IndividualApiResponse<IndividualKnowledgeEntity[]>
+      >("/concierge/knowledge/entities");
+      if (!Array.isArray(data.data)) {
+        throw new Error("Knowledge entities response was incomplete.");
+      }
       return data.data;
     },
   });
@@ -176,20 +237,30 @@ export function useIndividualKnowledgeGraph() {
   return useQuery<IndividualKnowledgeGraph>({
     queryKey: individualQueryKeys.assistantGraph(),
     queryFn: async () => {
-      const { data } = await apiClient.get("/concierge/knowledge/graph");
+      const { data } = await apiClient.get<
+        IndividualApiResponse<IndividualKnowledgeGraph>
+      >("/concierge/knowledge/graph");
+      if (
+        !Array.isArray(data.data.entities) ||
+        !Array.isArray(data.data.relations)
+      ) {
+        throw new Error("Knowledge graph response was incomplete.");
+      }
       return data.data;
     },
   });
 }
 
 export function useIndividualKnowledgeAnalytics() {
-  return useQuery<{
-    recent: IndividualSearchAnalyticsRecord[];
-    summary: IndividualSearchAnalyticsSummary;
-  }>({
+  return useQuery<IndividualKnowledgeAnalyticsResponse>({
     queryKey: individualQueryKeys.assistantAnalytics(),
     queryFn: async () => {
-      const { data } = await apiClient.get("/concierge/knowledge/analytics");
+      const { data } = await apiClient.get<
+        IndividualApiResponse<IndividualKnowledgeAnalyticsResponse>
+      >("/concierge/knowledge/analytics");
+      if (!Array.isArray(data.data.recent)) {
+        throw new Error("Knowledge analytics response was incomplete.");
+      }
       return data.data;
     },
   });

@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   BookOpen,
@@ -35,27 +34,10 @@ import PulseScore from "../../../components/PulseScore";
 import { OverviewSkeleton } from "../../../components/Skeleton";
 import { SummaryChipStrip } from "../../../components/SummaryChipStrip";
 import { useAnalytics } from "../../../hooks/admin-school/useAnalytics";
-import { SchoolEvent, useEvents } from "../../../hooks/admin-school/useEvents";
+import { useDashboardOverview } from "../../../hooks/admin-school/useDashboardOverview";
+import { useEvents } from "../../../hooks/admin-school/useEvents";
+import type { SchoolEvent } from "../../../hooks/admin-school/useEvents";
 import { usePulseScore } from "../../../hooks/usePulseScore";
-import apiClient from "../../../lib/api-client";
-
-interface OverviewData {
-  active_users: number;
-  total_students: number;
-  total_courses: number;
-  revenue: number;
-  pending_revenue: number;
-  system_status: string;
-  user_growth: number;
-  revenue_growth: number;
-  student_trend: string;
-  recent_activity: {
-    id: string;
-    action: string;
-    created_at: string;
-    user_name: string;
-  }[];
-}
 
 const ATTENDANCE_COLORS: Record<string, string> = {
   present: "#10B981",
@@ -96,13 +78,7 @@ function formatActivityTimestamp(value: string): string {
 export default function Overview() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ["overview"],
-    queryFn: async () => {
-      const { data } = await apiClient.get("/overview");
-      return data.data as OverviewData;
-    },
-  });
+  const { data, isLoading, isError, refetch } = useDashboardOverview();
 
   const { data: analyticsData } = useAnalytics();
   const { data: eventsData } = useEvents();
@@ -111,7 +87,7 @@ export default function Overview() {
     "7d" | "30d" | "ytd"
   >("7d");
 
-  // Map enrollment_trend { date, count } â†’ { day, value } for chart compatibility
+  // Map enrollment_trend { date, count } to { day, value } for chart compatibility.
   const mappedTrend = (analyticsData?.enrollment_trend ?? []).map((e) => ({
     day: e.date,
     value: e.count,
@@ -215,7 +191,7 @@ export default function Overview() {
   ];
 
   if (isLoading) return <OverviewSkeleton />;
-  if (isError) return <ErrorState />;
+  if (isError) return <ErrorState onRetry={() => void refetch()} />;
   if (!data) return null;
 
   return (

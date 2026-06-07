@@ -217,6 +217,15 @@ describe("teacher differentiated assignments", () => {
       variantId,
     );
 
+    const unsafeUpdateRes = await request(app)
+      .put(`/api/teacher/differentiated/${variantId}`)
+      .set("Authorization", `Bearer ${teacherToken}`)
+      .send({
+        file_url: "javascript:alert(1)",
+      });
+
+    expect(unsafeUpdateRes.status).toBe(400);
+
     const updateRes = await request(app)
       .put(`/api/teacher/differentiated/${variantId}`)
       .set("Authorization", `Bearer ${teacherToken}`)
@@ -274,5 +283,49 @@ describe("teacher differentiated assignments", () => {
       });
 
     expect(invalidStudentRes.status).toBe(400);
+
+    const unsafeFileRes = await request(app)
+      .post("/api/teacher/differentiated")
+      .set("Authorization", `Bearer ${teacherToken}`)
+      .send({
+        assignment_id: assignmentId,
+        variant_label: "Unsafe file link",
+        file_url: "javascript:alert(1)",
+      });
+
+    expect(unsafeFileRes.status).toBe(400);
+  });
+
+  it("sanitizes legacy unsafe stored variant file URLs in API responses", async () => {
+    const variantId = uuidv4();
+    db.prepare(
+      `INSERT INTO differentiated_assignments (
+         id,
+         assignment_id,
+         variant_label,
+         description,
+         student_ids_json,
+         file_url,
+         school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      variantId,
+      assignmentId,
+      "Legacy unsafe link",
+      null,
+      "[]",
+      "javascript:alert(1)",
+      SCHOOL,
+    );
+
+    const listRes = await request(app)
+      .get(`/api/teacher/differentiated/${assignmentId}`)
+      .set("Authorization", `Bearer ${teacherToken}`);
+
+    expect(listRes.status).toBe(200);
+    const legacyVariant = (
+      listRes.body.data as Array<{ id: string; file_url: string | null }>
+    ).find((variant) => variant.id === variantId);
+    expect(legacyVariant?.file_url).toBeNull();
   });
 });

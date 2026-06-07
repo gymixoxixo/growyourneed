@@ -1,12 +1,16 @@
 import {
+  AlertTriangle,
   Bookmark,
   CheckCircle2,
   Image as ImageIcon,
+  Loader2,
+  RefreshCw,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type {
   FooterAppMetric,
   FooterAppProviderStatus,
+  FooterSavedItem,
   FooterStatusRow,
   FooterVisualCard,
 } from "../../../types/footer-apps";
@@ -28,6 +32,126 @@ const toneMap: Record<FooterAppMetric["tone"], "indigo" | "emerald" | "amber" | 
     violet: "indigo",
     slate: "slate",
   };
+
+export interface FooterAppSavedActionState {
+  pendingCardId: string | null;
+  disabled: boolean;
+}
+
+export function FooterAppQueryState({
+  isLoading,
+  isError,
+  onRetry,
+  title,
+  description,
+}: {
+  isLoading: boolean;
+  isError: boolean;
+  onRetry: () => void;
+  title: string;
+  description: string;
+}) {
+  if (isLoading) {
+    return (
+      <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-1 sm:px-2 md:px-4">
+        <SectionCard>
+          <div className="flex min-h-80 flex-col items-center justify-center gap-3 text-center">
+            <Loader2 className="h-8 w-8 animate-spin text-indigo-500" />
+            <p className="text-sm font-bold text-slate-600">
+              Loading footer app...
+            </p>
+          </div>
+        </SectionCard>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-1 sm:px-2 md:px-4">
+        <SectionCard>
+          <div className="flex min-h-80 flex-col items-center justify-center gap-4 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-500">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+            <div>
+              <h2 className="text-lg font-black tracking-tight text-slate-900">
+                {title}
+              </h2>
+              <p className="mx-auto mt-2 max-w-xl text-sm text-slate-500">
+                {description}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Retry
+            </button>
+          </div>
+        </SectionCard>
+      </div>
+    );
+  }
+
+  return null;
+}
+
+export function FooterAppActionError({
+  error,
+  onRetry,
+  onDismiss,
+}: {
+  error: Error | null;
+  onRetry: () => void;
+  onDismiss: () => void;
+}) {
+  if (!error) {
+    return null;
+  }
+
+  const message =
+    error.message.trim().length > 0
+      ? error.message
+      : "The saved item could not be updated.";
+
+  return (
+    <SectionCard className="border-rose-200 bg-rose-50/80">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white text-rose-500 shadow-sm">
+            <AlertTriangle className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-sm font-black tracking-tight text-slate-900">
+              Saved item update failed
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">{message}</p>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onRetry}
+            className="inline-flex items-center gap-2 rounded-2xl border border-rose-200 bg-white px-3 py-2 text-sm font-bold text-rose-700 shadow-sm transition hover:border-rose-300 hover:bg-rose-50"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Try again
+          </button>
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="inline-flex items-center rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-600 shadow-sm transition hover:border-slate-300 hover:bg-slate-50"
+          >
+            Dismiss
+          </button>
+        </div>
+      </div>
+    </SectionCard>
+  );
+}
 
 export function FooterAppMetrics({
   metrics,
@@ -102,17 +226,24 @@ export function FooterAppFeaturedCard({
   description,
   card,
   onToggleSaved,
+  savedActionState,
 }: {
   title: string;
   description: string;
   card: FooterVisualCard | null;
   onToggleSaved?: (card: FooterVisualCard) => void;
+  savedActionState?: FooterAppSavedActionState;
 }) {
   return (
     <SectionCard>
       <SectionHeader title={title} subtitle={description} />
       {card ? (
-        <VisualCard card={card} onToggleSaved={onToggleSaved} featured />
+        <VisualCard
+          card={card}
+          onToggleSaved={onToggleSaved}
+          savedActionState={savedActionState}
+          featured
+        />
       ) : (
         <EmptyState
           title="No featured item yet"
@@ -130,6 +261,7 @@ export function FooterAppVisualSection({
   emptyTitle,
   emptyDescription,
   onToggleSaved,
+  savedActionState,
 }: {
   title: string;
   subtitle: string;
@@ -137,6 +269,7 @@ export function FooterAppVisualSection({
   emptyTitle: string;
   emptyDescription: string;
   onToggleSaved?: (card: FooterVisualCard) => void;
+  savedActionState?: FooterAppSavedActionState;
 }) {
   return (
     <SectionCard>
@@ -148,6 +281,7 @@ export function FooterAppVisualSection({
               key={item.id}
               card={item}
               onToggleSaved={onToggleSaved}
+              savedActionState={savedActionState}
             />
           ))}
         </div>
@@ -231,15 +365,172 @@ export function FooterAppStatusSection({
   );
 }
 
+export function FooterAppSavedItemsSection({
+  title,
+  subtitle,
+  items,
+  emptyTitle,
+  emptyDescription,
+  toCard,
+  onToggleSaved,
+  savedActionState,
+  selectedItemId,
+  layout = "grid",
+}: {
+  title: string;
+  subtitle: string;
+  items: FooterSavedItem[];
+  emptyTitle: string;
+  emptyDescription: string;
+  toCard: (item: FooterSavedItem) => FooterVisualCard;
+  onToggleSaved: (card: FooterVisualCard) => void;
+  savedActionState: FooterAppSavedActionState;
+  selectedItemId?: string | null;
+  layout?: "grid" | "stack";
+}) {
+  const hasSelectedItem =
+    selectedItemId !== null &&
+    selectedItemId !== undefined &&
+    items.some((item) => item.id === selectedItemId);
+
+  return (
+    <SectionCard>
+      <SectionHeader title={title} subtitle={subtitle} />
+      {selectedItemId && !hasSelectedItem ? (
+        <div className="mb-4 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-sm text-amber-800">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p className="font-semibold">
+            The selected saved item is no longer available in this app.
+          </p>
+        </div>
+      ) : null}
+      {items.length > 0 ? (
+        <div
+          className={
+            layout === "stack"
+              ? "space-y-3"
+              : "grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3"
+          }
+        >
+          {items.map((item) => {
+            const card = toCard(item);
+            const isPending = savedActionState.pendingCardId === card.id;
+            const isSelected = selectedItemId === item.id;
+
+            return (
+              <FooterAppSavedItemButton
+                key={item.id}
+                item={item}
+                card={card}
+                disabled={savedActionState.disabled}
+                isPending={isPending}
+                isSelected={isSelected}
+                onToggleSaved={onToggleSaved}
+              />
+            );
+          })}
+        </div>
+      ) : (
+        <EmptyState title={emptyTitle} description={emptyDescription} />
+      )}
+    </SectionCard>
+  );
+}
+
+function FooterAppSavedItemButton({
+  item,
+  card,
+  disabled,
+  isPending,
+  isSelected,
+  onToggleSaved,
+}: {
+  item: FooterSavedItem;
+  card: FooterVisualCard;
+  disabled: boolean;
+  isPending: boolean;
+  isSelected: boolean;
+  onToggleSaved: (card: FooterVisualCard) => void;
+}) {
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!isSelected) {
+      return;
+    }
+
+    buttonRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+    });
+    buttonRef.current?.focus({ preventScroll: true });
+  }, [isSelected]);
+
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      onClick={() => onToggleSaved(card)}
+      disabled={disabled}
+      aria-busy={isPending}
+      aria-current={isSelected ? "true" : undefined}
+      aria-label={
+        isSelected
+          ? `Selected from search. Remove ${item.title} from saved items`
+          : `Remove ${item.title} from saved items`
+      }
+      className={`w-full rounded-2xl border p-4 text-left transition ${
+        isSelected
+          ? "border-indigo-300 bg-indigo-50/80 shadow-sm ring-2 ring-indigo-200"
+          : "border-slate-100 bg-slate-50/80"
+      } ${
+        disabled
+          ? "cursor-not-allowed opacity-70"
+          : "hover:border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+      }`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-black tracking-tight text-slate-900">
+              {item.title}
+            </p>
+            {isSelected ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-white px-2 py-1 text-[11px] font-black uppercase tracking-[0.14em] text-indigo-600">
+                <Bookmark className="h-3 w-3" />
+                Selected from search
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-1 text-xs font-semibold uppercase tracking-[0.14em] text-slate-400">
+            {item.tab_id}
+          </p>
+        </div>
+        {isPending ? (
+          <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-indigo-500" />
+        ) : null}
+      </div>
+      {item.subtitle ? (
+        <p className="mt-2 text-sm text-slate-600">{item.subtitle}</p>
+      ) : null}
+    </button>
+  );
+}
+
 function VisualCard({
   card,
   featured = false,
   onToggleSaved,
+  savedActionState,
 }: {
   card: FooterVisualCard;
   featured?: boolean;
   onToggleSaved?: (card: FooterVisualCard) => void;
+  savedActionState?: FooterAppSavedActionState;
 }) {
+  const isSavedActionPending = savedActionState?.pendingCardId === card.id;
+  const isSavedActionDisabled = savedActionState?.disabled ?? false;
+
   return (
     <div
       className={`rounded-2xl border border-slate-100 bg-white shadow-sm ${
@@ -284,14 +575,27 @@ function VisualCard({
               <button
                 type="button"
                 onClick={() => onToggleSaved(card)}
+                disabled={isSavedActionDisabled}
+                aria-busy={isSavedActionPending}
+                aria-label={
+                  card.saved
+                    ? `Remove ${card.title} from saved items`
+                    : `Save ${card.title}`
+                }
                 aria-pressed={card.saved}
                 className={`inline-flex h-10 w-10 items-center justify-center rounded-2xl border transition ${
-                  card.saved
+                  isSavedActionDisabled
+                    ? "cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400"
+                    : card.saved
                     ? "border-indigo-200 bg-indigo-50 text-indigo-600"
                     : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700"
                 }`}
               >
-                <Bookmark className="h-4 w-4" />
+                {isSavedActionPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Bookmark className="h-4 w-4" />
+                )}
               </button>
             ) : null}
           </div>

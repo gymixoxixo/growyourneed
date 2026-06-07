@@ -201,11 +201,15 @@ export default function TeacherHealth() {
               </div>
             </div>
             <div className="relative md:w-72">
+              <label htmlFor="teacher-health-search" className="sr-only">
+                {t("teacher.health.search", "Search students")}
+              </label>
               <Search className="absolute inset-s-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
+                id="teacher-health-search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder={t("teacher.health.search", "Search students...")}
+                aria-label={t("teacher.health.search", "Search students")}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 ps-9 text-sm outline-none focus:border-rose-200 focus:bg-white focus:ring-2 focus:ring-rose-100"
               />
             </div>

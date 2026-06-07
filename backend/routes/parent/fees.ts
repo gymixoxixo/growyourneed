@@ -1,49 +1,19 @@
 import { Response, Router } from "express";
+import type {
+  ParentFee,
+  ParentFeePayment,
+  ParentFeePaymentsListResponse,
+  ParentFeesListResponse,
+} from "../../../shared/parent-fees";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { listGuardianChildIds } from "../../services/guardian-access";
 import { catchAsync } from "../../utils/error-handler";
-
-interface InvoiceRow {
-  id: string;
-  invoice_number: string;
-  type: string;
-  student_id: string | null;
-  student_name: string | null;
-  vendor_name: string | null;
-  amount: number;
-  status: string;
-  due_date: string | null;
-  description: string | null;
-  paid_amount: number;
-  balance_due: number;
-  payment_count: number;
-  last_payment_amount: number | null;
-  last_payment_currency: string | null;
-  last_payment_method: string | null;
-  last_payment_status: string | null;
-  last_payment_at: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
-
-interface PaymentRow {
-  id: string;
-  invoice_id: string | null;
-  invoice_number: string | null;
-  student_id: string;
-  student_name: string | null;
-  amount: number;
-  currency: string;
-  method: string;
-  status: string;
-  gateway_ref: string | null;
-  processed_at: string | null;
-  is_autopay: number;
-  school_id: string;
-  created_at: string;
-}
+import {
+  parentFeePaymentsListSchema,
+  parentFeesListSchema,
+} from "../../validations";
 
 const PAYMENT_TOTAL_SQL = `COALESCE((
     SELECT SUM(p.amount)
@@ -131,11 +101,13 @@ const PAYMENT_COLS = `p.id, p.invoice_id, i.invoice_number, p.student_id,
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("parent"));
 
 // GET /api/parent/fees - invoices for all children of this parent.
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  validate(parentFeesListSchema),
+  catchAsync(async (req: AuthRequest, res: Response<ParentFeesListResponse>) => {
     const ids = listGuardianChildIds(req.user, "fees");
 
     if (ids.length === 0) {
@@ -143,17 +115,17 @@ router.get(
       return;
     }
 
-    const placeholders = ids.map(() => "?").join(", ");
+    const childIdMarkers = ids.map(() => "?").join(", ");
     const fees = db
       .prepare(
         `SELECT ${COLS}
          FROM invoices i
          LEFT JOIN students s ON i.student_id = s.id
-         WHERE i.student_id IN (${placeholders}) AND i.school_id = ?
+         WHERE i.student_id IN (${childIdMarkers}) AND i.school_id = ?
            AND i.deleted_at IS NULL
          ORDER BY i.due_date ASC`,
       )
-      .all(...ids, req.user.school_id) as InvoiceRow[];
+      .all(...ids, req.user.school_id) as ParentFee[];
 
     res.json({ status: "success", data: fees });
   }),
@@ -162,30 +134,33 @@ router.get(
 // GET /api/parent/fees/payments - payment transactions for linked children.
 router.get(
   "/payments",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const ids = listGuardianChildIds(req.user, "fees");
+  validate(parentFeePaymentsListSchema),
+  catchAsync(
+    async (req: AuthRequest, res: Response<ParentFeePaymentsListResponse>) => {
+      const ids = listGuardianChildIds(req.user, "fees");
 
-    if (ids.length === 0) {
-      res.json({ status: "success", data: [] });
-      return;
-    }
+      if (ids.length === 0) {
+        res.json({ status: "success", data: [] });
+        return;
+      }
 
-    const placeholders = ids.map(() => "?").join(", ");
-    const payments = db
-      .prepare(
-        `SELECT ${PAYMENT_COLS}
+      const childIdMarkers = ids.map(() => "?").join(", ");
+      const payments = db
+        .prepare(
+          `SELECT ${PAYMENT_COLS}
          FROM payment_transactions p
          JOIN students s ON s.id = p.student_id AND s.school_id = p.school_id
          LEFT JOIN invoices i ON i.id = p.invoice_id AND i.school_id = p.school_id
-         WHERE p.student_id IN (${placeholders}) AND p.school_id = ?
+         WHERE p.student_id IN (${childIdMarkers}) AND p.school_id = ?
          ORDER BY datetime(COALESCE(p.processed_at, p.created_at)) DESC,
            datetime(p.created_at) DESC,
            p.id DESC`,
-      )
-      .all(...ids, req.user.school_id) as PaymentRow[];
+        )
+        .all(...ids, req.user.school_id) as ParentFeePayment[];
 
-    res.json({ status: "success", data: payments });
-  }),
+      res.json({ status: "success", data: payments });
+    },
+  ),
 );
 
 export default router;

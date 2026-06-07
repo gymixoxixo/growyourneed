@@ -22,15 +22,51 @@ const router = Router();
 const getAccount = (accountId: string) =>
   getIndividualAccountById(accountId) as IndividualAccountRow | undefined;
 
-const normalizeReturnUrl = (path: string | undefined, fallback: string) => {
-  if (!path) return `${config.frontendUrl}${fallback}`;
+const getFrontendBaseUrl = () => {
+  try {
+    return new URL(config.frontendUrl);
+  } catch {
+    throw new AppError("Frontend URL is not configured correctly.", 500);
+  }
+};
 
-  if (path.startsWith("http://") || path.startsWith("https://")) {
-    return path;
+const normalizeReturnUrl = (path: string | undefined, fallback: string) => {
+  const frontendBaseUrl = getFrontendBaseUrl();
+  const fallbackUrl = new URL(fallback, frontendBaseUrl).toString();
+  const candidate = path?.trim();
+
+  if (!candidate) {
+    return fallbackUrl;
   }
 
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return `${config.frontendUrl}${normalizedPath}`;
+  if (candidate.startsWith("//") || candidate.includes("\\")) {
+    throw new AppError(
+      "Billing return path must stay on this application.",
+      400,
+    );
+  }
+
+  let resolvedUrl: URL;
+  try {
+    resolvedUrl =
+      candidate.startsWith("http://") || candidate.startsWith("https://")
+        ? new URL(candidate)
+        : new URL(
+            candidate.startsWith("/") ? candidate : `/${candidate}`,
+            frontendBaseUrl,
+          );
+  } catch {
+    throw new AppError("Billing return path is invalid.", 400);
+  }
+
+  if (resolvedUrl.origin !== frontendBaseUrl.origin) {
+    throw new AppError(
+      "Billing return path must stay on this application.",
+      400,
+    );
+  }
+
+  return resolvedUrl.toString();
 };
 
 router.get(

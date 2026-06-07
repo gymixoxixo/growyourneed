@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   CheckCircle,
   Loader2,
+  Pencil,
   Plus,
   Search,
   Trash2,
@@ -17,45 +18,86 @@ import ConfirmModal from "../../../../components/ConfirmModal";
 import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
+  useUpdateAttendance,
   useAttendance,
   useDeleteAttendance,
   useRecordAttendance,
 } from "../../../../hooks/admin-school/useAttendance";
-import type { AttendanceRecord, AttendanceStatus } from "../../../../types";
+import { useStudentOptions } from "../../../../hooks/admin-school/useStudents";
+import {
+  adminAttendanceStatuses,
+  type AdminAttendanceFilters,
+  type AdminAttendanceRecord,
+  type AdminAttendanceStatus,
+} from "../../../../../shared/admin-attendance";
+import { StudentSelector } from "../../StudentPortal/StudentSelector";
 
 type AttTab = "timesheets" | "absences" | "overtime";
-const STATUS_OPTIONS: AttendanceStatus[] = [
-  "present",
-  "absent",
-  "late",
-  "excused",
-];
-const STATUS_STYLE: Record<string, string> = {
+const STATUS_OPTIONS: AdminAttendanceStatus[] = [...adminAttendanceStatuses];
+const STATUS_STYLE: Record<AdminAttendanceStatus, string> = {
   present: "bg-emerald-50 text-emerald-700 border-emerald-100",
   absent: "bg-rose-50 text-rose-700 border-rose-100",
   late: "bg-amber-50 text-amber-700 border-amber-100",
   excused: "bg-blue-50 text-blue-700 border-blue-100",
 };
 
+function isAdminAttendanceStatus(value: string): value is AdminAttendanceStatus {
+  return adminAttendanceStatuses.some((status) => status === value);
+}
+
 export default function Attendance() {
   const { t } = useTranslation();
-  const { data: attendance, isLoading, isError } = useAttendance();
+  const [activeTab, setActiveTab] = useState<AttTab>("timesheets");
+  const activeAttendanceFilters = useMemo<
+    AdminAttendanceFilters | undefined
+  >(() => {
+    if (activeTab === "absences") {
+      return { status: "absent" };
+    }
+    if (activeTab === "overtime") {
+      return { status: "late" };
+    }
+    return undefined;
+  }, [activeTab]);
+  const {
+    data: allAttendance,
+    isLoading: allAttendanceLoading,
+    isError: allAttendanceError,
+    refetch: refetchAllAttendance,
+  } = useAttendance();
+  const {
+    data: attendance,
+    isLoading,
+    isError,
+    refetch,
+  } = useAttendance(activeAttendanceFilters);
+  const {
+    data: students = [],
+    isLoading: isStudentsLoading,
+    isError: isStudentsError,
+    refetch: refetchStudents,
+  } = useStudentOptions();
   const recordAttendance = useRecordAttendance();
+  const updateAttendance = useUpdateAttendance();
   const deleteAttendance = useDeleteAttendance();
 
-  const [activeTab, setActiveTab] = useState<AttTab>("timesheets");
   const [search, setSearch] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [editTarget, setEditTarget] = useState<AdminAttendanceRecord | null>(
+    null,
+  );
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
   // Form state
   const [formStudentId, setFormStudentId] = useState("");
   const [formDate, setFormDate] = useState("");
-  const [formStatus, setFormStatus] = useState<AttendanceStatus>("present");
+  const [formStatus, setFormStatus] =
+    useState<AdminAttendanceStatus>("present");
   const [formNotes, setFormNotes] = useState("");
 
   const overlayRef = useRef<HTMLDivElement>(null);
-  const firstInputRef = useRef<HTMLInputElement>(null);
+  const formOpen = showCreate || editTarget !== null;
+  const isSaving = recordAttendance.isPending || updateAttendance.isPending;
 
   useEffect(() => {
     if (showCreate) {
@@ -63,43 +105,43 @@ export default function Attendance() {
       setFormDate("");
       setFormStatus("present");
       setFormNotes("");
-      setTimeout(() => firstInputRef.current?.focus(), 100);
     }
   }, [showCreate]);
+
+  useEffect(() => {
+    if (editTarget) {
+      setFormStudentId(editTarget.student_id);
+      setFormDate(editTarget.date.slice(0, 10));
+      setFormStatus(editTarget.status);
+      setFormNotes(editTarget.notes ?? "");
+    }
+  }, [editTarget]);
 
   const filtered = useMemo(() => {
     if (!attendance) return [];
     let data = attendance;
-    if (activeTab === "absences")
-      data = data.filter((r: AttendanceRecord) => r.status === "absent");
-    if (activeTab === "overtime")
-      data = data.filter((r: AttendanceRecord) => r.status === "late");
     if (search) {
       const q = search.toLowerCase();
       data = data.filter(
-        (r: AttendanceRecord) =>
+        (r) =>
           r.student_name?.toLowerCase().includes(q) ||
           r.date?.includes(q) ||
           r.notes?.toLowerCase().includes(q),
       );
     }
     return data;
-  }, [attendance, activeTab, search]);
+  }, [attendance, search]);
 
   const stats = useMemo(
     () => ({
-      total: attendance?.length ?? 0,
+      total: allAttendance?.length ?? 0,
       present:
-        attendance?.filter((r: AttendanceRecord) => r.status === "present")
-          .length ?? 0,
+        allAttendance?.filter((r) => r.status === "present").length ?? 0,
       absent:
-        attendance?.filter((r: AttendanceRecord) => r.status === "absent")
-          .length ?? 0,
-      late:
-        attendance?.filter((r: AttendanceRecord) => r.status === "late")
-          .length ?? 0,
+        allAttendance?.filter((r) => r.status === "absent").length ?? 0,
+      late: allAttendance?.filter((r) => r.status === "late").length ?? 0,
     }),
-    [attendance],
+    [allAttendance],
   );
   const summaryItems = [
     {
@@ -140,22 +182,81 @@ export default function Attendance() {
     },
   ] as const;
 
-  const handleCreate = (e: React.FormEvent) => {
+  const openCreateForm = () => {
+    setEditTarget(null);
+    setShowCreate(true);
+  };
+
+  const openEditForm = (record: AdminAttendanceRecord) => {
+    setShowCreate(false);
+    setEditTarget(record);
+  };
+
+  const closeForm = () => {
+    setShowCreate(false);
+    setEditTarget(null);
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isStudentsError) {
+      toast.error(
+        t("student_portal.students_load_error", {
+          defaultValue: "Failed to load student options.",
+        }),
+      );
+      return;
+    }
+    if (students.length === 0) {
+      toast.error(
+        t("student_portal.no_students_for_selector", {
+          defaultValue: "No students are available for selection.",
+        }),
+      );
+      return;
+    }
     if (!formStudentId || !formDate) {
       toast.error(t("attendance.student_date_required"));
       return;
     }
+
+    const payload = {
+      student_id: formStudentId,
+      date: formDate,
+      status: formStatus,
+      notes: formNotes || undefined,
+    };
+
+    if (editTarget) {
+      updateAttendance.mutate(
+        {
+          id: editTarget.id,
+          ...payload,
+        },
+        {
+          onSuccess: () => {
+            closeForm();
+            toast.success(
+              t("attendance.record_updated", "Attendance record updated"),
+            );
+          },
+          onError: () =>
+            toast.error(
+              t(
+                "attendance.update_error",
+                "Failed to update attendance record",
+              ),
+            ),
+        },
+      );
+      return;
+    }
+
     recordAttendance.mutate(
-      {
-        student_id: formStudentId,
-        date: formDate,
-        status: formStatus,
-        notes: formNotes || undefined,
-      },
+      payload,
       {
         onSuccess: () => {
-          setShowCreate(false);
+          closeForm();
           toast.success(t("attendance.recorded"));
         },
         onError: () => toast.error(t("attendance.record_error")),
@@ -163,7 +264,22 @@ export default function Attendance() {
     );
   };
 
-  if (isError) return <ErrorState />;
+  const retryAttendance = async () => {
+    await Promise.all([refetch(), refetchAllAttendance()]);
+  };
+
+  if (isError || allAttendanceError) {
+    return (
+      <ErrorState
+        message={t("attendance.load_error", {
+          defaultValue: "Failed to load attendance records.",
+        })}
+        onRetry={() => {
+          void retryAttendance();
+        }}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -185,8 +301,9 @@ export default function Attendance() {
             </p>
           </div>
           <button
-            onClick={() => setShowCreate(true)}
-            className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-indigo-700 transition-all flex items-center gap-2 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5"
+            onClick={openCreateForm}
+            disabled={isStudentsLoading}
+            className="bg-indigo-600 text-white px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-indigo-700 transition-all flex items-center gap-2 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:translate-y-0"
           >
             <Plus className="w-4 h-4" /> {t("attendance.mark_attendance")}
           </button>
@@ -218,7 +335,7 @@ export default function Attendance() {
         </div>
 
         <div className="flex-1 min-h-0 overflow-auto border border-gray-100/80 rounded-2xl">
-          {isLoading ? (
+          {isLoading || (allAttendanceLoading && !allAttendance) ? (
             <div className="flex items-center justify-center py-20">
               <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
             </div>
@@ -241,7 +358,7 @@ export default function Attendance() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {filtered?.map((record: AttendanceRecord) => (
+                {filtered?.map((record) => (
                   <tr
                     key={record.id}
                     className="hover:bg-gray-50/50 transition-colors group"
@@ -269,12 +386,30 @@ export default function Attendance() {
                       </span>
                     </td>
                     <td className="py-4 px-6 text-end">
-                      <button
-                        onClick={() => setDeleteTarget(record.id)}
-                        className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition-all"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <div className="flex justify-end gap-1">
+                        <button
+                          onClick={() => openEditForm(record)}
+                          disabled={isSaving}
+                          className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 p-1.5 rounded-lg transition-all disabled:opacity-50"
+                          aria-label={t(
+                            "attendance.edit_record",
+                            "Edit attendance record",
+                          )}
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => setDeleteTarget(record.id)}
+                          disabled={deleteAttendance.isPending}
+                          className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-600 hover:bg-red-50 p-1.5 rounded-lg transition-all disabled:opacity-50"
+                          aria-label={t(
+                            "attendance.delete_record",
+                            "Delete attendance record",
+                          )}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -296,42 +431,46 @@ export default function Attendance() {
         </div>
       </div>
 
-      {/* Mark Attendance Modal */}
-      {showCreate && (
+      {/* Attendance Form Modal */}
+      {formOpen && (
         <div
           ref={overlayRef}
-          onClick={(e) =>
-            e.target === overlayRef.current && setShowCreate(false)
-          }
+          onClick={(e) => e.target === overlayRef.current && closeForm()}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
         >
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="flex items-center justify-between p-6 border-b border-gray-100">
               <h2 className="text-lg font-bold text-gray-900">
-                {t("attendance.mark_attendance")}
+                {editTarget
+                  ? t(
+                      "attendance.edit_attendance",
+                      "Edit Attendance Record",
+                    )
+                  : t("attendance.mark_attendance")}
               </h2>
               <button
-                onClick={() => setShowCreate(false)}
+                onClick={closeForm}
                 className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <form onSubmit={handleCreate} className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  {t("attendance.student_id")}
-                </label>
-                <input
-                  ref={firstInputRef}
-                  type="text"
-                  required
-                  value={formStudentId}
-                  onChange={(e) => setFormStudentId(e.target.value)}
-                  placeholder={t("attendance.enter_student_id")}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
-                />
-              </div>
+            <form onSubmit={handleFormSubmit} className="p-6 space-y-4">
+              <StudentSelector
+                value={formStudentId}
+                students={students}
+                isLoading={isStudentsLoading}
+                isError={isStudentsError}
+                label={t("attendance.student", {
+                  defaultValue: "Student",
+                })}
+                inputClassName="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
+                required
+                onChange={setFormStudentId}
+                onRetry={() => {
+                  void refetchStudents();
+                }}
+              />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">
@@ -351,9 +490,11 @@ export default function Attendance() {
                   </label>
                   <select
                     value={formStatus}
-                    onChange={(e) =>
-                      setFormStatus(e.target.value as AttendanceStatus)
-                    }
+                    onChange={(e) => {
+                      if (isAdminAttendanceStatus(e.target.value)) {
+                        setFormStatus(e.target.value);
+                      }
+                    }}
                     className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
                   >
                     {STATUS_OPTIONS.map((s) => (
@@ -379,20 +520,28 @@ export default function Attendance() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowCreate(false)}
+                  onClick={closeForm}
                   className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200 transition-colors"
                 >
                   {t("common.cancel")}
                 </button>
                 <button
                   type="submit"
-                  disabled={recordAttendance.isPending}
-                  className="px-4 py-2.5 text-sm font-medium text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition-colors flex items-center gap-2 disabled:opacity-50"
+                  disabled={
+                    isSaving ||
+                    isStudentsLoading ||
+                    isStudentsError ||
+                    students.length === 0 ||
+                    !formStudentId
+                  }
+                  className="px-4 py-2.5 text-sm font-medium text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {recordAttendance.isPending && (
+                  {isSaving && (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   )}{" "}
-                  {t("attendance.save_record")}
+                  {editTarget
+                    ? t("common.save", "Save")
+                    : t("attendance.save_record")}
                 </button>
               </div>
             </form>
@@ -407,6 +556,7 @@ export default function Attendance() {
         message={t("attendance.delete_confirm")}
         confirmLabel={t("common.delete")}
         variant="danger"
+        loading={deleteAttendance.isPending}
         onConfirm={() => {
           if (deleteTarget)
             deleteAttendance.mutate(deleteTarget, {

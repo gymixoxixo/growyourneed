@@ -24,6 +24,7 @@ const dualOwnedWorkspaceTables = [
   "notifications",
   "audit_logs",
   "account_billing_events",
+  "analytics_events",
   "document_chunks",
   "chat_feedback",
   "knowledge_entities",

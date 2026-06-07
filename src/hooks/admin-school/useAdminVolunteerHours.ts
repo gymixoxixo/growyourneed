@@ -1,110 +1,117 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminServiceHour,
+  AdminServiceHourCreatePayload,
+  AdminServiceHourDeleteResponse,
+  AdminServiceHourFilters,
+  AdminServiceHourLeaderboardEntry,
+  AdminServiceHourLeaderboardResponse,
+  AdminServiceHourListResponse,
+  AdminServiceHourResponse,
+  AdminServiceHourUserType,
+} from "../../../shared/admin-volunteer-hours";
 import apiClient from "../../lib/api-client";
 
-interface ServiceHour {
-  id: string;
-  school_id: string;
-  user_id: string;
-  user_type: "student" | "parent" | "staff";
-  activity: string;
-  hours: number;
-  activity_date: string;
-  verified: number;
-  verified_by: string | null;
-  notes: string | null;
-  created_at: string;
-  user_name?: string;
+export type ServiceHour = AdminServiceHour;
+export type LeaderboardEntry = AdminServiceHourLeaderboardEntry;
+export type ServiceHourFilters = AdminServiceHourFilters;
+export type ServiceHourUserType = AdminServiceHourUserType;
+export type CreateServiceHourPayload = AdminServiceHourCreatePayload;
+
+const VOLUNTEER_HOURS_QUERY_KEY = ["volunteer-hours"] as const;
+const VOLUNTEER_LEADERBOARD_QUERY_KEY = ["volunteer-leaderboard"] as const;
+
+function volunteerHoursKey(filters?: AdminServiceHourFilters) {
+  return [
+    ...VOLUNTEER_HOURS_QUERY_KEY,
+    {
+      user_type: filters?.user_type ?? "",
+      user_id: filters?.user_id ?? "",
+      verified:
+        filters?.verified === undefined ? "" : filters.verified ? "true" : "false",
+    },
+  ] as const;
 }
 
-interface LeaderboardEntry {
-  user_id: string;
-  user_type: string;
-  user_name: string;
-  total_hours: number;
-  activity_count: number;
+function invalidateVolunteerHours(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: VOLUNTEER_HOURS_QUERY_KEY });
+  queryClient.invalidateQueries({ queryKey: VOLUNTEER_LEADERBOARD_QUERY_KEY });
 }
 
-interface CreateServiceHourPayload {
-  user_id: string;
-  user_type: "student" | "parent" | "staff";
-  activity: string;
-  hours: number;
-  activity_date: string;
-  notes?: string;
+function textParam(value?: string | null) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
 }
 
-export function useVolunteerHours(filters?: {
-  user_type?: string;
-  verified?: boolean;
-}) {
-  const params = new URLSearchParams();
-  if (filters?.user_type) params.set("user_type", filters.user_type);
-  if (filters?.verified !== undefined)
-    params.set("verified", String(Number(filters.verified)));
-  return useQuery({
-    queryKey: ["volunteer-hours", filters],
+export function useVolunteerHours(filters?: AdminServiceHourFilters) {
+  return useQuery<AdminServiceHour[], Error>({
+    queryKey: volunteerHoursKey(filters),
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: ServiceHour[];
-      }>(`/admin/volunteer-hours?${params.toString()}`);
-      return data.data ?? [];
+      const { data } = await apiClient.get<AdminServiceHourListResponse>(
+        "/admin/volunteer-hours",
+        {
+          params: {
+            user_type: filters?.user_type,
+            user_id: textParam(filters?.user_id),
+            verified:
+              filters?.verified === undefined ? undefined : String(filters.verified),
+          },
+        },
+      );
+      return data.data;
     },
   });
 }
 
 export function useVolunteerLeaderboard() {
-  return useQuery({
-    queryKey: ["volunteer-leaderboard"],
+  return useQuery<AdminServiceHourLeaderboardEntry[], Error>({
+    queryKey: VOLUNTEER_LEADERBOARD_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: LeaderboardEntry[];
-      }>("/admin/volunteer-hours/leaderboard");
-      return data.data ?? [];
+      const { data } = await apiClient.get<AdminServiceHourLeaderboardResponse>(
+        "/admin/volunteer-hours/leaderboard",
+      );
+      return data.data;
     },
   });
 }
 
 export function useCreateServiceHour() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateServiceHourPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>("/admin/volunteer-hours", payload);
+  const queryClient = useQueryClient();
+  return useMutation<AdminServiceHour, Error, AdminServiceHourCreatePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminServiceHourResponse>(
+        "/admin/volunteer-hours",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["volunteer-hours"] });
-      qc.invalidateQueries({ queryKey: ["volunteer-leaderboard"] });
-    },
+    onSuccess: () => invalidateVolunteerHours(queryClient),
   });
 }
 
 export function useVerifyServiceHour() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.patch(`/admin/volunteer-hours/${id}/verify`, {});
+  const queryClient = useQueryClient();
+  return useMutation<AdminServiceHour, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.patch<AdminServiceHourResponse>(
+        `/admin/volunteer-hours/${id}/verify`,
+        {},
+      );
+      return data.data;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["volunteer-hours"] });
-      qc.invalidateQueries({ queryKey: ["volunteer-leaderboard"] });
-    },
+    onSuccess: () => invalidateVolunteerHours(queryClient),
   });
 }
 
 export function useDeleteServiceHour() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/admin/volunteer-hours/${id}`);
+  const queryClient = useQueryClient();
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminServiceHourDeleteResponse>(
+        `/admin/volunteer-hours/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["volunteer-hours"] });
-      qc.invalidateQueries({ queryKey: ["volunteer-leaderboard"] });
-    },
+    onSuccess: () => invalidateVolunteerHours(queryClient),
   });
 }

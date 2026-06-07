@@ -360,7 +360,19 @@ const resources = {
         "modules": "Modules",
         "modules_sub": "Enable or disable system modules for your school",
         "webhooks": "Webhooks",
-        "webhooks_sub": "Send real-time events to external systems via HTTP POST"
+        "webhooks_sub": "Send real-time events to external systems via HTTP POST",
+        "plugins_title": "Plugins & Extensions",
+        "plugins_sub": "Manage system extensions, third-party integrations, and dynamic micro-apps.",
+        "plugins_running": "Running",
+        "plugins_author": "Author:",
+        "plugins_id": "ID:",
+        "plugins_start": "Start Plugin",
+        "plugins_stop": "Stop Plugin",
+        "plugins_empty_title": "No Plugins Found",
+        "plugins_empty_desc": "Add plugins to the backend/plugins directory to see them here.",
+        "plugins_updated": "Plugin status updated",
+        "plugins_update_failed": "Failed to update plugin",
+        "plugins_load_failed": "Failed to load plugins. Please try again."
       },
       "appearance": {
         "theme": "Theme",

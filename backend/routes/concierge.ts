@@ -23,7 +23,11 @@ import {
 } from "../utils/vector-engine";
 import {
   chatSchema,
+  conciergeDocumentParamsSchema,
+  conciergeEmptyRequestSchema,
+  conversationParamsSchema,
   conversationSchema,
+  conversationUpdateSchema,
   feedbackSchema,
   ingestDocSchema,
 } from "../validations";
@@ -48,6 +52,28 @@ const getConciergeScope = (req: AuthRequest) => {
 };
 
 // ── AI provider helpers ─────────────────────────────
+
+type ConciergeScope = ReturnType<typeof getConciergeScope>;
+
+const assertConversationBelongsToScope = (
+  conversationId: string,
+  req: AuthRequest,
+  scope: ConciergeScope,
+) => {
+  const conversation = db
+    .prepare(
+      `SELECT id
+       FROM conversations
+       WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
+    )
+    .get(conversationId, req.user.id, scope.scopeId) as
+    | { id: string }
+    | undefined;
+
+  if (!conversation) {
+    throw new AppError("Conversation not found", 404);
+  }
+};
 
 function buildPrompt(
   context: string,
@@ -198,6 +224,7 @@ function aiStream(
 router.get(
   "/conversations",
   protect,
+  validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const data = db
@@ -216,6 +243,7 @@ router.get(
 router.get(
   "/conversations/:id/messages",
   protect,
+  validate(conversationParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const conv = db
@@ -271,14 +299,21 @@ router.post(
 router.delete(
   "/conversations/:id",
   protect,
+  validate(conversationParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    db.prepare(
-      `DELETE FROM chat_messages WHERE conversation_id = ? AND ${scope.scopeColumn} = ?`,
-    ).run(req.params.id, scope.scopeId);
-    db.prepare(
-      `DELETE FROM conversations WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
-    ).run(req.params.id, req.user.id, scope.scopeId);
+    assertConversationBelongsToScope(req.params.id, req, scope);
+
+    const deleteConversation = db.transaction(() => {
+      db.prepare(
+        `DELETE FROM chat_messages WHERE conversation_id = ? AND ${scope.scopeColumn} = ?`,
+      ).run(req.params.id, scope.scopeId);
+      db.prepare(
+        `DELETE FROM conversations WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
+      ).run(req.params.id, req.user.id, scope.scopeId);
+    });
+
+    deleteConversation();
     res.json({ status: "success" });
   }),
 );
@@ -287,7 +322,7 @@ router.delete(
 router.put(
   "/conversations/:id",
   protect,
-  validate(conversationSchema),
+  validate(conversationUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const conv = db
@@ -319,6 +354,7 @@ router.put(
 router.get(
   "/conversations/:id/export",
   protect,
+  validate(conversationParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const conv = db
@@ -352,6 +388,7 @@ router.get(
 router.get(
   "/documents",
   protect,
+  validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const docs = db
@@ -368,6 +405,7 @@ router.delete(
   "/documents/:id",
   protect,
   restrictTo("admin", "individual"),
+  validate(conciergeDocumentParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     db.prepare(`DELETE FROM documents WHERE id = ? AND ${scope.scopeColumn} = ?`).run(
@@ -483,6 +521,7 @@ router.post(
 router.get(
   "/provider",
   protect,
+  validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const data = await conciergeProvider.probeConciergeProvider();
     res.json({
@@ -495,6 +534,7 @@ router.get(
 router.post(
   "/provider/start",
   protect,
+  validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const data = await conciergeProvider.startConciergeProvider();
     res.json({
@@ -509,6 +549,7 @@ router.post(
 router.get(
   "/knowledge/stats",
   protect,
+  validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const stats = getKnowledgeStats(scope.scopeId);
@@ -539,6 +580,8 @@ async function prepareChatContext(
       scope.schoolId,
       scope.individualAccountId,
     );
+  } else {
+    assertConversationBelongsToScope(convId, req, scope);
   }
 
   const userMsgId = uuidv4();
@@ -975,6 +1018,7 @@ router.post(
 router.get(
   "/feedback/stats",
   protect,
+  validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const total = (
@@ -1011,6 +1055,7 @@ router.get(
 router.get(
   "/knowledge/entities",
   protect,
+  validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const entities = db
@@ -1029,6 +1074,7 @@ router.get(
 router.get(
   "/knowledge/graph",
   protect,
+  validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const entities = db
@@ -1068,6 +1114,7 @@ router.get(
 router.get(
   "/knowledge/analytics",
   protect,
+  validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const recent = db

@@ -13,8 +13,9 @@ import rateLimit, {
   ipKeyGenerator,
   RateLimitRequestHandler,
   Options as RateLimitOptions,
+  Store as RateLimitStore,
 } from "express-rate-limit";
-import session, { SessionOptions, Store } from "express-session";
+import session, { SessionOptions, Store as SessionStore } from "express-session";
 import helmet, { HelmetOptions } from "helmet";
 import { createServer as createHttpServer, Server as HttpServer } from "http";
 import jwt from "jsonwebtoken";
@@ -57,6 +58,7 @@ import RedisStoreRateLimit from "rate-limit-redis";
 import { v4 as uuidv4 } from "uuid";
 import redisClient, { redisAvailable } from "./redis";
 import { scheduleWeeklyExports } from "./queues/export-queue";
+import { startBulkNotificationScheduler } from "./services/bulk-notifications";
 import "./workers/export-worker";
 import "./workers/index";
 
@@ -188,6 +190,7 @@ import teacherDifferentiatedRouter from "./routes/teacher/differentiated";
 import teacherExamsRouter from "./routes/teacher/exams";
 import teacherGradesRouter from "./routes/teacher/grades";
 import teacherHealthRouter from "./routes/teacher/health";
+import teacherHelpRouter from "./routes/teacher/help";
 import teacherIntegrityRouter from "./routes/teacher/integrity";
 import teacherLessonsRouter from "./routes/teacher/lessons";
 import teacherMeetingsRouter from "./routes/teacher/meetings";
@@ -223,14 +226,18 @@ import studentExamsRouter from "./routes/student/exams";
 import studentGoalsRouter from "./routes/student/goals";
 import studentGradesRouter from "./routes/student/grades";
 import studentHealthRouter from "./routes/student/health";
+import studentHelpRouter from "./routes/student/help";
+import studentLibraryRouter from "./routes/student/library";
 import studentMessagesRouter from "./routes/student/messages";
 import studentPortfolioRouter from "./routes/student/portfolio";
 import studentProfileRouter from "./routes/student/profile";
 import studentQuizzesRouter from "./routes/student/quizzes";
 import studentScheduleRouter from "./routes/student/schedule";
+import studentSupportRouter from "./routes/student/support";
 import studentStandardsRouter from "./routes/student/standards";
 import studentTranscriptRequestsRouter from "./routes/student/transcript-requests";
 import studentTransportRouter from "./routes/student/transport";
+import studentTodayRouter from "./routes/student/today";
 import studentVirtualSessionsRouter from "./routes/student/virtual-sessions";
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -358,16 +365,26 @@ interface RateLimitTier {
 }
 
 type UserTier = "free" | "premium" | "enterprise";
+type RateLimitPlan = "starter" | "professional" | "enterprise";
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 🔧 CONSTANTS
 // ══════════════════════════════════════════════════════════════════════════════
 
-const RATE_LIMIT_TIERS: RateLimitTier = {
-  free: 100,
-  premium: 1000,
-  enterprise: 5000,
-};
+function buildRateLimitTiers(baseLimit: number): RateLimitTier {
+  const safeBaseLimit =
+    Number.isFinite(baseLimit) && baseLimit > 0 ? baseLimit : 100;
+
+  return {
+    free: safeBaseLimit,
+    premium: Math.max(safeBaseLimit * 5, safeBaseLimit),
+    enterprise: Math.max(safeBaseLimit * 10, safeBaseLimit),
+  };
+}
+
+const RATE_LIMIT_TIERS: RateLimitTier = buildRateLimitTiers(
+  config.apiRateLimit,
+);
 
 const CIRCUIT_BREAKER_CONFIG = {
   failureThreshold: 5,
@@ -800,6 +817,12 @@ interface RateLimitJwtPayload {
 interface RateLimitUserRow {
   id: string;
   role: AuthUser["role"];
+  school_id: string | null;
+  individual_account_id: string | null;
+}
+
+interface RateLimitPlanRow {
+  plan: RateLimitPlan | null;
 }
 
 interface RateLimitAuthContext {
@@ -831,6 +854,42 @@ function isAnalyticsEventsRequestPath(path: string): boolean {
   return path === "/api/analytics/events" || path === "/analytics/events";
 }
 
+function planToRateLimitTier(plan: RateLimitPlan | null | undefined): UserTier {
+  if (plan === "enterprise") {
+    return "enterprise";
+  }
+
+  if (plan === "professional") {
+    return "premium";
+  }
+
+  return "free";
+}
+
+function resolveAccountRateLimitTier(
+  user: Pick<AuthUser, "role" | "school_id" | "individual_account_id">,
+): UserTier {
+  if (user.role === "provider") {
+    return "enterprise";
+  }
+
+  if (user.role === "individual" && user.individual_account_id) {
+    const account = db
+      .prepare("SELECT plan FROM individual_accounts WHERE id = ?")
+      .get(user.individual_account_id) as RateLimitPlanRow | undefined;
+    return planToRateLimitTier(account?.plan);
+  }
+
+  if (user.school_id) {
+    const school = db
+      .prepare("SELECT plan FROM schools WHERE id = ?")
+      .get(user.school_id) as RateLimitPlanRow | undefined;
+    return planToRateLimitTier(school?.plan);
+  }
+
+  return "free";
+}
+
 function resolveRateLimitAuthContext(req: Request): RateLimitAuthContext | null {
   const authReq = req as RateLimitAuthRequest;
   if (authReq.rateLimitAuthContext !== undefined) {
@@ -843,11 +902,9 @@ function resolveRateLimitAuthContext(req: Request): RateLimitAuthContext | null 
       authenticatedUser as AuthUser & { tier?: string }
     ).tier;
     const tier: UserTier =
-      authenticatedUser.role === "provider"
-        ? "enterprise"
-        : authenticatedTier === "premium" || authenticatedTier === "enterprise"
-          ? authenticatedTier
-          : "free";
+      authenticatedTier === "premium" || authenticatedTier === "enterprise"
+        ? authenticatedTier
+        : resolveAccountRateLimitTier(authenticatedUser);
 
     authReq.rateLimitAuthContext = {
       userId: authenticatedUser.id,
@@ -877,7 +934,9 @@ function resolveRateLimitAuthContext(req: Request): RateLimitAuthContext | null 
     }
 
     const user = db
-      .prepare("SELECT id, role FROM users WHERE id = ?")
+      .prepare(
+        "SELECT id, role, school_id, individual_account_id FROM users WHERE id = ?",
+      )
       .get(decoded.id) as RateLimitUserRow | undefined;
 
     if (!user) {
@@ -888,7 +947,7 @@ function resolveRateLimitAuthContext(req: Request): RateLimitAuthContext | null 
     authReq.rateLimitAuthContext = {
       userId: user.id,
       role: user.role,
-      tier: user.role === "provider" ? "enterprise" : "free",
+      tier: resolveAccountRateLimitTier(user),
     };
     return authReq.rateLimitAuthContext;
   } catch {
@@ -924,13 +983,13 @@ function getRateLimitKey(req: Request): string {
   return fallbackIp ? ipKeyGenerator(fallbackIp) : "unknown";
 }
 
-function buildRateLimitStore(): Store | null {
+function buildRateLimitStore(): RateLimitStore | null {
   if (redisAvailable) {
     return new RedisStoreRateLimit({
       sendCommand: (...args: string[]): Promise<number> => {
         return redisClient.call(...args) as Promise<number>;
       },
-    }) as unknown as Store;
+    });
   }
   return null;
 }
@@ -1001,7 +1060,7 @@ function getCorsConfiguration(): cors.CorsOptions {
   };
 }
 
-function getSessionConfiguration(sessionStore: Store): SessionOptions {
+function getSessionConfiguration(sessionStore: SessionStore): SessionOptions {
   const cookieDomain = process.env.COOKIE_DOMAIN;
 
   return {
@@ -1368,7 +1427,7 @@ async function startServer(): Promise<{
   // MIDDLEWARE: SESSION MANAGEMENT
   // ────────────────────────────────────────────────────────────────────────────
 
-  const sessionStore: Store = redisAvailable
+  const sessionStore: SessionStore = redisAvailable
     ? new RedisStore({ client: redisClient, prefix: "eduflow:session:" })
     : new SQLiteSessionStore();
 
@@ -1683,6 +1742,7 @@ async function startServer(): Promise<{
   app.use("/api/teacher/exams", teacherExamsRouter);
   app.use("/api/teacher/grades", teacherGradesRouter);
   app.use("/api/teacher/health", teacherHealthRouter);
+  app.use("/api/teacher/help", teacherHelpRouter);
   app.use("/api/teacher/messages", teacherMessagesRouter);
   app.use("/api/teacher/profile", teacherProfileRouter);
   app.use("/api/teacher/reports", teacherReportsRouter);
@@ -1740,14 +1800,18 @@ async function startServer(): Promise<{
   app.use("/api/student/goals", studentGoalsRouter);
   app.use("/api/student/grades", studentGradesRouter);
   app.use("/api/student/health", studentHealthRouter);
+  app.use("/api/student/help", studentHelpRouter);
+  app.use("/api/student/library", studentLibraryRouter);
   app.use("/api/student/messages", studentMessagesRouter);
   app.use("/api/student/portfolio", studentPortfolioRouter);
   app.use("/api/student/profile", studentProfileRouter);
   app.use("/api/student/quizzes", studentQuizzesRouter);
   app.use("/api/student/schedule", studentScheduleRouter);
+  app.use("/api/student/support", studentSupportRouter);
   app.use("/api/student/standards", studentStandardsRouter);
   app.use("/api/student/transcript-requests", studentTranscriptRequestsRouter);
   app.use("/api/student/transport", studentTransportRouter);
+  app.use("/api/student/today", studentTodayRouter);
   app.use("/api/student/virtual-sessions", studentVirtualSessionsRouter);
 
   // ────────────────────────────────────────────────────────────────────────────
@@ -2012,6 +2076,7 @@ async function startServer(): Promise<{
 
   // Schedule background cron jobs
   await scheduleWeeklyExports();
+  const bulkNotificationScheduler = startBulkNotificationScheduler();
 
   // Print startup banner
   printStartupBanner(activePort);
@@ -2035,6 +2100,8 @@ async function startServer(): Promise<{
       console.log("✅ HTTP server closed - no longer accepting connections");
 
       try {
+        bulkNotificationScheduler.stop();
+
         // Close SQLite database
         try {
           db.close();

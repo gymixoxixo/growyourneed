@@ -1,3 +1,4 @@
+import { isAxiosError } from "axios";
 import {
   Calendar,
   CheckSquare,
@@ -9,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ConfirmModal from "../../../../components/ConfirmModal";
@@ -20,39 +21,92 @@ import {
   useMilestones,
   useUpdateMilestone,
 } from "../../../../hooks/admin-school/useStrategic";
-import type { Milestone } from "../../../../types";
+import { useObjectives } from "../../../../hooks/admin-school/useObjectives";
+import {
+  adminMilestoneStatuses,
+  type AdminMilestone,
+  type AdminMilestoneStatus,
+} from "../../../../../shared/admin-strategic-goals";
 import CreateMilestoneModal from "./CreateMilestoneModal";
 
-const STATUS_OPTIONS = [
-  "pending",
-  "in-progress",
-  "completed",
-  "cancelled",
-] as const;
+type MilestoneStatusFilter = "" | AdminMilestoneStatus;
+
+const STATUS_OPTIONS: AdminMilestoneStatus[] = [...adminMilestoneStatuses];
+const STATUS_STYLE: Record<AdminMilestoneStatus, string> = {
+  pending: "bg-amber-100 text-amber-700",
+  "in-progress": "bg-blue-100 text-blue-700",
+  completed: "bg-emerald-100 text-emerald-700",
+  cancelled: "bg-gray-100 text-gray-600",
+};
+
+interface ApiErrorResponse {
+  message?: string;
+}
+
+function getErrorMessage(error: Error, fallback: string) {
+  if (isAxiosError<ApiErrorResponse>(error)) {
+    return error.response?.data?.message ?? fallback;
+  }
+  return error.message || fallback;
+}
+
+function statusLabel(status: AdminMilestoneStatus) {
+  return status.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 export default function Milestones() {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState("Upcoming");
+  const [statusFilter, setStatusFilter] = useState<MilestoneStatusFilter>("");
   const [showModal, setShowModal] = useState(false);
-  const { data: milestones, isLoading, isError } = useMilestones();
+  const listFilters = useMemo(
+    () => (statusFilter ? { status: statusFilter } : undefined),
+    [statusFilter],
+  );
+  const {
+    data: milestones,
+    isLoading: milestonesLoading,
+    isError: milestonesError,
+    refetch: refetchMilestones,
+  } = useMilestones(listFilters);
+  const {
+    data: allMilestones,
+    isLoading: statsLoading,
+    isError: statsError,
+    refetch: refetchAllMilestones,
+  } = useMilestones();
+  const {
+    data: objectives,
+    isLoading: isObjectivesLoading,
+    isError: isObjectivesError,
+  } = useObjectives();
   const updateMilestone = useUpdateMilestone();
   const deleteMilestone = useDeleteMilestone();
-  const [editTarget, setEditTarget] = useState<Milestone | null>(null);
+  const [editTarget, setEditTarget] = useState<AdminMilestone | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const isSavingMilestone = updateMilestone.isPending;
+
+  const closeCreateModal = () => {
+    setShowModal(false);
+  };
+
+  const closeEditModal = (force = false) => {
+    if (!force && isSavingMilestone) return;
+    setEditTarget(null);
+  };
 
   const mileStats = useMemo(() => {
-    const all = milestones ?? [];
+    const all = allMilestones ?? [];
     return {
       total: all.length,
       completed: all.filter((m) => m.status === "completed").length,
       pending: all.filter((m) => m.status === "pending").length,
       inProgress: all.filter((m) => m.status === "in-progress").length,
     };
-  }, [milestones]);
+  }, [allMilestones]);
   const summaryItems = [
     {
       key: "total",
-      label: "Total Milestones",
+      label: t("strategic.total_milestones", "Total Milestones"),
       value: mileStats.total,
       icon: Flag,
       surfaceClassName: "border-indigo-100/80",
@@ -62,7 +116,7 @@ export default function Milestones() {
     },
     {
       key: "completed",
-      label: "Completed",
+      label: t("strategic.completed", "Completed"),
       value: mileStats.completed,
       icon: CheckSquare,
       surfaceClassName: "border-emerald-100/80",
@@ -72,7 +126,7 @@ export default function Milestones() {
     },
     {
       key: "inProgress",
-      label: "In Progress",
+      label: t("strategic.in_progress", "In Progress"),
       value: mileStats.inProgress,
       icon: Calendar,
       surfaceClassName: "border-purple-100/80",
@@ -84,41 +138,55 @@ export default function Milestones() {
   const [editTitle, setEditTitle] = useState("");
   const [editDesc, setEditDesc] = useState("");
   const [editDue, setEditDue] = useState("");
-  const [editStatus, setEditStatus] = useState("");
+  const [editStatus, setEditStatus] = useState<AdminMilestoneStatus>("pending");
+  const [editObjectiveId, setEditObjectiveId] = useState("");
   const overlayRef = useRef<HTMLDivElement>(null);
   const firstInputRef = useRef<HTMLInputElement>(null);
 
-  const openEdit = (m: Milestone) => {
+  const openEdit = (m: AdminMilestone) => {
     setEditTarget(m);
     setEditTitle(m.title);
     setEditDesc(m.description || "");
     setEditDue(m.due_date || "");
     setEditStatus(m.status);
+    setEditObjectiveId(m.objective_id || "");
   };
   useEffect(() => {
-    if (editTarget) setTimeout(() => firstInputRef.current?.focus(), 100);
+    if (editTarget) {
+      firstInputRef.current?.focus();
+    }
   }, [editTarget]);
 
-  const handleEditSubmit = (e: React.FormEvent) => {
+  const handleEditSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!editTarget || !editTitle.trim()) return;
     updateMilestone.mutate(
       {
         id: editTarget.id,
-        title: editTitle,
-        description: editDesc || undefined,
+        title: editTitle.trim(),
+        description: editDesc.trim() || undefined,
         due_date: editDue || undefined,
-        status: editStatus as Milestone["status"],
+        status: editStatus,
+        objective_id: editObjectiveId || null,
       },
       {
         onSuccess: () => {
-          setEditTarget(null);
-          toast.success("Milestone updated");
+          closeEditModal(true);
+          toast.success(t("strategic.milestone_updated", "Milestone updated"));
         },
-        onError: () => toast.error("Failed to update"),
+        onError: (error: Error) =>
+          toast.error(
+            getErrorMessage(
+              error,
+              t("strategic.milestone_update_failed", "Failed to update milestone"),
+            ),
+          ),
       },
     );
   };
+
+  const isLoading = milestonesLoading || statsLoading;
+  const isError = milestonesError || statsError;
 
   const renderContent = () => {
     if (isLoading) {
@@ -129,14 +197,9 @@ export default function Milestones() {
       );
     }
 
-    const filteredMilestones = milestones?.filter((m: Milestone) => {
-      if (activeTab === "Achieved") return m.status === "completed";
-      return m.status !== "completed";
-    });
-
     return (
       <div className="space-y-4 overflow-y-auto pb-4">
-        {filteredMilestones?.map((milestone: Milestone) => (
+        {(milestones ?? []).map((milestone: AdminMilestone) => (
           <div
             key={milestone.id}
             className="p-6 bg-gray-50 rounded-2xl border border-gray-100 flex items-center justify-between hover:border-indigo-200 transition-colors group"
@@ -152,24 +215,31 @@ export default function Milestones() {
                 <p className="text-sm text-gray-500">{milestone.description}</p>
                 <div className="flex items-center gap-2 mt-2 text-xs text-gray-400">
                   <Calendar className="w-3.5 h-3.5" />
-                  Due: {new Date(milestone.due_date || "").toLocaleDateString()}
+                  {t("strategic.due", "Due")}:{" "}
+                  {milestone.due_date
+                    ? new Date(milestone.due_date).toLocaleDateString()
+                    : t("common.not_set", "Not set")}
                 </div>
               </div>
             </div>
             <div className="flex items-center gap-2">
               <span
-                className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${milestone.status === "completed" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}
+                className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${STATUS_STYLE[milestone.status]}`}
               >
-                {milestone.status}
+                {statusLabel(milestone.status)}
               </span>
               <button
+                type="button"
                 onClick={() => openEdit(milestone)}
+                aria-label={t("common.edit")}
                 className="p-1.5 rounded-lg hover:bg-indigo-50 text-gray-400 hover:text-indigo-600 opacity-0 group-hover:opacity-100 transition-all"
               >
                 <Edit2 className="w-4 h-4" />
               </button>
               <button
+                type="button"
                 onClick={() => setDeleteTarget(milestone.id)}
+                aria-label={t("common.delete")}
                 className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-all"
               >
                 <Trash2 className="w-4 h-4" />
@@ -177,7 +247,7 @@ export default function Milestones() {
             </div>
           </div>
         ))}
-        {(!filteredMilestones || filteredMilestones.length === 0) && (
+        {(milestones ?? []).length === 0 && (
           <div className="py-20 text-center text-gray-400 italic">
             {t("strategic.track_progress")}
           </div>
@@ -186,7 +256,20 @@ export default function Milestones() {
     );
   };
 
-  if (isError) return <ErrorState />;
+  if (isError) {
+    return (
+      <ErrorState
+        message={t(
+          "strategic.milestones_load_failed",
+          "Failed to load strategic milestones.",
+        )}
+        onRetry={() => {
+          void refetchMilestones();
+          void refetchAllMilestones();
+        }}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -198,18 +281,23 @@ export default function Milestones() {
       <SummaryChipStrip
         items={summaryItems}
         leading={[
-          { key: "Upcoming", icon: Flag, label: t("strategic.upcoming") },
           {
-            key: "Achieved",
-            icon: CheckSquare,
-            label: t("strategic.achieved"),
+            key: "",
+            icon: Flag,
+            label: t("strategic.all_statuses", "All Statuses"),
           },
+          ...STATUS_OPTIONS.map((status) => ({
+            key: status,
+            icon: status === "completed" ? CheckSquare : Flag,
+            label: statusLabel(status),
+          })),
         ].map((tab) => (
           <button
             key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
+            type="button"
+            onClick={() => setStatusFilter(tab.key as MilestoneStatusFilter)}
             className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium transition-all ${
-              activeTab === tab.key
+              statusFilter === tab.key
                 ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
                 : "border border-gray-200 bg-white text-gray-600 hover:bg-gray-100"
             }`}
@@ -227,6 +315,7 @@ export default function Milestones() {
             {t("strategic.milestones_title")}
           </h1>
           <button
+            type="button"
             onClick={() => setShowModal(true)}
             className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all"
           >
@@ -239,14 +328,14 @@ export default function Milestones() {
 
       <CreateMilestoneModal
         isOpen={showModal}
-        onClose={() => setShowModal(false)}
+        onClose={closeCreateModal}
       />
 
       {editTarget && (
         <div
           ref={overlayRef}
           onClick={(e) =>
-            e.target === overlayRef.current && setEditTarget(null)
+            e.target === overlayRef.current && closeEditModal()
           }
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
         >
@@ -260,7 +349,9 @@ export default function Milestones() {
               </h2>
               <button
                 type="button"
-                onClick={() => setEditTarget(null)}
+                onClick={() => closeEditModal()}
+                disabled={isSavingMilestone}
+                aria-label={t("common.close", "Close")}
                 className="text-gray-400 hover:text-gray-600"
               >
                 <X className="w-5 h-5" />
@@ -306,7 +397,9 @@ export default function Milestones() {
               </label>
               <select
                 value={editStatus}
-                onChange={(e) => setEditStatus(e.target.value)}
+                onChange={(e) =>
+                  setEditStatus(e.target.value as AdminMilestoneStatus)
+                }
                 className="w-full border rounded-xl px-3 py-2 text-sm"
               >
                 {STATUS_OPTIONS.map((s) => (
@@ -316,20 +409,45 @@ export default function Milestones() {
                 ))}
               </select>
             </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">
+                Objective
+              </label>
+              <select
+                value={editObjectiveId}
+                onChange={(e) => setEditObjectiveId(e.target.value)}
+                disabled={isObjectivesLoading || isObjectivesError}
+                className="w-full border rounded-xl px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-400"
+              >
+                <option value="">
+                  {isObjectivesError
+                    ? "Objectives unavailable"
+                    : "No linked objective"}
+                </option>
+                {(objectives ?? []).map((objective) => (
+                  <option key={objective.id} value={objective.id}>
+                    {objective.title}
+                  </option>
+                ))}
+              </select>
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setEditTarget(null)}
+                onClick={() => closeEditModal()}
+                disabled={isSavingMilestone}
                 className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200"
               >
-                Cancel
+                {t("common.cancel")}
               </button>
               <button
                 type="submit"
-                disabled={updateMilestone.isPending}
+                disabled={isSavingMilestone}
                 className="px-4 py-2 text-sm font-bold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 disabled:opacity-50"
               >
-                {updateMilestone.isPending ? "Saving..." : "Save"}
+                {isSavingMilestone
+                  ? t("common.saving", "Saving...")
+                  : t("common.save")}
               </button>
             </div>
           </form>
@@ -340,14 +458,25 @@ export default function Milestones() {
         isOpen={!!deleteTarget}
         title="Delete Milestone"
         message="Are you sure you want to delete this milestone? This action cannot be undone."
+        confirmLabel={t("common.delete")}
+        loading={deleteMilestone.isPending}
         onConfirm={() => {
           if (deleteTarget)
             deleteMilestone.mutate(deleteTarget, {
               onSuccess: () => {
                 setDeleteTarget(null);
-                toast.success("Milestone deleted");
+                toast.success(t("strategic.milestone_deleted", "Milestone deleted"));
               },
-              onError: () => toast.error("Failed to delete"),
+              onError: (error: Error) =>
+                toast.error(
+                  getErrorMessage(
+                    error,
+                    t(
+                      "strategic.milestone_delete_failed",
+                      "Failed to delete milestone",
+                    ),
+                  ),
+                ),
             });
         }}
         onCancel={() => setDeleteTarget(null)}

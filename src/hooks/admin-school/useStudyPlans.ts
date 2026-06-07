@@ -1,82 +1,188 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../lib/api-client';
-import type { StudyPlan, CreateStudyPlanPayload, UpdateStudyPlanPayload, GenerateStudyPlanPayload } from '../../types';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import type {
+  AdminStudentGrowthDeleteResult,
+  AdminStudyPlan,
+  AdminStudyPlanCreatePayload,
+  AdminStudyPlanDeleteResponse,
+  AdminStudyPlanFilters,
+  AdminStudyPlanGeneratePayload,
+  AdminStudyPlanListResponse,
+  AdminStudyPlanProgressPayload,
+  AdminStudyPlanResponse,
+  AdminStudyPlanUpdatePayload,
+} from "../../../shared/admin-student-growth";
+import apiClient from "../../lib/api-client";
 
-export function useStudyPlans(filters?: { student_id?: string; status?: string }) {
-  return useQuery<StudyPlan[]>({
-    queryKey: ['study-plans', filters],
+export type StudyPlan = AdminStudyPlan;
+export type CreateStudyPlanPayload = AdminStudyPlanCreatePayload;
+export type UpdateStudyPlanPayload = AdminStudyPlanUpdatePayload;
+export type GenerateStudyPlanPayload = AdminStudyPlanGeneratePayload;
+export type StudyPlanProgressPayload = AdminStudyPlanProgressPayload;
+
+export const ADMIN_STUDY_PLANS_QUERY_KEY = ["admin-study-plans"] as const;
+
+function buildStudyPlanParams(
+  filters?: AdminStudyPlanFilters,
+): AdminStudyPlanFilters | undefined {
+  const params: AdminStudyPlanFilters = {};
+
+  if (filters?.student_id) {
+    params.student_id = filters.student_id;
+  }
+  if (filters?.status) {
+    params.status = filters.status;
+  }
+
+  return Object.keys(params).length > 0 ? params : undefined;
+}
+
+function studyPlanFiltersKey(filters?: AdminStudyPlanFilters) {
+  return {
+    student_id: filters?.student_id ?? null,
+    status: filters?.status ?? null,
+  };
+}
+
+export function useStudyPlans(
+  filters?: AdminStudyPlanFilters,
+): UseQueryResult<StudyPlan[], Error> {
+  return useQuery<StudyPlan[], Error>({
+    queryKey: [...ADMIN_STUDY_PLANS_QUERY_KEY, studyPlanFiltersKey(filters)],
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.student_id) params.append('student_id', filters.student_id);
-      if (filters?.status) params.append('status', filters.status);
-      const query = params.toString();
-      const { data } = await apiClient.get(`/study-plans${query ? `?${query}` : ''}`);
+      const params = buildStudyPlanParams(filters);
+      const { data } = await apiClient.get<AdminStudyPlanListResponse>(
+        "/study-plans",
+        { params },
+      );
       return data.data;
     },
   });
 }
 
-export function useStudyPlan(id: string) {
-  return useQuery<StudyPlan>({
-    queryKey: ['study-plans', id],
+export function useStudyPlan(id: string): UseQueryResult<StudyPlan, Error> {
+  return useQuery<StudyPlan, Error>({
+    queryKey: [...ADMIN_STUDY_PLANS_QUERY_KEY, id],
     queryFn: async () => {
-      const { data } = await apiClient.get(`/study-plans/${id}`);
+      const { data } = await apiClient.get<AdminStudyPlanResponse>(
+        `/study-plans/${id}`,
+      );
       return data.data;
     },
-    enabled: !!id,
+    enabled: id.trim().length > 0,
   });
 }
 
-export function useCreateStudyPlan() {
+export function useCreateStudyPlan(): UseMutationResult<
+  StudyPlan,
+  Error,
+  CreateStudyPlanPayload
+> {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<StudyPlan, Error, CreateStudyPlanPayload>({
     mutationFn: async (plan: CreateStudyPlanPayload) => {
-      const { data } = await apiClient.post('/study-plans', plan);
-      return data.data as StudyPlan;
+      const { data } = await apiClient.post<AdminStudyPlanResponse>(
+        "/study-plans",
+        plan,
+      );
+      return data.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['study-plans'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ADMIN_STUDY_PLANS_QUERY_KEY,
+      });
+    },
   });
 }
 
-export function useGenerateStudyPlan() {
+export function useGenerateStudyPlan(): UseMutationResult<
+  StudyPlan,
+  Error,
+  GenerateStudyPlanPayload
+> {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<StudyPlan, Error, GenerateStudyPlanPayload>({
     mutationFn: async (payload: GenerateStudyPlanPayload) => {
-      const { data } = await apiClient.post('/study-plans/generate', payload);
-      return data.data as StudyPlan;
+      const { data } = await apiClient.post<AdminStudyPlanResponse>(
+        "/study-plans/generate",
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['study-plans'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ADMIN_STUDY_PLANS_QUERY_KEY,
+      });
+    },
   });
 }
 
-export function useUpdateStudyPlan() {
+export function useUpdateStudyPlan(): UseMutationResult<
+  StudyPlan,
+  Error,
+  UpdateStudyPlanPayload
+> {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<StudyPlan, Error, UpdateStudyPlanPayload>({
     mutationFn: async ({ id, ...plan }: UpdateStudyPlanPayload) => {
-      const { data } = await apiClient.put(`/study-plans/${id}`, plan);
-      return data.data as StudyPlan;
+      const { data } = await apiClient.put<AdminStudyPlanResponse>(
+        `/study-plans/${id}`,
+        plan,
+      );
+      return data.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['study-plans'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ADMIN_STUDY_PLANS_QUERY_KEY,
+      });
+    },
   });
 }
 
-export function useUpdateStudyPlanProgress() {
+export function useUpdateStudyPlanProgress(): UseMutationResult<
+  StudyPlan,
+  Error,
+  StudyPlanProgressPayload
+> {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, progress }: { id: string; progress: number }) => {
-      const { data } = await apiClient.patch(`/study-plans/${id}/progress`, { progress });
-      return data.data as StudyPlan;
+  return useMutation<StudyPlan, Error, StudyPlanProgressPayload>({
+    mutationFn: async ({ id, ...payload }: StudyPlanProgressPayload) => {
+      const { data } = await apiClient.patch<AdminStudyPlanResponse>(
+        `/study-plans/${id}/progress`,
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['study-plans'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ADMIN_STUDY_PLANS_QUERY_KEY,
+      });
+    },
   });
 }
 
-export function useDeleteStudyPlan() {
+export function useDeleteStudyPlan(): UseMutationResult<
+  AdminStudentGrowthDeleteResult,
+  Error,
+  string
+> {
   const queryClient = useQueryClient();
-  return useMutation({
+  return useMutation<AdminStudentGrowthDeleteResult, Error, string>({
     mutationFn: async (id: string) => {
-      await apiClient.delete(`/study-plans/${id}`);
+      const { data } = await apiClient.delete<AdminStudyPlanDeleteResponse>(
+        `/study-plans/${id}`,
+      );
+      return data.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['study-plans'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ADMIN_STUDY_PLANS_QUERY_KEY,
+      });
+    },
   });
 }

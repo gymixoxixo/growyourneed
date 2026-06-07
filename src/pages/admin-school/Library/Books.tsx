@@ -8,6 +8,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { isAxiosError } from "axios";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -24,40 +25,60 @@ import {
   type LibraryBook,
 } from "../../../hooks/admin-school/useLibrary";
 
+const optionalNumber = z.preprocess(
+  (value) => (value === "" || value === null ? undefined : value),
+  z.coerce.number().int().optional(),
+);
+
 const bookFormSchema = z.object({
   title: z.string().min(1, "Title is required"),
   author: z.string().min(1, "Author is required"),
   isbn: z.string().optional(),
   category: z.string().default("general"),
   publisher: z.string().optional(),
-  year_published: z.coerce.number().optional(),
+  year_published: optionalNumber,
   total_copies: z.coerce.number().min(1, "At least 1 copy").default(1),
   location: z.string().optional(),
 });
 
 type BookFormData = z.infer<typeof bookFormSchema>;
 
+function errorMessage(error: Error, fallback: string) {
+  if (isAxiosError<{ message?: string }>(error)) {
+    return error.response?.data?.message ?? fallback;
+  }
+  return fallback;
+}
+
 export default function Books() {
   const { t } = useTranslation();
-  const { data: books, isLoading, isError } = useLibraryBooks();
-  const createBook = useCreateBook();
-  const updateBook = useUpdateBook();
-  const deleteBook = useDeleteBook();
   const [showModal, setShowModal] = useState(false);
   const [editingBook, setEditingBook] = useState<LibraryBook | null>(null);
   const [search, setSearch] = useState("");
   const [filterCat, setFilterCat] = useState("all");
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const bookFilters = {
+    ...(search.trim() ? { search: search.trim() } : {}),
+    ...(filterCat !== "all" ? { category: filterCat } : {}),
+  };
+  const { data: books, isLoading, isError, refetch } = useLibraryBooks(bookFilters);
+  const {
+    data: categoryBooks,
+    isError: isCategoryError,
+    refetch: refetchCategories,
+  } = useLibraryBooks();
+  const createBook = useCreateBook();
+  const updateBook = useUpdateBook();
+  const deleteBook = useDeleteBook();
 
-  const categories = [...new Set((books ?? []).map((b) => b.category))];
-  const filtered = (books ?? []).filter((b) => {
-    const matchSearch =
-      !search ||
-      b.title.toLowerCase().includes(search.toLowerCase()) ||
-      b.author.toLowerCase().includes(search.toLowerCase());
-    const matchCat = filterCat === "all" || b.category === filterCat;
-    return matchSearch && matchCat;
-  });
+  const categories = [
+    ...new Set(
+      (categoryBooks ?? [])
+        .map((book) => book.category)
+        .filter((category): category is string => Boolean(category)),
+    ),
+  ];
+  const filtered = books ?? [];
 
   const handleSubmit = async (formData: BookFormData) => {
     const payload = {
@@ -79,7 +100,9 @@ export default function Books() {
       setEditingBook(null);
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : t("library.book_save_error"),
+        err instanceof Error
+          ? errorMessage(err, t("library.book_save_error", "Failed to save book"))
+          : t("library.book_save_error", "Failed to save book"),
       );
     }
   };
@@ -108,7 +131,7 @@ export default function Books() {
         editingBook
           ? {
               title: editingBook.title,
-              author: editingBook.author,
+              author: editingBook.author || "",
               isbn: editingBook.isbn || "",
               category: editingBook.category || "general",
               publisher: editingBook.publisher || "",
@@ -137,7 +160,12 @@ export default function Books() {
       toast.success(t("library.book_deleted"));
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : t("library.book_delete_error"),
+        err instanceof Error
+          ? errorMessage(
+              err,
+              t("library.book_delete_error", "Failed to delete book"),
+            )
+          : t("library.book_delete_error", "Failed to delete book"),
       );
     } finally {
       setDeleteTarget(null);
@@ -150,7 +178,17 @@ export default function Books() {
         <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
       </div>
     );
-  if (isError) return <ErrorState />;
+  if (isError || isCategoryError) {
+    return (
+      <ErrorState
+        message={t("library.books_load_error", "Failed to load library books.")}
+        onRetry={() => {
+          void refetch();
+          void refetchCategories();
+        }}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -438,6 +476,7 @@ export default function Books() {
         message={t("library.delete_book_message")}
         onConfirm={confirmBookDelete}
         onCancel={() => setDeleteTarget(null)}
+        loading={deleteBook.isPending}
       />
     </motion.div>
   );

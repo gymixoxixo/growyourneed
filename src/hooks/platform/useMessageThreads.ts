@@ -4,14 +4,22 @@ import toast from "react-hot-toast";
 import apiClient from "../../lib/api-client";
 import type {
   MessageAttachment,
+  MessageAttachmentsResponse,
   MessageCallSession,
+  MessageCallResponse,
   MessageContact,
+  MessageContactsResponse,
   MessageItem,
+  MessageItemResponse,
   MessageSendRequest,
   MessageThreadMessagesResponse,
+  MessageThreadResponse,
   MessageThreadSummary,
+  MessageThreadsResponse,
   SocketThreadTypingEvent,
   StartCallRequest,
+  MessageUploadAttachmentResponse,
+  MessageUploadAttachmentResult,
 } from "../../types/platform";
 import type { ApiError } from "../../types";
 import { useAuthSession } from "../../lib/auth-session";
@@ -21,8 +29,9 @@ export function useMessageContacts() {
   return useQuery<MessageContact[]>({
     queryKey: ["message-contacts"],
     queryFn: async () => {
-      const { data } = await apiClient.get("/messages/contacts");
-      return data.data as MessageContact[];
+      const { data } =
+        await apiClient.get<MessageContactsResponse>("/messages/contacts");
+      return data.data;
     },
   });
 }
@@ -31,8 +40,9 @@ export function useMessageThreads() {
   return useQuery<MessageThreadSummary[]>({
     queryKey: ["message-threads"],
     queryFn: async () => {
-      const { data } = await apiClient.get("/messages/threads");
-      return data.data as MessageThreadSummary[];
+      const { data } =
+        await apiClient.get<MessageThreadsResponse>("/messages/threads");
+      return data.data;
     },
   });
 }
@@ -41,8 +51,10 @@ export function useMessageThread(threadId: string | null) {
   return useQuery<MessageThreadMessagesResponse>({
     queryKey: ["message-thread", threadId],
     queryFn: async () => {
-      const { data } = await apiClient.get(`/messages/threads/${threadId}`);
-      return data.data as MessageThreadMessagesResponse;
+      const { data } = await apiClient.get<MessageThreadResponse>(
+        `/messages/threads/${threadId}`,
+      );
+      return data.data;
     },
     enabled: !!threadId,
   });
@@ -56,13 +68,16 @@ export function useCreateDirectThread() {
     { participantId: string; subject?: string; content: string; attachmentIds?: string[] }
   >({
     mutationFn: async ({ participantId, subject, content, attachmentIds }) => {
-      const { data } = await apiClient.post("/messages/threads", {
-        participant_ids: [participantId],
-        subject,
-        content,
-        attachment_ids: attachmentIds,
-      });
-      return data.data as MessageThreadMessagesResponse;
+      const { data } = await apiClient.post<MessageThreadResponse>(
+        "/messages/threads",
+        {
+          participant_ids: [participantId],
+          subject,
+          content,
+          attachment_ids: attachmentIds,
+        },
+      );
+      return data.data;
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["message-threads"] });
@@ -79,11 +94,11 @@ export function useSendThreadMessage(threadId: string | null) {
       if (!threadId) {
         throw new Error("A thread must be selected before sending a message.");
       }
-      const { data } = await apiClient.post(
+      const { data } = await apiClient.post<MessageItemResponse>(
         `/messages/threads/${threadId}/messages`,
         payload,
       );
-      return data.data as MessageItem;
+      return data.data;
     },
     onSuccess: (_, __, ___) => {
       if (threadId) {
@@ -97,7 +112,7 @@ export function useSendThreadMessage(threadId: string | null) {
 
 export function useUploadMessageAttachment() {
   return useMutation<
-    { id: string; url: string; originalName: string; size: number; purpose: string },
+    MessageUploadAttachmentResult,
     ApiError,
     { file: File; threadId?: string | null }
   >({
@@ -108,16 +123,14 @@ export function useUploadMessageAttachment() {
       if (threadId) {
         formData.append("thread_id", threadId);
       }
-      const { data } = await apiClient.post("/uploads/general", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      return data.data as {
-        id: string;
-        url: string;
-        originalName: string;
-        size: number;
-        purpose: string;
-      };
+      const { data } = await apiClient.post<MessageUploadAttachmentResponse>(
+        "/uploads/general",
+        formData,
+        {
+          headers: { "Content-Type": "multipart/form-data" },
+        },
+      );
+      return data.data;
     },
   });
 }
@@ -126,10 +139,10 @@ export function useThreadAttachments(threadId: string | null) {
   return useQuery<MessageAttachment[]>({
     queryKey: ["message-thread-attachments", threadId],
     queryFn: async () => {
-      const { data } = await apiClient.get(
+      const { data } = await apiClient.get<MessageAttachmentsResponse>(
         `/messages/threads/${threadId}/attachments`,
       );
-      return data.data as MessageAttachment[];
+      return data.data;
     },
     enabled: !!threadId,
   });
@@ -142,11 +155,11 @@ export function useStartThreadCall(threadId: string | null) {
       if (!threadId) {
         throw new Error("A thread must be selected before starting a call.");
       }
-      const { data } = await apiClient.post(
+      const { data } = await apiClient.post<MessageCallResponse>(
         `/messages/threads/${threadId}/calls`,
         payload,
       );
-      return data.data as MessageCallSession;
+      return data.data;
     },
     onSuccess: () => {
       if (threadId) {
@@ -163,8 +176,10 @@ export function useStartThreadCall(threadId: string | null) {
 export function useJoinThreadCall() {
   return useMutation<MessageCallSession, ApiError, string>({
     mutationFn: async (callId) => {
-      const { data } = await apiClient.post(`/messages/calls/${callId}/join`);
-      return data.data as MessageCallSession;
+      const { data } = await apiClient.post<MessageCallResponse>(
+        `/messages/calls/${callId}/join`,
+      );
+      return data.data;
     },
   });
 }
@@ -173,8 +188,10 @@ export function useEndThreadCall(threadId: string | null) {
   const queryClient = useQueryClient();
   return useMutation<MessageCallSession, ApiError, string>({
     mutationFn: async (callId) => {
-      const { data } = await apiClient.post(`/messages/calls/${callId}/end`);
-      return data.data as MessageCallSession;
+      const { data } = await apiClient.post<MessageCallResponse>(
+        `/messages/calls/${callId}/end`,
+      );
+      return data.data;
     },
     onSuccess: () => {
       if (threadId) {

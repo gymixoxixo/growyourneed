@@ -127,9 +127,9 @@ function Card({ title, children, className = "" }: { title?: string; children: R
 
 // ── Overview Tab ──────────────────────────────────────────────────────────────
 function OverviewTab({ period }: { period: AnalyticsPeriod }) {
-  const { data, isLoading, isError } = useAnalyticsOverview(period);
+  const { data, isLoading, isError, refetch } = useAnalyticsOverview(period);
   if (isLoading) return <TabLoader />;
-  if (isError || !data) return <ErrorState />;
+  if (isError || !data) return <ErrorState onRetry={() => void refetch()} />;
 
   const totalAttendance = data.attendance.reduce((s, r) => s + r.count, 0);
   const presentCount = data.attendance.find((r) => r.status === "present")?.count ?? 0;
@@ -212,9 +212,9 @@ function OverviewTab({ period }: { period: AnalyticsPeriod }) {
 
 // ── Finance Tab ───────────────────────────────────────────────────────────────
 function FinanceTab({ period }: { period: AnalyticsPeriod }) {
-  const { data, isLoading, isError } = useAnalyticsFinance(period);
+  const { data, isLoading, isError, refetch } = useAnalyticsFinance(period);
   if (isLoading) return <TabLoader />;
-  if (isError || !data) return <ErrorState />;
+  if (isError || !data) return <ErrorState onRetry={() => void refetch()} />;
 
   const cs = data.collection_summary;
   const collectionRate = cs.total > 0 ? Math.round((cs.collected / cs.total) * 100) : 0;
@@ -296,9 +296,9 @@ function FinanceTab({ period }: { period: AnalyticsPeriod }) {
 
 // ── Students Tab ──────────────────────────────────────────────────────────────
 function StudentsTab({ period }: { period: AnalyticsPeriod }) {
-  const { data, isLoading, isError } = useAnalyticsStudents(period);
+  const { data, isLoading, isError, refetch } = useAnalyticsStudents(period);
   if (isLoading) return <TabLoader />;
-  if (isError || !data) return <ErrorState />;
+  if (isError || !data) return <ErrorState onRetry={() => void refetch()} />;
 
   const totalAttendance = data.attendance_summary.reduce((s, r) => s + r.count, 0);
   const presentCount = data.attendance_summary.find((r) => r.status === "present")?.count ?? 0;
@@ -406,9 +406,9 @@ function StudentsTab({ period }: { period: AnalyticsPeriod }) {
 
 // ── Staff Tab ─────────────────────────────────────────────────────────────────
 function StaffTab({ period }: { period: AnalyticsPeriod }) {
-  const { data, isLoading, isError } = useAnalyticsStaff(period);
+  const { data, isLoading, isError, refetch } = useAnalyticsStaff(period);
   if (isLoading) return <TabLoader />;
-  if (isError || !data) return <ErrorState />;
+  if (isError || !data) return <ErrorState onRetry={() => void refetch()} />;
 
   const lar = data.leave_approval_rate;
   const approvalRate = lar.total > 0 ? Math.round((lar.approved / lar.total) * 100) : 0;
@@ -476,9 +476,9 @@ function StaffTab({ period }: { period: AnalyticsPeriod }) {
 
 // ── Academic Tab ──────────────────────────────────────────────────────────────
 function AcademicTab() {
-  const { data, isLoading, isError } = useAnalyticsAcademic();
+  const { data, isLoading, isError, refetch } = useAnalyticsAcademic();
   if (isLoading) return <TabLoader />;
-  if (isError || !data) return <ErrorState />;
+  if (isError || !data) return <ErrorState onRetry={() => void refetch()} />;
 
   const stats = data.assignment_stats;
   const completionRate = stats.total_assignments > 0

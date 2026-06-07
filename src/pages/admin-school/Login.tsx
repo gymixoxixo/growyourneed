@@ -1054,6 +1054,8 @@ export default function AuthPage() {
               </div>
 
               <form
+                data-auth-form="signup"
+                aria-label="Create EduFlow Pro account"
                 onSubmit={handleSignup}
                 className="space-y-3.5 sm:space-y-4"
               >
@@ -1461,7 +1463,12 @@ export default function AuthPage() {
                 </p>
               </div>
 
-              <form onSubmit={handleLogin} className="space-y-3.5 sm:space-y-4">
+              <form
+                data-auth-form="login"
+                aria-label="Sign in to EduFlow Pro"
+                onSubmit={handleLogin}
+                className="space-y-3.5 sm:space-y-4"
+              >
                 <NeoInput
                   icon={Mail}
                   label="Neural ID"
@@ -1469,7 +1476,7 @@ export default function AuthPage() {
                   type="email"
                   value={loginEmail}
                   onChange={setLoginEmail}
-                  placeholder="admin@school.edu"
+                  placeholder="user@example.com"
                 />
                 <NeoInput
                   icon={Lock}
@@ -1529,8 +1536,8 @@ export default function AuthPage() {
               </form>
 
               <div className="mt-3 rounded-2xl border border-white/6 bg-white/3 px-3 py-2 text-[0.6rem] sm:text-[0.63rem] text-gray-400">
-                <p>School admin demo: admin@school.edu / admin123</p>
-                <p>Provider demo: super@eduflow.dev / SuperAdmin@2024!</p>
+                <p>Local demo access is available only when demo seeding is enabled.</p>
+                <p>Use provisioned school or provider credentials for production.</p>
               </div>
 
               {/* SSO — Google + Microsoft */}
@@ -1741,7 +1748,12 @@ export default function AuthPage() {
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleForgotPassword} className="space-y-4">
+                <form
+                  data-auth-form="password-reset"
+                  aria-label="Reset EduFlow Pro password"
+                  onSubmit={handleForgotPassword}
+                  className="space-y-4"
+                >
                   <NeoInput
                     icon={Mail}
                     label="Neural ID (Email)"

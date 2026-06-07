@@ -1,6 +1,59 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import apiClient from '../../lib/api-client';
-import type { Transportation, CreateTransportationPayload, UpdateTransportationPayload, UpdateTransportationLocationPayload, TransportationAssignment, CreateTransportationAssignmentPayload, UpdateTransportationAssignmentPayload, InventoryItem, CreateInventoryPayload, UpdateInventoryPayload, Building, CreateBuildingPayload, UpdateBuildingPayload, Facility, CreateFacilityPayload, UpdateFacilityPayload, Announcement, CreateAnnouncementPayload, UpdateAnnouncementPayload } from '../../types';
+import type {
+  AdminAnnouncement,
+  AdminAnnouncementCreatePayload,
+  AdminAnnouncementDeleteResponse,
+  AdminAnnouncementFilters,
+  AdminAnnouncementListResponse,
+  AdminAnnouncementResponse,
+  AdminAnnouncementUpdatePayload,
+  AdminAnnouncementAudience,
+  AdminAnnouncementPriority,
+  AdminAnnouncementStatus,
+} from '../../../shared/admin-announcements';
+import type {
+  AdminBuilding,
+  AdminBuildingCreatePayload,
+  AdminBuildingDeleteResponse,
+  AdminBuildingFilters,
+  AdminBuildingListResponse,
+  AdminBuildingResponse,
+  AdminBuildingUpdatePayload,
+  AdminFacility,
+  AdminFacilityCreatePayload,
+  AdminFacilityDeleteResponse,
+  AdminFacilityFilters,
+  AdminFacilityListResponse,
+  AdminFacilityResponse,
+  AdminFacilityUpdatePayload,
+  AdminInventoryCreatePayload,
+  AdminInventoryDeleteResponse,
+  AdminInventoryFilters,
+  AdminInventoryItem,
+  AdminInventoryItemResponse,
+  AdminInventoryListResponse,
+  AdminInventoryUpdatePayload,
+} from '../../../shared/admin-physical-ops';
+import type {
+  AdminTransportationAssignment,
+  AdminTransportationAssignmentCreatePayload,
+  AdminTransportationAssignmentDeleteResponse,
+  AdminTransportationAssignmentFilters,
+  AdminTransportationAssignmentListResponse,
+  AdminTransportationAssignmentResponse,
+  AdminTransportationAssignmentStatus,
+  AdminTransportationAssignmentUpdatePayload,
+  AdminTransportationLocationPayload,
+  AdminTransportationRoute,
+  AdminTransportationRouteCreatePayload,
+  AdminTransportationRouteDeleteResponse,
+  AdminTransportationRouteFilters,
+  AdminTransportationRouteListResponse,
+  AdminTransportationRouteResponse,
+  AdminTransportationRouteUpdatePayload,
+  AdminTransportationStatus,
+} from '../../../shared/admin-transportation';
 import {
   TRANSPORT_LIVE_REFETCH_INTERVAL_MS,
   useTransportLiveUpdates,
@@ -10,6 +63,14 @@ import {
   useSchoolLiveUpdates,
 } from '../school-live';
 
+export type Announcement = AdminAnnouncement;
+export type AnnouncementAudience = AdminAnnouncementAudience;
+export type AnnouncementFilters = AdminAnnouncementFilters;
+export type AnnouncementPriority = AdminAnnouncementPriority;
+export type AnnouncementStatus = AdminAnnouncementStatus;
+export type CreateAnnouncementPayload = AdminAnnouncementCreatePayload;
+export type UpdateAnnouncementPayload = AdminAnnouncementUpdatePayload;
+
 // Transportation
 const TRANSPORTATION_QUERY_KEY = ['transportation'] as const;
 const TRANSPORTATION_ASSIGNMENTS_QUERY_KEY = ['transportation-assignments'] as const;
@@ -18,13 +79,58 @@ const ADMIN_TRANSPORT_LIVE_QUERY_KEYS = [
   TRANSPORTATION_ASSIGNMENTS_QUERY_KEY,
 ] as const;
 
-export function useTransportation() {
+export type Transportation = AdminTransportationRoute;
+export type TransportationFilters = AdminTransportationRouteFilters;
+export type TransportationStatus = AdminTransportationStatus;
+export type CreateTransportationPayload =
+  AdminTransportationRouteCreatePayload;
+export type UpdateTransportationPayload =
+  AdminTransportationRouteUpdatePayload;
+export type UpdateTransportationLocationPayload =
+  AdminTransportationLocationPayload;
+export type TransportationAssignment = AdminTransportationAssignment;
+export type TransportationAssignmentStatus =
+  AdminTransportationAssignmentStatus;
+export type CreateTransportationAssignmentPayload =
+  AdminTransportationAssignmentCreatePayload;
+export type UpdateTransportationAssignmentPayload =
+  AdminTransportationAssignmentUpdatePayload;
+
+function transportationQueryKey(filters?: AdminTransportationRouteFilters) {
+  return [
+    ...TRANSPORTATION_QUERY_KEY,
+    {
+      status: filters?.status ?? '',
+    },
+  ] as const;
+}
+
+function transportationAssignmentsQueryKey(
+  filters?: AdminTransportationAssignmentFilters,
+) {
+  return [
+    ...TRANSPORTATION_ASSIGNMENTS_QUERY_KEY,
+    {
+      student_id: filters?.student_id ?? '',
+      transport_id: filters?.transport_id ?? '',
+    },
+  ] as const;
+}
+
+export function useTransportation(filters?: AdminTransportationRouteFilters) {
   useTransportLiveUpdates(ADMIN_TRANSPORT_LIVE_QUERY_KEYS);
 
-  return useQuery<Transportation[]>({
-    queryKey: TRANSPORTATION_QUERY_KEY,
+  return useQuery<AdminTransportationRoute[]>({
+    queryKey: transportationQueryKey(filters),
     queryFn: async () => {
-      const { data } = await apiClient.get('/transportation');
+      const { data } = await apiClient.get<AdminTransportationRouteListResponse>(
+        '/transportation',
+        {
+          params: {
+            status: enumParam(filters?.status),
+          },
+        },
+      );
       return data.data;
     },
     refetchInterval: TRANSPORT_LIVE_REFETCH_INTERVAL_MS,
@@ -35,9 +141,12 @@ export function useTransportation() {
 export function useCreateTransportation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (item: CreateTransportationPayload) => {
-      const { data } = await apiClient.post('/transportation', item);
-      return data.data as Transportation;
+    mutationFn: async (item: AdminTransportationRouteCreatePayload) => {
+      const { data } = await apiClient.post<AdminTransportationRouteResponse>(
+        '/transportation',
+        item,
+      );
+      return data.data;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: TRANSPORTATION_QUERY_KEY }),
   });
@@ -46,9 +155,12 @@ export function useCreateTransportation() {
 export function useUpdateTransportation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...item }: UpdateTransportationPayload) => {
-      const { data } = await apiClient.put(`/transportation/${id}`, item);
-      return data.data as Transportation;
+    mutationFn: async ({ id, ...item }: AdminTransportationRouteUpdatePayload) => {
+      const { data } = await apiClient.put<AdminTransportationRouteResponse>(
+        `/transportation/${id}`,
+        item,
+      );
+      return data.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TRANSPORTATION_QUERY_KEY });
@@ -61,7 +173,10 @@ export function useDeleteTransportation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      await apiClient.delete(`/transportation/${id}`);
+      const { data } = await apiClient.delete<AdminTransportationRouteDeleteResponse>(
+        `/transportation/${id}`,
+      );
+      return data.data.id;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TRANSPORTATION_QUERY_KEY });
@@ -73,9 +188,12 @@ export function useDeleteTransportation() {
 export function useUpdateTransportationLocation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...payload }: UpdateTransportationLocationPayload) => {
-      const { data } = await apiClient.put(`/transportation/${id}/location`, payload);
-      return data.data as Transportation;
+    mutationFn: async ({ id, ...payload }: AdminTransportationLocationPayload) => {
+      const { data } = await apiClient.put<AdminTransportationRouteResponse>(
+        `/transportation/${id}/location`,
+        payload,
+      );
+      return data.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TRANSPORTATION_QUERY_KEY });
@@ -84,23 +202,24 @@ export function useUpdateTransportationLocation() {
   });
 }
 
-export function useTransportationAssignments(filters?: {
-  student_id?: string;
-  transport_id?: string;
-}) {
+export function useTransportationAssignments(
+  filters?: AdminTransportationAssignmentFilters,
+) {
   useTransportLiveUpdates(ADMIN_TRANSPORT_LIVE_QUERY_KEYS);
 
-  return useQuery<TransportationAssignment[]>({
-    queryKey: [...TRANSPORTATION_ASSIGNMENTS_QUERY_KEY, filters],
+  return useQuery<AdminTransportationAssignment[]>({
+    queryKey: transportationAssignmentsQueryKey(filters),
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.student_id) params.set('student_id', filters.student_id);
-      if (filters?.transport_id) params.set('transport_id', filters.transport_id);
-      const query = params.toString();
-      const { data } = await apiClient.get(
-        `/transportation/assignments${query ? `?${query}` : ''}`,
+      const { data } = await apiClient.get<AdminTransportationAssignmentListResponse>(
+        '/transportation/assignments',
+        {
+          params: {
+            student_id: filters?.student_id,
+            transport_id: filters?.transport_id,
+          },
+        },
       );
-      return data.data as TransportationAssignment[];
+      return data.data;
     },
     refetchInterval: TRANSPORT_LIVE_REFETCH_INTERVAL_MS,
     refetchIntervalInBackground: false,
@@ -110,9 +229,13 @@ export function useTransportationAssignments(filters?: {
 export function useCreateTransportationAssignment() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: CreateTransportationAssignmentPayload) => {
-      const { data } = await apiClient.post('/transportation/assignments', payload);
-      return data.data as TransportationAssignment;
+    mutationFn: async (payload: AdminTransportationAssignmentCreatePayload) => {
+      const { data } =
+        await apiClient.post<AdminTransportationAssignmentResponse>(
+          '/transportation/assignments',
+          payload,
+        );
+      return data.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TRANSPORTATION_ASSIGNMENTS_QUERY_KEY });
@@ -127,12 +250,12 @@ export function useUpdateTransportationAssignment() {
     mutationFn: async ({
       assignment_id,
       ...payload
-    }: UpdateTransportationAssignmentPayload) => {
-      const { data } = await apiClient.put(
+    }: AdminTransportationAssignmentUpdatePayload) => {
+      const { data } = await apiClient.put<AdminTransportationAssignmentResponse>(
         `/transportation/assignments/${assignment_id}`,
         payload,
       );
-      return data.data as TransportationAssignment;
+      return data.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TRANSPORTATION_ASSIGNMENTS_QUERY_KEY });
@@ -145,7 +268,11 @@ export function useDeleteTransportationAssignment() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (assignmentId: string) => {
-      await apiClient.delete(`/transportation/assignments/${assignmentId}`);
+      const { data } =
+        await apiClient.delete<AdminTransportationAssignmentDeleteResponse>(
+          `/transportation/assignments/${assignmentId}`,
+        );
+      return data.data.id;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: TRANSPORTATION_ASSIGNMENTS_QUERY_KEY });
@@ -155,11 +282,74 @@ export function useDeleteTransportationAssignment() {
 }
 
 // Inventory
-export function useInventory() {
-  return useQuery<InventoryItem[]>({
-    queryKey: ['inventory'],
+const INVENTORY_QUERY_KEY = ['inventory'] as const;
+const BUILDINGS_QUERY_KEY = ['buildings'] as const;
+const FACILITIES_QUERY_KEY = ['facilities'] as const;
+
+export type InventoryItem = AdminInventoryItem;
+export type CreateInventoryPayload = AdminInventoryCreatePayload;
+export type UpdateInventoryPayload = AdminInventoryUpdatePayload;
+export type Building = AdminBuilding;
+export type CreateBuildingPayload = AdminBuildingCreatePayload;
+export type UpdateBuildingPayload = AdminBuildingUpdatePayload;
+export type Facility = AdminFacility;
+export type CreateFacilityPayload = AdminFacilityCreatePayload;
+export type UpdateFacilityPayload = AdminFacilityUpdatePayload;
+
+function inventoryQueryKey(filters?: AdminInventoryFilters) {
+  return [
+    ...INVENTORY_QUERY_KEY,
+    {
+      category: filters?.category ?? '',
+      status: filters?.status ?? '',
+      search: filters?.search ?? '',
+    },
+  ] as const;
+}
+
+function buildingsQueryKey(filters?: AdminBuildingFilters) {
+  return [
+    ...BUILDINGS_QUERY_KEY,
+    {
+      building_type: filters?.building_type ?? '',
+      status: filters?.status ?? '',
+    },
+  ] as const;
+}
+
+function facilitiesQueryKey(filters?: AdminFacilityFilters) {
+  return [
+    ...FACILITIES_QUERY_KEY,
+    {
+      type: filters?.type ?? '',
+      status: filters?.status ?? '',
+    },
+  ] as const;
+}
+
+function textParam(value?: string | null) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function enumParam<T extends string>(value?: T) {
+  return value;
+}
+
+export function useInventory(filters?: AdminInventoryFilters) {
+  return useQuery<AdminInventoryItem[]>({
+    queryKey: inventoryQueryKey(filters),
     queryFn: async () => {
-      const { data } = await apiClient.get('/inventory');
+      const { data } = await apiClient.get<AdminInventoryListResponse>(
+        '/inventory',
+        {
+          params: {
+            category: textParam(filters?.category),
+            status: enumParam(filters?.status),
+            search: textParam(filters?.search),
+          },
+        },
+      );
       return data.data;
     },
   });
@@ -167,45 +357,60 @@ export function useInventory() {
 
 export function useCreateInventory() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (item: CreateInventoryPayload) => {
-      const { data } = await apiClient.post('/inventory', item);
-      return data.data as InventoryItem;
+  return useMutation<AdminInventoryItem, Error, AdminInventoryCreatePayload>({
+    mutationFn: async (item) => {
+      const { data } = await apiClient.post<AdminInventoryItemResponse>(
+        '/inventory',
+        item,
+      );
+      return data.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['inventory'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: INVENTORY_QUERY_KEY }),
   });
 }
 
 export function useUpdateInventory() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...item }: UpdateInventoryPayload) => {
-      const { data } = await apiClient.put(`/inventory/${id}`, item);
-      return data.data as InventoryItem;
+  return useMutation<AdminInventoryItem, Error, AdminInventoryUpdatePayload>({
+    mutationFn: async ({ id, ...item }) => {
+      const { data } = await apiClient.put<AdminInventoryItemResponse>(
+        `/inventory/${id}`,
+        item,
+      );
+      return data.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['inventory'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: INVENTORY_QUERY_KEY }),
   });
 }
 
 export function useDeleteInventory() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/inventory/${id}`);
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminInventoryDeleteResponse>(
+        `/inventory/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['inventory'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: INVENTORY_QUERY_KEY }),
   });
 }
 
 // Facilities
-// ── Buildings ────────────────────────────────────────
-export { type Building } from '../../types';
-
-export function useBuildings() {
-  return useQuery<Building[]>({
-    queryKey: ['buildings'],
+// Buildings
+export function useBuildings(filters?: AdminBuildingFilters) {
+  return useQuery<AdminBuilding[]>({
+    queryKey: buildingsQueryKey(filters),
     queryFn: async () => {
-      const { data } = await apiClient.get('/buildings');
+      const { data } = await apiClient.get<AdminBuildingListResponse>(
+        '/buildings',
+        {
+          params: {
+            building_type: enumParam(filters?.building_type),
+            status: enumParam(filters?.status),
+          },
+        },
+      );
       return data.data;
     },
   });
@@ -213,42 +418,59 @@ export function useBuildings() {
 
 export function useCreateBuilding() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateBuildingPayload) => {
-      const { data } = await apiClient.post('/buildings', payload);
-      return data.data as Building;
+  return useMutation<AdminBuilding, Error, AdminBuildingCreatePayload>({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminBuildingResponse>(
+        '/buildings',
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['buildings'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: BUILDINGS_QUERY_KEY }),
   });
 }
 
 export function useUpdateBuilding() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: UpdateBuildingPayload) => {
-      const { data } = await apiClient.put(`/buildings/${id}`, payload);
-      return data.data as Building;
+  return useMutation<AdminBuilding, Error, AdminBuildingUpdatePayload>({
+    mutationFn: async ({ id, ...payload }) => {
+      const { data } = await apiClient.put<AdminBuildingResponse>(
+        `/buildings/${id}`,
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['buildings'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: BUILDINGS_QUERY_KEY }),
   });
 }
 
 export function useDeleteBuilding() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/buildings/${id}`);
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminBuildingDeleteResponse>(
+        `/buildings/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['buildings'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: BUILDINGS_QUERY_KEY }),
   });
 }
 
-// ── Facilities ───────────────────────────────────────
-export function useFacilities() {
-  return useQuery<Facility[]>({
-    queryKey: ['facilities'],
+// Facility spaces
+export function useFacilities(filters?: AdminFacilityFilters) {
+  return useQuery<AdminFacility[]>({
+    queryKey: facilitiesQueryKey(filters),
     queryFn: async () => {
-      const { data } = await apiClient.get('/facilities');
+      const { data } = await apiClient.get<AdminFacilityListResponse>(
+        '/facilities',
+        {
+          params: {
+            type: textParam(filters?.type),
+            status: enumParam(filters?.status),
+          },
+        },
+      );
       return data.data;
     },
   });
@@ -256,33 +478,42 @@ export function useFacilities() {
 
 export function useCreateFacility() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (item: CreateFacilityPayload) => {
-      const { data } = await apiClient.post('/facilities', item);
-      return data.data as Facility;
+  return useMutation<AdminFacility, Error, AdminFacilityCreatePayload>({
+    mutationFn: async (item) => {
+      const { data } = await apiClient.post<AdminFacilityResponse>(
+        '/facilities',
+        item,
+      );
+      return data.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['facilities'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: FACILITIES_QUERY_KEY }),
   });
 }
 
 export function useUpdateFacility() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...item }: UpdateFacilityPayload) => {
-      const { data } = await apiClient.put(`/facilities/${id}`, item);
-      return data.data as Facility;
+  return useMutation<AdminFacility, Error, AdminFacilityUpdatePayload>({
+    mutationFn: async ({ id, ...item }) => {
+      const { data } = await apiClient.put<AdminFacilityResponse>(
+        `/facilities/${id}`,
+        item,
+      );
+      return data.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['facilities'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: FACILITIES_QUERY_KEY }),
   });
 }
 
 export function useDeleteFacility() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.delete(`/facilities/${id}`);
+  return useMutation<string, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.delete<AdminFacilityDeleteResponse>(
+        `/facilities/${id}`,
+      );
+      return data.data.id;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['facilities'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: FACILITIES_QUERY_KEY }),
   });
 }
 
@@ -291,16 +522,26 @@ const ANNOUNCEMENTS_QUERY_KEY = ['announcements'] as const;
 const ANNOUNCEMENT_LIVE_EVENTS = ['announcement.updated'] as const;
 const ADMIN_ANNOUNCEMENT_LIVE_QUERY_KEYS = [ANNOUNCEMENTS_QUERY_KEY] as const;
 
-export function useAnnouncements() {
+function announcementFiltersKey(filters?: AdminAnnouncementFilters) {
+  return {
+    target_audience: filters?.target_audience ?? null,
+    priority: filters?.priority ?? null,
+  };
+}
+
+export function useAnnouncements(filters?: AdminAnnouncementFilters) {
   useSchoolLiveUpdates(
     ANNOUNCEMENT_LIVE_EVENTS,
     ADMIN_ANNOUNCEMENT_LIVE_QUERY_KEYS,
   );
 
   return useQuery<Announcement[]>({
-    queryKey: ANNOUNCEMENTS_QUERY_KEY,
+    queryKey: [...ANNOUNCEMENTS_QUERY_KEY, announcementFiltersKey(filters)],
     queryFn: async () => {
-      const { data } = await apiClient.get('/announcements');
+      const { data } = await apiClient.get<AdminAnnouncementListResponse>(
+        '/announcements',
+        { params: filters },
+      );
       return data.data;
     },
     refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
@@ -312,8 +553,11 @@ export function useCreateAnnouncement() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (item: CreateAnnouncementPayload) => {
-      const { data } = await apiClient.post('/announcements', item);
-      return data.data as Announcement;
+      const { data } = await apiClient.post<AdminAnnouncementResponse>(
+        '/announcements',
+        item,
+      );
+      return data.data;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ANNOUNCEMENTS_QUERY_KEY }),
   });
@@ -323,8 +567,11 @@ export function useUpdateAnnouncement() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...item }: UpdateAnnouncementPayload) => {
-      const { data } = await apiClient.put(`/announcements/${id}`, item);
-      return data.data as Announcement;
+      const { data } = await apiClient.put<AdminAnnouncementResponse>(
+        `/announcements/${id}`,
+        item,
+      );
+      return data.data;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ANNOUNCEMENTS_QUERY_KEY }),
   });
@@ -334,7 +581,10 @@ export function useDeleteAnnouncement() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      await apiClient.delete(`/announcements/${id}`);
+      const { data } = await apiClient.delete<AdminAnnouncementDeleteResponse>(
+        `/announcements/${id}`,
+      );
+      return data.data.id;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ANNOUNCEMENTS_QUERY_KEY }),
   });

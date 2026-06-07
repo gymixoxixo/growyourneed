@@ -3,8 +3,15 @@ import { useState } from "react";
 import { motion } from "motion/react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
-import ConfirmModal from "../../../../components/ConfirmModal";
 import {
+  adminProfessionalDevTypes,
+  type AdminProfessionalDevType,
+} from "../../../../../shared/admin-hr-performance";
+import ConfirmModal from "../../../../components/ConfirmModal";
+import { useTeacherDirectory } from "../../../../hooks/admin-school/useStaff";
+import {
+  type ProfessionalDev,
+  type PdSummaryEntry,
   useCreatePdRecord,
   useDeletePdRecord,
   usePdSummary,
@@ -12,34 +19,7 @@ import {
   useUpdatePdRecord,
 } from "../../../../hooks/admin-school/useAdminProfessionalDev";
 
-interface ProfessionalDev {
-  id: string;
-  teacher_id: string;
-  title: string;
-  provider: string | null;
-  completed_date: string | null;
-  hours: number;
-  pd_type:
-    | "workshop"
-    | "course"
-    | "conference"
-    | "coaching"
-    | "certification"
-    | "other";
-  status: "planned" | "in-progress" | "completed";
-  certificate_url: string | null;
-  notes: string | null;
-  teacher_name?: string;
-}
-
-interface PdSummaryEntry {
-  teacher_id: string;
-  teacher_name: string;
-  completed_hours: number;
-  total_activities: number;
-}
-
-const TYPE_COLORS: Record<string, string> = {
+const TYPE_COLORS: Record<AdminProfessionalDevType, string> = {
   workshop: "bg-blue-50 text-blue-600",
   course: "bg-cyan-50 text-cyan-600",
   conference: "bg-purple-50 text-purple-600",
@@ -47,19 +27,25 @@ const TYPE_COLORS: Record<string, string> = {
   certification: "bg-green-50 text-green-700",
   other: "bg-gray-100 text-gray-600",
 };
-const PD_TYPES = [
-  "workshop",
-  "course",
-  "conference",
-  "coaching",
-  "certification",
-  "other",
-] as const;
+const PD_TYPES = adminProfessionalDevTypes;
 
 export default function ProfessionalDev() {
   const { t } = useTranslation();
-  const { data: records = [], isLoading } = useProfessionalDevRecords();
-  const { data: summary = [] } = usePdSummary();
+  const {
+    data: records = [],
+    isLoading,
+    isError,
+  } = useProfessionalDevRecords();
+  const {
+    data: summary = [],
+    isLoading: summaryLoading,
+    isError: summaryError,
+  } = usePdSummary();
+  const {
+    data: teachers = [],
+    isLoading: teachersLoading,
+    isError: teachersError,
+  } = useTeacherDirectory();
   const createRecord = useCreatePdRecord();
   const updateRecord = useUpdatePdRecord();
   const deleteRecord = useDeletePdRecord();
@@ -74,12 +60,12 @@ export default function ProfessionalDev() {
   const [provider, setProvider] = useState("");
   const [pdDate, setPdDate] = useState("");
   const [hours, setHours] = useState("");
-  const [pdType, setPdType] = useState<(typeof PD_TYPES)[number]>("workshop");
+  const [pdType, setPdType] = useState<AdminProfessionalDevType>("workshop");
   const [notes, setNotes] = useState("");
 
   const openCreate = () => {
     setEditTarget(null);
-    setTeacherId("");
+    setTeacherId(teachers[0]?.id ?? "");
     setTitle("");
     setProvider("");
     setPdDate("");
@@ -102,7 +88,7 @@ export default function ProfessionalDev() {
   };
 
   const handleSave = async () => {
-    if (!title.trim() || !pdDate || !hours) {
+    if ((!editTarget && !teacherId) || !title.trim() || !pdDate || !hours) {
       toast.error(t("pd.fill_required", "Fill in all required fields"));
       return;
     }
@@ -111,22 +97,22 @@ export default function ProfessionalDev() {
         await updateRecord.mutateAsync({
           id: editTarget.id,
           title: title.trim(),
-          provider: provider || undefined,
+          provider: provider.trim(),
           completed_date: pdDate,
           hours: Number(hours),
           pd_type: pdType,
-          notes: notes || undefined,
+          notes: notes.trim(),
         });
         toast.success(t("pd.updated", "Record updated"));
       } else {
         await createRecord.mutateAsync({
           teacher_id: teacherId.trim(),
           title: title.trim(),
-          provider: provider || undefined,
+          provider: provider.trim(),
           completed_date: pdDate,
           hours: Number(hours),
           pd_type: pdType,
-          notes: notes || undefined,
+          notes: notes.trim(),
         });
         toast.success(t("pd.created", "Record added"));
       }
@@ -175,7 +161,8 @@ export default function ProfessionalDev() {
           {activeTab === "records" && (
             <button
               onClick={openCreate}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 cursor-pointer"
+              disabled={teachersLoading || teachers.length === 0}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               {t("pd.add_record", "Add Record")}
@@ -184,7 +171,15 @@ export default function ProfessionalDev() {
         </div>
       </div>
 
-      {activeTab === "summary" ? (
+      {activeTab === "summary" ? summaryLoading ? (
+        <div className="flex justify-center py-24">
+          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+        </div>
+      ) : summaryError ? (
+        <div className="rounded-2xl border border-red-100 bg-red-50 px-4 py-8 text-center text-sm text-red-600">
+          {t("pd.summary_error", "Could not load professional development summary")}
+        </div>
+      ) : (
         <div className="bg-white rounded-2xl border border-gray-100 overflow-x-auto shadow-sm">
           <table className="w-full text-sm">
             <thead className="bg-gray-50 border-b border-gray-100">
@@ -204,7 +199,7 @@ export default function ProfessionalDev() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {(summary as PdSummaryEntry[]).map((s) => (
+              {summary.map((s: PdSummaryEntry) => (
                 <tr key={s.teacher_id} className="hover:bg-gray-50">
                   <td className="px-4 py-3 font-medium text-gray-800">
                     {s.teacher_name}
@@ -219,7 +214,7 @@ export default function ProfessionalDev() {
               ))}
             </tbody>
           </table>
-          {(summary as PdSummaryEntry[]).length === 0 && (
+          {summary.length === 0 && (
             <p className="text-center py-12 text-sm text-gray-400">
               {t("pd.no_data", "No summary data")}
             </p>
@@ -229,7 +224,11 @@ export default function ProfessionalDev() {
         <div className="flex justify-center py-24">
           <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
         </div>
-      ) : (records as ProfessionalDev[]).length === 0 ? (
+      ) : isError ? (
+        <div className="rounded-2xl border border-red-100 bg-red-50 px-4 py-8 text-center text-sm text-red-600">
+          {t("pd.records_error", "Could not load professional development records")}
+        </div>
+      ) : records.length === 0 ? (
         <div className="flex flex-col items-center py-20 text-gray-400 gap-2">
           <BookOpen className="w-10 h-10 text-gray-200" />
           <p className="text-sm">
@@ -260,7 +259,7 @@ export default function ProfessionalDev() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {(records as ProfessionalDev[]).map((r) => (
+              {records.map((r: ProfessionalDev) => (
                 <tr key={r.id} className="hover:bg-gray-50 transition-colors">
                   <td className="px-4 py-3 text-gray-700">
                     {r.teacher_name || r.teacher_id}
@@ -269,7 +268,7 @@ export default function ProfessionalDev() {
                     {r.title}
                   </td>
                   <td className="px-4 py-3 text-gray-500">
-                    {r.provider || "—"}
+                    {r.provider || "-"}
                   </td>
                   <td className="px-4 py-3">
                     <span
@@ -284,7 +283,7 @@ export default function ProfessionalDev() {
                   <td className="px-4 py-3 text-gray-500">
                     {r.completed_date
                       ? new Date(r.completed_date).toLocaleDateString()
-                      : "—"}
+                      : "-"}
                   </td>
                   <td className="px-4 py-3 flex items-center gap-1">
                     <button
@@ -327,13 +326,29 @@ export default function ProfessionalDev() {
               {!editTarget && (
                 <div>
                   <label className="text-xs font-medium text-gray-500 mb-1 block">
-                    {t("pd.teacher_id", "Teacher ID")} *
+                    {t("pd.teacher", "Teacher")} *
                   </label>
-                  <input
+                  <select
                     value={teacherId}
                     onChange={(e) => setTeacherId(e.target.value)}
+                    disabled={teachersLoading || teachers.length === 0}
                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
-                  />
+                  >
+                    <option value="">
+                      {teachersLoading
+                        ? t("pd.loading_teachers", "Loading teachers...")
+                        : teachersError
+                          ? t("pd.teachers_error", "Could not load teachers")
+                          : teachers.length === 0
+                        ? t("pd.no_teachers", "No teachers available")
+                        : t("pd.select_teacher", "Select a teacher")}
+                    </option>
+                    {teachers.map((teacher) => (
+                      <option key={teacher.id} value={teacher.id}>
+                        {teacher.name || teacher.email}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               )}
               <div>

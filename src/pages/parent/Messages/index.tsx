@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
+import { parentMessageAllowedRecipientRoles } from "../../../../shared/parent-messages";
 import ThreadWorkspace from "../../../components/messaging/ThreadWorkspace";
 
 export default function ParentMessages() {
@@ -42,7 +43,7 @@ export default function ParentMessages() {
           "parent.messages.composerHint",
           "Share a question, update, or follow-up for your child's school team.",
         )}
-        allowedRoles={["admin", "teacher", "staff"]}
+        allowedRoles={parentMessageAllowedRecipientRoles}
         defaultCompose={isCompose}
       />
     </div>

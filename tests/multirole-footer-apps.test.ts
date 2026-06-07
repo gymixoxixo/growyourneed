@@ -102,6 +102,14 @@ describe("Multi-role footer apps", () => {
       expect(preferenceRes.status).toBe(200);
       expect(preferenceRes.body.data.last_tab_id).toBe("series");
 
+      const readPreferenceRes = await request(app)
+        .get(`${testCase.apiBase}/media/preferences`)
+        .set("Authorization", `Bearer ${testCase.user.token}`);
+
+      expect(readPreferenceRes.status).toBe(200);
+      expect(readPreferenceRes.body.status).toBe("success");
+      expect(readPreferenceRes.body.data.last_tab_id).toBe("series");
+
       const saveRes = await request(app)
         .post(`${testCase.apiBase}/media/saved-items`)
         .set("Authorization", `Bearer ${testCase.user.token}`)

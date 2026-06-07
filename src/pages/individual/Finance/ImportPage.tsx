@@ -12,7 +12,13 @@ import {
   useIndividualFinanceImportHistory,
   usePreviewIndividualFinanceImport,
 } from "../../../hooks/individual/useIndividualFinanceImport";
-import type { IndividualFinanceImportPreview } from "../../../types/individual";
+import {
+  individualFinanceImportCsvMaxLength,
+  individualFinanceImportSourceNameMaxLength,
+  individualFinanceImportTemplateCsv,
+  type IndividualFinanceImportMode,
+  type IndividualFinanceImportPreview,
+} from "../../../types/individual";
 import { join } from "../ui";
 import {
   FinanceBadge,
@@ -29,16 +35,29 @@ import {
   financeTextareaClass,
 } from "./shared";
 
-const sampleCsv = `name,email,phone,company,address,city,country
-North Studio,billing@north.test,+1 555 0100,North Studio,44 Atlas Street,Casablanca,Morocco
-Mira Labs,mira@example.com,+1 555 0101,Mira Labs,12 Palm Avenue,Rabat,Morocco`;
-const importModes: ReadonlyArray<"skip_existing" | "upsert"> = [
+const importModes: ReadonlyArray<IndividualFinanceImportMode> = [
   "skip_existing",
   "upsert",
 ];
 
-function isImportMode(value: string): value is "skip_existing" | "upsert" {
+interface ImportFormPayload {
+  csv: string;
+  delimiter: string;
+  mode: IndividualFinanceImportMode;
+  source_name: string | null;
+}
+
+function isImportMode(value: string): value is IndividualFinanceImportMode {
   return importModes.some((mode) => mode === value);
+}
+
+function buildImportSignature(payload: ImportFormPayload) {
+  return JSON.stringify([
+    payload.csv,
+    payload.delimiter,
+    payload.mode,
+    payload.source_name,
+  ]);
 }
 
 function actionTone(action: string) {
@@ -50,25 +69,64 @@ function actionTone(action: string) {
 export default function ImportPage() {
   const previewImport = usePreviewIndividualFinanceImport();
   const commitImport = useCommitIndividualFinanceImport();
-  const { data: importHistory = [] } = useIndividualFinanceImportHistory();
+  const {
+    data: importHistory = [],
+    isError: isImportHistoryError,
+    isLoading: isImportHistoryLoading,
+    refetch: refetchImportHistory,
+  } = useIndividualFinanceImportHistory();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [csv, setCsv] = useState(sampleCsv);
+  const [csv, setCsv] = useState(individualFinanceImportTemplateCsv);
   const [delimiter, setDelimiter] = useState(",");
-  const [mode, setMode] = useState<"skip_existing" | "upsert">("skip_existing");
-  const [sourceName, setSourceName] = useState("manual-entry.csv");
+  const [mode, setMode] =
+    useState<IndividualFinanceImportMode>("skip_existing");
+  const [sourceName, setSourceName] = useState("client-import-template.csv");
   const [preview, setPreview] = useState<IndividualFinanceImportPreview | null>(
     null,
   );
+  const [previewInputSignature, setPreviewInputSignature] = useState<
+    string | null
+  >(null);
+
+  const clearPreview = () => {
+    setPreview(null);
+    setPreviewInputSignature(null);
+  };
+
+  const buildImportPayload = (): ImportFormPayload | null => {
+    const trimmedCsv = csv.trim();
+    if (!trimmedCsv) {
+      toast.error("Add CSV content before previewing.");
+      return null;
+    }
+
+    return {
+      csv: trimmedCsv,
+      delimiter,
+      mode,
+      source_name: sourceName.trim() || null,
+    };
+  };
+
+  const currentImportSignature = buildImportSignature({
+    csv: csv.trim(),
+    delimiter,
+    mode,
+    source_name: sourceName.trim() || null,
+  });
+  const previewMatchesCurrentInput =
+    preview !== null && previewInputSignature === currentImportSignature;
 
   const handlePreview = async () => {
+    const payload = buildImportPayload();
+    if (!payload) {
+      return;
+    }
+
     try {
-      const data = await previewImport.mutateAsync({
-        csv,
-        delimiter,
-        mode,
-        source_name: sourceName,
-      });
+      const data = await previewImport.mutateAsync(payload);
       setPreview(data);
+      setPreviewInputSignature(buildImportSignature(payload));
       toast.success("Import preview ready.");
     } catch (error) {
       toast.error(
@@ -78,13 +136,18 @@ export default function ImportPage() {
   };
 
   const handleCommit = async () => {
+    const payload = buildImportPayload();
+    if (!payload) {
+      return;
+    }
+
+    if (!preview || previewInputSignature !== buildImportSignature(payload)) {
+      toast.error("Run a fresh preview before committing this CSV.");
+      return;
+    }
+
     try {
-      const result = await commitImport.mutateAsync({
-        csv,
-        delimiter,
-        mode,
-        source_name: sourceName,
-      });
+      const result = await commitImport.mutateAsync(payload);
       toast.success(
         `Imported ${result.imported}, updated ${result.updated}, skipped ${result.skipped}.`,
       );
@@ -100,7 +163,7 @@ export default function ImportPage() {
     const text = await file.text();
     setCsv(text);
     setSourceName(file.name);
-    setPreview(null);
+    clearPreview();
     toast.success(`${file.name} loaded.`);
   };
 
@@ -135,9 +198,10 @@ export default function ImportPage() {
             <button
               type="button"
               className={financeButtonPrimaryClass}
+              disabled={previewImport.isPending || !csv.trim()}
               onClick={handlePreview}
             >
-              Preview import
+              {previewImport.isPending ? "Previewing" : "Preview import"}
             </button>
           </>
         }
@@ -198,14 +262,22 @@ export default function ImportPage() {
                   <input
                     className={financeInputClass}
                     value={sourceName}
-                    onChange={(event) => setSourceName(event.target.value)}
+                    maxLength={individualFinanceImportSourceNameMaxLength}
+                    onChange={(event) => {
+                      setSourceName(event.target.value);
+                      clearPreview();
+                    }}
                   />
                 </FinanceField>
                 <FinanceField label="Delimiter">
                   <input
                     className={financeInputClass}
                     value={delimiter}
-                    onChange={(event) => setDelimiter(event.target.value || ",")}
+                    maxLength={1}
+                    onChange={(event) => {
+                      setDelimiter(event.target.value || ",");
+                      clearPreview();
+                    }}
                   />
                 </FinanceField>
                 <FinanceField label="Mode">
@@ -216,6 +288,7 @@ export default function ImportPage() {
                       const nextValue = event.target.value;
                       if (isImportMode(nextValue)) {
                         setMode(nextValue);
+                        clearPreview();
                       }
                     }}
                   >
@@ -232,7 +305,12 @@ export default function ImportPage() {
                     "min-h-[260px] font-mono text-xs xl:min-h-[300px]",
                   )}
                   value={csv}
-                  onChange={(event) => setCsv(event.target.value)}
+                  maxLength={individualFinanceImportCsvMaxLength}
+                  placeholder={individualFinanceImportTemplateCsv}
+                  onChange={(event) => {
+                    setCsv(event.target.value);
+                    clearPreview();
+                  }}
                 />
               </FinanceField>
 
@@ -240,7 +318,7 @@ export default function ImportPage() {
                 <button
                   type="button"
                   className={financeButtonPrimaryClass}
-                  disabled={previewImport.isPending}
+                  disabled={previewImport.isPending || !csv.trim()}
                   onClick={handlePreview}
                 >
                   Preview import
@@ -249,11 +327,14 @@ export default function ImportPage() {
                   type="button"
                   className={financeButtonSecondaryClass}
                   onClick={() => {
-                    setCsv(sampleCsv);
-                    setPreview(null);
+                    setCsv(individualFinanceImportTemplateCsv);
+                    if (!sourceName.trim()) {
+                      setSourceName("client-import-template.csv");
+                    }
+                    clearPreview();
                   }}
                 >
-                  Load sample
+                  Insert header
                 </button>
               </div>
             </div>
@@ -278,7 +359,28 @@ export default function ImportPage() {
             title="Import history"
             description="Every committed batch is recorded so you can see what was applied."
           >
-            {importHistory.length === 0 ? (
+            {isImportHistoryLoading ? (
+              <div className="flex items-center justify-center py-12">
+                <div className="h-9 w-9 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" />
+              </div>
+            ) : isImportHistoryError ? (
+              <FinanceEmptyState
+                icon={RefreshCcw}
+                title="Import history unavailable"
+                description="Committed import runs could not be loaded from the existing history endpoint."
+                action={
+                  <button
+                    type="button"
+                    className={financeButtonSecondaryClass}
+                    onClick={() => {
+                      void refetchImportHistory();
+                    }}
+                  >
+                    Retry history
+                  </button>
+                }
+              />
+            ) : importHistory.length === 0 ? (
               <FinanceEmptyState
                 icon={RefreshCcw}
                 title="No committed imports yet"
@@ -323,7 +425,7 @@ export default function ImportPage() {
               <button
                 type="button"
                 className={financeButtonPrimaryClass}
-                disabled={commitImport.isPending}
+                disabled={commitImport.isPending || !previewMatchesCurrentInput}
                 onClick={handleCommit}
               >
                 Commit import

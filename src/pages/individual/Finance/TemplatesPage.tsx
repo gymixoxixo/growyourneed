@@ -1,20 +1,24 @@
 import {
+  AlertCircle,
   Eye,
   FilePlus2,
   Mail,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
+import { useNavigate, useParams } from "react-router-dom";
 import ConfirmModal from "../../../components/ConfirmModal";
 import {
   useCreateIndividualFinanceTemplate,
   useDeleteIndividualFinanceTemplate,
   useIndividualFinanceTemplates,
+  useIndividualFinanceTemplatePreview,
   useUpdateIndividualFinanceTemplate,
 } from "../../../hooks/individual/useIndividualFinanceTemplates";
 import { formatDate, join } from "../ui";
@@ -22,9 +26,13 @@ import {
   createEmptyTemplateConfig,
   financeTemplatePlaceholderCatalog,
   financeTemplateToneOptions,
-  renderTemplatePreview,
 } from "./helpers";
-import type { IndividualFinanceTemplateInput } from "../../../types/individual";
+import type {
+  IndividualFinanceTemplate,
+  IndividualFinanceTemplateInput,
+  IndividualFinanceTemplatePreviewContext,
+  IndividualFinanceTemplatePreviewRequest,
+} from "../../../types/individual";
 import {
   FinanceEmptyState,
   FinanceField,
@@ -40,14 +48,29 @@ import {
   financeTextareaClass,
 } from "./shared";
 
-const freshTemplate = {
+const createFreshTemplate = () => ({
   id: "",
   name: "",
   subject: "Invoice {{invoice_number}} from {{account_name}}",
   body_html:
     "Hello {{client_name}},\n\nYour invoice {{invoice_number}} is ready. The total due is {{total_amount}} and the balance due is {{balance_due}}.\n\n{{note}}",
   config: createEmptyTemplateConfig(),
-};
+});
+
+type TemplateDraft = ReturnType<typeof createFreshTemplate>;
+
+const templateToDraft = (
+  template: IndividualFinanceTemplate,
+): TemplateDraft => ({
+  id: template.id,
+  name: template.name,
+  subject: template.subject || "",
+  body_html: template.body_html || "",
+  config: template.config ?? createEmptyTemplateConfig(),
+});
+
+const getTemplateRoute = (templateId: string) =>
+  `/i/finance/templates/${encodeURIComponent(templateId)}`;
 
 const optionalTemplateText = (value: string | null | undefined) => {
   const trimmed = value?.trim() ?? "";
@@ -55,7 +78,7 @@ const optionalTemplateText = (value: string | null | undefined) => {
 };
 
 const buildTemplateInput = (
-  draft: typeof freshTemplate,
+  draft: TemplateDraft,
 ): IndividualFinanceTemplateInput => ({
   name: draft.name,
   subject: optionalTemplateText(draft.subject),
@@ -70,14 +93,70 @@ const buildTemplateInput = (
   },
 });
 
+const buildTemplatePreviewInput = (
+  draft: TemplateDraft,
+): IndividualFinanceTemplatePreviewRequest => ({
+  template_id: draft.id || null,
+  subject: optionalTemplateText(draft.subject),
+  body_html: optionalTemplateText(draft.body_html),
+  config: {
+    placeholders: draft.config.placeholders,
+    tone: draft.config.tone,
+    footer_note: optionalTemplateText(draft.config.footer_note),
+    payment_instructions: optionalTemplateText(draft.config.payment_instructions),
+    reply_to: optionalTemplateText(draft.config.reply_to),
+    cta_label: optionalTemplateText(draft.config.cta_label),
+  },
+});
+
+const previewSourceLabels: Record<
+  IndividualFinanceTemplatePreviewContext["source"],
+  string
+> = {
+  selected_invoice: "Selected invoice",
+  latest_invoice: "Latest invoice",
+  account_only: "Account only",
+};
+
+const getPreviewContextText = (
+  context: IndividualFinanceTemplatePreviewContext,
+) => {
+  if (context.invoice_number || context.client_name) {
+    return [
+      context.invoice_number,
+      context.client_name,
+      context.recipient_email,
+    ]
+      .filter((value): value is string => Boolean(value))
+      .join(" - ");
+  }
+
+  return [context.account_name, context.billing_email]
+    .filter((value) => value.trim().length > 0)
+    .join(" - ");
+};
+
 export default function TemplatesPage() {
-  const { data: templates = [], isLoading } = useIndividualFinanceTemplates();
+  const navigate = useNavigate();
+  const { templateId: routeTemplateId } = useParams<{ templateId?: string }>();
+  const {
+    data: templates = [],
+    isError,
+    isLoading,
+    refetch,
+  } = useIndividualFinanceTemplates();
   const createTemplate = useCreateIndividualFinanceTemplate();
   const updateTemplate = useUpdateIndividualFinanceTemplate();
   const deleteTemplate = useDeleteIndividualFinanceTemplate();
-  const [draft, setDraft] = useState(freshTemplate);
+  const [draft, setDraft] = useState<TemplateDraft>(() => createFreshTemplate());
+  const [previewPayload, setPreviewPayload] =
+    useState<IndividualFinanceTemplatePreviewRequest>(() =>
+      buildTemplatePreviewInput(createFreshTemplate()),
+    );
   const [query, setQuery] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const isSaving = createTemplate.isPending || updateTemplate.isPending;
+  const previewQuery = useIndividualFinanceTemplatePreview(previewPayload);
 
   const selectedTemplate = useMemo(
     () => templates.find((template) => template.id === draft.id) || null,
@@ -99,17 +178,66 @@ export default function TemplatesPage() {
     );
   }, [query, templates]);
 
+  const openTemplate = useCallback(
+    (template: IndividualFinanceTemplate) => {
+      setDraft(templateToDraft(template));
+      setQuery("");
+      navigate(getTemplateRoute(template.id));
+    },
+    [navigate],
+  );
+
   const handleSelect = (id: string) => {
     const template = templates.find((entry) => entry.id === id);
     if (!template) return;
-    setDraft({
-      id: template.id,
-      name: template.name,
-      subject: template.subject || "",
-      body_html: template.body_html || "",
-      config: template.config ?? createEmptyTemplateConfig(),
-    });
+    openTemplate(template);
   };
+
+  useEffect(() => {
+    if (isLoading || isError || !routeTemplateId) {
+      return;
+    }
+
+    const routeTemplate = templates.find(
+      (template) => template.id === routeTemplateId,
+    );
+
+    if (!routeTemplate) {
+      setDraft(createFreshTemplate());
+      setQuery("");
+      navigate("/i/finance/templates", { replace: true });
+      return;
+    }
+
+    setDraft((current) =>
+      current.id === routeTemplate.id ? current : templateToDraft(routeTemplate),
+    );
+
+    setQuery((currentQuery) => {
+      const normalizedQuery = currentQuery.trim().toLowerCase();
+      if (!normalizedQuery) {
+        return currentQuery;
+      }
+
+      const matchesQuery = [
+        routeTemplate.name,
+        routeTemplate.subject,
+        routeTemplate.body_html,
+      ]
+        .filter((value): value is string => Boolean(value))
+        .some((value) => value.toLowerCase().includes(normalizedQuery));
+
+      return matchesQuery ? currentQuery : "";
+    });
+  }, [isError, isLoading, navigate, routeTemplateId, templates]);
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setPreviewPayload(buildTemplatePreviewInput(draft));
+    }, 300);
+
+    return () => window.clearTimeout(timeout);
+  }, [draft]);
 
   const handleSave = async () => {
     try {
@@ -121,15 +249,18 @@ export default function TemplatesPage() {
       const payload = buildTemplateInput(draft);
 
       if (draft.id) {
-        await updateTemplate.mutateAsync({
+        const updated = await updateTemplate.mutateAsync({
           id: draft.id,
           payload,
         });
         toast.success("Template updated.");
+        setDraft(templateToDraft(updated));
+        navigate(getTemplateRoute(updated.id), { replace: true });
       } else {
         const created = await createTemplate.mutateAsync(payload);
         toast.success("Template created.");
-        handleSelect(created.id);
+        setDraft(templateToDraft(created));
+        navigate(getTemplateRoute(created.id));
       }
     } catch (error) {
       toast.error(
@@ -145,7 +276,8 @@ export default function TemplatesPage() {
       await deleteTemplate.mutateAsync(draft.id);
       toast.success("Template deleted.");
       setShowDeleteConfirm(false);
-      setDraft(freshTemplate);
+      setDraft(createFreshTemplate());
+      navigate("/i/finance/templates", { replace: true });
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Unable to delete template.",
@@ -163,7 +295,11 @@ export default function TemplatesPage() {
           <button
             type="button"
             className={financeButtonPrimaryClass}
-            onClick={() => setDraft(freshTemplate)}
+            onClick={() => {
+              setDraft(createFreshTemplate());
+              setQuery("");
+              navigate("/i/finance/templates");
+            }}
           >
             <Plus className="h-4 w-4" />
             New template
@@ -221,9 +357,9 @@ export default function TemplatesPage() {
         >
           <div className="mb-4">
             <label className="relative block">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute start-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
-                className={join(financeInputClass, "pl-11")}
+                className={join(financeInputClass, "ps-11")}
                 value={query}
                 placeholder="Search templates by name or subject"
                 onChange={(event) => setQuery(event.target.value)}
@@ -235,6 +371,23 @@ export default function TemplatesPage() {
             <div className="flex items-center justify-center py-16">
               <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" />
             </div>
+          ) : isError ? (
+            <FinanceEmptyState
+              icon={FilePlus2}
+              title="Templates unavailable"
+              description="The template library could not be loaded. Retry the existing endpoint before editing saved templates."
+              action={
+                <button
+                  type="button"
+                  className={financeButtonPrimaryClass}
+                  onClick={() => {
+                    void refetch();
+                  }}
+                >
+                  Retry templates
+                </button>
+              }
+            />
           ) : filteredTemplates.length === 0 ? (
             <FinanceEmptyState
               icon={FilePlus2}
@@ -286,15 +439,21 @@ export default function TemplatesPage() {
               <button
                 type="button"
                 className={financeButtonPrimaryClass}
+                disabled={isSaving}
                 onClick={handleSave}
               >
                 <Save className="h-4 w-4" />
-                {draft.id ? "Save changes" : "Create template"}
+                {isSaving
+                  ? "Saving"
+                  : draft.id
+                    ? "Save changes"
+                    : "Create template"}
               </button>
               {draft.id ? (
                 <button
                   type="button"
                   className={financeButtonDangerClass}
+                  disabled={deleteTemplate.isPending}
                   onClick={() => setShowDeleteConfirm(true)}
                 >
                   <Trash2 className="h-4 w-4" />
@@ -455,37 +614,73 @@ export default function TemplatesPage() {
 
             <div className="space-y-3.5">
               <div className="rounded-[22px] border border-slate-200 bg-[linear-gradient(135deg,rgba(255,255,255,0.98),rgba(248,250,252,0.92))] p-4">
-                <p className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
-                  Preview
-                </p>
-                <h3 className="mt-3 text-lg font-black text-slate-950">
-                  {renderTemplatePreview(draft.subject || "Untitled subject", {
-                    account_name: "North Studio",
-                    balance_due: "$1,450.00",
-                    billing_email: "billing@north.test",
-                    client_email: "billing@client.test",
-                    client_name: "Mira Labs",
-                    due_date: "May 30, 2026",
-                    invoice_number: "INV-20260501-AB12CD",
-                    note: "Thanks for your business.",
-                    total_amount: "$1,450.00",
-                  })}
-                </h3>
-                <pre className="mt-3 whitespace-pre-wrap font-sans text-sm leading-6 text-slate-600">
-                  {draft.body_html
-                    ? renderTemplatePreview(draft.body_html, {
-                        account_name: "North Studio",
-                        balance_due: "$1,450.00",
-                        billing_email: "billing@north.test",
-                        client_email: "billing@client.test",
-                        client_name: "Mira Labs",
-                        due_date: "May 30, 2026",
-                        invoice_number: "INV-20260501-AB12CD",
-                        note: "Thanks for your business.",
-                        total_amount: "$1,450.00",
-                      })
-                    : "Template body preview will appear here."}
-                </pre>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
+                      Preview
+                    </p>
+                    {previewQuery.data ? (
+                      <p className="mt-1 text-xs font-bold text-slate-500">
+                        {
+                          previewSourceLabels[
+                            previewQuery.data.context.source
+                          ]
+                        }
+                        {getPreviewContextText(previewQuery.data.context)
+                          ? ` - ${getPreviewContextText(previewQuery.data.context)}`
+                          : ""}
+                      </p>
+                    ) : null}
+                  </div>
+                  {previewQuery.isFetching ? (
+                    <div className="h-4 w-4 animate-spin rounded-full border-2 border-indigo-100 border-t-indigo-600" />
+                  ) : null}
+                </div>
+
+                {previewQuery.isLoading ? (
+                  <div className="mt-5 space-y-3">
+                    <div className="h-5 w-2/3 animate-pulse rounded-full bg-slate-100" />
+                    <div className="h-24 animate-pulse rounded-2xl bg-slate-100" />
+                  </div>
+                ) : previewQuery.isError ? (
+                  <div className="mt-5 rounded-2xl border border-rose-100 bg-rose-50 p-4">
+                    <div className="flex items-start gap-3">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
+                      <div>
+                        <p className="text-sm font-black text-rose-900">
+                          Preview unavailable
+                        </p>
+                        <p className="mt-1 text-sm text-rose-700">
+                          {previewQuery.error?.response?.data?.message ??
+                            "The finance preview endpoint could not render this draft."}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className={join(financeButtonDangerClass, "mt-4")}
+                      onClick={() => {
+                        void previewQuery.refetch();
+                      }}
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      Retry preview
+                    </button>
+                  </div>
+                ) : previewQuery.data ? (
+                  <>
+                    <h3 className="mt-3 text-lg font-black text-slate-950">
+                      {previewQuery.data.subject || "No subject rendered"}
+                    </h3>
+                    <pre className="mt-3 whitespace-pre-wrap font-sans text-sm leading-6 text-slate-600">
+                      {previewQuery.data.text || "No body rendered"}
+                    </pre>
+                  </>
+                ) : (
+                  <p className="mt-5 text-sm text-slate-500">
+                    Preview will appear after the finance preview endpoint responds.
+                  </p>
+                )}
               </div>
 
               <div className="rounded-[22px] border border-slate-200 bg-slate-50/80 p-4">

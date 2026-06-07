@@ -3,6 +3,21 @@
 // ═══════════════════════════════════════════════════════════════
 
 // ── Base ────────────────────────────────────────────
+import type { AdminAttendanceCreatePayload } from "../../shared/admin-attendance";
+import type {
+  AdminKpi,
+  AdminKpiCreatePayload,
+  AdminKpiUpdatePayload,
+  AdminMilestone,
+  AdminMilestoneCreatePayload,
+  AdminMilestoneStatus,
+  AdminMilestoneUpdatePayload,
+  AdminObjective,
+  AdminObjectiveCreatePayload,
+  AdminObjectiveStatus,
+  AdminObjectiveUpdatePayload,
+} from "../../shared/admin-strategic-goals";
+
 export interface BaseEntity {
   id: string;
   school_id: string;
@@ -31,322 +46,105 @@ export interface User extends BaseEntity {
   individual_account_id?: string | null;
 }
 
-export interface CreateUserPayload {
-  email: string;
-  password: string;
-  role: UserRole;
-  name: string;
-  phone?: string;
-}
-
-export interface UpdateUserPayload {
-  id: string;
-  email?: string;
-  role?: UserRole;
-  name?: string;
-  phone?: string;
-}
+export type {
+  AdminSchoolUserCreatePayload as CreateUserPayload,
+  AdminSchoolUserListParams as UserListParams,
+  AdminSchoolUserRole,
+  AdminSchoolUserUpdatePayload as UpdateUserPayload,
+} from "../../shared/admin-users";
 
 // ── Students ────────────────────────────────────────
-export type StudentStatus = "active" | "inactive" | "graduated" | "transferred";
-
-export interface Student extends BaseEntity {
-  name: string;
-  email: string | null;
-  grade: string | null;
-  status: StudentStatus;
-  parent_name: string | null;
-  parent_email: string | null;
-  parent_phone: string | null;
-  date_of_birth: string | null;
-  address: string | null;
-}
-
-export interface CreateStudentPayload {
-  name: string;
-  email?: string;
-  grade?: string;
-  status?: StudentStatus;
-  parent_name?: string;
-  parent_email?: string;
-  parent_phone?: string;
-  date_of_birth?: string;
-  address?: string;
-}
-
-export interface UpdateStudentPayload extends Partial<CreateStudentPayload> {
-  id: string;
-}
+export type {
+  AdminStudent as Student,
+  AdminStudentCreatePayload as CreateStudentPayload,
+  AdminStudentStatus as StudentStatus,
+  AdminStudentUpdatePayload as UpdateStudentPayload,
+} from "../../shared/admin-students";
 
 // ── Courses ─────────────────────────────────────────
-export type CourseStatus = "active" | "inactive" | "archived";
-
-export interface Course extends BaseEntity {
-  name: string;
-  code: string;
-  teacher_id: string | null;
-  description: string | null;
-  credits: number | null;
-  department: string | null;
-  status: CourseStatus;
-}
-
-export interface CreateCoursePayload {
-  name: string;
-  code: string;
-  teacher_id?: string;
-  description?: string;
-  credits?: number;
-  department?: string;
-  status?: CourseStatus;
-}
-
-export interface UpdateCoursePayload extends Partial<CreateCoursePayload> {
-  id: string;
-}
+export type {
+  AdminCourse as Course,
+  AdminCourseCreatePayload as CreateCoursePayload,
+  AdminCourseStatus as CourseStatus,
+  AdminCourseUpdatePayload as UpdateCoursePayload,
+} from "../../shared/admin-course-schedule";
 
 // ── Classes ─────────────────────────────────────────
-export interface ClassRecord extends BaseEntity {
-  course_id: string;
-  room: string | null;
-  schedule: string | null;
-  capacity: number | null;
-  status?: string | null;
-  course_name?: string | null;
-}
-
-export interface CreateClassPayload {
-  course_id: string;
-  room?: string;
-  schedule?: string;
-  capacity?: number;
-}
-
-export interface UpdateClassPayload extends Partial<CreateClassPayload> {
-  id: string;
-}
+export type {
+  AdminClassRecord as ClassRecord,
+  AdminClassCreatePayload as CreateClassPayload,
+  AdminClassUpdatePayload as UpdateClassPayload,
+} from "../../shared/admin-classes";
 
 // ── Assignments ─────────────────────────────────────
-export type AssignmentStatus = "active" | "closed" | "draft";
-
-export interface Assignment extends BaseEntity {
-  course_id: string;
-  title: string;
-  description: string | null;
-  due_date: string | null;
-  max_score: number | null;
-  status: AssignmentStatus;
-  course_name?: string | null;
-  enrolled_student_count?: number;
-  submitted_count?: number;
-  pending_review_count?: number;
-  graded_count?: number;
-  returned_count?: number;
-  late_count?: number;
-  missing_submission_count?: number;
-  latest_submission_at?: string | null;
-}
-
-export interface CreateAssignmentPayload {
-  course_id: string;
-  title: string;
-  description?: string;
-  due_date?: string;
-  max_score?: number;
-  status?: AssignmentStatus;
-}
-
-export interface UpdateAssignmentPayload extends Partial<CreateAssignmentPayload> {
-  id: string;
-}
+export type {
+  AdminAssignmentStatus as AssignmentStatus,
+  AdminAssignmentRecord as Assignment,
+  AdminAssignmentCreatePayload as CreateAssignmentPayload,
+  AdminAssignmentUpdatePayload as UpdateAssignmentPayload,
+} from "../../shared/admin-assignments";
 
 // ── Grades ──────────────────────────────────────────
-export interface Grade extends BaseEntity {
-  student_id: string;
-  course_id: string;
-  grade_category_id?: string | null;
-  grade: string;
-  score?: number | null;
-  weight?: number | null;
-  semester: string | null;
-  comments: string | null;
-  publish_status?: "draft" | "published" | "finalized";
-  published_at?: string | null;
-  finalized_at?: string | null;
-}
-
-export interface CreateGradePayload {
-  student_id: string;
-  course_id: string;
-  grade_category_id?: string;
-  grade: string;
-  score?: number;
-  weight?: number;
-  publish_status?: "draft" | "published";
-  semester?: string;
-  comments?: string;
-}
-
-export interface UpdateGradePayload extends Partial<CreateGradePayload> {
-  id: string;
-}
+export type {
+  AdminGradePublishStatus as GradePublishStatus,
+  AdminGradeRecord as Grade,
+  AdminGradeCreatePayload as CreateGradePayload,
+  AdminGradeUpdatePayload as UpdateGradePayload,
+} from "../../shared/admin-grades";
 
 // ── Attendance ──────────────────────────────────────
-export type AttendanceStatus = "present" | "absent" | "late" | "excused";
+export type {
+  AdminAttendanceStatus as AttendanceStatus,
+  AdminAttendanceRecord as AttendanceRecord,
+  AdminAttendanceCreatePayload as CreateAttendancePayload,
+} from "../../shared/admin-attendance";
 
-export interface AttendanceRecord extends BaseEntity {
-  student_id: string;
-  student_name: string | null;
-  date: string;
-  status: AttendanceStatus;
-  notes: string | null;
-}
-
-export interface CreateAttendancePayload {
-  student_id: string;
-  date: string;
-  status: AttendanceStatus;
-  notes?: string;
-}
-
-export interface UpdateAttendancePayload extends Partial<CreateAttendancePayload> {
+export interface UpdateAttendancePayload
+  extends Partial<AdminAttendanceCreatePayload> {
   id: string;
 }
 
 // ── Invoices ────────────────────────────────────────
-export type InvoiceType = "sent" | "received";
-export type InvoiceStatus = "paid" | "pending" | "overdue" | "cancelled";
-
-export interface Invoice extends BaseEntity {
-  invoice_number: string;
-  type: InvoiceType;
-  student_id: string | null;
-  student_name: string | null;
-  vendor_name: string | null;
-  amount: number;
-  status: InvoiceStatus;
-  due_date: string;
-  description: string | null;
-}
-
-export interface CreateInvoicePayload {
-  type: InvoiceType;
-  student_id?: string;
-  vendor_name?: string;
-  amount: number;
-  due_date: string;
-  status?: InvoiceStatus;
-  description?: string;
-}
+export type {
+  AdminInvoiceCreatePayload as CreateInvoicePayload,
+  AdminInvoice as Invoice,
+  AdminInvoiceStatus as InvoiceStatus,
+  AdminInvoiceType as InvoiceType,
+  AdminInvoiceUpdatePayload as UpdateInvoicePayload,
+} from "../../shared/admin-invoices";
 
 // ── Budget ──────────────────────────────────────────
-export type BudgetStatus = "active" | "closed" | "frozen" | "pending";
-
-export interface Budget extends BaseEntity {
-  department: string;
-  category: string | null;
-  allocated: number;
-  spent: number;
-  fiscal_year: string;
-  status: BudgetStatus;
-}
-
-export interface CreateBudgetPayload {
-  department: string;
-  category?: string;
-  allocated: number;
-  spent?: number;
-  fiscal_year: string;
-  status?: BudgetStatus;
-}
-
-export interface UpdateBudgetPayload extends Partial<CreateBudgetPayload> {
-  id: string;
-}
+export type {
+  AdminBudgetCreatePayload as CreateBudgetPayload,
+  AdminBudgetRecord as Budget,
+  AdminBudgetStatus as BudgetStatus,
+  AdminBudgetUpdatePayload as UpdateBudgetPayload,
+} from "../../shared/admin-budget";
 
 // ── Payroll ─────────────────────────────────────────
-export type PayrollStatus = "paid" | "pending" | "cancelled";
-
-export interface Payroll extends BaseEntity {
-  user_id: string;
-  amount: number;
-  status: PayrollStatus;
-  pay_period: string;
-  pay_date: string | null;
-  deductions: number;
-}
-
-export interface CreatePayrollPayload {
-  user_id?: string;
-  employee_name?: string;
-  role?: string;
-  department?: string;
-  amount: number;
-  status?: PayrollStatus;
-  pay_period: string;
-  pay_date?: string;
-  deductions?: number;
-}
-
-export interface UpdatePayrollPayload extends Partial<CreatePayrollPayload> {
-  id: string;
-}
+export type {
+  AdminPayrollCreatePayload as CreatePayrollPayload,
+  AdminPayrollRecord as Payroll,
+  AdminPayrollStatus as PayrollStatus,
+  AdminPayrollUpdatePayload as UpdatePayrollPayload,
+} from "../../shared/admin-payroll";
 
 // ── Leave Requests ──────────────────────────────────
-export type LeaveType =
-  | "sick"
-  | "vacation"
-  | "personal"
-  | "maternity"
-  | "other";
-export type LeaveStatus = "pending" | "approved" | "rejected" | "cancelled";
-
-export interface LeaveRequest extends BaseEntity {
-  user_id: string;
-  type: LeaveType;
-  start_date: string;
-  end_date: string;
-  reason: string | null;
-  status: LeaveStatus;
-}
-
-export interface CreateLeavePayload {
-  type: LeaveType;
-  start_date: string;
-  end_date: string;
-  reason?: string;
-}
-
-export interface UpdateLeavePayload extends Partial<CreateLeavePayload> {
-  id: string;
-}
+export type {
+  AdminLeaveCreatePayload as CreateLeavePayload,
+  AdminLeaveRequest as LeaveRequest,
+  AdminLeaveStatus as LeaveStatus,
+  AdminLeaveType as LeaveType,
+  AdminLeaveUpdatePayload as UpdateLeavePayload,
+} from "../../shared/admin-leave";
 
 // ── Recruitment ─────────────────────────────────────
-export type RecruitmentStatus = "open" | "closed" | "on-hold" | "filled";
-
-export interface Recruitment extends BaseEntity {
-  job_title: string;
-  department: string | null;
-  status: RecruitmentStatus;
-  description: string | null;
-  requirements: string | null;
-  salary_range: string | null;
-  deadline: string | null;
-}
-
-export interface CreateRecruitmentPayload {
-  job_title: string;
-  department?: string;
-  status?: RecruitmentStatus;
-  description?: string;
-  requirements?: string;
-  salary_range?: string;
-  deadline?: string;
-}
-
-export interface UpdateRecruitmentPayload extends Partial<CreateRecruitmentPayload> {
-  id: string;
-}
+export type {
+  AdminRecruitmentCreatePayload as CreateRecruitmentPayload,
+  AdminRecruitmentPosting as Recruitment,
+  AdminRecruitmentStatus as RecruitmentStatus,
+  AdminRecruitmentUpdatePayload as UpdateRecruitmentPayload,
+} from "../../shared/admin-recruitment";
 
 // ── Announcements ───────────────────────────────────
 export type AnnouncementAudience =
@@ -381,262 +179,69 @@ export interface UpdateAnnouncementPayload extends Partial<CreateAnnouncementPay
 }
 
 // ── Facilities ──────────────────────────────────────
-export type FacilityStatus =
-  | "available"
-  | "maintenance"
-  | "occupied"
-  | "reserved";
-
-export interface Facility extends BaseEntity {
-  name: string;
-  type: string | null;
-  capacity: number | null;
-  location: string | null;
-  status: FacilityStatus;
-}
-
-export interface CreateFacilityPayload {
-  name: string;
-  type?: string;
-  capacity?: number;
-  location?: string;
-  status?: FacilityStatus;
-}
-
-export interface UpdateFacilityPayload extends Partial<CreateFacilityPayload> {
-  id: string;
-}
+export type {
+  AdminFacilityStatus as FacilityStatus,
+  AdminFacility as Facility,
+  AdminFacilityCreatePayload as CreateFacilityPayload,
+  AdminFacilityUpdatePayload as UpdateFacilityPayload,
+} from "../../shared/admin-physical-ops";
 
 // ── Buildings ───────────────────────────────────────
-export type BuildingType =
-  | "academic"
-  | "administrative"
-  | "residential"
-  | "sports"
-  | "library"
-  | "laboratory"
-  | "auditorium"
-  | "cafeteria"
-  | "other";
-export type BuildingStatus =
-  | "active"
-  | "under_construction"
-  | "renovation"
-  | "decommissioned";
-
-export interface Building extends BaseEntity {
-  name: string;
-  code: string | null;
-  address: string | null;
-  floors: number | null;
-  year_built: number | null;
-  area_sqft: number | null;
-  building_type: BuildingType | null;
-  status: BuildingStatus;
-  contact_name: string | null;
-  contact_phone: string | null;
-  contact_email: string | null;
-  description: string | null;
-}
-
-export interface CreateBuildingPayload {
-  name: string;
-  code?: string;
-  address?: string;
-  floors?: number;
-  year_built?: number;
-  area_sqft?: number;
-  building_type?: BuildingType;
-  status?: BuildingStatus;
-  contact_name?: string;
-  contact_phone?: string;
-  contact_email?: string;
-  description?: string;
-}
-
-export interface UpdateBuildingPayload extends Partial<CreateBuildingPayload> {
-  id: string;
-}
-
-/** Discriminated union for Facilities detail panel */
-export type FacilityDetailItem =
-  | (Building & { _type: "building" })
-  | (Facility & { _type: "space" });
+export type {
+  AdminBuildingType as BuildingType,
+  AdminBuildingStatus as BuildingStatus,
+  AdminBuilding as Building,
+  AdminBuildingCreatePayload as CreateBuildingPayload,
+  AdminBuildingUpdatePayload as UpdateBuildingPayload,
+  AdminFacilityDetailItem as FacilityDetailItem,
+} from "../../shared/admin-physical-ops";
 
 // ── Transportation ──────────────────────────────────
-export type TransportationStatus = "active" | "inactive" | "maintenance";
-export type TransportationAssignmentStatus = "active" | "paused" | "inactive";
-
-export interface Transportation extends BaseEntity {
-  route_name: string;
-  driver_name: string | null;
-  driver_phone: string | null;
-  vehicle_number: string | null;
-  capacity: number | null;
-  stops: string | null;
-  current_latitude: number | null;
-  current_longitude: number | null;
-  location_accuracy_meters: number | null;
-  location_source: string | null;
-  location_updated_at: string | null;
-  status: TransportationStatus;
-}
-
-export interface CreateTransportationPayload {
-  route_name: string;
-  driver_name?: string;
-  driver_phone?: string;
-  vehicle_number?: string;
-  capacity?: number;
-  stops?: string;
-  status?: TransportationStatus;
-}
-
-export interface UpdateTransportationPayload extends Partial<CreateTransportationPayload> {
-  id: string;
-}
-
-export interface UpdateTransportationLocationPayload {
-  id: string;
-  current_latitude: number;
-  current_longitude: number;
-  location_accuracy_meters?: number;
-  location_source?: string;
-  location_updated_at?: string;
-}
-
-export interface TransportationAssignment {
-  assignment_id: string;
-  student_id: string;
-  student_name: string | null;
-  transport_id: string;
-  route_name: string | null;
-  vehicle_number: string | null;
-  driver_name: string | null;
-  driver_phone: string | null;
-  capacity: number | null;
-  stops: string | null;
-  pickup_stop: string | null;
-  dropoff_stop: string | null;
-  pickup_time: string | null;
-  dropoff_time: string | null;
-  assignment_status: TransportationAssignmentStatus;
-  current_latitude: number | null;
-  current_longitude: number | null;
-  location_accuracy_meters: number | null;
-  location_source: string | null;
-  location_updated_at: string | null;
-  status: TransportationStatus | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface CreateTransportationAssignmentPayload {
-  student_id: string;
-  transport_id: string;
-  pickup_stop?: string;
-  dropoff_stop?: string;
-  pickup_time?: string;
-  dropoff_time?: string;
-  status?: TransportationAssignmentStatus;
-}
-
-export interface UpdateTransportationAssignmentPayload
-  extends Partial<CreateTransportationAssignmentPayload> {
-  assignment_id: string;
-}
+export type {
+  AdminTransportationAssignment as TransportationAssignment,
+  AdminTransportationAssignmentCreatePayload as CreateTransportationAssignmentPayload,
+  AdminTransportationAssignmentStatus as TransportationAssignmentStatus,
+  AdminTransportationAssignmentUpdatePayload as UpdateTransportationAssignmentPayload,
+  AdminTransportationLocationPayload as UpdateTransportationLocationPayload,
+  AdminTransportationRoute as Transportation,
+  AdminTransportationRouteCreatePayload as CreateTransportationPayload,
+  AdminTransportationRouteFilters as TransportationFilters,
+  AdminTransportationRouteUpdatePayload as UpdateTransportationPayload,
+  AdminTransportationStatus as TransportationStatus,
+} from "../../shared/admin-transportation";
 
 // ── Inventory ───────────────────────────────────────
-export type InventoryStatus = "in-stock" | "low-stock" | "out-of-stock";
-
-export interface InventoryItem extends BaseEntity {
-  item_name: string;
-  category: string | null;
-  quantity: number;
-  minimum_quantity: number;
-  unit: string | null;
-  location: string | null;
-  status: InventoryStatus;
-}
-
-export interface CreateInventoryPayload {
-  item_name: string;
-  category?: string;
-  quantity?: number;
-  minimum_quantity?: number;
-  unit?: string;
-  location?: string;
-  status?: InventoryStatus;
-}
-
-export interface UpdateInventoryPayload extends Partial<CreateInventoryPayload> {
-  id: string;
-}
+export type {
+  AdminInventoryStatus as InventoryStatus,
+  AdminInventoryItem as InventoryItem,
+  AdminInventoryCreatePayload as CreateInventoryPayload,
+  AdminInventoryUpdatePayload as UpdateInventoryPayload,
+} from "../../shared/admin-physical-ops";
 
 // ── Documents ───────────────────────────────────────
-export type DocumentStatus =
-  | "pending"
-  | "verified"
-  | "rejected"
-  | "active"
-  | "archived";
-
-export interface Document extends BaseEntity {
-  title: string;
-  content: string | null;
-  type: string | null;
-  file_url: string | null;
-  uploaded_by: string | null;
-  status: DocumentStatus;
-}
-
-export interface CreateDocumentPayload {
-  title: string;
-  content?: string;
-  type?: string;
-}
-
-export interface UpdateDocumentPayload extends Partial<CreateDocumentPayload> {
-  id: string;
-}
+export type {
+  DocumentCreatePayload as CreateDocumentPayload,
+  DocumentRecord as Document,
+  DocumentStatus,
+  DocumentUpdatePayload as UpdateDocumentPayload,
+} from "../../shared/documents";
 
 // ── Inquiries ───────────────────────────────────────
-export type InquiryStatus =
-  | "new"
-  | "pending"
-  | "in-progress"
-  | "responded"
-  | "closed"
-  | "archived";
-
-export interface Inquiry extends BaseEntity {
-  name: string;
-  email: string;
-  phone: string | null;
-  message: string;
-  status: InquiryStatus;
-  source: string | null;
-  grade_interested: string | null;
-}
-
-export interface CreateInquiryPayload {
-  name: string;
-  email: string;
-  phone?: string;
-  message: string;
-}
-
-export interface UpdateInquiryPayload extends Partial<CreateInquiryPayload> {
-  id: string;
-}
+export type {
+  AdminInquiryStatus as InquiryStatus,
+  AdminInquiry as Inquiry,
+  AdminInquiryCreatePayload as CreateInquiryPayload,
+  AdminInquiryUpdatePayload as UpdateInquiryPayload,
+} from "../../shared/admin-inquiries";
 
 // ── Applications ────────────────────────────────────
 export type ApplicationStatus =
-  | "pending"
+  | "submitted"
   | "reviewing"
+  | "interview"
   | "accepted"
-  | "rejected";
+  | "rejected"
+  | "waitlisted";
 
 export interface Application extends BaseEntity {
   student_name: string;
@@ -711,82 +316,21 @@ export interface UpdateBadgePayload extends Partial<CreateBadgePayload> {
 }
 
 // ── Objectives ──────────────────────────────────────
-export type ObjectiveStatus =
-  | "active"
-  | "in_progress"
-  | "completed"
-  | "cancelled"
-  | "on-hold";
-
-export interface Objective extends BaseEntity {
-  title: string;
-  description: string | null;
-  target_date: string | null;
-  status: ObjectiveStatus;
-  progress: number;
-  owner_id: string | null;
-}
-
-export interface CreateObjectivePayload {
-  title: string;
-  description?: string;
-  target_date?: string;
-  status?: ObjectiveStatus;
-  progress?: number;
-  owner_id?: string;
-}
-
-export interface UpdateObjectivePayload extends Partial<CreateObjectivePayload> {
-  id: string;
-}
+export type ObjectiveStatus = AdminObjectiveStatus;
+export type Objective = AdminObjective;
+export type CreateObjectivePayload = AdminObjectiveCreatePayload;
+export type UpdateObjectivePayload = AdminObjectiveUpdatePayload;
 
 // ── KPIs ────────────────────────────────────────────
-export interface KPI extends BaseEntity {
-  name: string;
-  value: number | null;
-  target: number | null;
-  unit: string | null;
-  category: string | null;
-}
-
-export interface CreateKPIPayload {
-  name: string;
-  value?: number;
-  target?: number;
-  unit?: string;
-  category?: string;
-}
-
-export interface UpdateKPIPayload extends Partial<CreateKPIPayload> {
-  id: string;
-}
+export type KPI = AdminKpi;
+export type CreateKPIPayload = AdminKpiCreatePayload;
+export type UpdateKPIPayload = AdminKpiUpdatePayload;
 
 // ── Milestones ──────────────────────────────────────
-export type MilestoneStatus =
-  | "pending"
-  | "in-progress"
-  | "completed"
-  | "cancelled";
-
-export interface Milestone extends BaseEntity {
-  objective_id: string | null;
-  title: string;
-  description: string | null;
-  due_date: string | null;
-  status: MilestoneStatus;
-}
-
-export interface CreateMilestonePayload {
-  objective_id?: string;
-  title: string;
-  description?: string;
-  due_date?: string;
-  status?: MilestoneStatus;
-}
-
-export interface UpdateMilestonePayload extends Partial<CreateMilestonePayload> {
-  id: string;
-}
+export type MilestoneStatus = AdminMilestoneStatus;
+export type Milestone = AdminMilestone;
+export type CreateMilestonePayload = AdminMilestoneCreatePayload;
+export type UpdateMilestonePayload = AdminMilestoneUpdatePayload;
 
 // ── Messages ────────────────────────────────────────
 export interface Message extends BaseEntity {
@@ -815,36 +359,12 @@ export interface UpdateMessagePayload {
 }
 
 // ── Schedule ────────────────────────────────────────
-export type DayOfWeek =
-  | "monday"
-  | "tuesday"
-  | "wednesday"
-  | "thursday"
-  | "friday"
-  | "saturday"
-  | "sunday";
-
-export interface ScheduleEntry extends BaseEntity {
-  course_id: string | null;
-  teacher_id: string | null;
-  room: string | null;
-  day_of_week: DayOfWeek;
-  start_time: string;
-  end_time: string;
-}
-
-export interface CreateSchedulePayload {
-  course_id?: string;
-  teacher_id?: string;
-  room?: string;
-  day_of_week: DayOfWeek;
-  start_time: string;
-  end_time: string;
-}
-
-export interface UpdateSchedulePayload extends Partial<CreateSchedulePayload> {
-  id: string;
-}
+export type {
+  AdminScheduleCreatePayload as CreateSchedulePayload,
+  AdminScheduleDay as DayOfWeek,
+  AdminScheduleEntry as ScheduleEntry,
+  AdminScheduleUpdatePayload as UpdateSchedulePayload,
+} from "../../shared/admin-course-schedule";
 
 // ── Enrollments ─────────────────────────────────────
 export type EnrollmentStatus = "active" | "completed" | "dropped" | "suspended";
@@ -858,20 +378,11 @@ export interface Enrollment extends BaseEntity {
 }
 
 // ── Invitations ─────────────────────────────────────
-export type InvitationStatus = "pending" | "accepted" | "expired" | "revoked";
-
-export interface Invitation extends BaseEntity {
-  email: string;
-  role: UserRole;
-  status: InvitationStatus;
-  sent_at: string;
-  expires_at: string | null;
-}
-
-export interface CreateInvitationPayload {
-  email: string;
-  role: string;
-}
+export type {
+  AdminInvitation as Invitation,
+  AdminInvitationCreatePayload as CreateInvitationPayload,
+  AdminInvitationStatus as InvitationStatus,
+} from "../../shared/admin-users";
 
 // ── Custom Reports ──────────────────────────────────
 export interface CustomReport extends BaseEntity {
@@ -895,18 +406,7 @@ export interface AuditLog {
 }
 
 // ── Approvals ───────────────────────────────────────
-export interface Approval {
-  id: string;
-  type: string;
-  entity_id: string;
-  status: string;
-  requested_by: string;
-  decided_by: string | null;
-  reason: string | null;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-}
+export type { AdminApproval as Approval } from "../../shared/admin-approvals";
 
 // ── Settings ────────────────────────────────────────
 export interface GeneralSettings {
@@ -952,119 +452,32 @@ export interface MetricsData {
 // ═══════════════════════════════════════════════════════════════
 
 // ── Skills ──────────────────────────────────────────
-export type SkillLevel = "beginner" | "intermediate" | "advanced" | "expert";
-export type SkillCategory =
-  | "academic"
-  | "technical"
-  | "soft-skill"
-  | "creative"
-  | "leadership";
-
-export interface Skill extends BaseEntity {
-  student_id: string;
-  name: string;
-  category: SkillCategory;
-  level: SkillLevel;
-  progress: number;
-  verified: number;
-  verified_by: string | null;
-  notes: string | null;
-}
-
-export interface CreateSkillPayload {
-  student_id: string;
-  name: string;
-  category: SkillCategory;
-  level?: SkillLevel;
-  progress?: number;
-  notes?: string;
-}
-
-export interface UpdateSkillPayload extends Partial<CreateSkillPayload> {
-  id: string;
-}
+export type {
+  AdminSkill as Skill,
+  AdminSkillCategory as SkillCategory,
+  AdminSkillCreatePayload as CreateSkillPayload,
+  AdminSkillLevel as SkillLevel,
+  AdminSkillUpdatePayload as UpdateSkillPayload,
+} from "../../shared/admin-student-growth";
 
 // ── Wellness ────────────────────────────────────────
-export type WellnessCategory =
-  | "physical"
-  | "mental"
-  | "social"
-  | "emotional"
-  | "academic-stress";
-export type WellnessSeverity =
-  | "low"
-  | "medium"
-  | "moderate"
-  | "high"
-  | "critical";
-
-export interface WellnessRecord extends BaseEntity {
-  student_id: string;
-  category: WellnessCategory;
-  severity: WellnessSeverity;
-  title: string;
-  description: string | null;
-  recommendations: string | null;
-  resolved: number;
-  resolved_at: string | null;
-  counselor_id: string | null;
-}
-
-export interface CreateWellnessPayload {
-  student_id: string;
-  category: WellnessCategory;
-  severity?: WellnessSeverity;
-  title: string;
-  description?: string;
-  recommendations?: string;
-}
-
-export interface UpdateWellnessPayload extends Partial<CreateWellnessPayload> {
-  id: string;
-}
+export type {
+  AdminWellnessCategory as WellnessCategory,
+  AdminWellnessCreatePayload as CreateWellnessPayload,
+  AdminWellnessRecord as WellnessRecord,
+  AdminWellnessSeverity as WellnessSeverity,
+  AdminWellnessUpdatePayload as UpdateWellnessPayload,
+} from "../../shared/admin-student-growth";
 
 // ── Study Plans (AI-generated) ──────────────────────
-export type StudyPlanStatus =
-  | "active"
-  | "completed"
-  | "paused"
-  | "archived"
-  | "draft";
-
-export interface StudyPlan extends BaseEntity {
-  student_id: string;
-  title: string;
-  description: string | null;
-  goals: string;
-  schedule_json: string;
-  ai_feedback: string | null;
-  status: StudyPlanStatus;
-  progress: number;
-  start_date: string;
-  end_date: string | null;
-}
-
-export interface CreateStudyPlanPayload {
-  student_id: string;
-  title: string;
-  description?: string;
-  goals: string;
-  start_date?: string;
-  end_date?: string;
-  status?: StudyPlanStatus;
-  progress?: number;
-}
-
-export interface UpdateStudyPlanPayload extends Partial<CreateStudyPlanPayload> {
-  id: string;
-}
-
-export interface GenerateStudyPlanPayload {
-  student_id: string;
-  subject: string;
-  goals: string;
-  duration_weeks: number;
-}
+export type {
+  AdminStudyPlan as StudyPlan,
+  AdminStudyPlanCreatePayload as CreateStudyPlanPayload,
+  AdminStudyPlanGeneratePayload as GenerateStudyPlanPayload,
+  AdminStudyPlanProgressPayload as StudyPlanProgressPayload,
+  AdminStudyPlanStatus as StudyPlanStatus,
+  AdminStudyPlanUpdatePayload as UpdateStudyPlanPayload,
+} from "../../shared/admin-student-growth";
 
 // ── Collaboration ───────────────────────────────────
 export type CollaborationStatus = "active" | "archived" | "closed";
@@ -1090,15 +503,7 @@ export interface UpdateCollaborationPayload extends Partial<CreateCollaborationP
 }
 
 // ── Gamification (aggregated from badges, skills, objectives) ──
-export interface GamificationSummary {
-  totalBadges: number;
-  totalSkills: number;
-  completedObjectives: number;
-  overallProgress: number;
-  recentBadges: Badge[];
-  topSkills: Skill[];
-  streakDays: number;
-}
+export type { AdminGamificationSummary as GamificationSummary } from "../../shared/admin-gamification";
 
 // ── Parent-Student Communication ────────────────────
 export interface ParentMessage extends Message {
@@ -1128,15 +533,6 @@ export interface PaginatedResponse<T> {
 }
 
 // ── User List Params ────────────────────────────────
-export interface UserListParams {
-  role?: UserRole;
-  search?: string;
-  page?: number;
-  limit?: number;
-  sortBy?: "name" | "email" | "role" | "created_at";
-  sortDir?: "asc" | "desc";
-}
-
 // ── Error callback type ─────────────────────────────
 export interface ApiError {
   response?: {
@@ -1148,38 +544,18 @@ export interface ApiError {
 }
 
 // ── Financial Reports ───────────────────────────────
-export interface FinancialReportData {
-  invoices: Array<{ status: string; count: number; total: number }>;
-  payroll: Array<{ status: string; count: number; total: number }>;
-  budget: Array<{ department: string; allocated: number; spent: number }>;
-}
-
-export interface AcademicReportData {
-  grade_averages: Array<{ name: string; avg_grade: number; count: number }>;
-  attendance_rate: { rate: number } | null;
-}
+export type {
+  AdminAcademicReportData as AcademicReportData,
+  AdminFinancialReportData as FinancialReportData,
+  AdminReportAuditLog as ReportAuditLog,
+  AdminReportAuditLogListData as ReportAuditLogListData,
+} from "../../shared/admin-reports";
 
 // ── Academic Overview ───────────────────────────────
-export interface AcademicOverview {
-  courses: Array<{
-    id: string;
-    name: string;
-    teacher_name: string | null;
-    enrolled_count: number;
-  }>;
-  grade_distribution: Array<{
-    course_name: string;
-    average_grade: number;
-    total_grades: number;
-  }>;
-  attendance_summary: Array<{ status: string; count: number }>;
-}
-
-export interface StudentAcademicRecord {
-  enrollments: Array<Enrollment & { course_name: string }>;
-  grades: Array<Grade & { course_name: string }>;
-  attendance: Array<{ status: string; count: number }>;
-}
+export type {
+  AdminAcademicOverview as AcademicOverview,
+  AdminStudentAcademicRecord as StudentAcademicRecord,
+} from "../../shared/admin-academics";
 
 // ── Verified Certificate ────────────────────────────
 export interface VerifiedCertificate {

@@ -11,14 +11,21 @@ import {
   Users2,
   X,
 } from "lucide-react";
+import { isAxiosError } from "axios";
 import { motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import ConfirmModal from "../../../components/ConfirmModal";
 import ErrorState from "../../../components/ErrorState";
+import {
+  adminHostelRoomGenders,
+  adminHostelRoomStatuses,
+  adminHostelRoomTypes,
+  type AdminHostelRoomStatus,
+} from "../../../../shared/admin-hostel";
 import {
   useCreateHostelRoom,
   useDeleteHostelRoom,
@@ -32,37 +39,62 @@ const roomFormSchema = z.object({
   building_name: z.string().min(1, "Building name is required"),
   room_number: z.string().min(1, "Room number is required"),
   floor: z.coerce.number().int().min(0),
-  room_type: z.enum(["single", "double", "shared", "dormitory"]),
+  room_type: z.enum(adminHostelRoomTypes),
   capacity: z.coerce.number().int().min(1),
-  gender: z.enum(["any", "male", "female"]),
+  gender: z.enum(adminHostelRoomGenders),
   amenities: z.string().optional().default(""),
   monthly_fee: z.coerce.number().min(0),
-  status: z.enum(["available", "full", "maintenance", "closed"]),
+  status: z.enum(adminHostelRoomStatuses),
 });
 type RoomFormValues = z.infer<typeof roomFormSchema>;
 
-const statusBadge = (s: string) => {
-  const map: Record<string, string> = {
+const statusBadge = (status: AdminHostelRoomStatus) => {
+  const map: Record<AdminHostelRoomStatus, string> = {
     available: "bg-emerald-50 text-emerald-700 border-emerald-100",
     full: "bg-red-50 text-red-600 border-red-200",
     maintenance: "bg-yellow-50 text-yellow-700 border-yellow-200",
     closed: "bg-gray-100 text-gray-500 border-gray-200",
   };
-  return map[s] || map.available;
+  return map[status];
 };
+
+function getErrorMessage(error: Error, fallback: string) {
+  if (isAxiosError<{ message?: string }>(error)) {
+    return error.response?.data?.message ?? fallback;
+  }
+  return error.message || fallback;
+}
 
 export default function Rooms() {
   const { t } = useTranslation();
-  const { data: rooms, isLoading, isError } = useHostelRooms();
-  const { data: stats } = useHostelStats();
-  const createRoom = useCreateHostelRoom();
-  const updateRoom = useUpdateHostelRoom();
-  const deleteRoom = useDeleteHostelRoom();
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<HostelRoom | null>(null);
   const [search, setSearch] = useState("");
-  const [filterStatus, setFilterStatus] = useState("");
+  const [filterStatus, setFilterStatus] = useState<
+    "" | AdminHostelRoomStatus
+  >("");
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const roomFilters = useMemo(
+    () => ({
+      status: filterStatus || undefined,
+      search: search.trim() || undefined,
+    }),
+    [filterStatus, search],
+  );
+  const {
+    data: rooms = [],
+    isLoading,
+    isError,
+    refetch: refetchRooms,
+  } = useHostelRooms(roomFilters);
+  const {
+    data: stats,
+    isError: isStatsError,
+    refetch: refetchStats,
+  } = useHostelStats();
+  const createRoom = useCreateHostelRoom();
+  const updateRoom = useUpdateHostelRoom();
+  const deleteRoom = useDeleteHostelRoom();
 
   const {
     register,
@@ -90,12 +122,12 @@ export default function Rooms() {
         building_name: editing.building_name,
         room_number: editing.room_number,
         floor: editing.floor,
-        room_type: editing.room_type as RoomFormValues["room_type"],
+        room_type: editing.room_type,
         capacity: editing.capacity,
-        gender: editing.gender as RoomFormValues["gender"],
+        gender: editing.gender ?? "any",
         amenities: editing.amenities || "",
         monthly_fee: editing.monthly_fee,
-        status: editing.status as RoomFormValues["status"],
+        status: editing.status,
       });
     } else {
       reset({
@@ -111,19 +143,6 @@ export default function Rooms() {
       });
     }
   }, [editing, reset]);
-
-  const filtered = (rooms ?? []).filter((r) => {
-    if (search) {
-      const q = search.toLowerCase();
-      if (
-        !r.building_name.toLowerCase().includes(q) &&
-        !r.room_number.toLowerCase().includes(q)
-      )
-        return false;
-    }
-    if (filterStatus && r.status !== filterStatus) return false;
-    return true;
-  });
 
   const openCreate = () => {
     setEditing(null);
@@ -145,7 +164,11 @@ export default function Rooms() {
       }
       setShowModal(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("hostel.save_error"));
+      toast.error(
+        err instanceof Error
+          ? getErrorMessage(err, t("hostel.save_error", "Failed to save room"))
+          : t("hostel.save_error", "Failed to save room"),
+      );
     }
   };
 
@@ -157,12 +180,20 @@ export default function Rooms() {
       toast.success(t("hostel.room_deleted"));
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : t("hostel.delete_error"),
+        err instanceof Error
+          ? getErrorMessage(
+              err,
+              t("hostel.delete_error", "Failed to delete room"),
+            )
+          : t("hostel.delete_error", "Failed to delete room"),
       );
     } finally {
       setDeleteTarget(null);
     }
   };
+
+  const roomStatusLabel = (status: AdminHostelRoomStatus) =>
+    t(`hostel.${status}`, status);
 
   if (isLoading)
     return (
@@ -170,7 +201,17 @@ export default function Rooms() {
         <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
       </div>
     );
-  if (isError) return <ErrorState />;
+  if (isError || isStatsError) {
+    return (
+      <ErrorState
+        message={t("hostel.rooms_load_error", "Failed to load hostel rooms.")}
+        onRetry={() => {
+          void refetchRooms();
+          void refetchStats();
+        }}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -191,7 +232,7 @@ export default function Rooms() {
               {t("hostel.total_rooms")}
             </p>
             <h3 className="text-2xl font-light tracking-tighter text-gray-900">
-              {stats?.total_rooms ?? rooms?.length ?? 0}
+              {stats?.total_rooms ?? rooms.length}
             </h3>
           </div>
         </div>
@@ -271,7 +312,12 @@ export default function Rooms() {
         </div>
         <select
           value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
+          onChange={(e) => {
+            const nextStatus = adminHostelRoomStatuses.find(
+              (status) => status === e.target.value,
+            );
+            setFilterStatus(nextStatus ?? "");
+          }}
           className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm cursor-pointer"
         >
           <option value="">{t("common.all_status")}</option>
@@ -316,7 +362,7 @@ export default function Rooms() {
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {filtered.map((r) => (
+            {rooms.map((r) => (
               <tr key={r.id} className="hover:bg-gray-50/50">
                 <td className="py-3 px-6 text-sm font-medium text-gray-900">
                   {r.building_name}
@@ -334,7 +380,7 @@ export default function Rooms() {
                   {r.occupied}/{r.capacity}
                 </td>
                 <td className="py-3 px-6 text-sm text-gray-600 capitalize">
-                  {r.gender}
+                  {r.gender ?? t("hostel.gender_any")}
                 </td>
                 <td className="py-3 px-6 text-sm font-semibold text-gray-900">
                   ${r.monthly_fee}
@@ -343,7 +389,7 @@ export default function Rooms() {
                   <span
                     className={`px-2 py-0.5 rounded-full text-xs font-medium border ${statusBadge(r.status)}`}
                   >
-                    {r.status}
+                    {roomStatusLabel(r.status)}
                   </span>
                 </td>
                 <td className="py-3 px-6 text-end">
@@ -364,7 +410,7 @@ export default function Rooms() {
                 </td>
               </tr>
             ))}
-            {filtered.length === 0 && (
+            {rooms.length === 0 && (
               <tr>
                 <td colSpan={9} className="py-16 text-center">
                   <div className="flex flex-col items-center gap-3">
@@ -547,6 +593,7 @@ export default function Rooms() {
         isOpen={!!deleteTarget}
         title={t("hostel.delete_room_title")}
         message={t("hostel.delete_room_message")}
+        loading={deleteRoom.isPending}
         onConfirm={confirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />

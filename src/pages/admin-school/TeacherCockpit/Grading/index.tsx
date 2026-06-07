@@ -2,16 +2,19 @@ import {
   Award,
   BarChart,
   CheckCircle,
-  ChevronRight,
   ClipboardList,
   Download,
   FileText,
-  Filter,
   Loader2,
+  MoreVertical,
+  Pencil,
+  Plus,
+  RotateCcw,
   Search,
+  Send,
+  ShieldCheck,
   Trash2,
-  TrendingUp,
-  Users,
+  type LucideIcon,
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
@@ -22,13 +25,19 @@ import ErrorState from "../../../../components/ErrorState";
 import { useCourses } from "../../../../hooks/admin-school/useCourses";
 import {
   useDeleteGrade,
+  useFinalizeGrade,
   useGrades,
-  useUpdateGrade,
+  useGradeSummary,
+  usePublishGrade,
+  useReopenGrade,
 } from "../../../../hooks/admin-school/useGrades";
 import { exportToCSV } from "../../../../lib/export-csv";
-import type { Course, Grade } from "../../../../types";
+import type { Course, Grade, GradePublishStatus } from "../../../../types";
+import GradeEditorModal from "./GradeEditorModal";
 
-const GRADE_POINT: Record<string, number> = {
+type GradingTab = "Pending" | "Completed" | "Reports";
+
+const gradePoint: Record<string, number> = {
   "A+": 4.0,
   A: 4.0,
   "A-": 3.7,
@@ -42,7 +51,8 @@ const GRADE_POINT: Record<string, number> = {
   D: 1.0,
   F: 0.0,
 };
-const GRADE_ORDER = [
+
+const gradeOrder = [
   "A+",
   "A",
   "A-",
@@ -56,7 +66,8 @@ const GRADE_ORDER = [
   "D",
   "F",
 ];
-const GRADE_COLORS: Record<string, string> = {
+
+const gradeColors: Record<string, string> = {
   "A+": "bg-emerald-500",
   A: "bg-emerald-400",
   "A-": "bg-emerald-300",
@@ -71,353 +82,352 @@ const GRADE_COLORS: Record<string, string> = {
   F: "bg-red-500",
 };
 
+const tabs: Array<{
+  key: GradingTab;
+  icon: LucideIcon;
+  labelKey: string;
+  fallback: string;
+}> = [
+  {
+    key: "Pending",
+    icon: ClipboardList,
+    labelKey: "teacher.pending_grading",
+    fallback: "Pending",
+  },
+  {
+    key: "Completed",
+    icon: CheckCircle,
+    labelKey: "teacher.completed_grading",
+    fallback: "Completed",
+  },
+  {
+    key: "Reports",
+    icon: BarChart,
+    labelKey: "teacher.grade_reports",
+    fallback: "Reports",
+  },
+];
+
+function normalizedGrade(grade: Grade) {
+  return grade.grade.trim().toUpperCase();
+}
+
+function gradeStatusLabel(status: GradePublishStatus) {
+  if (status === "finalized") return "Finalized";
+  if (status === "published") return "Published";
+  return "Draft";
+}
+
+function courseLabel(grade: Grade, courseMap: Record<string, Course>) {
+  const course = courseMap[grade.course_id];
+  if (course?.code && course?.name) return `${course.name} (${course.code})`;
+  return course?.name || grade.course_name || grade.course_id.slice(0, 8);
+}
+
+function studentLabel(grade: Grade) {
+  return grade.student_name || grade.student_id.slice(0, 8);
+}
+
 export default function Grading() {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState("Pending");
-  const [pendingFilter, setPendingFilter] = useState(false);
-  const { data: grades, isLoading, isError } = useGrades();
-  const { data: courses } = useCourses();
-  const updateGrade = useUpdateGrade();
-  const deleteGrade = useDeleteGrade();
-  const [editingGradeId, setEditingGradeId] = useState<string | null>(null);
-  const [editGradeValue, setEditGradeValue] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<GradingTab>("Pending");
   const [gradeSearch, setGradeSearch] = useState("");
+  const [showModal, setShowModal] = useState(false);
+  const [editGrade, setEditGrade] = useState<Grade | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Grade | null>(null);
+  const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
+
+  const draftGrades = useGrades({ publish_status: "draft" });
+  const publishedGrades = useGrades({ publish_status: "published" });
+  const finalizedGrades = useGrades({ publish_status: "finalized" });
+  const allGrades = useGrades();
+  const gradeSummary = useGradeSummary();
+  const { data: courses } = useCourses();
+  const publishGrade = usePublishGrade();
+  const finalizeGrade = useFinalizeGrade();
+  const reopenGrade = useReopenGrade();
+  const deleteGrade = useDeleteGrade();
 
   const courseMap = useMemo(() => {
     const map: Record<string, Course> = {};
-    courses?.forEach((c) => {
-      map[c.id] = c;
+    courses?.forEach((course) => {
+      map[course.id] = course;
     });
     return map;
   }, [courses]);
 
-  const courseStats = useMemo(() => {
-    if (!grades || grades.length === 0) return [];
-    const grouped: Record<string, Grade[]> = {};
-    grades.forEach((g) => {
-      if (!grouped[g.course_id]) grouped[g.course_id] = [];
-      grouped[g.course_id].push(g);
+  const completedGrades = useMemo(
+    () => [...(publishedGrades.data ?? []), ...(finalizedGrades.data ?? [])],
+    [finalizedGrades.data, publishedGrades.data],
+  );
+
+  const visibleGrades = activeTab === "Pending" ? draftGrades.data ?? [] : completedGrades;
+  const filteredGrades = useMemo(() => {
+    if (!gradeSearch.trim()) return visibleGrades;
+    const query = gradeSearch.trim().toLowerCase();
+    return visibleGrades.filter((grade) => {
+      return (
+        studentLabel(grade).toLowerCase().includes(query) ||
+        grade.grade.toLowerCase().includes(query) ||
+        courseLabel(grade, courseMap).toLowerCase().includes(query)
+      );
     });
+  }, [courseMap, gradeSearch, visibleGrades]);
+
+  const courseStats = useMemo(() => {
+    const rows = allGrades.data ?? [];
+    if (rows.length === 0) return [];
+    const grouped: Record<string, Grade[]> = {};
+    rows.forEach((grade) => {
+      grouped[grade.course_id] = [...(grouped[grade.course_id] ?? []), grade];
+    });
+
     return Object.entries(grouped).map(([courseId, courseGrades]) => {
       const distribution: Record<string, number> = {};
-      GRADE_ORDER.forEach((g) => {
-        distribution[g] = 0;
+      gradeOrder.forEach((grade) => {
+        distribution[grade] = 0;
       });
       let totalPoints = 0;
-      let countWithGPA = 0;
-      courseGrades.forEach((g) => {
-        const normalized = g.grade.trim().toUpperCase();
+      let countWithGpa = 0;
+      courseGrades.forEach((grade) => {
+        const normalized = normalizedGrade(grade);
         if (distribution[normalized] !== undefined) distribution[normalized]++;
-        if (GRADE_POINT[normalized] !== undefined) {
-          totalPoints += GRADE_POINT[normalized];
-          countWithGPA++;
+        if (gradePoint[normalized] !== undefined) {
+          totalPoints += gradePoint[normalized];
+          countWithGpa++;
         }
       });
-      const avgGPA =
-        countWithGPA > 0 ? (totalPoints / countWithGPA).toFixed(2) : "N/A";
-      const maxCount = Math.max(...Object.values(distribution), 1);
+
       return {
         courseId,
-        courseName: courseMap[courseId]?.name || courseId.slice(0, 8),
-        courseCode: courseMap[courseId]?.code || "—",
+        courseName:
+          courseMap[courseId]?.name ||
+          courseGrades[0]?.course_name ||
+          courseId.slice(0, 8),
+        courseCode: courseMap[courseId]?.code || "N/A",
         total: courseGrades.length,
-        avgGPA,
+        avgGpa:
+          countWithGpa > 0 ? (totalPoints / countWithGpa).toFixed(2) : "N/A",
         distribution,
-        maxCount,
+        maxCount: Math.max(...Object.values(distribution), 1),
       };
     });
-  }, [grades, courseMap]);
+  }, [allGrades.data, courseMap]);
 
-  const overallGPA = useMemo(() => {
-    if (!grades || grades.length === 0) return "N/A";
-    let total = 0,
-      count = 0;
-    grades.forEach((g) => {
-      const p = GRADE_POINT[g.grade.trim().toUpperCase()];
-      if (p !== undefined) {
-        total += p;
+  const overallGpa = useMemo(() => {
+    const rows = allGrades.data ?? [];
+    if (rows.length === 0) return "N/A";
+    let total = 0;
+    let count = 0;
+    rows.forEach((grade) => {
+      const point = gradePoint[normalizedGrade(grade)];
+      if (point !== undefined) {
+        total += point;
         count++;
       }
     });
     return count > 0 ? (total / count).toFixed(2) : "N/A";
-  }, [grades]);
+  }, [allGrades.data]);
 
-  const renderContent = () => {
-    switch (activeTab) {
-      case "Completed":
-        return (
-          <div className="flex-1 flex flex-col min-h-0">
-            <div className="flex items-center justify-between mb-6 shrink-0">
-              <h2 className="text-xl font-bold text-gray-900">
-                {t("teacher.completed_grading")}
-              </h2>
-              <div className="relative">
-                <Search className="w-4 h-4 text-gray-400 absolute inset-s-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder={t("common.search")}
-                  value={gradeSearch}
-                  onChange={(e) => setGradeSearch(e.target.value)}
-                  className="ps-9 pe-4 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 w-64"
-                />
-              </div>
-            </div>
+  const isError =
+    draftGrades.isError ||
+    publishedGrades.isError ||
+    finalizedGrades.isError ||
+    allGrades.isError ||
+    gradeSummary.isError;
 
-            <div className="flex-1 min-h-0 overflow-auto border border-gray-100 rounded-2xl">
-              <table className="w-full text-start border-collapse">
-                <thead className="bg-gray-50/50 sticky top-0 z-10 backdrop-blur-sm">
-                  <tr>
-                    <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
-                      {t("teacher.id_number")}
-                    </th>
-                    <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
-                      Course
-                    </th>
-                    <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
-                      {t("subnav.grades")}
-                    </th>
-                    <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100 text-end">
-                      {t("admissions.actions")}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {isLoading ? (
-                    <tr>
-                      <td colSpan={4} className="py-12 text-center">
-                        <Loader2 className="w-6 h-6 animate-spin mx-auto text-indigo-500" />
-                      </td>
-                    </tr>
-                  ) : grades?.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={4}
-                        className="py-12 text-center text-gray-500 italic"
-                      >
-                        {t("academics.no_records")}
-                      </td>
-                    </tr>
-                  ) : (
-                    grades
-                      ?.filter((g: Grade) => {
-                        if (!gradeSearch.trim()) return true;
-                        const q = gradeSearch.toLowerCase();
-                        return (
-                          g.student_id.toLowerCase().includes(q) ||
-                          g.grade.toLowerCase().includes(q) ||
-                          (courseMap[g.course_id]?.code || "")
-                            .toLowerCase()
-                            .includes(q)
-                        );
-                      })
-                      .map((item: Grade) => (
-                        <tr
-                          key={item.id}
-                          className="hover:bg-gray-50/50 transition-colors group"
-                        >
-                          <td className="py-4 px-6 font-medium text-gray-900">
-                            {item.student_id.slice(0, 8)}
-                          </td>
-                          <td className="py-4 px-6 text-sm text-gray-500">
-                            {courseMap[item.course_id]?.code ||
-                              item.course_id.slice(0, 8)}
-                          </td>
-                          <td className="py-4 px-6 font-medium text-emerald-600">
-                            {item.grade}
-                          </td>
-                          <td className="py-4 px-6 text-end">
-                            {editingGradeId === item.id ? (
-                              <div className="flex items-center justify-end gap-2">
-                                <input
-                                  type="text"
-                                  value={editGradeValue}
-                                  onChange={(e) =>
-                                    setEditGradeValue(e.target.value)
-                                  }
-                                  onKeyDown={(e) => {
-                                    if (
-                                      e.key === "Enter" &&
-                                      editGradeValue.trim()
-                                    ) {
-                                      updateGrade.mutate({
-                                        id: item.id,
-                                        grade: editGradeValue,
-                                      });
-                                      setEditingGradeId(null);
-                                    }
-                                    if (e.key === "Escape")
-                                      setEditingGradeId(null);
-                                  }}
-                                  autoFocus
-                                  className="w-20 px-2 py-1 border border-indigo-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                                />
-                                <button
-                                  onClick={() => {
-                                    if (editGradeValue.trim()) {
-                                      updateGrade.mutate(
-                                        { id: item.id, grade: editGradeValue },
-                                        {
-                                          onSuccess: () =>
-                                            toast.success("Grade updated"),
-                                          onError: () =>
-                                            toast.error(
-                                              "Failed to update grade",
-                                            ),
-                                        },
-                                      );
-                                    }
-                                    setEditingGradeId(null);
-                                  }}
-                                  className="text-xs font-medium text-emerald-600 hover:text-emerald-800"
-                                >
-                                  {t("common.save")}
-                                </button>
-                                <button
-                                  onClick={() => setEditingGradeId(null)}
-                                  className="text-xs font-medium text-gray-400 hover:text-gray-600"
-                                >
-                                  {t("common.cancel")}
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="flex items-center justify-end gap-2">
-                                <button
-                                  onClick={() => {
-                                    setEditingGradeId(item.id);
-                                    setEditGradeValue(item.grade);
-                                  }}
-                                  className="text-sm font-medium text-indigo-600 hover:text-indigo-800"
-                                >
-                                  {t("teacher.edit_grade")}
-                                </button>
-                                <button
-                                  onClick={() => setDeleteTarget(item.id)}
-                                  className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        );
-      case "Reports":
-        return (
+  const activeQueryLoading =
+    activeTab === "Pending"
+      ? draftGrades.isLoading
+      : publishedGrades.isLoading || finalizedGrades.isLoading;
+
+  const openCreate = () => {
+    setEditGrade(null);
+    setShowModal(true);
+  };
+
+  const openEdit = (grade: Grade) => {
+    setEditGrade(grade);
+    setOpenDropdownId(null);
+    setShowModal(true);
+  };
+
+  const closeModal = () => {
+    setShowModal(false);
+    setEditGrade(null);
+  };
+
+  const runStatusAction = (
+    action: "publish" | "finalize" | "reopen",
+    grade: Grade,
+  ) => {
+    const mutation =
+      action === "publish"
+        ? publishGrade
+        : action === "finalize"
+          ? finalizeGrade
+          : reopenGrade;
+    mutation.mutate(grade.id, {
+      onSuccess: () => {
+        toast.success(t("teacher.grade_updated", "Grade updated"));
+        setOpenDropdownId(null);
+      },
+      onError: () =>
+        toast.error(t("teacher.grade_save_failed", "Failed to save grade")),
+    });
+  };
+
+  const confirmDelete = () => {
+    if (!deleteTarget) return;
+    deleteGrade.mutate(deleteTarget.id, {
+      onSuccess: () => {
+        toast.success(t("teacher.grade_deleted", "Grade deleted"));
+        setDeleteTarget(null);
+      },
+      onError: () =>
+        toast.error(t("teacher.grade_delete_failed", "Failed to delete grade")),
+    });
+  };
+
+  if (isError) return <ErrorState />;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 24 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
+      className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
+    >
+      <div className="flex items-center gap-2 shrink-0 overflow-x-auto">
+        {tabs.map((tab) => (
+          <button
+            key={tab.key}
+            onClick={() => setActiveTab(tab.key)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${
+              activeTab === tab.key
+                ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
+                : "bg-white text-gray-600 hover:bg-gray-100 border border-gray-200"
+            }`}
+          >
+            <tab.icon className="w-4 h-4" />
+            {t(tab.labelKey, tab.fallback)}
+          </button>
+        ))}
+      </div>
+
+      <div className="bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden flex-1">
+        {activeTab === "Reports" ? (
           <div className="flex-1 flex flex-col min-h-0 overflow-y-auto pb-4">
             <div className="flex items-center justify-between mb-6 shrink-0">
               <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-                <FileText className="w-5 h-5 text-indigo-500" />{" "}
-                {t("teacher.grade_reports")}
+                <FileText className="w-5 h-5 text-indigo-500" />
+                {t("teacher.grade_reports", "Grade Reports")}
               </h2>
               <button
                 onClick={() =>
-                  exportToCSV(grades || [], "grade-reports.csv", [
-                    { key: "student_id", label: "Student ID" },
-                    { key: "course_id", label: "Course ID" },
-                    { key: "grade", label: "Grade" },
+                  exportToCSV(allGrades.data ?? [], "grade-reports.csv", [
+                    { key: "student_id", label: t("teacher.id_number") },
+                    { key: "course_id", label: t("common.course", "Course") },
+                    { key: "grade", label: t("subnav.grades", "Grade") },
+                    { key: "score", label: t("teacher.score", "Score") },
+                    {
+                      key: "publish_status",
+                      label: t("teacher.publish_status", "Publish Status"),
+                    },
                   ])
                 }
-                className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors"
+                disabled={allGrades.isLoading || (allGrades.data ?? []).length === 0}
+                className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors disabled:opacity-50"
               >
                 <Download className="w-4 h-4" />
-                {t("subnav.export")}
+                {t("subnav.export", "Export")}
               </button>
             </div>
 
-            {/* Summary stats */}
-            <div className="grid grid-cols-3 gap-4 mb-6 shrink-0">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6 shrink-0">
               <div className="p-4 bg-indigo-50 rounded-2xl">
                 <div className="flex items-center gap-2 mb-1">
-                  <TrendingUp className="w-4 h-4 text-indigo-600" />
+                  <BarChart className="w-4 h-4 text-indigo-600" />
                   <span className="text-xs font-medium text-indigo-600">
-                    Overall GPA
+                    {t("teacher.overall_gpa", "Overall GPA")}
                   </span>
                 </div>
                 <p className="text-2xl font-bold text-indigo-900">
-                  {overallGPA}
+                  {overallGpa}
                 </p>
               </div>
               <div className="p-4 bg-emerald-50 rounded-2xl">
                 <div className="flex items-center gap-2 mb-1">
-                  <Users className="w-4 h-4 text-emerald-600" />
+                  <Award className="w-4 h-4 text-emerald-600" />
                   <span className="text-xs font-medium text-emerald-600">
-                    Total Grades
+                    {t("teacher.total_grades", "Total Grades")}
                   </span>
                 </div>
                 <p className="text-2xl font-bold text-emerald-900">
-                  {grades?.length || 0}
+                  {allGrades.data?.length ?? 0}
                 </p>
               </div>
-              <div className="p-4 bg-purple-50 rounded-2xl">
+              <div className="p-4 bg-slate-50 rounded-2xl">
                 <div className="flex items-center gap-2 mb-1">
-                  <Award className="w-4 h-4 text-purple-600" />
-                  <span className="text-xs font-medium text-purple-600">
-                    Courses
+                  <ShieldCheck className="w-4 h-4 text-slate-600" />
+                  <span className="text-xs font-medium text-slate-600">
+                    {t("teacher.finalized", "Finalized")}
                   </span>
                 </div>
-                <p className="text-2xl font-bold text-purple-900">
-                  {courseStats.length}
+                <p className="text-2xl font-bold text-slate-900">
+                  {finalizedGrades.data?.length ?? 0}
                 </p>
               </div>
             </div>
 
-            {isLoading ? (
+            {allGrades.isLoading || gradeSummary.isLoading ? (
               <div className="py-20 flex justify-center">
                 <Loader2 className="w-8 h-8 animate-spin text-indigo-500" />
               </div>
             ) : courseStats.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-48 border border-dashed rounded-3xl text-gray-400">
                 <BarChart className="w-12 h-12 mb-4 opacity-20" />
-                <p>No grade data to generate reports.</p>
+                <p>{t("teacher.no_grade_reports", "No grade data to report.")}</p>
               </div>
             ) : (
               <div className="space-y-6">
-                {courseStats.map((cs) => (
+                {courseStats.map((course) => (
                   <div
-                    key={cs.courseId}
+                    key={course.courseId}
                     className="border border-gray-100 rounded-2xl p-5"
                   >
                     <div className="flex items-center justify-between mb-4">
                       <div>
                         <span className="text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-lg">
-                          {cs.courseCode}
+                          {course.courseCode}
                         </span>
-                        <h3 className="font-bold text-gray-900 mt-1 flex items-center gap-1">
-                          {cs.courseName}{" "}
-                          <ChevronRight className="w-4 h-4 text-gray-300" />
+                        <h3 className="font-bold text-gray-900 mt-1">
+                          {course.courseName}
                         </h3>
                       </div>
                       <div className="text-end">
                         <p className="text-xs text-gray-500">
-                          {cs.total} students
+                          {course.total} {t("subnav.grades", "Grades")}
                         </p>
                         <p className="text-lg font-bold text-indigo-700">
-                          GPA {cs.avgGPA}
+                          {t("teacher.gpa", "GPA")} {course.avgGpa}
                         </p>
                       </div>
                     </div>
-                    {/* Grade distribution bars */}
                     <div className="space-y-1.5">
-                      {GRADE_ORDER.map((g) => {
-                        const count = cs.distribution[g];
+                      {gradeOrder.map((grade) => {
+                        const count = course.distribution[grade];
                         const pct =
-                          cs.maxCount > 0 ? (count / cs.maxCount) * 100 : 0;
+                          course.maxCount > 0 ? (count / course.maxCount) * 100 : 0;
                         return (
-                          <div key={g} className="flex items-center gap-3">
+                          <div key={grade} className="flex items-center gap-3">
                             <span className="text-xs font-medium text-gray-600 w-7 text-end">
-                              {g}
+                              {grade}
                             </span>
                             <div className="flex-1 bg-gray-100 rounded-full h-4 overflow-hidden">
                               {pct > 0 && (
                                 <div
-                                  className={`h-full rounded-full transition-all ${GRADE_COLORS[g] || "bg-gray-400"}`}
+                                  className={`h-full rounded-full transition-all ${gradeColors[grade] || "bg-gray-400"}`}
                                   style={{ width: `${pct}%` }}
                                 />
                               )}
@@ -431,93 +441,244 @@ export default function Grading() {
                     </div>
                   </div>
                 ))}
+
+                <div className="border border-gray-100 rounded-2xl p-5">
+                  <h3 className="font-bold text-gray-900 mb-4">
+                    {t("teacher.student_weighted_summaries", "Student Weighted Summaries")}
+                  </h3>
+                  {(gradeSummary.data ?? []).length === 0 ? (
+                    <p className="text-sm text-gray-500">
+                      {t("teacher.no_weighted_summaries", "No published grades are available for weighted summaries.")}
+                    </p>
+                  ) : (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {(gradeSummary.data ?? []).map((summary) => (
+                        <div
+                          key={summary.student_id}
+                          className="rounded-xl border border-gray-100 p-4"
+                        >
+                          <p className="font-semibold text-gray-900">
+                            {summary.student_name || summary.student_id.slice(0, 8)}
+                          </p>
+                          <p className="mt-1 text-sm text-gray-500">
+                            {t("teacher.percentage", "Percentage")}:{" "}
+                            <span className="font-semibold text-gray-900">
+                              {summary.percentage ?? "N/A"}
+                            </span>{" "}
+                            {t("teacher.gpa", "GPA")}:{" "}
+                            <span className="font-semibold text-gray-900">
+                              {summary.gpa ?? "N/A"}
+                            </span>
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
-        );
-      case "Pending":
-      default:
-        return (
+        ) : (
           <div className="flex-1 flex flex-col min-h-0">
-            <div className="flex items-center justify-between mb-6 shrink-0">
-              <h2 className="text-xl font-bold text-gray-900">
-                {t("teacher.pending_grading")}
-              </h2>
+            <div className="flex items-center justify-between gap-4 mb-6 shrink-0">
+              <div>
+                <h2 className="text-xl font-bold text-gray-900">
+                  {activeTab === "Pending"
+                    ? t("teacher.pending_grading", "Pending Grading")
+                    : t("teacher.completed_grading", "Completed Grading")}
+                </h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  {activeTab === "Pending"
+                    ? t("teacher.pending_grades_subtitle", "Draft grades waiting to be published.")
+                    : t("teacher.completed_grades_subtitle", "Published and finalized grades.")}
+                </p>
+              </div>
               <div className="flex items-center gap-3">
+                <div className="relative hidden sm:block">
+                  <Search className="w-4 h-4 text-gray-400 absolute inset-s-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder={t("common.search", "Search")}
+                    value={gradeSearch}
+                    onChange={(event) => setGradeSearch(event.target.value)}
+                    className="ps-9 pe-4 py-2 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 w-64"
+                  />
+                </div>
                 <button
-                  onClick={() => setPendingFilter((prev) => !prev)}
-                  className={`flex items-center gap-2 px-3 py-2 border rounded-xl text-sm font-medium transition-colors ${pendingFilter ? "border-indigo-300 bg-indigo-50 text-indigo-700" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}
+                  onClick={openCreate}
+                  className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors"
                 >
-                  <Filter className="w-4 h-4" />
-                  {pendingFilter
-                    ? t("subnav.filter") + " ✓"
-                    : t("subnav.filter")}
+                  <Plus className="w-4 h-4" />
+                  {t("teacher.create_grade", "Create Grade")}
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 overflow-y-auto pb-4">
-              <div className="col-span-full py-20 text-center text-gray-500 italic bg-gray-50 rounded-3xl">
-                {t("teacher.no_pending_grading")}
-              </div>
+            <div className="flex-1 min-h-0 overflow-auto border border-gray-100 rounded-2xl">
+              <table className="w-full text-start border-collapse">
+                <thead className="bg-gray-50/50 sticky top-0 z-10 backdrop-blur-sm">
+                  <tr>
+                    <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
+                      {t("teacher.student_name", "Student")}
+                    </th>
+                    <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
+                      {t("common.course", "Course")}
+                    </th>
+                    <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
+                      {t("subnav.grades", "Grade")}
+                    </th>
+                    <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100">
+                      {t("credentials.status", "Status")}
+                    </th>
+                    <th className="py-4 px-6 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-100 text-end">
+                      {t("admissions.actions", "Actions")}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {activeQueryLoading ? (
+                    <tr>
+                      <td colSpan={5} className="py-12 text-center">
+                        <Loader2 className="w-6 h-6 animate-spin mx-auto text-indigo-500" />
+                      </td>
+                    </tr>
+                  ) : filteredGrades.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="py-12 text-center text-gray-500 italic"
+                      >
+                        {activeTab === "Pending"
+                          ? t("teacher.no_pending_grading", "No pending grading")
+                          : t("academics.no_records", "No records")}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredGrades.map((grade) => (
+                      <tr
+                        key={grade.id}
+                        className="hover:bg-gray-50/50 transition-colors group"
+                      >
+                        <td className="py-4 px-6 font-medium text-gray-900">
+                          {studentLabel(grade)}
+                        </td>
+                        <td className="py-4 px-6 text-sm text-gray-500">
+                          {courseLabel(grade, courseMap)}
+                        </td>
+                        <td className="py-4 px-6">
+                          <div className="font-semibold text-emerald-700">
+                            {grade.grade}
+                          </div>
+                          <div className="text-xs text-gray-500">
+                            {t("teacher.score", "Score")}:{" "}
+                            {grade.score ?? "N/A"}
+                          </div>
+                        </td>
+                        <td className="py-4 px-6">
+                          <span className="inline-flex rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-700">
+                            {t(
+                              `teacher.grade_status_${grade.publish_status}`,
+                              gradeStatusLabel(grade.publish_status),
+                            )}
+                          </span>
+                        </td>
+                        <td className="py-4 px-6 text-end">
+                          <div className="relative inline-flex">
+                            <button
+                              onClick={() =>
+                                setOpenDropdownId(
+                                  openDropdownId === grade.id ? null : grade.id,
+                                )
+                              }
+                              className="p-1.5 text-gray-400 hover:text-indigo-600 rounded-lg transition-colors"
+                              aria-label={t("common.actions", "Actions")}
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+                            {openDropdownId === grade.id && (
+                              <>
+                                <div
+                                  className="fixed inset-0 z-20"
+                                  onClick={() => setOpenDropdownId(null)}
+                                />
+                                <div className="absolute inset-e-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-xl shadow-lg py-1 w-48">
+                                  <button
+                                    onClick={() => openEdit(grade)}
+                                    className="w-full text-start px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                                  >
+                                    <Pencil className="w-4 h-4" />
+                                    {t("common.edit", "Edit")}
+                                  </button>
+                                  {grade.publish_status === "draft" && (
+                                    <button
+                                      onClick={() => runStatusAction("publish", grade)}
+                                      disabled={publishGrade.isPending}
+                                      className="w-full text-start px-4 py-2 text-sm text-indigo-700 hover:bg-indigo-50 flex items-center gap-2 disabled:opacity-50"
+                                    >
+                                      <Send className="w-4 h-4" />
+                                      {t("teacher.publish", "Publish")}
+                                    </button>
+                                  )}
+                                  {grade.publish_status === "published" && (
+                                    <button
+                                      onClick={() => runStatusAction("finalize", grade)}
+                                      disabled={finalizeGrade.isPending}
+                                      className="w-full text-start px-4 py-2 text-sm text-emerald-700 hover:bg-emerald-50 flex items-center gap-2 disabled:opacity-50"
+                                    >
+                                      <ShieldCheck className="w-4 h-4" />
+                                      {t("teacher.finalize", "Finalize")}
+                                    </button>
+                                  )}
+                                  {grade.publish_status === "finalized" && (
+                                    <button
+                                      onClick={() => runStatusAction("reopen", grade)}
+                                      disabled={reopenGrade.isPending}
+                                      className="w-full text-start px-4 py-2 text-sm text-amber-700 hover:bg-amber-50 flex items-center gap-2 disabled:opacity-50"
+                                    >
+                                      <RotateCcw className="w-4 h-4" />
+                                      {t("teacher.reopen", "Reopen")}
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => {
+                                      setDeleteTarget(grade);
+                                      setOpenDropdownId(null);
+                                    }}
+                                    className="w-full text-start px-4 py-2 text-sm text-rose-700 hover:bg-rose-50 flex items-center gap-2 border-t border-gray-100"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                    {t("common.delete", "Delete")}
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
-        );
-    }
-  };
-
-  if (isError) return <ErrorState />;
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, type: "spring", bounce: 0.18 }}
-      className="flex-1 flex flex-col min-h-0 gap-4 md:gap-6 px-1 sm:px-2 md:px-4"
-    >
-      {/* Pill Tabs */}
-      <div className="flex items-center gap-2 shrink-0 overflow-x-auto">
-        {(
-          [
-            { key: "Pending", icon: ClipboardList, label: "Pending" },
-            { key: "Completed", icon: CheckCircle, label: "Completed" },
-            { key: "Reports", icon: BarChart, label: "Reports" },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${
-              activeTab === tab.key
-                ? "bg-indigo-600 text-white shadow-md shadow-indigo-500/25"
-                : "bg-white text-gray-600 hover:bg-gray-100 border border-gray-200"
-            }`}
-          >
-            <tab.icon className="w-4 h-4" />
-            {tab.label}
-          </button>
-        ))}
+        )}
       </div>
 
-      {/* Content Card */}
-      <div className="bg-white rounded-2xl p-6 md:p-8 shadow-sm border border-gray-100 flex flex-col min-h-0 overflow-hidden flex-1">
-        {renderContent()}
-      </div>
-
+      <GradeEditorModal
+        isOpen={showModal}
+        onClose={closeModal}
+        grade={editGrade}
+      />
       <ConfirmModal
         isOpen={!!deleteTarget}
-        title="Delete Grade"
-        message="Are you sure you want to delete this grade record? This action cannot be undone."
-        onConfirm={() => {
-          if (deleteTarget)
-            deleteGrade.mutate(deleteTarget, {
-              onSuccess: () => {
-                setDeleteTarget(null);
-                toast.success("Grade deleted");
-              },
-              onError: () => toast.error("Failed to delete"),
-            });
-        }}
+        title={t("teacher.delete_grade", "Delete Grade")}
+        message={t(
+          "teacher.delete_grade_message",
+          "This will permanently remove this grade record.",
+        )}
+        confirmLabel={t("common.delete", "Delete")}
+        loading={deleteGrade.isPending}
+        onConfirm={confirmDelete}
         onCancel={() => setDeleteTarget(null)}
       />
     </motion.div>

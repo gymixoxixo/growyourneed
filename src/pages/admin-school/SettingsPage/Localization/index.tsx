@@ -377,6 +377,8 @@ export default function Localization() {
     );
   }
 
+  if (isError) return <ErrorState />;
+
   /* ═══ RENDER ═══ */
   return (
     <>
@@ -974,7 +976,6 @@ export default function Localization() {
                                   {zones.map((tz) => {
                                     const selected =
                                       formData.timezone === tz.value;
-                                    if (isError) return <ErrorState />;
 
                                     return (
                                       <button

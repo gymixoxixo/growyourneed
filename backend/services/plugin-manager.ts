@@ -1,15 +1,8 @@
 import { Application, Router } from "express";
 import fs from "fs";
 import path from "path";
+import type { PluginListItem, PluginManifest } from "../../shared/plugins";
 import logger from "../utils/logger";
-
-export interface PluginManifest {
-  id: string;
-  name: string;
-  version: string;
-  author: string;
-  description: string;
-}
 
 export interface PluginModule {
   manifest?: PluginManifest;
@@ -21,10 +14,6 @@ export interface PluginModule {
 
 interface PluginModuleImport {
   default?: unknown;
-}
-
-export interface PluginListItem extends PluginManifest {
-  active: boolean;
 }
 
 function isPluginConstructor(
@@ -124,6 +113,10 @@ export class PluginManager {
       });
     });
     return list;
+  }
+
+  public hasPlugin(id: string): boolean {
+    return this.plugins.has(id);
   }
 
   public async startPlugin(id: string) {

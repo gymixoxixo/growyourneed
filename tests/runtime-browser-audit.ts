@@ -8,8 +8,7 @@ const LOGIN_URL = new URL("/login", BASE_URL).toString();
 const HEALTH_URL = new URL("/api/health", BASE_URL).toString();
 const PLAYWRIGHT_HEADLESS = process.env.PLAYWRIGHT_HEADLESS !== "0";
 
-const LOGIN_EMAIL_SELECTOR =
-  'input[name="email"][placeholder="admin@school.edu"]';
+const LOGIN_EMAIL_SELECTOR = 'input[name="email"]';
 const LOGIN_PASSWORD_SELECTOR = 'input[name="password"]';
 const PROD_RUNTIME_ROLES = [
   getDemoAuthFixture("admin"),

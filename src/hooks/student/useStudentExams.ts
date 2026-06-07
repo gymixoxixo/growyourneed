@@ -1,52 +1,84 @@
 import { useQuery } from "@tanstack/react-query";
+import type {
+  StudentExam,
+  StudentExamListResponse,
+  StudentExamResult,
+  StudentExamResultListResponse,
+} from "../../../shared/student-exams";
 import apiClient from "../../lib/api-client";
+import {
+  SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+  useSchoolLiveUpdates,
+} from "../school-live";
 
-export interface StudentExam {
-  id: string;
-  course_id: string | null;
-  course_name: string | null;
-  title: string;
-  date: string | null;
-  duration: number | null;
-  total_marks: number;
-  passing_marks: number;
-  status: string;
-  school_id: string;
-  created_at: string;
-}
+export type {
+  StudentExam,
+  StudentExamListResponse,
+  StudentExamResult,
+  StudentExamResultListResponse,
+  StudentExamResultStatus,
+  StudentExamStatus,
+  StudentExamType,
+} from "../../../shared/student-exams";
 
-export interface ExamResult {
-  id: string;
-  exam_id: string;
-  exam_title: string | null;
-  student_id: string;
-  marks_obtained: number | null;
-  grade: string | null;
-  status: string;
-  publish_status: "published";
-  published_at: string | null;
-  school_id: string;
-  created_at: string;
-}
+export const STUDENT_EXAMS_QUERY_KEY = ["student-exams"] as const;
+export const STUDENT_EXAM_RESULTS_QUERY_KEY = [
+  "student-exam-results",
+] as const;
+
+export const STUDENT_EXAM_LIVE_EVENTS = [
+  "exam:created",
+  "exam:updated",
+  "exam:deleted",
+  "exam-attendees:updated",
+] as const;
+
+export const STUDENT_EXAM_RESULT_LIVE_EVENTS = [
+  "exam-result:created",
+  "exam-result:updated",
+  "exam-result:published",
+  "exam-result:withheld",
+] as const;
+
+const STUDENT_EXAM_LIVE_QUERY_KEYS = [STUDENT_EXAMS_QUERY_KEY] as const;
+
+const STUDENT_EXAM_RESULT_LIVE_QUERY_KEYS = [
+  STUDENT_EXAM_RESULTS_QUERY_KEY,
+] as const;
 
 export function useStudentExams() {
+  useSchoolLiveUpdates(STUDENT_EXAM_LIVE_EVENTS, STUDENT_EXAM_LIVE_QUERY_KEYS);
+
   return useQuery<StudentExam[]>({
-    queryKey: ["student-exams"],
+    queryKey: STUDENT_EXAMS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get("/student/exams");
-      return (data.data ?? []) as StudentExam[];
+      const { data } =
+        await apiClient.get<StudentExamListResponse>("/student/exams");
+      return data.data;
     },
     staleTime: 5 * 60 * 1000,
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }
 
 export function useStudentExamResults() {
-  return useQuery<ExamResult[]>({
-    queryKey: ["student-exam-results"],
+  useSchoolLiveUpdates(
+    STUDENT_EXAM_RESULT_LIVE_EVENTS,
+    STUDENT_EXAM_RESULT_LIVE_QUERY_KEYS,
+  );
+
+  return useQuery<StudentExamResult[]>({
+    queryKey: STUDENT_EXAM_RESULTS_QUERY_KEY,
     queryFn: async () => {
-      const { data } = await apiClient.get("/student/exams/results");
-      return (data.data ?? []) as ExamResult[];
+      const { data } =
+        await apiClient.get<StudentExamResultListResponse>(
+          "/student/exams/results",
+        );
+      return data.data;
     },
     staleTime: 5 * 60 * 1000,
+    refetchInterval: SCHOOL_LIVE_REFETCH_INTERVAL_MS,
+    refetchIntervalInBackground: false,
   });
 }

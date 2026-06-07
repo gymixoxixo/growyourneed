@@ -1,6 +1,6 @@
 /**
  * Parent Portal API Endpoint Audit
- * Tests all parent backend APIs directly
+ * Tests parent role read API endpoints with a real parent auth token.
  */
 
 import { getDemoLoginCredentials } from "./demo-auth-fixture";
@@ -17,12 +17,18 @@ interface ApiResult {
   responseSnippet?: string;
 }
 
-const parentEndpoints = [
+const parentEndpoints: Array<{ method: "GET"; path: string }> = [
   // Children
   { method: "GET", path: "/api/parent/children" },
   { method: "GET", path: "/api/parent/health" },
   { method: "GET", path: "/api/parent/schedule" },
   { method: "GET", path: "/api/parent/achievements" },
+
+  // Parent shell shared services
+  { method: "GET", path: "/api/settings/appearance" },
+  { method: "GET", path: "/api/notifications" },
+  { method: "GET", path: "/api/user-preferences/parent_preferences" },
+  { method: "GET", path: "/api/user-preferences/parent_notifications" },
 
   // Grades
   { method: "GET", path: "/api/parent/grades" },
@@ -52,6 +58,9 @@ const parentEndpoints = [
 
   // Profile
   { method: "GET", path: "/api/parent/profile" },
+
+  // Support
+  { method: "GET", path: "/api/support/tickets" },
 
   // Absences (Safe Arrival)
   { method: "GET", path: "/api/parent/absences" },

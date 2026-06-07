@@ -1,84 +1,153 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import apiClient from '../../lib/api-client';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import type {
+  AdminEventBaseFilters,
+  AdminEventCreatePayload,
+  AdminEventDeleteResult,
+  AdminEventDeleteResponse,
+  AdminEventFilters,
+  AdminEventListResponse,
+  AdminEventResponse,
+  AdminEventUpdatePayload,
+  AdminSchoolEvent,
+} from "../../../shared/admin-events";
+import apiClient from "../../lib/api-client";
 
-export interface SchoolEvent {
-  id: string;
-  title: string;
-  description: string | null;
-  event_type: string;
-  start_date: string;
-  start_time: string | null;
-  end_date: string;
-  end_time: string | null;
-  location: string | null;
-  organizer_id: string | null;
-  target_audience: string;
-  is_holiday: number;
-  color: string;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
+export type SchoolEvent = AdminSchoolEvent;
+export type CreateEventPayload = AdminEventCreatePayload;
+export type UpdateEventPayload = AdminEventUpdatePayload & { id: string };
+
+export const ADMIN_EVENTS_QUERY_KEY = ["admin-events"] as const;
+export const ADMIN_UPCOMING_EVENTS_QUERY_KEY = [
+  "admin-events",
+  "upcoming",
+] as const;
+
+function eventFiltersKey(filters?: AdminEventFilters) {
+  return {
+    event_type: filters?.event_type ?? null,
+    month: filters?.month ?? null,
+    year: filters?.year ?? null,
+    is_holiday: filters?.is_holiday ?? null,
+  };
 }
 
-export interface CreateEventPayload {
-  title: string;
-  description?: string;
-  event_type?: string;
-  start_date: string;
-  start_time?: string;
-  end_date?: string;
-  end_time?: string;
-  location?: string;
-  organizer_id?: string;
-  target_audience?: string;
-  is_holiday?: boolean;
-  color?: string;
+function buildEventParams(
+  filters?: AdminEventFilters,
+): AdminEventFilters | undefined {
+  const baseParams: AdminEventBaseFilters = {};
+
+  if (filters?.event_type) {
+    baseParams.event_type = filters.event_type;
+  }
+  if (filters?.is_holiday !== undefined) {
+    baseParams.is_holiday = filters.is_holiday;
+  }
+
+  if (filters?.month !== undefined) {
+    return {
+      ...baseParams,
+      month: filters.month,
+      year: filters.year,
+    };
+  }
+
+  if (filters?.year !== undefined) {
+    return {
+      ...baseParams,
+      year: filters.year,
+    };
+  }
+
+  return Object.keys(baseParams).length > 0 ? baseParams : undefined;
 }
 
-export function useEvents(filters?: { event_type?: string; month?: number; year?: number; is_holiday?: string }) {
-  return useQuery({
-    queryKey: ['events', filters],
+export function useEvents(
+  filters?: AdminEventFilters,
+): UseQueryResult<SchoolEvent[], Error> {
+  return useQuery<SchoolEvent[], Error>({
+    queryKey: [...ADMIN_EVENTS_QUERY_KEY, eventFiltersKey(filters)],
     queryFn: async () => {
-      const params = new URLSearchParams();
-      if (filters?.event_type) params.set('event_type', filters.event_type);
-      if (filters?.month) params.set('month', String(filters.month));
-      if (filters?.year) params.set('year', String(filters.year));
-      if (filters?.is_holiday) params.set('is_holiday', filters.is_holiday);
-      const q = params.toString();
-      const { data } = await apiClient.get(`/events${q ? `?${q}` : ''}`);
-      return data.data as SchoolEvent[];
+      const params = buildEventParams(filters);
+      const { data } = await apiClient.get<AdminEventListResponse>("/events", {
+        params,
+      });
+      return data.data;
     },
   });
 }
 
-export function useCreateEvent() {
+export function useUpcomingEvents(): UseQueryResult<SchoolEvent[], Error> {
+  return useQuery<SchoolEvent[], Error>({
+    queryKey: ADMIN_UPCOMING_EVENTS_QUERY_KEY,
+    queryFn: async () => {
+      const { data } =
+        await apiClient.get<AdminEventListResponse>("/events/upcoming/list");
+      return data.data;
+    },
+  });
+}
+
+export function useCreateEvent(): UseMutationResult<
+  SchoolEvent,
+  Error,
+  CreateEventPayload
+> {
   const qc = useQueryClient();
-  return useMutation({
+  return useMutation<SchoolEvent, Error, CreateEventPayload>({
     mutationFn: async (payload: CreateEventPayload) => {
-      const { data } = await apiClient.post('/events', payload);
-      return data.data as SchoolEvent;
+      const { data } = await apiClient.post<AdminEventResponse>(
+        "/events",
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['events'] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ADMIN_EVENTS_QUERY_KEY });
+    },
   });
 }
 
-export function useUpdateEvent() {
+export function useUpdateEvent(): UseMutationResult<
+  SchoolEvent,
+  Error,
+  UpdateEventPayload
+> {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, ...payload }: { id: string } & Partial<CreateEventPayload>) => {
-      const { data } = await apiClient.put(`/events/${id}`, payload);
-      return data.data as SchoolEvent;
+  return useMutation<SchoolEvent, Error, UpdateEventPayload>({
+    mutationFn: async ({ id, ...payload }: UpdateEventPayload) => {
+      const { data } = await apiClient.put<AdminEventResponse>(
+        `/events/${id}`,
+        payload,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['events'] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ADMIN_EVENTS_QUERY_KEY });
+    },
   });
 }
 
-export function useDeleteEvent() {
+export function useDeleteEvent(): UseMutationResult<
+  AdminEventDeleteResult,
+  Error,
+  string
+> {
   const qc = useQueryClient();
-  return useMutation({
+  return useMutation<AdminEventDeleteResult, Error, string>({
     mutationFn: async (id: string) => {
-      await apiClient.delete(`/events/${id}`);
+      const { data } = await apiClient.delete<AdminEventDeleteResponse>(
+        `/events/${id}`,
+      );
+      return data.data;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['events'] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ADMIN_EVENTS_QUERY_KEY });
+    },
   });
 }

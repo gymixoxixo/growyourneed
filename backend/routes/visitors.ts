@@ -1,66 +1,149 @@
-import { NextFunction, Response, Router } from "express";
+import { Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  AdminVisitor,
+  AdminVisitorCreatePayload,
+  AdminVisitorUpdatePayload,
+} from "../../shared/admin-visitors";
 import db from "../db";
 import { AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
-import { visitorSchema } from "../validations";
+import {
+  visitorCreateSchema,
+  visitorIdSchema,
+  visitorListSchema,
+  visitorStatsSchema,
+  visitorUpdateSchema,
+} from "../validations";
 
-const COLS =
-  "id, name, phone, email, purpose, visiting_whom, id_type, id_number, check_in, check_out, badge_number, vehicle_number, status, notes, school_id, created_at, updated_at";
+const VISITOR_COLUMNS = `
+  id,
+  name,
+  phone,
+  email,
+  purpose,
+  visiting_whom,
+  id_type,
+  id_number,
+  check_in,
+  check_out,
+  badge_number,
+  vehicle_number,
+  status,
+  notes,
+  school_id,
+  created_at,
+  updated_at
+`;
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("admin"));
 
-// GET all visitors
+function requireSchoolId(req: AuthRequest) {
+  if (!req.user.school_id) {
+    throw new AppError("School-scoped admin access required", 403);
+  }
+  return req.user.school_id;
+}
+
+function normalizeOptionalText(value: string | null | undefined) {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function getVisitor(id: string, schoolId: string) {
+  return db
+    .prepare(`SELECT ${VISITOR_COLUMNS} FROM visitors WHERE id = ? AND school_id = ?`)
+    .get(id, schoolId) as AdminVisitor | undefined;
+}
+
 router.get(
   "/",
+  validate(visitorListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const status =
-      typeof req.query.status === "string" ? req.query.status : undefined;
-    const date =
-      typeof req.query.date === "string" ? req.query.date : undefined;
+    const schoolId = requireSchoolId(req);
+    const status = typeof req.query.status === "string" ? req.query.status : "";
+    const date = typeof req.query.date === "string" ? req.query.date : "";
     const purpose =
-      typeof req.query.purpose === "string" ? req.query.purpose : undefined;
-    let query = `SELECT ${COLS} FROM visitors WHERE school_id = ?`;
-    const params: (string | number)[] = [req.user.school_id];
+      typeof req.query.purpose === "string" ? req.query.purpose : "";
+
+    let sql = `SELECT ${VISITOR_COLUMNS} FROM visitors WHERE school_id = ?`;
+    const params: string[] = [schoolId];
+
     if (status) {
-      query += " AND status = ?";
+      sql += " AND status = ?";
       params.push(status);
     }
     if (date) {
-      query += " AND date(check_in) = ?";
+      sql += " AND date(check_in) = ?";
       params.push(date);
     }
     if (purpose) {
-      query += " AND purpose = ?";
+      sql += " AND purpose = ?";
       params.push(purpose);
     }
-    query += " ORDER BY check_in DESC";
-    const data = db.prepare(query).all(...params);
-    res.json({ status: "success", results: data.length, data });
+
+    sql += " ORDER BY check_in DESC";
+    const visitors = db.prepare(sql).all(...params) as AdminVisitor[];
+    res.json({ status: "success", data: visitors });
   }),
 );
 
-// GET single visitor
+router.get(
+  "/stats/today",
+  validate(visitorStatsSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const today = new Date().toISOString().split("T")[0];
+    const totalToday = db
+      .prepare(
+        "SELECT COUNT(*) as count FROM visitors WHERE school_id = ? AND date(check_in) = ?",
+      )
+      .get(schoolId, today) as CountRow;
+    const currentlyIn = db
+      .prepare(
+        "SELECT COUNT(*) as count FROM visitors WHERE school_id = ? AND status = 'checked-in'",
+      )
+      .get(schoolId) as CountRow;
+    const checkedOut = db
+      .prepare(
+        "SELECT COUNT(*) as count FROM visitors WHERE school_id = ? AND date(check_in) = ? AND status = 'checked-out'",
+      )
+      .get(schoolId, today) as CountRow;
+
+    res.json({
+      status: "success",
+      data: {
+        total_today: totalToday.count,
+        currently_in: currentlyIn.count,
+        checked_out: checkedOut.count,
+      },
+    });
+  }),
+);
+
 router.get(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const data = db
-      .prepare(`SELECT ${COLS} FROM visitors WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, req.user.school_id);
-    if (!data) return next(new AppError("Visitor not found", 404));
-    res.json({ status: "success", data });
+  validate(visitorIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const visitor = getVisitor(req.params.id, schoolId);
+    if (!visitor) {
+      throw new AppError("Visitor not found", 404);
+    }
+    res.json({ status: "success", data: visitor });
   }),
 );
 
-// POST check-in visitor
 router.post(
   "/",
-  restrictTo("admin"),
-  validate(visitorSchema),
+  validate(visitorCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
     const {
       name,
       phone,
@@ -72,132 +155,151 @@ router.post(
       badge_number,
       vehicle_number,
       notes,
-    } = req.body;
+    } = req.body as AdminVisitorCreatePayload;
     const id = uuidv4();
+
     db.prepare(
-      `INSERT INTO visitors (id, name, phone, email, purpose, visiting_whom, id_type, id_number, check_in, badge_number, vehicle_number, status, notes, school_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO visitors (
+         id,
+         name,
+         phone,
+         email,
+         purpose,
+         visiting_whom,
+         id_type,
+         id_number,
+         check_in,
+         badge_number,
+         vehicle_number,
+         status,
+         notes,
+         school_id
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id,
-      name,
-      phone || null,
-      email || null,
-      purpose || "visit",
-      visiting_whom || null,
-      id_type || null,
-      id_number || null,
+      name.trim(),
+      normalizeOptionalText(phone),
+      normalizeOptionalText(email),
+      purpose ?? "visit",
+      normalizeOptionalText(visiting_whom),
+      id_type ?? null,
+      normalizeOptionalText(id_number),
       new Date().toISOString(),
-      badge_number || null,
-      vehicle_number || null,
-      "checked_in",
-      notes || null,
-      req.user.school_id,
+      normalizeOptionalText(badge_number),
+      normalizeOptionalText(vehicle_number),
+      "checked-in",
+      normalizeOptionalText(notes),
+      schoolId,
     );
-    const data = db
-      .prepare(`SELECT ${COLS} FROM visitors WHERE id = ? AND school_id = ?`)
-      .get(id, req.user.school_id);
-    res.status(201).json({ status: "success", data });
+
+    const visitor = getVisitor(id, schoolId);
+    if (!visitor) {
+      throw new AppError("Visitor could not be loaded", 500);
+    }
+    res.status(201).json({ status: "success", data: visitor });
   }),
 );
 
-// PUT check-out visitor
 router.put(
   "/:id/checkout",
-  restrictTo("admin"),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare("SELECT id FROM visitors WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id);
-    if (!existing) return next(new AppError("Visitor not found", 404));
+  validate(visitorIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const visitor = getVisitor(req.params.id, schoolId);
+    if (!visitor) {
+      throw new AppError("Visitor not found", 404);
+    }
+    if (visitor.status !== "checked-in") {
+      throw new AppError("Only checked-in visitors can be checked out", 400);
+    }
+
     db.prepare(
-      "UPDATE visitors SET check_out=?, status=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?",
-    ).run(
-      new Date().toISOString(),
-      "checked_out",
-      req.params.id,
-      req.user.school_id,
-    );
-    const data = db
-      .prepare(`SELECT ${COLS} FROM visitors WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, req.user.school_id);
-    res.json({ status: "success", data });
+      `UPDATE visitors
+       SET check_out = ?,
+           status = 'checked-out',
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ?`,
+    ).run(new Date().toISOString(), req.params.id, schoolId);
+
+    const updated = getVisitor(req.params.id, schoolId);
+    if (!updated) {
+      throw new AppError("Visitor could not be loaded", 500);
+    }
+    res.json({ status: "success", data: updated });
   }),
 );
 
-// PUT update visitor
 router.put(
   "/:id",
-  restrictTo("admin"),
-  validate(visitorSchema),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare("SELECT id FROM visitors WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id);
-    if (!existing) return next(new AppError("Visitor not found", 404));
-    const { name, phone, email, purpose, visiting_whom, notes } = req.body;
+  validate(visitorUpdateSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const existing = getVisitor(req.params.id, schoolId);
+    if (!existing) {
+      throw new AppError("Visitor not found", 404);
+    }
+
+    const body = req.body as Omit<AdminVisitorUpdatePayload, "id">;
     db.prepare(
-      "UPDATE visitors SET name=?, phone=?, email=?, purpose=?, visiting_whom=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?",
+      `UPDATE visitors
+       SET name = ?,
+           phone = ?,
+           email = ?,
+           purpose = ?,
+           visiting_whom = ?,
+           id_type = ?,
+           id_number = ?,
+           badge_number = ?,
+           vehicle_number = ?,
+           notes = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND school_id = ?`,
     ).run(
-      name,
-      phone || null,
-      email || null,
-      purpose || "visit",
-      visiting_whom || null,
-      notes || null,
+      body.name === undefined ? existing.name : body.name.trim(),
+      body.phone === undefined ? existing.phone : normalizeOptionalText(body.phone),
+      body.email === undefined ? existing.email : normalizeOptionalText(body.email),
+      body.purpose ?? existing.purpose,
+      body.visiting_whom === undefined
+        ? existing.visiting_whom
+        : normalizeOptionalText(body.visiting_whom),
+      body.id_type === undefined ? existing.id_type : body.id_type,
+      body.id_number === undefined
+        ? existing.id_number
+        : normalizeOptionalText(body.id_number),
+      body.badge_number === undefined
+        ? existing.badge_number
+        : normalizeOptionalText(body.badge_number),
+      body.vehicle_number === undefined
+        ? existing.vehicle_number
+        : normalizeOptionalText(body.vehicle_number),
+      body.notes === undefined ? existing.notes : normalizeOptionalText(body.notes),
       req.params.id,
-      req.user.school_id,
+      schoolId,
     );
-    const data = db
-      .prepare(`SELECT ${COLS} FROM visitors WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, req.user.school_id);
-    res.json({ status: "success", data });
+
+    const updated = getVisitor(req.params.id, schoolId);
+    if (!updated) {
+      throw new AppError("Visitor could not be loaded", 500);
+    }
+    res.json({ status: "success", data: updated });
   }),
 );
 
-// DELETE visitor record
 router.delete(
   "/:id",
-  restrictTo("admin"),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare("SELECT id FROM visitors WHERE id = ? AND school_id = ?")
-      .get(req.params.id, req.user.school_id);
-    if (!existing) return next(new AppError("Visitor not found", 404));
+  validate(visitorIdSchema),
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSchoolId(req);
+    const existing = getVisitor(req.params.id, schoolId);
+    if (!existing) {
+      throw new AppError("Visitor not found", 404);
+    }
+
     db.prepare("DELETE FROM visitors WHERE id = ? AND school_id = ?").run(
       req.params.id,
-      req.user.school_id,
+      schoolId,
     );
-    res.json({ status: "success", message: "Visitor record deleted" });
-  }),
-);
-
-// GET today's stats
-router.get(
-  "/stats/today",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const today = new Date().toISOString().split("T")[0];
-    const totalToday = db
-      .prepare(
-        "SELECT COUNT(*) as count FROM visitors WHERE school_id = ? AND date(check_in) = ?",
-      )
-      .get(req.user.school_id, today) as CountRow;
-    const currentlyIn = db
-      .prepare(
-        "SELECT COUNT(*) as count FROM visitors WHERE school_id = ? AND status = 'checked_in'",
-      )
-      .get(req.user.school_id) as CountRow;
-    const checkedOut = db
-      .prepare(
-        "SELECT COUNT(*) as count FROM visitors WHERE school_id = ? AND date(check_in) = ? AND status = 'checked_out'",
-      )
-      .get(req.user.school_id, today) as CountRow;
-    res.json({
-      status: "success",
-      data: {
-        total_today: totalToday.count,
-        currently_in: currentlyIn.count,
-        checked_out: checkedOut.count,
-      },
-    });
+    res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
 

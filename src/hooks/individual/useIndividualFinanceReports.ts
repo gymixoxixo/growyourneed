@@ -1,51 +1,48 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
+import type { ApiError } from "../../types";
 import type {
   IndividualFinanceReportData,
   IndividualFinanceReportFilters,
 } from "../../types/individual";
 import { individualQueryKeys } from "../../types/individual";
 
-const emptyFinanceReportData: IndividualFinanceReportData = {
-  summary: {
-    client_count: 0,
-    invoice_count: 0,
-    template_count: 0,
-    total_invoiced: 0,
-    total_collected: 0,
-    outstanding_total: 0,
-    overdue_total: 0,
-    average_invoice_value: 0,
-    paid_invoice_count: 0,
-    sent_invoice_count: 0,
-    draft_invoice_count: 0,
-  },
-  status_breakdown: [],
-  monthly_trend: [],
-  top_clients: [],
-  recent_invoices: [],
-};
+interface IndividualApiResponse<T> {
+  status: "success";
+  data: T;
+}
+
+const normalizeFinanceReportFilters = (
+  filters?: IndividualFinanceReportFilters,
+): IndividualFinanceReportFilters => ({
+  start_date: filters?.start_date?.trim() || undefined,
+  end_date: filters?.end_date?.trim() || undefined,
+  client_id: filters?.client_id?.trim() || undefined,
+  status: filters?.status ?? "all",
+});
 
 export function useIndividualFinanceReports(filters?: IndividualFinanceReportFilters) {
+  const normalizedFilters = normalizeFinanceReportFilters(filters);
+
   return useQuery<IndividualFinanceReportData>({
-    queryKey: individualQueryKeys.financeReports(filters),
+    queryKey: individualQueryKeys.financeReports(normalizedFilters),
     queryFn: async () => {
-      const response = await apiClient.get<{ data?: IndividualFinanceReportData }>(
-        "/individual/finance/reports",
-        {
-          params: filters,
-        },
-      );
-      return response.data?.data ?? emptyFinanceReportData;
+      const { data } = await apiClient.get<
+        IndividualApiResponse<IndividualFinanceReportData>
+      >("/individual/finance/reports", {
+        params: normalizedFilters,
+      });
+      return data.data;
     },
   });
 }
 
 export function useExportIndividualFinanceReport() {
-  return useMutation<void, Error, IndividualFinanceReportFilters | undefined>({
+  return useMutation<void, ApiError, IndividualFinanceReportFilters | undefined>({
     mutationFn: async (filters) => {
+      const normalizedFilters = normalizeFinanceReportFilters(filters);
       const response = await apiClient.get("/individual/finance/reports/export", {
-        params: filters,
+        params: normalizedFilters,
         responseType: "blob",
       });
       const url = window.URL.createObjectURL(

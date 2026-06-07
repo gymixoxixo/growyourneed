@@ -1,15 +1,27 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect } from "react";
-import toast from "react-hot-toast";
 import apiClient from "../../lib/api-client";
-import type { ApiError, CreateMessagePayload, Message } from "../../types";
+import type { ApiError } from "../../types";
+import type {
+  LegacyMessageCreateRequest,
+  LegacyMessageDeleteResponse,
+  LegacyMessageItem,
+  LegacyMessageListResponse,
+  LegacyMessageResponse,
+  LegacyMessageUpdateRequest,
+} from "../../types/platform";
 import { getSocket } from "./useNotifications";
 
+export type Message = LegacyMessageItem;
+export type CreateMessagePayload = LegacyMessageCreateRequest;
+export type UpdateMessagePayload = LegacyMessageUpdateRequest;
+
 export function useMessages() {
-  return useQuery<Message[]>({
+  return useQuery<LegacyMessageItem[]>({
     queryKey: ["messages"],
     queryFn: async () => {
-      const { data } = await apiClient.get("/messages");
+      const { data } =
+        await apiClient.get<LegacyMessageListResponse>("/messages");
       return data.data;
     },
   });
@@ -17,17 +29,16 @@ export function useMessages() {
 
 export function useSendMessage() {
   const queryClient = useQueryClient();
-  return useMutation<Message, ApiError, CreateMessagePayload>({
+  return useMutation<LegacyMessageItem, ApiError, LegacyMessageCreateRequest>({
     mutationFn: async (message) => {
-      const { data } = await apiClient.post("/messages", message);
-      return data.data as Message;
+      const { data } = await apiClient.post<LegacyMessageResponse>(
+        "/messages",
+        message,
+      );
+      return data.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["messages"] });
-      toast.success("Message sent successfully");
-    },
-    onError: (error) => {
-      toast.error(error.response?.data?.message || "Failed to send message");
     },
   });
 }
@@ -35,36 +46,34 @@ export function useSendMessage() {
 export function useUpdateMessage() {
   const queryClient = useQueryClient();
   return useMutation<
-    Message,
+    LegacyMessageItem,
     ApiError,
-    { id: string; subject?: string; content?: string }
+    LegacyMessageUpdateRequest
   >({
     mutationFn: async ({ id, ...payload }) => {
-      const { data } = await apiClient.put(`/messages/${id}`, payload);
+      const { data } = await apiClient.put<LegacyMessageResponse>(
+        `/messages/${id}`,
+        payload,
+      );
       return data.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["messages"] });
-      toast.success("Message updated successfully");
-    },
-    onError: (error) => {
-      toast.error(error.response?.data?.message || "Failed to update message");
     },
   });
 }
 
 export function useDeleteMessage() {
   const queryClient = useQueryClient();
-  return useMutation<void, ApiError, string>({
+  return useMutation<string, ApiError, string>({
     mutationFn: async (id) => {
-      await apiClient.delete(`/messages/${id}`);
+      const { data } = await apiClient.delete<LegacyMessageDeleteResponse>(
+        `/messages/${id}`,
+      );
+      return data.data.id;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["messages"] });
-      toast.success("Message deleted successfully");
-    },
-    onError: (error) => {
-      toast.error(error.response?.data?.message || "Failed to delete message");
     },
   });
 }

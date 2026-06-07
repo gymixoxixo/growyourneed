@@ -310,7 +310,6 @@ function Summary() {
                         {r.student_name ?? "-"}
                       </p>
                       <p className="text-xs text-gray-400">
-                        {r.class_name ?? "-"} -{" "}
                         {new Date(r.date).toLocaleDateString()}
                       </p>
                     </div>
@@ -432,9 +431,6 @@ function History() {
                   <th className="text-start px-3 py-3 text-xs font-semibold text-gray-400">
                     Student
                   </th>
-                  <th className="text-start px-3 py-3 text-xs font-semibold text-gray-400">
-                    Class
-                  </th>
                   <th className="text-center px-3 py-3 text-xs font-semibold text-gray-400">
                     Status
                   </th>
@@ -457,9 +453,6 @@ function History() {
                       </td>
                       <td className="px-3 py-3 text-gray-600">
                         {r.student_name ?? "-"}
-                      </td>
-                      <td className="px-3 py-3 text-gray-400">
-                        {r.class_name ?? "-"}
                       </td>
                       <td className="px-3 py-3 text-center">
                         <span

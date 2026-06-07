@@ -11,17 +11,19 @@ import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import { useProgress } from "../../../../hooks/admin-school/useStrategic";
-import type { Objective } from "../../../../types";
-
-interface CoursePerformance {
-  name: string;
-  avg_grade: number;
-  student_count: number;
-}
+import type {
+  AdminCoursePerformance,
+  AdminObjectiveProgress,
+} from "../../../../../shared/admin-strategic-goals";
 
 export default function Progress() {
   const { t } = useTranslation();
-  const { data: progressData, isLoading, isError } = useProgress();
+  const {
+    data: progressData,
+    isLoading,
+    isError,
+    refetch,
+  } = useProgress();
 
   const progStats = useMemo(() => {
     if (!progressData) return { attendanceRate: 0, courses: 0, objectives: 0 };
@@ -71,7 +73,17 @@ export default function Progress() {
     },
   ];
 
-  if (isError) return <ErrorState />;
+  if (isError) {
+    return (
+      <ErrorState
+        message={t(
+          "strategic.progress_load_failed",
+          "Failed to load strategic progress.",
+        )}
+        onRetry={() => void refetch()}
+      />
+    );
+  }
 
   return (
     <motion.div
@@ -143,7 +155,7 @@ export default function Progress() {
                     </div>
                     <div className="space-y-3">
                       {progressData.course_performance.map(
-                        (cp: CoursePerformance) => (
+                        (cp: AdminCoursePerformance) => (
                           <div
                             key={cp.name}
                             className="flex items-center gap-4"
@@ -186,7 +198,7 @@ export default function Progress() {
                       </p>
                     </div>
                     <div className="space-y-3">
-                      {progressData.objectives.map((obj: Objective) => (
+                      {progressData.objectives.map((obj: AdminObjectiveProgress) => (
                         <div key={obj.id} className="flex items-center gap-4">
                           <span className="text-sm text-gray-700 w-40 truncate">
                             {obj.title}
@@ -201,7 +213,7 @@ export default function Progress() {
                             {obj.progress ?? 0}%
                           </span>
                           <span
-                            className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${obj.status === "completed" ? "bg-emerald-50 text-emerald-600" : obj.status === "in_progress" ? "bg-blue-50 text-blue-600" : "bg-gray-50 text-gray-500"}`}
+                            className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${obj.status === "completed" ? "bg-emerald-50 text-emerald-600" : "bg-gray-50 text-gray-500"}`}
                           >
                             {obj.status}
                           </span>

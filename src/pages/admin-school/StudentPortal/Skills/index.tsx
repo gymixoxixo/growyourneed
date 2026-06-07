@@ -5,10 +5,8 @@ import {
   ChevronRight,
   Code,
   Filter,
-  Languages,
   Lightbulb,
   Loader2,
-  Music,
   Palette,
   Plus,
   Search,
@@ -24,31 +22,38 @@ import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
+  adminSkillCategories,
+  adminSkillLevels,
+  type AdminSkillCategory,
+  type AdminSkillLevel,
+} from "../../../../../shared/admin-student-growth";
+import {
   useCreateSkill,
   useDeleteSkill,
   useSkills,
   useVerifySkill,
 } from "../../../../hooks/admin-school/useSkills";
-import { useStudents } from "../../../../hooks/admin-school/useStudents";
-import type { CreateSkillPayload, Skill } from "../../../../types";
+import { useStudentOptions } from "../../../../hooks/admin-school/useStudents";
+import type { CreateSkillPayload, Skill, Student } from "../../../../types";
+import { StudentSelector } from "../StudentSelector";
 
-const categoryIcons: Record<string, React.ReactNode> = {
+const categoryIcons: Record<AdminSkillCategory, React.ReactNode> = {
   academic: <Calculator className="w-5 h-5" />,
   technical: <Code className="w-5 h-5" />,
+  "soft-skill": <Lightbulb className="w-5 h-5" />,
   creative: <Palette className="w-5 h-5" />,
-  language: <Languages className="w-5 h-5" />,
-  other: <Music className="w-5 h-5" />,
+  leadership: <Star className="w-5 h-5" />,
 };
 
-const categoryColors: Record<string, string> = {
+const categoryColors: Record<AdminSkillCategory, string> = {
   academic: "bg-blue-50 text-blue-600 border-blue-100",
   technical: "bg-purple-50 text-purple-600 border-purple-100",
+  "soft-skill": "bg-amber-50 text-amber-600 border-amber-100",
   creative: "bg-pink-50 text-pink-600 border-pink-100",
-  language: "bg-amber-50 text-amber-600 border-amber-100",
-  other: "bg-gray-50 text-gray-600 border-gray-100",
+  leadership: "bg-emerald-50 text-emerald-600 border-emerald-100",
 };
 
-const levelColors: Record<string, string> = {
+const levelColors: Record<AdminSkillLevel, string> = {
   beginner: "bg-gray-100 text-gray-700",
   intermediate: "bg-blue-100 text-blue-700",
   advanced: "bg-indigo-100 text-indigo-700",
@@ -57,25 +62,47 @@ const levelColors: Record<string, string> = {
 
 type SkillTab = "all" | "verified" | "unverified" | "stats";
 
+function isAdminSkillCategory(value: string): value is AdminSkillCategory {
+  return adminSkillCategories.some((category) => category === value);
+}
+
+function isAdminSkillLevel(value: string): value is AdminSkillLevel {
+  return adminSkillLevels.some((level) => level === value);
+}
+
+function optionalText(value: string | undefined): string | undefined {
+  const trimmed = value?.trim() ?? "";
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export default function SkillsTracking() {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<SkillTab>("all");
   const [showModal, setShowModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const { data: skills, isLoading, isError } = useSkills();
-  const { data: students } = useStudents();
+  const [categoryFilter, setCategoryFilter] = useState<AdminSkillCategory | "">(
+    "",
+  );
+  const {
+    data: skills,
+    isLoading,
+    isError,
+    refetch,
+  } = useSkills({
+    category: categoryFilter || undefined,
+    search: optionalText(searchQuery),
+  });
+  const {
+    data: students,
+    isLoading: isStudentsLoading,
+    isError: isStudentsError,
+    refetch: refetchStudents,
+  } = useStudentOptions();
+  const studentOptions = students ?? [];
 
   const filtered = (skills ?? []).filter((s: Skill) => {
     if (activeTab === "verified" && !s.verified) return false;
     if (activeTab === "unverified" && s.verified) return false;
-    if (categoryFilter && s.category !== categoryFilter) return false;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      return (
-        s.name.toLowerCase().includes(q) || s.category.toLowerCase().includes(q)
-      );
-    }
     return true;
   });
 
@@ -83,13 +110,7 @@ export default function SkillsTracking() {
     () => ({
       total: skills?.length ?? 0,
       verified: skills?.filter((s: Skill) => s.verified).length ?? 0,
-      byCategory: [
-        "academic",
-        "technical",
-        "creative",
-        "language",
-        "other",
-      ].map((cat) => ({
+      byCategory: adminSkillCategories.map((cat) => ({
         category: cat,
         count: skills?.filter((s: Skill) => s.category === cat).length ?? 0,
       })),
@@ -106,7 +127,7 @@ export default function SkillsTracking() {
   );
 
   const getStudentName = (studentId: string) => {
-    const student = students?.find((s) => s.id === studentId);
+    const student = studentOptions.find((s) => s.id === studentId);
     return student ? student.name : studentId.slice(0, 8);
   };
 
@@ -153,7 +174,7 @@ export default function SkillsTracking() {
     },
   ];
 
-  if (isError) return <ErrorState />;
+  if (isError) return <ErrorState onRetry={() => void refetch()} />;
 
   return (
     <motion.div
@@ -324,17 +345,24 @@ export default function SkillsTracking() {
                 <Filter className="absolute inset-s-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <select
                   value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  onChange={(e) => {
+                    const nextValue = e.target.value;
+                    if (nextValue === "" || isAdminSkillCategory(nextValue)) {
+                      setCategoryFilter(nextValue);
+                    }
+                  }}
                   className="ps-10 pe-8 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 appearance-none"
                 >
                   <option value="">
                     {t("skills.all_categories", "All Categories")}
                   </option>
-                  <option value="academic">Academic</option>
-                  <option value="technical">Technical</option>
-                  <option value="creative">Creative</option>
-                  <option value="language">Language</option>
-                  <option value="other">Other</option>
+                  {adminSkillCategories.map((category) => (
+                    <option key={category} value={category}>
+                      {t(`skills.category_${category}`, {
+                        defaultValue: category.replace("-", " "),
+                      })}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -368,7 +396,15 @@ export default function SkillsTracking() {
         )}
       </div>
 
-      {showModal && <AddSkillModal onClose={() => setShowModal(false)} />}
+      {showModal && (
+        <AddSkillModal
+          students={studentOptions}
+          isStudentsLoading={isStudentsLoading}
+          isStudentsError={isStudentsError}
+          onRetryStudents={() => void refetchStudents()}
+          onClose={() => setShowModal(false)}
+        />
+      )}
     </motion.div>
   );
 }
@@ -479,7 +515,21 @@ function SkillCard({
   );
 }
 
-function AddSkillModal({ onClose }: { onClose: () => void }) {
+type AddSkillModalProps = {
+  students: Student[];
+  isStudentsLoading: boolean;
+  isStudentsError: boolean;
+  onRetryStudents: () => void;
+  onClose: () => void;
+};
+
+function AddSkillModal({
+  students,
+  isStudentsLoading,
+  isStudentsError,
+  onRetryStudents,
+  onClose,
+}: AddSkillModalProps) {
   const { t } = useTranslation();
   const createSkill = useCreateSkill();
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -494,21 +544,30 @@ function AddSkillModal({ onClose }: { onClose: () => void }) {
   });
 
   useEffect(() => {
-    setTimeout(() => nameRef.current?.focus(), 100);
+    nameRef.current?.focus();
   }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.student_id.trim()) {
-      toast.error("Student ID is required");
+      toast.error(t("skills.student_required", "Student is required"));
       return;
     }
     if (!form.name.trim()) {
-      toast.error("Skill name is required");
+      toast.error(t("skills.name_required", "Skill name is required"));
       return;
     }
 
-    createSkill.mutate(form, {
+    const payload: CreateSkillPayload = {
+      student_id: form.student_id,
+      name: form.name.trim(),
+      category: form.category,
+      level: form.level,
+      progress: form.progress,
+      notes: optionalText(form.notes),
+    };
+
+    createSkill.mutate(payload, {
       onSuccess: () => {
         toast.success(t("skills.created", "Skill added successfully"));
         onClose();
@@ -552,21 +611,19 @@ function AddSkillModal({ onClose }: { onClose: () => void }) {
         {/* Form */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
           <div className="px-6 py-5 space-y-5">
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1.5">
-                {t("skills.student_id", "Student ID")} *
-              </label>
-              <input
-                type="text"
-                value={form.student_id}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, student_id: e.target.value }))
-                }
-                className={inputCls}
-                required
-                placeholder="Enter student ID"
-              />
-            </div>
+            <StudentSelector
+              value={form.student_id}
+              students={students}
+              isLoading={isStudentsLoading}
+              isError={isStudentsError}
+              label={t("skills.student", "Student")}
+              inputClassName={inputCls}
+              required
+              onChange={(studentId) =>
+                setForm((prev) => ({ ...prev, student_id: studentId }))
+              }
+              onRetry={onRetryStudents}
+            />
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1.5">
                 {t("skills.name", "Skill Name")} *
@@ -590,20 +647,24 @@ function AddSkillModal({ onClose }: { onClose: () => void }) {
                 </label>
                 <select
                   value={form.category}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      category: e.target
-                        .value as CreateSkillPayload["category"],
-                    }))
-                  }
+                  onChange={(e) => {
+                    const nextCategory = e.target.value;
+                    if (isAdminSkillCategory(nextCategory)) {
+                      setForm((prev) => ({
+                        ...prev,
+                        category: nextCategory,
+                      }));
+                    }
+                  }}
                   className={inputCls}
                 >
-                  <option value="academic">Academic</option>
-                  <option value="technical">Technical</option>
-                  <option value="creative">Creative</option>
-                  <option value="language">Language</option>
-                  <option value="other">Other</option>
+                  {adminSkillCategories.map((category) => (
+                    <option key={category} value={category}>
+                      {t(`skills.category_${category}`, {
+                        defaultValue: category.replace("-", " "),
+                      })}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -612,18 +673,24 @@ function AddSkillModal({ onClose }: { onClose: () => void }) {
                 </label>
                 <select
                   value={form.level}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      level: e.target.value as CreateSkillPayload["level"],
-                    }))
-                  }
+                  onChange={(e) => {
+                    const nextLevel = e.target.value;
+                    if (isAdminSkillLevel(nextLevel)) {
+                      setForm((prev) => ({
+                        ...prev,
+                        level: nextLevel,
+                      }));
+                    }
+                  }}
                   className={inputCls}
                 >
-                  <option value="beginner">Beginner</option>
-                  <option value="intermediate">Intermediate</option>
-                  <option value="advanced">Advanced</option>
-                  <option value="expert">Expert</option>
+                  {adminSkillLevels.map((level) => (
+                    <option key={level} value={level}>
+                      {t(`skills.level_${level}`, {
+                        defaultValue: level,
+                      })}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>

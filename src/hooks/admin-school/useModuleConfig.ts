@@ -1,57 +1,48 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
+import type {
+  ModuleConfig,
+  ModuleConfigListResponse,
+  ModuleConfigResponse,
+  UpdateModuleConfigRequest,
+  UpdateModuleConfigPayload,
+} from "../../../shared/modules";
 import apiClient from "../../lib/api-client";
+import type { ApiError } from "../../types";
 
-export interface ModuleConfig {
-  key: string;
-  label: string;
-  description: string;
-  category: string;
-  is_enabled: boolean;
-  config_json: Record<string, unknown>;
-  updated_at: string | null;
-}
+export type { ModuleConfig, UpdateModuleConfigPayload };
 
-export interface UpdateModulePayload {
-  is_enabled: boolean;
-  config_json?: Record<string, unknown>;
-}
+export const moduleConfigQueryKey = ["settings", "modules"] as const;
 
 export function useModuleConfig() {
   return useQuery<ModuleConfig[]>({
-    queryKey: ["module-config"],
+    queryKey: moduleConfigQueryKey,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: ModuleConfig[];
-      }>("/settings/modules");
+      const { data } =
+        await apiClient.get<ModuleConfigListResponse>("/settings/modules");
       return data.data;
     },
   });
 }
 
 export function useUpdateModuleConfig() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      key,
-      payload,
-    }: {
-      key: string;
-      payload: UpdateModulePayload;
-    }) => {
-      const { data } = await apiClient.put<{
-        status: string;
-        data: ModuleConfig;
-      }>(`/settings/modules/${key}`, payload);
+  const queryClient = useQueryClient();
+
+  return useMutation<ModuleConfig, ApiError, UpdateModuleConfigRequest>({
+    mutationFn: async ({ key, payload }) => {
+      const { data } = await apiClient.put<ModuleConfigResponse>(
+        `/settings/modules/${key}`,
+        payload,
+      );
       return data.data;
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["module-config"] });
+      queryClient.invalidateQueries({ queryKey: moduleConfigQueryKey });
+      toast.success("Module setting saved");
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
+    onError: (error: ApiError) => {
       toast.error(
-        err.response?.data?.message ?? "Failed to update module setting",
+        error.response?.data?.message ?? "Failed to update module setting",
       );
     },
   });

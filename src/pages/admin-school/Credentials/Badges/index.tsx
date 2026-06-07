@@ -2,6 +2,7 @@ import {
   Award,
   Edit2,
   Gift,
+  AlertTriangle,
   Loader2,
   Star,
   Trash2,
@@ -18,45 +19,67 @@ import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
 import {
   useAwardBadge,
+  useBadgeAwards,
   useBadgeLeaderboard,
   useBadges,
+  useDeleteBadgeAward,
   useDeleteBadge,
-  useUpdateBadge,
+  type Badge,
+  type BadgeAward,
 } from "../../../../hooks/admin-school/useBadges";
 import { useStudents } from "../../../../hooks/admin-school/useStudents";
-import type { Badge } from "../../../../types";
+import { BadgeIconGlyph } from "./badge-icons";
 import CreateBadgeModal from "./CreateBadgeModal";
+
+type BadgeTab = "active" | "leaderboard";
 
 export default function Badges() {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState("active");
+  const [activeTab, setActiveTab] = useState<BadgeTab>("active");
   const [showModal, setShowModal] = useState(false);
   const [editTarget, setEditTarget] = useState<Badge | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editDesc, setEditDesc] = useState("");
-  const [editCriteria, setEditCriteria] = useState("");
   const [awardBadge, setAwardBadge] = useState<Badge | null>(null);
+  const [awardHistoryBadge, setAwardHistoryBadge] = useState<Badge | null>(
+    null,
+  );
+  const [deleteAwardTarget, setDeleteAwardTarget] =
+    useState<BadgeAward | null>(null);
   const [awardStudentId, setAwardStudentId] = useState("");
   const [awardNote, setAwardNote] = useState("");
   const { data: badges, isLoading, isError } = useBadges();
-  const { data: leaderboard, isLoading: lbLoading } = useBadgeLeaderboard();
-  const { data: students } = useStudents();
-  const updateBadge = useUpdateBadge();
+  const {
+    data: leaderboard,
+    isLoading: lbLoading,
+    isError: lbError,
+    refetch: refetchLeaderboard,
+  } = useBadgeLeaderboard();
+  const {
+    data: students,
+    isLoading: studentsLoading,
+    isError: studentsError,
+  } = useStudents();
   const deleteBadge = useDeleteBadge();
   const awardBadgeMutation = useAwardBadge();
+  const deleteBadgeAward = useDeleteBadgeAward();
+  const {
+    data: badgeAwards = [],
+    isLoading: awardsLoading,
+    isError: awardsError,
+    refetch: refetchAwards,
+  } = useBadgeAwards(awardHistoryBadge?.id);
 
   const stats = useMemo(() => {
     const all = badges ?? [];
     return {
       total: all.length,
-      active: all.filter((b: Badge) => b.name).length,
+      active: all.length,
     };
   }, [badges]);
   const summaryItems = [
     {
       key: "total",
-      label: "Total Badges",
+      label: t("credentials.total_badges", "Total Badges"),
       value: stats.total,
       icon: Award,
       iconClassName: "text-amber-600",
@@ -65,7 +88,7 @@ export default function Badges() {
     },
     {
       key: "active",
-      label: "Active",
+      label: t("credentials.active", "Active"),
       value: stats.active,
       icon: TrendingUp,
       iconClassName: "text-emerald-600",
@@ -74,8 +97,8 @@ export default function Badges() {
     },
     {
       key: "mode",
-      label: "Gamification",
-      value: "Enabled",
+      label: t("credentials.gamification", "Gamification"),
+      value: t("common.enabled", "Enabled"),
       icon: Star,
       iconClassName: "text-orange-600",
       iconContainerClassName: "bg-orange-50",
@@ -83,31 +106,23 @@ export default function Badges() {
     },
   ] as const;
 
-  const openEdit = (b: Badge) => {
-    setEditTarget(b);
-    setEditName(b.name);
-    setEditDesc(b.description || "");
-    setEditCriteria(b.criteria || "");
+  const badgeModalOpen = showModal || editTarget !== null;
+  const noStudentsAvailable =
+    !studentsLoading && !studentsError && (students?.length ?? 0) === 0;
+
+  const openCreateBadge = () => {
+    setEditTarget(null);
+    setShowModal(true);
   };
 
-  const handleEditSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editTarget || !editName.trim()) return;
-    updateBadge.mutate(
-      {
-        id: editTarget.id,
-        name: editName,
-        description: editDesc || undefined,
-        criteria: editCriteria || undefined,
-      },
-      {
-        onSuccess: () => {
-          setEditTarget(null);
-          toast.success("Badge updated");
-        },
-        onError: () => toast.error("Failed to update"),
-      },
-    );
+  const openEditBadge = (badge: Badge) => {
+    setShowModal(false);
+    setEditTarget(badge);
+  };
+
+  const closeBadgeModal = () => {
+    setShowModal(false);
+    setEditTarget(null);
   };
 
   const renderContent = () => {
@@ -115,25 +130,46 @@ export default function Badges() {
       return (
         <>
           <h1 className="text-2xl md:text-3xl font-black text-gray-900 mb-2 shrink-0">
-            Leaderboard
+            {t("credentials.leaderboard", "Leaderboard")}
           </h1>
           <p className="text-gray-500 mb-6 text-sm shrink-0">
-            Students ranked by badge count
+            {t(
+              "credentials.leaderboard_hint",
+              "Students ranked by badge count",
+            )}
           </p>
           {lbLoading ? (
             <div className="flex items-center justify-center py-20">
               <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
             </div>
+          ) : lbError ? (
+            <div className="flex flex-col items-center justify-center py-16 text-center">
+              <AlertTriangle className="w-10 h-10 text-rose-500 mb-3" />
+              <p className="text-sm font-semibold text-gray-900">
+                {t(
+                  "credentials.leaderboard_load_failed",
+                  "Failed to load badge leaderboard.",
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => void refetchLeaderboard()}
+                className="mt-4 px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-xl hover:bg-indigo-700"
+              >
+                {t("common.retry", "Retry")}
+              </button>
+            </div>
           ) : !leaderboard || leaderboard.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center py-12 text-center">
               <Trophy className="w-16 h-16 text-gray-200 mb-6" />
               <h2 className="text-xl font-bold text-gray-900 mb-2">
-                No Rankings Yet
+                {t("credentials.no_rankings", "No Rankings Yet")}
               </h2>
               <p className="text-gray-500 text-sm max-w-md">
-                Award badges to students to see them appear on the leaderboard.
-                Use the <strong>Award</strong> button on any badge to get
-                started.
+                {t(
+                  "credentials.no_rankings_hint",
+                  "Award badges to students to see them appear on the leaderboard.",
+                )}
               </p>
             </div>
           ) : (
@@ -142,13 +178,13 @@ export default function Badges() {
                 <thead className="bg-gray-50/50 sticky top-0 z-10">
                   <tr>
                     <th className="px-4 py-3 text-start text-xs font-semibold text-gray-500 uppercase tracking-wider w-16">
-                      Rank
+                      {t("credentials.rank", "Rank")}
                     </th>
                     <th className="px-4 py-3 text-start text-xs font-semibold text-gray-500 uppercase tracking-wider">
-                      Student
+                      {t("credentials.student", "Student")}
                     </th>
                     <th className="px-4 py-3 text-end text-xs font-semibold text-gray-500 uppercase tracking-wider w-32">
-                      Badges
+                      {t("credentials.badges", "Badges")}
                     </th>
                   </tr>
                 </thead>
@@ -227,45 +263,73 @@ export default function Badges() {
           </div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
-            {badges?.map((badge: Badge) => (
+            {badges?.map((badge) => (
               <div
                 key={badge.id}
                 className="flex flex-col items-center p-6 bg-gray-50 rounded-3xl border border-gray-100 hover:border-indigo-200 transition-all group relative"
               >
-                <div className="absolute top-2 end-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="absolute top-2 end-2 flex gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                   <button
+                    type="button"
+                    onClick={() => setAwardHistoryBadge(badge)}
+                    className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                    title={t("credentials.view_awards", "View awards")}
+                    aria-label={t("credentials.view_awards", "View awards")}
+                  >
+                    <Trophy className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       setAwardBadge(badge);
                       setAwardStudentId("");
                       setAwardNote("");
                     }}
                     className="p-1.5 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
-                    title="Award to student"
+                    title={t("credentials.award_to_student", "Award to student")}
+                    aria-label={t(
+                      "credentials.award_to_student",
+                      "Award to student",
+                    )}
                   >
                     <Gift className="w-3.5 h-3.5" />
                   </button>
                   <button
-                    onClick={() => openEdit(badge)}
+                    type="button"
+                    onClick={() => openEditBadge(badge)}
+                    title={t("credentials.edit_badge", "Edit Badge")}
+                    aria-label={t("credentials.edit_badge", "Edit Badge")}
                     className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
                   >
                     <Edit2 className="w-3.5 h-3.5" />
                   </button>
                   <button
+                    type="button"
                     onClick={() => setDeleteTarget(badge.id)}
+                    title={t("credentials.delete_badge", "Delete Badge")}
+                    aria-label={t("credentials.delete_badge", "Delete Badge")}
                     className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
                 <div className="w-20 h-20 bg-white rounded-full flex items-center justify-center shadow-sm mb-4 group-hover:scale-110 transition-transform">
-                  <Star className="w-10 h-10 text-yellow-500 fill-yellow-500" />
+                  <BadgeIconGlyph
+                    icon={badge.icon}
+                    className="w-10 h-10 text-yellow-500"
+                  />
                 </div>
                 <h3 className="font-bold text-gray-900 text-center mb-1">
                   {badge.name}
                 </h3>
-                <p className="text-[10px] text-gray-500 text-center">
+                <p className="text-[10px] text-gray-500 text-center min-h-4">
                   {badge.description}
                 </p>
+                {badge.criteria && (
+                  <p className="mt-2 text-[10px] font-medium text-indigo-500 text-center line-clamp-2">
+                    {badge.criteria}
+                  </p>
+                )}
               </div>
             ))}
             {(!badges || badges.length === 0) && (
@@ -293,6 +357,7 @@ export default function Badges() {
       {/* Inline Pill Tabs */}
       <div className="flex items-center gap-2 flex-wrap">
         <button
+          type="button"
           onClick={() => setActiveTab("active")}
           className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium transition-all ${
             activeTab === "active"
@@ -301,16 +366,18 @@ export default function Badges() {
           }`}
         >
           <Award className="w-4 h-4" />
-          Active
+          {t("credentials.active", "Active")}
         </button>
         <button
-          onClick={() => setShowModal(true)}
+          type="button"
+          onClick={openCreateBadge}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium bg-indigo-600 text-white shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all"
         >
           <Star className="w-4 h-4" />
-          Create
+          {t("common.create", "Create")}
         </button>
         <button
+          type="button"
           onClick={() => setActiveTab("leaderboard")}
           className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium transition-all ${
             activeTab === "leaderboard"
@@ -319,7 +386,7 @@ export default function Badges() {
           }`}
         >
           <Trophy className="w-4 h-4" />
-          Leaderboard
+          {t("credentials.leaderboard", "Leaderboard")}
         </button>
       </div>
 
@@ -328,97 +395,170 @@ export default function Badges() {
         {renderContent()}
       </div>
       <CreateBadgeModal
-        isOpen={showModal}
-        onClose={() => setShowModal(false)}
+        isOpen={badgeModalOpen}
+        badge={editTarget}
+        onClose={closeBadgeModal}
       />
-
-      {editTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-          onClick={(e) => e.target === e.currentTarget && setEditTarget(null)}
-        >
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-            <div className="flex items-center justify-between p-6 border-b border-gray-100">
-              <h2 className="text-lg font-bold text-gray-900">Edit Badge</h2>
-              <button
-                onClick={() => setEditTarget(null)}
-                className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleEditSubmit} className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Description
-                </label>
-                <textarea
-                  value={editDesc}
-                  onChange={(e) => setEditDesc(e.target.value)}
-                  rows={2}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Criteria
-                </label>
-                <input
-                  type="text"
-                  value={editCriteria}
-                  onChange={(e) => setEditCriteria(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditTarget(null)}
-                  className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={updateBadge.isPending}
-                  className="px-4 py-2.5 text-sm font-medium text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 disabled:opacity-50"
-                >
-                  {updateBadge.isPending ? "Saving..." : "Update"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       <ConfirmModal
         isOpen={!!deleteTarget}
-        title="Delete Badge"
-        message="Are you sure you want to delete this badge?"
-        confirmLabel="Delete"
+        title={t("credentials.delete_badge", "Delete Badge")}
+        message={t(
+          "credentials.delete_badge_message",
+          "Are you sure you want to delete this badge?",
+        )}
+        confirmLabel={t("common.delete", "Delete")}
         variant="danger"
+        loading={deleteBadge.isPending}
         onConfirm={() => {
           if (deleteTarget)
             deleteBadge.mutate(deleteTarget, {
               onSuccess: () => {
                 setDeleteTarget(null);
-                toast.success("Badge deleted");
+                toast.success(t("credentials.badge_deleted", "Badge deleted"));
               },
+              onError: (error) =>
+                toast.error(
+                  error instanceof Error
+                    ? error.message
+                    : t(
+                        "credentials.badge_delete_failed",
+                        "Failed to delete badge",
+                      ),
+                ),
             });
         }}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      {awardHistoryBadge && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          onClick={(e) =>
+            e.target === e.currentTarget && setAwardHistoryBadge(null)
+          }
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[88vh] overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between p-6 border-b border-gray-100">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">
+                  {t("credentials.award_history", "Award History")}
+                </h2>
+                <p className="text-sm text-gray-500 mt-0.5">
+                  {awardHistoryBadge.name}
+                </p>
+              </div>
+              <button
+                onClick={() => setAwardHistoryBadge(null)}
+                className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full"
+                aria-label={t("common.close", "Close")}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-y-auto p-6">
+              {awardsLoading ? (
+                <div className="flex items-center justify-center py-16">
+                  <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
+                </div>
+              ) : awardsError ? (
+                <div className="flex flex-col items-center justify-center py-16 text-center">
+                  <AlertTriangle className="w-10 h-10 text-rose-500 mb-3" />
+                  <p className="text-sm font-semibold text-gray-900">
+                    {t(
+                      "credentials.awards_load_failed",
+                      "Failed to load badge awards.",
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void refetchAwards()}
+                    className="mt-4 px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-xl hover:bg-indigo-700"
+                  >
+                    {t("common.retry", "Retry")}
+                  </button>
+                </div>
+              ) : badgeAwards.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-16 text-center">
+                  <Trophy className="w-14 h-14 text-gray-200 mb-4" />
+                  <h3 className="text-base font-bold text-gray-900">
+                    {t("credentials.no_awards", "No awards yet")}
+                  </h3>
+                  <p className="text-sm text-gray-500 max-w-md mt-2">
+                    {t(
+                      "credentials.no_awards_hint",
+                      "Award this badge to students to build its history.",
+                    )}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {badgeAwards.map((award) => (
+                    <div
+                      key={award.id}
+                      className="flex flex-col gap-3 rounded-2xl border border-gray-100 bg-gray-50/40 p-4 sm:flex-row sm:items-start sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <h3 className="font-semibold text-gray-900">
+                          {award.student_name}
+                        </h3>
+                        <p className="mt-1 text-xs text-gray-500">
+                          {new Date(award.created_at).toLocaleDateString()}
+                        </p>
+                        {award.note && (
+                          <p className="mt-2 text-sm text-gray-600">
+                            {award.note}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteAwardTarget(award)}
+                        disabled={deleteBadgeAward.isPending}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-100 bg-white px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {t("credentials.revoke_award", "Revoke")}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmModal
+        isOpen={!!deleteAwardTarget}
+        title={t("credentials.revoke_award", "Revoke Award")}
+        message={t(
+          "credentials.revoke_award_message",
+          "Are you sure you want to revoke this badge award?",
+        )}
+        confirmLabel={t("credentials.revoke_award", "Revoke")}
+        variant="danger"
+        loading={deleteBadgeAward.isPending}
+        onConfirm={() => {
+          if (deleteAwardTarget) {
+            deleteBadgeAward.mutate(deleteAwardTarget.id, {
+              onSuccess: () => {
+                setDeleteAwardTarget(null);
+                toast.success(
+                  t("credentials.award_revoked", "Badge award revoked"),
+                );
+              },
+              onError: () =>
+                toast.error(
+                  t(
+                    "credentials.award_revoke_failed",
+                    "Failed to revoke badge award",
+                  ),
+                ),
+            });
+          }
+        }}
+        onCancel={() => setDeleteAwardTarget(null)}
       />
 
       {awardBadge && (
@@ -429,10 +569,13 @@ export default function Badges() {
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="flex items-center justify-between p-6 border-b border-gray-100">
               <h2 className="text-lg font-bold text-gray-900">
-                Award &ldquo;{awardBadge.name}&rdquo;
+                {t("credentials.award_badge", "Award Badge")} &ldquo;
+                {awardBadge.name}&rdquo;
               </h2>
               <button
+                type="button"
                 onClick={() => setAwardBadge(null)}
+                aria-label={t("common.close", "Close")}
                 className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-full"
               >
                 <X className="w-5 h-5" />
@@ -441,7 +584,12 @@ export default function Badges() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!awardStudentId) return;
+                if (!awardStudentId) {
+                  toast.error(
+                    t("credentials.student_required", "Student is required"),
+                  );
+                  return;
+                }
                 awardBadgeMutation.mutate(
                   {
                     badgeId: awardBadge.id,
@@ -450,10 +598,21 @@ export default function Badges() {
                   },
                   {
                     onSuccess: () => {
-                      toast.success("Badge awarded successfully");
+                      toast.success(
+                        t(
+                          "credentials.badge_awarded",
+                          "Badge awarded successfully",
+                        ),
+                      );
                       setAwardBadge(null);
                     },
-                    onError: () => toast.error("Failed to award badge"),
+                    onError: () =>
+                      toast.error(
+                        t(
+                          "credentials.badge_award_failed",
+                          "Failed to award badge",
+                        ),
+                      ),
                   },
                 );
               }}
@@ -461,32 +620,60 @@ export default function Badges() {
             >
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Student *
+                  {t("credentials.student", "Student")} *
                 </label>
                 <select
                   required
                   value={awardStudentId}
                   onChange={(e) => setAwardStudentId(e.target.value)}
+                  disabled={
+                    studentsLoading || studentsError || noStudentsAvailable
+                  }
                   className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
-                  <option value="">Select a student...</option>
+                  <option value="">
+                    {studentsLoading
+                      ? t("credentials.loading_students", "Loading students...")
+                      : studentsError
+                        ? t(
+                            "credentials.student_list_failed",
+                            "Student list could not be loaded.",
+                          )
+                        : noStudentsAvailable
+                          ? t(
+                              "credentials.no_students_available",
+                              "No students available",
+                            )
+                          : t("credentials.select_student", "Select a student")}
+                  </option>
                   {students?.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
                     </option>
                   ))}
                 </select>
+                {studentsError && (
+                  <p className="mt-1.5 text-xs font-medium text-rose-600">
+                    {t(
+                      "credentials.student_list_failed",
+                      "Student list could not be loaded.",
+                    )}
+                  </p>
+                )}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Note (optional)
+                  {t("credentials.note_optional", "Note (optional)")}
                 </label>
                 <input
                   type="text"
                   value={awardNote}
                   onChange={(e) => setAwardNote(e.target.value)}
                   className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  placeholder="e.g. Outstanding performance in Math"
+                  placeholder={t(
+                    "credentials.award_note_placeholder",
+                    "e.g. Outstanding performance in Math",
+                  )}
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
@@ -495,14 +682,21 @@ export default function Badges() {
                   onClick={() => setAwardBadge(null)}
                   className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200"
                 >
-                  Cancel
+                  {t("common.cancel", "Cancel")}
                 </button>
                 <button
                   type="submit"
-                  disabled={awardBadgeMutation.isPending}
+                  disabled={
+                    awardBadgeMutation.isPending ||
+                    studentsLoading ||
+                    studentsError ||
+                    noStudentsAvailable
+                  }
                   className="px-4 py-2.5 text-sm font-medium text-white bg-amber-600 rounded-xl hover:bg-amber-700 disabled:opacity-50"
                 >
-                  {awardBadgeMutation.isPending ? "Awarding..." : "Award Badge"}
+                  {awardBadgeMutation.isPending
+                    ? t("credentials.awarding_badge", "Awarding...")
+                    : t("credentials.award_badge", "Award Badge")}
                 </button>
               </div>
             </form>

@@ -266,6 +266,7 @@ describe("Attendance authorization and reporting", () => {
       present: 1,
       absent: 0,
       late: 0,
+      excused: 0,
       rate: 100,
     });
 
@@ -296,5 +297,15 @@ describe("Attendance authorization and reporting", () => {
       late: 0,
       rate: 100,
     });
+
+    const teacherAsParentRouteRes = await request(app)
+      .get("/api/parent/attendance")
+      .set("Authorization", `Bearer ${teacherToken}`);
+    const invalidParentFilterRes = await request(app)
+      .get("/api/parent/attendance?student_id=not-allowed")
+      .set("Authorization", `Bearer ${parentToken}`);
+
+    expect(teacherAsParentRouteRes.status).toBe(403);
+    expect(invalidParentFilterRes.status).toBe(400);
   });
 });

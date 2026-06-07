@@ -1,111 +1,126 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminAvailableSubstitute,
+  AdminAvailableSubstituteListResponse,
+  AdminSubstituteAssignPayload,
+  AdminSubstituteRequest,
+  AdminSubstituteRequestCreatePayload,
+  AdminSubstituteRequestFilters,
+  AdminSubstituteRequestListResponse,
+  AdminSubstituteRequestResponse,
+  AdminSubstituteRequestStatus,
+} from "../../../shared/admin-substitutes";
 import apiClient from "../../lib/api-client";
 
-interface SubstituteRequest {
-  id: string;
-  school_id: string;
-  teacher_id: string;
-  substitute_id: string | null;
-  request_date: string;
-  class_ids_json: string;
-  reason: string | null;
-  status: "open" | "filled" | "cancelled";
-  notes: string | null;
-  created_at: string;
-  updated_at: string;
-  teacher_name?: string;
-  substitute_name?: string;
+export type SubstituteRequest = AdminSubstituteRequest;
+export type AvailableSubstitute = AdminAvailableSubstitute;
+export type SubstituteRequestStatus = AdminSubstituteRequestStatus;
+export type CreateSubstituteRequestPayload =
+  AdminSubstituteRequestCreatePayload;
+export type AssignSubstitutePayload = AdminSubstituteAssignPayload;
+
+const SUBSTITUTE_REQUESTS_QUERY_KEY = ["substitute-requests"] as const;
+const AVAILABLE_SUBSTITUTES_QUERY_KEY = ["available-substitutes"] as const;
+
+function substituteRequestsKey(filters?: AdminSubstituteRequestFilters) {
+  return [
+    ...SUBSTITUTE_REQUESTS_QUERY_KEY,
+    {
+      status: filters?.status ?? "",
+      date: filters?.date ?? "",
+    },
+  ] as const;
 }
 
-interface AvailableSubstitute {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
+function invalidateSubstitutes(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: SUBSTITUTE_REQUESTS_QUERY_KEY });
+  queryClient.invalidateQueries({ queryKey: AVAILABLE_SUBSTITUTES_QUERY_KEY });
 }
 
-interface CreateSubstituteRequestPayload {
-  teacher_id: string;
-  class_ids?: string[];
-  request_date: string;
-  reason?: string;
-  notes?: string;
+function textParam(value?: string | null) {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : undefined;
 }
 
-export function useSubstituteRequests(filters?: {
-  status?: string;
-  date?: string;
-}) {
-  const params = new URLSearchParams();
-  if (filters?.status) params.set("status", filters.status);
-  if (filters?.date) params.set("date", filters.date);
-  return useQuery({
-    queryKey: ["substitute-requests", filters],
+export function useSubstituteRequests(filters?: AdminSubstituteRequestFilters) {
+  return useQuery<AdminSubstituteRequest[], Error>({
+    queryKey: substituteRequestsKey(filters),
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: SubstituteRequest[];
-      }>(`/admin/substitutes?${params.toString()}`);
-      return data.data ?? [];
+      const { data } = await apiClient.get<AdminSubstituteRequestListResponse>(
+        "/admin/substitutes",
+        {
+          params: {
+            status: filters?.status,
+            date: textParam(filters?.date),
+          },
+        },
+      );
+      return data.data;
     },
   });
 }
 
 export function useAvailableSubstitutes(date: string) {
-  return useQuery({
-    queryKey: ["available-substitutes", date],
+  return useQuery<AdminAvailableSubstitute[], Error>({
+    queryKey: [...AVAILABLE_SUBSTITUTES_QUERY_KEY, date] as const,
     queryFn: async () => {
-      const { data } = await apiClient.get<{
-        status: string;
-        data: AvailableSubstitute[];
-      }>(`/admin/substitutes/available?date=${date}`);
-      return data.data ?? [];
+      const { data } =
+        await apiClient.get<AdminAvailableSubstituteListResponse>(
+          "/admin/substitutes/available",
+          { params: { date: textParam(date) } },
+        );
+      return data.data;
     },
     enabled: !!date,
   });
 }
 
 export function useCreateSubstituteRequest() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (payload: CreateSubstituteRequestPayload) => {
-      const { data } = await apiClient.post<{
-        status: string;
-        data: { id: string };
-      }>("/admin/substitutes", payload);
+  const queryClient = useQueryClient();
+  return useMutation<
+    AdminSubstituteRequest,
+    Error,
+    AdminSubstituteRequestCreatePayload
+  >({
+    mutationFn: async (payload) => {
+      const { data } = await apiClient.post<AdminSubstituteRequestResponse>(
+        "/admin/substitutes",
+        payload,
+      );
       return data.data;
     },
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["substitute-requests"] }),
+    onSuccess: () => invalidateSubstitutes(queryClient),
   });
 }
 
 export function useAssignSubstitute() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      id,
-      substitute_id,
-    }: {
-      id: string;
-      substitute_id: string;
-    }) => {
-      await apiClient.patch(`/admin/substitutes/${id}/assign`, {
-        substitute_id,
-      });
+  const queryClient = useQueryClient();
+  return useMutation<
+    AdminSubstituteRequest,
+    Error,
+    AdminSubstituteAssignPayload
+  >({
+    mutationFn: async ({ id, substitute_id }) => {
+      const { data } = await apiClient.patch<AdminSubstituteRequestResponse>(
+        `/admin/substitutes/${id}/assign`,
+        { substitute_id },
+      );
+      return data.data;
     },
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["substitute-requests"] }),
+    onSuccess: () => invalidateSubstitutes(queryClient),
   });
 }
 
 export function useCancelSubstituteRequest() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await apiClient.patch(`/admin/substitutes/${id}/cancel`, {});
+  const queryClient = useQueryClient();
+  return useMutation<AdminSubstituteRequest, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.patch<AdminSubstituteRequestResponse>(
+        `/admin/substitutes/${id}/cancel`,
+        {},
+      );
+      return data.data;
     },
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["substitute-requests"] }),
+    onSuccess: () => invalidateSubstitutes(queryClient),
   });
 }

@@ -21,55 +21,98 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
 import { SummaryChipStrip } from "../../../../components/SummaryChipStrip";
-import { useStudents } from "../../../../hooks/admin-school/useStudents";
+import {
+  adminWellnessCategories,
+  adminWellnessSeverities,
+  type AdminWellnessCategory,
+  type AdminWellnessSeverity,
+} from "../../../../../shared/admin-student-growth";
+import { useStudentOptions } from "../../../../hooks/admin-school/useStudents";
 import {
   useCreateWellnessRecord,
   useDeleteWellnessRecord,
   useResolveWellnessRecord,
   useWellnessRecords,
 } from "../../../../hooks/admin-school/useWellness";
-import type { CreateWellnessPayload, WellnessRecord } from "../../../../types";
+import type {
+  CreateWellnessPayload,
+  Student,
+  WellnessRecord,
+} from "../../../../types";
+import { StudentSelector } from "../StudentSelector";
 
-const categoryIcons: Record<string, React.ReactNode> = {
+const categoryIcons: Record<AdminWellnessCategory, React.ReactNode> = {
   emotional: <Smile className="w-5 h-5" />,
-  behavioral: <Activity className="w-5 h-5" />,
+  mental: <Brain className="w-5 h-5" />,
   social: <Users className="w-5 h-5" />,
-  academic_stress: <Brain className="w-5 h-5" />,
+  "academic-stress": <Activity className="w-5 h-5" />,
   physical: <Shield className="w-5 h-5" />,
 };
 
-const categoryColors: Record<string, string> = {
+const categoryColors: Record<AdminWellnessCategory, string> = {
   emotional: "bg-pink-50 text-pink-600 border-pink-100",
-  behavioral: "bg-orange-50 text-orange-600 border-orange-100",
+  mental: "bg-orange-50 text-orange-600 border-orange-100",
   social: "bg-blue-50 text-blue-600 border-blue-100",
-  academic_stress: "bg-purple-50 text-purple-600 border-purple-100",
+  "academic-stress": "bg-purple-50 text-purple-600 border-purple-100",
   physical: "bg-green-50 text-green-600 border-green-100",
 };
 
-const severityColors: Record<string, string> = {
+const severityColors: Record<AdminWellnessSeverity, string> = {
   low: "bg-green-100 text-green-700",
-  medium: "bg-yellow-100 text-yellow-700",
+  moderate: "bg-yellow-100 text-yellow-700",
   high: "bg-orange-100 text-orange-700",
   critical: "bg-red-100 text-red-700",
 };
 
-const severityDotColors: Record<string, string> = {
+const severityDotColors: Record<AdminWellnessSeverity, string> = {
   low: "bg-green-500",
-  medium: "bg-yellow-500",
+  moderate: "bg-yellow-500",
   high: "bg-orange-500",
   critical: "bg-red-500",
 };
 
 type WellnessTab = "active" | "resolved" | "critical" | "stats";
 
+function isAdminWellnessCategory(
+  value: string,
+): value is AdminWellnessCategory {
+  return adminWellnessCategories.some((category) => category === value);
+}
+
+function isAdminWellnessSeverity(
+  value: string,
+): value is AdminWellnessSeverity {
+  return adminWellnessSeverities.some((severity) => severity === value);
+}
+
+function optionalText(value: string | undefined): string | undefined {
+  const trimmed = value?.trim() ?? "";
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export default function WellnessTracking() {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<WellnessTab>("active");
   const [showModal, setShowModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const { data: records, isLoading, isError } = useWellnessRecords();
-  const { data: students } = useStudents();
+  const [categoryFilter, setCategoryFilter] = useState<
+    AdminWellnessCategory | ""
+  >("");
+  const {
+    data: records,
+    isLoading,
+    isError,
+    refetch,
+  } = useWellnessRecords({
+    category: categoryFilter || undefined,
+  });
+  const {
+    data: students,
+    isLoading: isStudentsLoading,
+    isError: isStudentsError,
+    refetch: refetchStudents,
+  } = useStudentOptions();
+  const studentOptions = students ?? [];
 
   const filtered = (records ?? []).filter((r: WellnessRecord) => {
     if (activeTab === "active" && r.resolved) return false;
@@ -80,7 +123,6 @@ export default function WellnessTracking() {
       r.severity !== "high"
     )
       return false;
-    if (categoryFilter && r.category !== categoryFilter) return false;
     if (searchQuery) {
       const q = searchQuery.toLowerCase();
       return (
@@ -102,18 +144,14 @@ export default function WellnessTracking() {
             (r.severity === "critical" || r.severity === "high") && !r.resolved,
         ).length ?? 0,
       byCategory: [
-        "emotional",
-        "behavioral",
-        "social",
-        "academic_stress",
-        "physical",
+        ...adminWellnessCategories,
       ].map((cat) => ({
         category: cat,
         count:
           records?.filter((r: WellnessRecord) => r.category === cat).length ??
           0,
       })),
-      bySeverity: ["low", "medium", "high", "critical"].map((sev) => ({
+      bySeverity: adminWellnessSeverities.map((sev) => ({
         severity: sev,
         count:
           records?.filter((r: WellnessRecord) => r.severity === sev).length ??
@@ -124,7 +162,7 @@ export default function WellnessTracking() {
   );
 
   const getStudentName = (studentId: string) => {
-    const student = students?.find((s) => s.id === studentId);
+    const student = studentOptions.find((s) => s.id === studentId);
     return student ? student.name : studentId.slice(0, 8);
   };
 
@@ -171,7 +209,7 @@ export default function WellnessTracking() {
     },
   ];
 
-  if (isError) return <ErrorState />;
+  if (isError) return <ErrorState onRetry={() => void refetch()} />;
 
   return (
     <motion.div
@@ -332,7 +370,7 @@ export default function WellnessTracking() {
                     <div className="flex-1">
                       <div className="flex justify-between mb-1">
                         <span className="text-sm font-medium text-gray-700 capitalize">
-                          {cat.category.replace("_", " ")}
+                          {cat.category.replace("-", " ")}
                         </span>
                         <span className="text-sm font-bold text-gray-900">
                           {cat.count}
@@ -372,17 +410,27 @@ export default function WellnessTracking() {
                 <Filter className="absolute inset-s-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                 <select
                   value={categoryFilter}
-                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  onChange={(e) => {
+                    const nextValue = e.target.value;
+                    if (
+                      nextValue === "" ||
+                      isAdminWellnessCategory(nextValue)
+                    ) {
+                      setCategoryFilter(nextValue);
+                    }
+                  }}
                   className="ps-10 pe-8 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 appearance-none"
                 >
                   <option value="">
                     {t("wellness.all_categories", "All Categories")}
                   </option>
-                  <option value="emotional">Emotional</option>
-                  <option value="behavioral">Behavioral</option>
-                  <option value="social">Social</option>
-                  <option value="academic_stress">Academic Stress</option>
-                  <option value="physical">Physical</option>
+                  {adminWellnessCategories.map((category) => (
+                    <option key={category} value={category}>
+                      {t(`wellness.category_${category}`, {
+                        defaultValue: category.replace("-", " "),
+                      })}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -416,7 +464,15 @@ export default function WellnessTracking() {
         )}
       </div>
 
-      {showModal && <AddWellnessModal onClose={() => setShowModal(false)} />}
+      {showModal && (
+        <AddWellnessModal
+          students={studentOptions}
+          isStudentsLoading={isStudentsLoading}
+          isStudentsError={isStudentsError}
+          onRetryStudents={() => void refetchStudents()}
+          onClose={() => setShowModal(false)}
+        />
+      )}
     </motion.div>
   );
 }
@@ -536,36 +592,59 @@ function WellnessCard({
   );
 }
 
-function AddWellnessModal({ onClose }: { onClose: () => void }) {
+type AddWellnessModalProps = {
+  students: Student[];
+  isStudentsLoading: boolean;
+  isStudentsError: boolean;
+  onRetryStudents: () => void;
+  onClose: () => void;
+};
+
+function AddWellnessModal({
+  students,
+  isStudentsLoading,
+  isStudentsError,
+  onRetryStudents,
+  onClose,
+}: AddWellnessModalProps) {
   const { t } = useTranslation();
   const createRecord = useCreateWellnessRecord();
   const overlayRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState<CreateWellnessPayload>({
     student_id: "",
-    category: "emotional",
-    severity: "medium",
+    category: "mental",
+    severity: "moderate",
     title: "",
     description: "",
     recommendations: "",
   });
 
   useEffect(() => {
-    setTimeout(() => titleRef.current?.focus(), 100);
+    titleRef.current?.focus();
   }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.student_id.trim()) {
-      toast.error("Student ID is required");
+      toast.error(t("wellness.student_required", "Student is required"));
       return;
     }
     if (!form.title.trim()) {
-      toast.error("Title is required");
+      toast.error(t("wellness.title_required", "Title is required"));
       return;
     }
 
-    createRecord.mutate(form, {
+    const payload: CreateWellnessPayload = {
+      student_id: form.student_id,
+      category: form.category,
+      severity: form.severity,
+      title: form.title.trim(),
+      description: optionalText(form.description),
+      recommendations: optionalText(form.recommendations),
+    };
+
+    createRecord.mutate(payload, {
       onSuccess: () => {
         toast.success(t("wellness.created", "Record created successfully"));
         onClose();
@@ -607,21 +686,19 @@ function AddWellnessModal({ onClose }: { onClose: () => void }) {
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
           <div className="px-6 py-5 space-y-5">
-            <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1.5">
-                Student ID *
-              </label>
-              <input
-                type="text"
-                value={form.student_id}
-                onChange={(e) =>
-                  setForm((prev) => ({ ...prev, student_id: e.target.value }))
-                }
-                className={inputCls}
-                required
-                placeholder="Enter student ID"
-              />
-            </div>
+            <StudentSelector
+              value={form.student_id}
+              students={students}
+              isLoading={isStudentsLoading}
+              isError={isStudentsError}
+              label={t("wellness.student", "Student")}
+              inputClassName={inputCls}
+              required
+              onChange={(studentId) =>
+                setForm((prev) => ({ ...prev, student_id: studentId }))
+              }
+              onRetry={onRetryStudents}
+            />
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1.5">
                 Title *
@@ -645,20 +722,24 @@ function AddWellnessModal({ onClose }: { onClose: () => void }) {
                 </label>
                 <select
                   value={form.category}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      category: e.target
-                        .value as CreateWellnessPayload["category"],
-                    }))
-                  }
+                  onChange={(e) => {
+                    const nextCategory = e.target.value;
+                    if (isAdminWellnessCategory(nextCategory)) {
+                      setForm((prev) => ({
+                        ...prev,
+                        category: nextCategory,
+                      }));
+                    }
+                  }}
                   className={inputCls}
                 >
-                  <option value="emotional">Emotional</option>
-                  <option value="behavioral">Behavioral</option>
-                  <option value="social">Social</option>
-                  <option value="academic_stress">Academic Stress</option>
-                  <option value="physical">Physical</option>
+                  {adminWellnessCategories.map((category) => (
+                    <option key={category} value={category}>
+                      {t(`wellness.category_${category}`, {
+                        defaultValue: category.replace("-", " "),
+                      })}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -667,19 +748,24 @@ function AddWellnessModal({ onClose }: { onClose: () => void }) {
                 </label>
                 <select
                   value={form.severity}
-                  onChange={(e) =>
-                    setForm((prev) => ({
-                      ...prev,
-                      severity: e.target
-                        .value as CreateWellnessPayload["severity"],
-                    }))
-                  }
+                  onChange={(e) => {
+                    const nextSeverity = e.target.value;
+                    if (isAdminWellnessSeverity(nextSeverity)) {
+                      setForm((prev) => ({
+                        ...prev,
+                        severity: nextSeverity,
+                      }));
+                    }
+                  }}
                   className={inputCls}
                 >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                  <option value="critical">Critical</option>
+                  {adminWellnessSeverities.map((severity) => (
+                    <option key={severity} value={severity}>
+                      {t(`wellness.severity_${severity}`, {
+                        defaultValue: severity,
+                      })}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -723,7 +809,7 @@ function AddWellnessModal({ onClose }: { onClose: () => void }) {
             onClick={onClose}
             className="px-4 py-2.5 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-100 transition-colors"
           >
-            Cancel
+            {t("common.cancel", "Cancel")}
           </button>
           <button
             onClick={handleSubmit}
@@ -733,7 +819,7 @@ function AddWellnessModal({ onClose }: { onClose: () => void }) {
             {createRecord.isPending && (
               <Loader2 className="w-4 h-4 animate-spin" />
             )}
-            Create Record
+            {t("wellness.create_record", "Create Record")}
           </button>
         </div>
       </motion.div>

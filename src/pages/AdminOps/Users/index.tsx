@@ -3,7 +3,7 @@ import {
   Users as UsersIcon, ShieldCheck, UserPlus, Search, Filter, Eye, X, Edit2, Trash2, CheckCircle, XCircle, Mail, Loader2
 } from 'lucide-react';
 import AddUserModal from '../../admin-school/AdminOps/Users/AddUserModal';
-import CreateRoleModal from '../../admin-school/AdminOps/Users/CreateRoleModal';
+import RolePermissionsModal from '../../admin-school/AdminOps/Users/RolePermissionsModal';
 import { useTranslation } from 'react-i18next';
 import { useUsers, useUpdateUser, useDeleteUser } from '../../../hooks/admin-school/useUsers';
 import { useInvitations, useResendInvitation, useRevokeInvitation } from '../../../hooks/admin-school/useInvitations';
@@ -20,7 +20,8 @@ export default function Users({ activeSubPage: _activeSubPage }: UsersProps) {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState('All Users');
   const [isAddUserModalOpen, setIsAddUserModalOpen] = useState(false);
-  const [isCreateRoleModalOpen, setIsCreateRoleModalOpen] = useState(false);
+  const [isRolePermissionsModalOpen, setIsRolePermissionsModalOpen] =
+    useState(false);
   const { data: users, isLoading , isError } = useUsers();
   const deleteUser = useDeleteUser();
   const updateUser = useUpdateUser();
@@ -62,9 +63,9 @@ export default function Users({ activeSubPage: _activeSubPage }: UsersProps) {
           <div className="flex-1 flex flex-col min-h-0">
             <div className="flex items-center justify-between mb-6 shrink-0">
               <h2 className="text-xl font-bold text-gray-900">{t('users.roles_permissions')}</h2>
-              <button onClick={() => setIsCreateRoleModalOpen(true)} className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2">
+              <button onClick={() => setIsRolePermissionsModalOpen(true)} className="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4" />
-                {t('users.create_role')}
+                {t('admin_ops.view_permissions', 'View Permissions')}
               </button>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 overflow-y-auto pb-4">
@@ -357,9 +358,9 @@ export default function Users({ activeSubPage: _activeSubPage }: UsersProps) {
         isOpen={isAddUserModalOpen} 
         onClose={() => setIsAddUserModalOpen(false)} 
       />
-      <CreateRoleModal
-        isOpen={isCreateRoleModalOpen}
-        onClose={() => setIsCreateRoleModalOpen(false)}
+      <RolePermissionsModal
+        isOpen={isRolePermissionsModalOpen}
+        onClose={() => setIsRolePermissionsModalOpen(false)}
       />
 
       {/* User Detail Panel */}

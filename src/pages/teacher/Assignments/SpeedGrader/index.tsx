@@ -19,6 +19,7 @@ import {
 } from "../../../../hooks/teacher/useSpeedGrader";
 import { useTeacherAssignments } from "../../../../hooks/teacher/useTeacherAssignments";
 import type { Assignment } from "../../../../types";
+import { getSafeInternalOrHttpUrl } from "../../../../../shared/platform";
 
 interface SubmissionRow {
   id: string;
@@ -218,6 +219,10 @@ export default function SpeedGrader() {
   const pending = count(selectedAssignment, "pending_review_count");
   const graded = count(selectedAssignment, "graded_count");
   const missing = count(selectedAssignment, "missing_submission_count");
+  const selectedFileUrl = getSafeInternalOrHttpUrl(selected?.file_url);
+  const selectedFileUrlUnavailable = Boolean(
+    selected?.file_url && !selectedFileUrl,
+  );
 
   return (
     <motion.div
@@ -369,9 +374,9 @@ export default function SpeedGrader() {
                   </p>
                 </div>
               ) : null}
-              {selected.file_url ? (
+              {selectedFileUrl ? (
                 <a
-                  href={selected.file_url}
+                  href={selectedFileUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
@@ -380,7 +385,18 @@ export default function SpeedGrader() {
                   Open attachment
                 </a>
               ) : null}
-              {!selected.text_content && !selected.file_url ? (
+              {selectedFileUrlUnavailable ? (
+                <div
+                  data-testid="speed-grader-attachment-unavailable"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-2 text-xs font-bold text-amber-700"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Attachment unavailable
+                </div>
+              ) : null}
+              {!selected.text_content &&
+              !selectedFileUrl &&
+              !selectedFileUrlUnavailable ? (
                 <p className="text-sm text-gray-400">
                   This submission has no visible text or attachment.
                 </p>

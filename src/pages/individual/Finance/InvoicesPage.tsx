@@ -8,6 +8,7 @@ import {
   Send,
   Sparkles,
   Trash2,
+  Users,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -104,13 +105,28 @@ export default function InvoicesPage() {
     [clientFilterId, page, query, view],
   );
 
-  const { data: invoiceResponse, isLoading } = useIndividualInvoices(invoiceParams);
-  const { data: clientDirectoryResponse } = useIndividualClients({
+  const {
+    data: invoiceResponse,
+    isError: isInvoiceListError,
+    isLoading,
+    refetch: refetchInvoices,
+  } = useIndividualInvoices(invoiceParams);
+  const {
+    data: clientDirectoryResponse,
+    isError: isClientDirectoryError,
+    isLoading: isClientDirectoryLoading,
+    refetch: refetchClientDirectory,
+  } = useIndividualClients({
     limit: 100,
     sortBy: "name",
     sortDir: "asc",
   });
-  const { data: templates = [] } = useIndividualFinanceTemplates();
+  const {
+    data: templates = [],
+    isError: isTemplateDirectoryError,
+    isLoading: isTemplateDirectoryLoading,
+    refetch: refetchTemplateDirectory,
+  } = useIndividualFinanceTemplates();
   const invoices = invoiceResponse?.data ?? [];
   const pagination = invoiceResponse?.pagination;
   const metrics = invoiceResponse?.summary ?? {
@@ -126,6 +142,10 @@ export default function InvoicesPage() {
   const clients = clientDirectoryResponse?.data ?? [];
   const hasActiveFilters =
     Boolean(query.trim()) || view !== "all" || Boolean(clientFilterId);
+  const referenceDataLoading =
+    isClientDirectoryLoading || isTemplateDirectoryLoading;
+  const referenceDataError =
+    isClientDirectoryError || isTemplateDirectoryError;
 
   useEffect(() => {
     const preselectedClient = searchParams.get("client");
@@ -137,10 +157,15 @@ export default function InvoicesPage() {
   }, [searchParams]);
 
   useEffect(() => {
-    if (!isLoading && !hasActiveFilters && metrics.total === 0) {
+    if (
+      !isInvoiceListError &&
+      !isLoading &&
+      !hasActiveFilters &&
+      metrics.total === 0
+    ) {
       setShowForm(true);
     }
-  }, [hasActiveFilters, isLoading, metrics.total]);
+  }, [hasActiveFilters, isInvoiceListError, isLoading, metrics.total]);
 
   useEffect(() => {
     setPage(1);
@@ -207,7 +232,7 @@ export default function InvoicesPage() {
 
   const handleSend = async (id: string) => {
     try {
-      await sendInvoice.mutateAsync(id);
+      await sendInvoice.mutateAsync({ id });
       toast.success("Invoice marked as sent.");
     } catch (error) {
       toast.error(
@@ -243,6 +268,34 @@ export default function InvoicesPage() {
     }
   };
 
+  if (isInvoiceListError) {
+    return (
+      <div className={financePageClass}>
+        <FinanceHero
+          eyebrow="Revenue Ops"
+          title="Invoices"
+          description="Run the billing pipeline from one cleaner surface with faster drafting and clearer overdue visibility."
+          actions={
+            <button
+              type="button"
+              className={financeButtonPrimaryClass}
+              onClick={() => {
+                void refetchInvoices();
+              }}
+            >
+              Retry invoices
+            </button>
+          }
+        />
+        <FinanceEmptyState
+          icon={FileText}
+          title="Invoice pipeline unavailable"
+          description="The invoice list could not be loaded from the existing finance endpoint. Retry before filtering, exporting, sending, or deleting invoice records."
+        />
+      </div>
+    );
+  }
+
   return (
     <div className={financePageClass}>
       <FinanceHero
@@ -254,6 +307,7 @@ export default function InvoicesPage() {
             <button
               type="button"
               className={financeButtonSecondaryClass}
+              disabled={invoices.length === 0}
               onClick={() =>
                 exportToCSV(
                   invoices.map((invoice) => ({
@@ -336,14 +390,54 @@ export default function InvoicesPage() {
         >
           {showForm ? (
             <div className="space-y-4">
+              {referenceDataError ? (
+                <FinanceEmptyState
+                  icon={FileText}
+                  title="Invoice reference data unavailable"
+                  description="The invoice pipeline is loaded, but client or template reference data could not be loaded for the composer."
+                  action={
+                    <div className="flex flex-wrap justify-center gap-3">
+                      {isClientDirectoryError ? (
+                        <button
+                          type="button"
+                          className={financeButtonSecondaryClass}
+                          onClick={() => {
+                            void refetchClientDirectory();
+                          }}
+                        >
+                          Retry clients
+                        </button>
+                      ) : null}
+                      {isTemplateDirectoryError ? (
+                        <button
+                          type="button"
+                          className={financeButtonSecondaryClass}
+                          onClick={() => {
+                            void refetchTemplateDirectory();
+                          }}
+                        >
+                          Retry templates
+                        </button>
+                      ) : null}
+                    </div>
+                  }
+                />
+              ) : null}
               <div className="grid gap-4 sm:grid-cols-2">
                 <FinanceField label="Client">
                   <select
                     className={financeInputClass}
+                    disabled={isClientDirectoryError || isClientDirectoryLoading}
                     value={clientId}
                     onChange={(event) => setClientId(event.target.value)}
                   >
-                    <option value="">(No client)</option>
+                    <option value="">
+                      {isClientDirectoryError
+                        ? "Client directory unavailable"
+                        : isClientDirectoryLoading
+                          ? "Loading clients"
+                          : "(No client)"}
+                    </option>
                     {clients.map((client) => (
                       <option key={client.id} value={client.id}>
                         {client.name}
@@ -354,10 +448,17 @@ export default function InvoicesPage() {
                 <FinanceField label="Template">
                   <select
                     className={financeInputClass}
+                    disabled={isTemplateDirectoryError || isTemplateDirectoryLoading}
                     value={templateId}
                     onChange={(event) => setTemplateId(event.target.value)}
                   >
-                    <option value="">No template</option>
+                    <option value="">
+                      {isTemplateDirectoryError
+                        ? "Templates unavailable"
+                        : isTemplateDirectoryLoading
+                          ? "Loading templates"
+                          : "No template"}
+                    </option>
                     {templates.map((template) => (
                       <option key={template.id} value={template.id}>
                         {template.name}
@@ -428,10 +529,14 @@ export default function InvoicesPage() {
               <button
                 type="button"
                 className={financeButtonPrimaryClass}
-                disabled={createInvoice.isPending}
+                disabled={
+                  createInvoice.isPending ||
+                  referenceDataLoading ||
+                  referenceDataError
+                }
                 onClick={handleCreate}
               >
-                Create invoice
+                {createInvoice.isPending ? "Creating" : "Create invoice"}
               </button>
             </div>
           ) : (
@@ -493,9 +598,9 @@ export default function InvoicesPage() {
         >
           <div className="mb-4 grid gap-3 md:grid-cols-[minmax(0,1fr),240px]">
             <label className="relative block">
-              <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute start-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
-                className={join(financeInputClass, "pl-11")}
+                className={join(financeInputClass, "ps-11")}
                 value={query}
                 placeholder="Search by invoice number, client, or status"
                 onChange={(event) => setQuery(event.target.value)}
@@ -503,10 +608,17 @@ export default function InvoicesPage() {
             </label>
             <select
               className={financeInputClass}
+              disabled={isClientDirectoryError || isClientDirectoryLoading}
               value={clientFilterId}
               onChange={(event) => setClientFilterId(event.target.value)}
             >
-              <option value="">All clients</option>
+              <option value="">
+                {isClientDirectoryError
+                  ? "Client filters unavailable"
+                  : isClientDirectoryLoading
+                    ? "Loading clients"
+                    : "All clients"}
+              </option>
               {clients.map((client) => (
                 <option key={client.id} value={client.id}>
                   {client.name}
@@ -514,6 +626,24 @@ export default function InvoicesPage() {
               ))}
             </select>
           </div>
+          {isClientDirectoryError ? (
+            <FinanceEmptyState
+              icon={Users}
+              title="Client filters unavailable"
+              description="Invoices are loaded, but the client directory filter could not be loaded from the existing clients endpoint."
+              action={
+                <button
+                  type="button"
+                  className={financeButtonSecondaryClass}
+                  onClick={() => {
+                    void refetchClientDirectory();
+                  }}
+                >
+                  Retry clients
+                </button>
+              }
+            />
+          ) : null}
 
           {isLoading ? (
             <div className="flex items-center justify-center py-16">
@@ -614,7 +744,7 @@ export default function InvoicesPage() {
                       >
                         View
                       </Link>
-                      {invoice.status !== "sent" && invoice.status !== "paid" ? (
+                      {invoice.status === "draft" ? (
                         <button
                           type="button"
                           className={financeButtonSecondaryClass}
@@ -672,7 +802,7 @@ export default function InvoicesPage() {
         title="Delete invoice"
         message={
           invoiceToDelete
-            ? `Delete ${invoiceToDelete.invoiceNumber}? This removes its line items too.`
+            ? `Delete ${invoiceToDelete.invoiceNumber}? This removes its line items, payment ledger, and delivery history.`
             : ""
         }
         confirmLabel="Delete invoice"

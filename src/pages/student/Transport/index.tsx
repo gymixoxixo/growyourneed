@@ -8,8 +8,14 @@ import {
   User,
 } from "lucide-react";
 import { motion } from "motion/react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useStudentTransport } from "../../../hooks/student/useStudentTransport";
+import {
+  getSafeStudentTransportDriverPhone,
+  getStudentTransportDriverPhoneHref,
+} from "../../../../shared/student-transport";
 
 function formatCoordinate(value: number | null) {
   return typeof value === "number" && Number.isFinite(value)
@@ -23,7 +29,21 @@ function formatDateTime(value: string | null | undefined, fallback: string) {
   return Number.isNaN(date.getTime()) ? fallback : date.toLocaleString();
 }
 
-export default function StudentTransport() {
+export const studentTransportViewKeys = ["my-route"] as const;
+
+type StudentTransportViewKey = (typeof studentTransportViewKeys)[number];
+
+const studentTransportViewKeySet: ReadonlySet<string> = new Set(
+  studentTransportViewKeys,
+);
+
+function isStudentTransportViewKey(
+  value: string,
+): value is StudentTransportViewKey {
+  return studentTransportViewKeySet.has(value);
+}
+
+function StudentTransportView() {
   const { t } = useTranslation();
   const {
     data: transport,
@@ -37,6 +57,10 @@ export default function StudentTransport() {
     Number.isFinite(transport.current_latitude) &&
     typeof transport.current_longitude === "number" &&
     Number.isFinite(transport.current_longitude);
+  const safeDriverPhone = getSafeStudentTransportDriverPhone(
+    transport?.driver_phone,
+  );
+  const driverPhoneHref = getStudentTransportDriverPhoneHref(safeDriverPhone);
 
   if (isLoading) {
     return (
@@ -131,13 +155,14 @@ export default function StudentTransport() {
                   <User className="h-4 w-4 text-slate-400" />
                   {transport.driver_name ?? t("common.not_recorded", "Not recorded")}
                 </p>
-                {transport.driver_phone ? (
+                {safeDriverPhone && driverPhoneHref ? (
                   <a
-                    href={`tel:${transport.driver_phone}`}
+                    href={driverPhoneHref}
+                    data-testid="student-transport-driver-phone-link"
                     className="mt-2 inline-flex items-center gap-2 text-sm font-bold text-emerald-700"
                   >
                     <Phone className="h-4 w-4" />
-                    {transport.driver_phone}
+                    {safeDriverPhone}
                   </a>
                 ) : null}
               </div>
@@ -211,4 +236,23 @@ export default function StudentTransport() {
       </div>
     </motion.div>
   );
+}
+
+export default function StudentTransport() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const slug = location.pathname.split("/").pop() ?? "";
+  const isValidView = isStudentTransportViewKey(slug);
+
+  useEffect(() => {
+    if (!isStudentTransportViewKey(slug)) {
+      navigate("/s/transport/my-route", { replace: true });
+    }
+  }, [slug, navigate]);
+
+  if (!isValidView) {
+    return null;
+  }
+
+  return <StudentTransportView />;
 }
