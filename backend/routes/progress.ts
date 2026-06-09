@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import type {
   AdminCoursePerformance,
   AdminProgressAssignment,
@@ -8,7 +8,7 @@ import type {
   AdminStudentProgressData,
 } from "../../shared/admin-strategic-goals";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { progressListSchema } from "../validations";
@@ -40,10 +40,7 @@ router.get(
   "/",
   validate(progressListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const student_id =
-      typeof req.query.student_id === "string"
-        ? req.query.student_id
-        : undefined;
+    const student_id = typeof req.query.student_id === "string" ? req.query.student_id : undefined;
     const sid = requireSchoolId(req);
 
     if (student_id) {

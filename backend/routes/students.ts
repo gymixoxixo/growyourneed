@@ -1,4 +1,4 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminStudent,
@@ -6,12 +6,9 @@ import type {
   AdminStudentStatus,
   AdminStudentUpdatePayload,
 } from "../../shared/admin-students";
-import {
-  adminStudentsDefaultLimit,
-  adminStudentsMaxLimit,
-} from "../../shared/admin-students";
+import { adminStudentsDefaultLimit, adminStudentsMaxLimit } from "../../shared/admin-students";
 import { qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitToSchool } from "../socket";
 import type { CountRow, EmailRow } from "../types/db-rows";
@@ -51,7 +48,7 @@ function normalizeOptionalText(value: string | undefined): string | null {
 }
 
 function hasOwnField<T extends object>(value: T, key: keyof T): boolean {
-  return Object.prototype.hasOwnProperty.call(value, key);
+  return Object.hasOwn(value, key);
 }
 
 function logAsyncFailure(context: string, error: unknown): void {
@@ -59,29 +56,21 @@ function logAsyncFailure(context: string, error: unknown): void {
   console.warn(`${context}: ${message}`);
 }
 
-async function selectStudent(
-  id: string,
-  schoolId: string,
-): Promise<AdminStudent | undefined> {
+async function selectStudent(id: string, schoolId: string): Promise<AdminStudent | undefined> {
   return qGet<AdminStudent>(
     `SELECT ${STUDENT_COLUMNS} FROM students WHERE id = ? AND school_id = ?`,
     [id, schoolId],
   );
 }
 
-async function assertStudentEmailAvailable(
-  email: string | null,
-  currentStudentId: string | null,
-) {
+async function assertStudentEmailAvailable(email: string | null, currentStudentId: string | null) {
   if (!email) return;
   const existing = currentStudentId
-    ? await qGet<EmailRow>(
-        "SELECT email FROM students WHERE email = ? AND id != ?",
-        [email, currentStudentId],
-      )
-    : await qGet<EmailRow>("SELECT email FROM students WHERE email = ?", [
+    ? await qGet<EmailRow>("SELECT email FROM students WHERE email = ? AND id != ?", [
         email,
-      ]);
+        currentStudentId,
+      ])
+    : await qGet<EmailRow>("SELECT email FROM students WHERE email = ?", [email]);
   if (existing) {
     throw new AppError("A student with this email already exists", 409);
   }
@@ -92,14 +81,10 @@ router.get(
   validate(studentListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const grade =
-      typeof req.query.grade === "string" ? req.query.grade.trim() : "";
+    const grade = typeof req.query.grade === "string" ? req.query.grade.trim() : "";
     const status =
-      typeof req.query.status === "string"
-        ? (req.query.status as AdminStudentStatus)
-        : undefined;
-    const search =
-      typeof req.query.search === "string" ? req.query.search.trim() : "";
+      typeof req.query.status === "string" ? (req.query.status as AdminStudentStatus) : undefined;
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(
       Math.max(1, Number(req.query.limit) || adminStudentsDefaultLimit),
@@ -247,9 +232,7 @@ router.post(
       email: normalizedEmail,
       grade: normalizedGrade,
       status: nextStatus,
-    }).catch((error: unknown) =>
-      logAsyncFailure("Student created webhook delivery failed", error),
-    );
+    }).catch((error: unknown) => logAsyncFailure("Student created webhook delivery failed", error));
 
     res.status(201).json({ status: "success", data });
   }),
@@ -279,12 +262,8 @@ router.put(
     const nextName = hasOwnField(payload, "name")
       ? normalizeRequiredText(name ?? "")
       : existing.name;
-    const nextEmail = hasOwnField(payload, "email")
-      ? normalizeOptionalText(email)
-      : existing.email;
-    const nextGrade = hasOwnField(payload, "grade")
-      ? normalizeOptionalText(grade)
-      : existing.grade;
+    const nextEmail = hasOwnField(payload, "email") ? normalizeOptionalText(email) : existing.email;
+    const nextGrade = hasOwnField(payload, "grade") ? normalizeOptionalText(grade) : existing.grade;
     const nextStatus = status ?? existing.status;
     const nextParentName = hasOwnField(payload, "parent_name")
       ? normalizeOptionalText(parent_name)
@@ -359,9 +338,7 @@ router.put(
       email: nextEmail,
       grade: nextGrade,
       status: nextStatus,
-    }).catch((error: unknown) =>
-      logAsyncFailure("Student updated webhook delivery failed", error),
-    );
+    }).catch((error: unknown) => logAsyncFailure("Student updated webhook delivery failed", error));
 
     res.json({ status: "success", data });
   }),
@@ -375,10 +352,7 @@ router.delete(
     const existing = await selectStudent(req.params.id, schoolId);
     if (!existing) return next(new AppError("Student not found", 404));
 
-    await qRun("DELETE FROM students WHERE id = ? AND school_id = ?", [
-      req.params.id,
-      schoolId,
-    ]);
+    await qRun("DELETE FROM students WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
 
     await qRun(
       "INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, details, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -398,9 +372,7 @@ router.delete(
     });
     dispatchWebhook(schoolId, "student.deleted", {
       id: req.params.id,
-    }).catch((error: unknown) =>
-      logAsyncFailure("Student deleted webhook delivery failed", error),
-    );
+    }).catch((error: unknown) => logAsyncFailure("Student deleted webhook delivery failed", error));
 
     res.json({ status: "success", data: { id: req.params.id } });
   }),

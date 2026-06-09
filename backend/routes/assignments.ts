@@ -1,4 +1,4 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminAssignmentCreatePayload,
@@ -8,7 +8,7 @@ import type {
 } from "../../shared/admin-assignments";
 import { adminAssignmentDefaultMaxScore } from "../../shared/admin-assignments";
 import { qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -59,11 +59,8 @@ function emptyToNull(value: string | undefined): string | null {
   return value;
 }
 
-function hasOwnField<TField extends string>(
-  body: Partial<Record<TField, unknown>>,
-  field: TField,
-) {
-  return Object.prototype.hasOwnProperty.call(body, field);
+function hasOwnField<TField extends string>(body: Partial<Record<TField, unknown>>, field: TField) {
+  return Object.hasOwn(body, field);
 }
 
 async function ensureCourse(courseId: string, schoolId: string) {
@@ -123,10 +120,7 @@ router.get(
     }
 
     const { query, params } = buildAssignmentListQuery(parsed.query);
-    const data = await qAll<AdminAssignmentRecord>(query, [
-      schoolId,
-      ...params,
-    ]);
+    const data = await qAll<AdminAssignmentRecord>(query, [schoolId, ...params]);
     res.json({ status: "success", data });
   }),
 );
@@ -290,10 +284,7 @@ router.delete(
     );
     if (!existing) return next(new AppError("Assignment not found", 404));
 
-    await qRun("DELETE FROM assignments WHERE id = ? AND school_id = ?", [
-      existing.id,
-      schoolId,
-    ]);
+    await qRun("DELETE FROM assignments WHERE id = ? AND school_id = ?", [existing.id, schoolId]);
 
     emitToSchool(schoolId, "assignment:deleted", {
       id: existing.id,

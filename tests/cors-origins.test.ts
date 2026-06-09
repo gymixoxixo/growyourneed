@@ -68,10 +68,7 @@ describe("CORS origin helpers", () => {
       parseCorsOriginList(
         " http://localhost:5001, http://staging.example.com ,, http://localhost:5001 ",
       ),
-    ).toEqual([
-      "http://localhost:5001",
-      "http://staging.example.com",
-    ]);
+    ).toEqual(["http://localhost:5001", "http://staging.example.com"]);
   });
 
   it("returns a callback error for rejected origins", async () => {

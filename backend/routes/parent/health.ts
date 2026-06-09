@@ -1,10 +1,7 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import type {
-  ParentHealthListResponse,
-  ParentHealthRecord,
-} from "../../../shared/parent-health";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type Response, Router } from "express";
+import type { ParentHealthListResponse, ParentHealthRecord } from "../../../shared/parent-health";
+import { qAll } from "../../db-query";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { listGuardianChildIds } from "../../services/guardian-access";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -18,23 +15,21 @@ router.use(restrictTo("parent"));
 router.get(
   "/",
   validate(parentHealthListSchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<ParentHealthListResponse>) => {
-      if (!req.user.school_id) {
-        throw new AppError("School-scoped access required", 403);
-      }
+  catchAsync(async (req: AuthRequest, res: Response<ParentHealthListResponse>) => {
+    if (!req.user.school_id) {
+      throw new AppError("School-scoped access required", 403);
+    }
 
-      const ids = listGuardianChildIds(req.user, "health");
+    const ids = await listGuardianChildIds(req.user, "health");
 
-      if (ids.length === 0) {
-        res.json({ status: "success", data: [] });
-        return;
-      }
+    if (ids.length === 0) {
+      res.json({ status: "success", data: [] });
+      return;
+    }
 
-      const placeholders = ids.map(() => "?").join(", ");
-      const rows = db
-        .prepare(
-          `SELECT m.id, m.student_id, s.name AS student_name, m.allergies,
+    const placeholders = ids.map(() => "?").join(", ");
+    const rows = await qAll<ParentHealthRecord>(
+      `SELECT m.id, m.student_id, s.name AS student_name, m.allergies,
                 m.medications, m.conditions, m.immunizations_json,
                 m.emergency_contact, m.insurance_provider, m.insurance_number,
                 m.blood_type, m.last_clinic_visit, m.notes, m.school_id,
@@ -46,12 +41,11 @@ router.get(
          WHERE m.student_id IN (${placeholders})
            AND m.school_id = ?
          ORDER BY s.name ASC, m.updated_at DESC`,
-        )
-        .all(...ids, req.user.school_id) as ParentHealthRecord[];
+      [...ids, req.user.school_id],
+    );
 
-      res.json({ status: "success", data: rows });
-    },
-  ),
+    res.json({ status: "success", data: rows });
+  }),
 );
 
 export default router;

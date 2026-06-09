@@ -20,13 +20,7 @@ let staffToken: string;
 let providerToken: string;
 let foreignStudentId: string;
 
-function seedStudent(
-  id: string,
-  schoolId: string,
-  name: string,
-  email: string,
-  status = "active",
-) {
+function seedStudent(id: string, schoolId: string, name: string, email: string, status = "active") {
   db.prepare(
     `INSERT INTO students (
       id,
@@ -239,13 +233,7 @@ describe("admin student directory APIs", () => {
   });
 
   it("denies non-admin, schoolless admin, provider, and unauthenticated access", async () => {
-    const tokens = [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ];
+    const tokens = [teacherToken, studentToken, parentToken, staffToken, providerToken];
 
     for (const token of tokens) {
       const listRes = await request(app)
@@ -264,9 +252,7 @@ describe("admin student directory APIs", () => {
       .get("/api/students")
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
     expect(noSchoolRes.status).toBe(403);
-    expect(noSchoolRes.body.message).toContain(
-      "School-scoped student access required",
-    );
+    expect(noSchoolRes.body.message).toContain("School-scoped student access required");
 
     const unauthenticatedRes = await request(app).get("/api/students");
     expect(unauthenticatedRes.status).toBe(401);
@@ -305,12 +291,7 @@ describe("admin student directory APIs", () => {
     expect(invalidCreateRes.status).toBe(400);
 
     const seedId = uuidv4();
-    seedStudent(
-      seedId,
-      SCHOOL,
-      "Validation Student",
-      `validation-student@${EMAIL_DOMAIN}`,
-    );
+    seedStudent(seedId, SCHOOL, "Validation Student", `validation-student@${EMAIL_DOMAIN}`);
 
     const emptyUpdateRes = await request(app)
       .put(`/api/students/${seedId}`)
@@ -332,18 +313,14 @@ describe("admin student directory APIs", () => {
         date_of_birth: "2026-02-31",
       });
     expect(impossibleCreateDateRes.status).toBe(400);
-    expect(String(impossibleCreateDateRes.body.message)).toContain(
-      "Invalid date of birth",
-    );
+    expect(String(impossibleCreateDateRes.body.message)).toContain("Invalid date of birth");
 
     const impossibleUpdateDateRes = await request(app)
       .put(`/api/students/${seedId}`)
       .set("Authorization", `Bearer ${adminToken}`)
       .send({ date_of_birth: "2026-06-31" });
     expect(impossibleUpdateDateRes.status).toBe(400);
-    expect(String(impossibleUpdateDateRes.body.message)).toContain(
-      "Invalid date of birth",
-    );
+    expect(String(impossibleUpdateDateRes.body.message)).toContain("Invalid date of birth");
 
     const crossSchoolDeleteRes = await request(app)
       .delete(`/api/students/${foreignStudentId}`)

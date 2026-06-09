@@ -11,7 +11,7 @@ function read(relativePath: string) {
 describe("admin recruitment wires", () => {
   it("defines shared recruitment contracts and aliases legacy app types", () => {
     const shared = read("shared/admin-recruitment.ts");
-    const srcTypes = read("src/types/index.ts");
+    const srcTypes = read("apps/web/src/types/index.ts");
 
     expect(shared).toContain("AdminRecruitmentSuccessResponse");
     expect(shared).toContain("AdminRecruitmentPosting");
@@ -29,8 +29,8 @@ describe("admin recruitment wires", () => {
   });
 
   it("types recruitment hooks through shared envelopes and filter-aware keys", () => {
-    const useHR = read("src/hooks/admin-school/useHR.ts");
-    const useRecruitment = read("src/hooks/admin-school/useRecruitment.ts");
+    const useHR = read("apps/web/src/hooks/admin-school/useHR.ts");
+    const useRecruitment = read("apps/web/src/hooks/admin-school/useRecruitment.ts");
 
     expect(useHR).toContain("../../../shared/admin-recruitment");
     expect(useHR).toContain("AdminRecruitmentListResponse");
@@ -76,7 +76,7 @@ describe("admin recruitment wires", () => {
   });
 
   it("wires the recruitment page to real filters, statuses, and mutation states", () => {
-    const page = read("src/pages/admin-school/HRStaff/Recruitment/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/HRStaff/Recruitment/index.tsx");
 
     expect(page).toContain("useRecruitment(recruitmentFilters)");
     expect(page).toContain("useRecruitment()");
@@ -92,6 +92,6 @@ describe("admin recruitment wires", () => {
     expect(page).not.toContain("catch {");
     expect(page).not.toContain("Math.random");
     expect(page).not.toContain("localStorage");
-    expect(page).not.toContain("â€¢");
+    expect(page).not.toContain("Ã¢â‚¬Â¢");
   });
 });

@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin documents wires", () => {
   it("uses shared document contracts and typed hook envelopes", () => {
     const shared = read("shared/documents.ts");
-    const hook = read("src/hooks/admin-school/useDocuments.ts");
-    const types = read("src/types/index.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useDocuments.ts");
+    const types = read("apps/web/src/types/index.ts");
 
     expect(shared).toContain("DocumentRecord");
     expect(shared).toContain("documentStatuses");
@@ -68,7 +68,7 @@ describe("admin documents wires", () => {
   });
 
   it("wires the admissions documents page to real edit/status/file-url behavior", () => {
-    const page = read("src/pages/admin-school/Admissions/Documents/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/Admissions/Documents/index.tsx");
 
     expect(page).toContain("useUpdateDocument");
     expect(page).toContain("DocumentStatus");
@@ -94,6 +94,6 @@ describe("admin documents wires", () => {
     expect(page).not.toContain("pending review");
     expect(page).not.toContain("Verified");
     expect(page).not.toContain("Rejected");
-    expect(page).not.toContain("â");
+    expect(page).not.toContain("Ã¢");
   });
 });

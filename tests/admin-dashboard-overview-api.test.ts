@@ -35,24 +35,12 @@ function seedDashboardRows(): void {
     `INSERT INTO students (
        id, name, email, grade, status, school_id, created_at
      ) VALUES (?, ?, ?, ?, 'active', ?, datetime('now'))`,
-  ).run(
-    studentOne,
-    "Dashboard Student One",
-    `student-one@${EMAIL_DOMAIN}`,
-    "10",
-    SCHOOL,
-  );
+  ).run(studentOne, "Dashboard Student One", `student-one@${EMAIL_DOMAIN}`, "10", SCHOOL);
   db.prepare(
     `INSERT INTO students (
        id, name, email, grade, status, school_id, created_at
      ) VALUES (?, ?, ?, ?, 'active', ?, datetime('now'))`,
-  ).run(
-    studentTwo,
-    "Dashboard Student Two",
-    `student-two@${EMAIL_DOMAIN}`,
-    "11",
-    SCHOOL,
-  );
+  ).run(studentTwo, "Dashboard Student Two", `student-two@${EMAIL_DOMAIN}`, "11", SCHOOL);
   db.prepare(
     `INSERT INTO students (
        id, name, email, grade, status, school_id, created_at
@@ -74,12 +62,7 @@ function seedDashboardRows(): void {
     `INSERT INTO courses (
        id, name, code, credits, status, school_id
      ) VALUES (?, ?, ?, 3, 'active', ?)`,
-  ).run(
-    foreignCourseId,
-    "Foreign Dashboard Course",
-    `DASH-F-${RUN_ID}`,
-    OTHER_SCHOOL,
-  );
+  ).run(foreignCourseId, "Foreign Dashboard Course", `DASH-F-${RUN_ID}`, OTHER_SCHOOL);
 
   db.prepare(
     `INSERT INTO invoices (
@@ -101,38 +84,17 @@ function seedDashboardRows(): void {
     `INSERT INTO audit_logs (
        id, user_id, action, entity_type, entity_id, details, school_id, created_at
      ) VALUES (?, ?, ?, 'dashboard', ?, ?, ?, datetime('now', '-1 minute'))`,
-  ).run(
-    uuidv4(),
-    null,
-    "dashboard.previous",
-    "previous",
-    "Previous dashboard activity",
-    SCHOOL,
-  );
+  ).run(uuidv4(), null, "dashboard.previous", "previous", "Previous dashboard activity", SCHOOL);
   db.prepare(
     `INSERT INTO audit_logs (
        id, user_id, action, entity_type, entity_id, details, school_id, created_at
      ) VALUES (?, ?, ?, 'dashboard', ?, ?, ?, datetime('now'))`,
-  ).run(
-    uuidv4(),
-    null,
-    "dashboard.current",
-    "current",
-    "Current dashboard activity",
-    SCHOOL,
-  );
+  ).run(uuidv4(), null, "dashboard.current", "current", "Current dashboard activity", SCHOOL);
   db.prepare(
     `INSERT INTO audit_logs (
        id, user_id, action, entity_type, entity_id, details, school_id, created_at
      ) VALUES (?, ?, ?, 'dashboard', ?, ?, ?, datetime('now'))`,
-  ).run(
-    uuidv4(),
-    null,
-    "dashboard.foreign",
-    "foreign",
-    "Foreign dashboard activity",
-    OTHER_SCHOOL,
-  );
+  ).run(uuidv4(), null, "dashboard.foreign", "foreign", "Foreign dashboard activity", OTHER_SCHOOL);
 }
 
 describe("admin dashboard overview API", () => {
@@ -197,9 +159,7 @@ describe("admin dashboard overview API", () => {
   });
 
   it("returns the school-scoped dashboard overview through the success envelope", async () => {
-    const res = await request(app)
-      .get("/api/overview")
-      .set(authHeader(adminToken));
+    const res = await request(app).get("/api/overview").set(authHeader(adminToken));
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -240,9 +200,7 @@ describe("admin dashboard overview API", () => {
       providerToken,
       individualToken,
     ]) {
-      const res = await request(app)
-        .get("/api/overview")
-        .set(authHeader(token));
+      const res = await request(app).get("/api/overview").set(authHeader(token));
 
       expect(res.status).toBe(403);
     }
@@ -256,9 +214,7 @@ describe("admin dashboard overview API", () => {
   });
 
   it("rejects unsupported query params", async () => {
-    const res = await request(app)
-      .get("/api/overview?period=month")
-      .set(authHeader(adminToken));
+    const res = await request(app).get("/api/overview?period=month").set(authHeader(adminToken));
 
     expect(res.status).toBe(400);
   });

@@ -1,5 +1,5 @@
-import { once } from "node:events";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 
 const packageManagerCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const baseUrl = process.env.AUDIT_BASE_URL || "http://localhost:5102";

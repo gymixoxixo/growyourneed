@@ -99,9 +99,7 @@ describe("admin announcements APIs", () => {
   });
 
   it("allows school admins to create, list, read, update, publish, and delete announcements", async () => {
-    const emptyRes = await request(app)
-      .get("/api/announcements")
-      .set(authHeader(adminToken));
+    const emptyRes = await request(app).get("/api/announcements").set(authHeader(adminToken));
 
     expect(emptyRes.status).toBe(200);
     expect(emptyRes.body).toEqual({ status: "success", data: [] });
@@ -144,9 +142,7 @@ describe("admin announcements APIs", () => {
       data: [expect.objectContaining({ id })],
     });
 
-    const getRes = await request(app)
-      .get(`/api/announcements/${id}`)
-      .set(authHeader(adminToken));
+    const getRes = await request(app).get(`/api/announcements/${id}`).set(authHeader(adminToken));
     expect(getRes.status).toBe(200);
     expect(getRes.body.data).toEqual(expect.objectContaining({ id }));
 
@@ -172,9 +168,7 @@ describe("admin announcements APIs", () => {
       .set(authHeader(adminToken))
       .send({ status: "published" });
     expect(publishRes.status).toBe(200);
-    expect(publishRes.body.data).toEqual(
-      expect.objectContaining({ id, status: "published" }),
-    );
+    expect(publishRes.body.data).toEqual(expect.objectContaining({ id, status: "published" }));
 
     const deleteRes = await request(app)
       .delete(`/api/announcements/${id}`)
@@ -188,9 +182,7 @@ describe("admin announcements APIs", () => {
 
   it("allows only school admins and denies schoolless admins", async () => {
     for (const token of [teacherToken, studentToken, parentToken, providerToken]) {
-      const res = await request(app)
-        .get("/api/announcements")
-        .set(authHeader(token));
+      const res = await request(app).get("/api/announcements").set(authHeader(token));
       expect(res.status).toBe(403);
     }
 
@@ -198,9 +190,7 @@ describe("admin announcements APIs", () => {
       .get("/api/announcements")
       .set(authHeader(adminNoSchoolToken));
     expect(schoollessRes.status).toBe(403);
-    expect(String(schoollessRes.body.message)).toContain(
-      "School-scoped access required",
-    );
+    expect(String(schoollessRes.body.message)).toContain("School-scoped access required");
   });
 
   it("rejects invalid inputs and cross-school records", async () => {
@@ -246,13 +236,11 @@ describe("admin announcements APIs", () => {
     expect(emptyUpdateRes.status).toBe(400);
 
     for (const method of ["get", "put", "delete"] as const) {
-      const req = request(app)[method](
-        `/api/announcements/${foreignAnnouncementId}`,
-      ).set(authHeader(adminToken));
+      const req = request(app)
+        [method](`/api/announcements/${foreignAnnouncementId}`)
+        .set(authHeader(adminToken));
       const res =
-        method === "put"
-          ? await req.send({ title: "Cross-school announcement" })
-          : await req;
+        method === "put" ? await req.send({ title: "Cross-school announcement" }) : await req;
       expect(res.status).toBe(404);
     }
   });

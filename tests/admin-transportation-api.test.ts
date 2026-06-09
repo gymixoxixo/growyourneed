@@ -147,12 +147,7 @@ describe("admin transportation APIs", () => {
     insertRoute(routeId, SCHOOL, "Seed Route");
     insertRoute(foreignRouteId, OTHER_SCHOOL, "Foreign Route");
     insertAssignment(assignmentId, SCHOOL, studentId, routeId);
-    insertAssignment(
-      foreignAssignmentId,
-      OTHER_SCHOOL,
-      foreignStudentId,
-      foreignRouteId,
-    );
+    insertAssignment(foreignAssignmentId, OTHER_SCHOOL, foreignStudentId, foreignRouteId);
   });
 
   afterAll(() => {
@@ -378,22 +373,12 @@ describe("admin transportation APIs", () => {
   });
 
   it("denies transport management routes to non-admin roles and providers", async () => {
-    const deniedTokens = [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ];
+    const deniedTokens = [staffToken, teacherToken, studentToken, parentToken, providerToken];
 
     for (const token of deniedTokens) {
       const responses = await Promise.all([
-        request(app)
-          .get("/api/transportation")
-          .set("Authorization", `Bearer ${token}`),
-        request(app)
-          .get("/api/transportation/assignments")
-          .set("Authorization", `Bearer ${token}`),
+        request(app).get("/api/transportation").set("Authorization", `Bearer ${token}`),
+        request(app).get("/api/transportation/assignments").set("Authorization", `Bearer ${token}`),
         request(app)
           .post("/api/transportation")
           .set("Authorization", `Bearer ${token}`)
@@ -415,9 +400,7 @@ describe("admin transportation APIs", () => {
 
   it("rejects school-admin access without a school context", async () => {
     const [listRes, createRes] = await Promise.all([
-      request(app)
-        .get("/api/transportation")
-        .set("Authorization", `Bearer ${adminNoSchoolToken}`),
+      request(app).get("/api/transportation").set("Authorization", `Bearer ${adminNoSchoolToken}`),
       request(app)
         .post("/api/transportation")
         .set("Authorization", `Bearer ${adminNoSchoolToken}`)
@@ -427,9 +410,7 @@ describe("admin transportation APIs", () => {
     expect(listRes.status).toBe(403);
     expect(listRes.body.message).toContain("School-scoped admin access required");
     expect(createRes.status).toBe(403);
-    expect(createRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(createRes.body.message).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid params, query strings, bodies, and empty updates", async () => {
@@ -447,13 +428,10 @@ describe("admin transportation APIs", () => {
         .put(`/api/transportation/${uuidv4()}`)
         .set("Authorization", `Bearer ${adminToken}`)
         .send({}),
-      request(app)
-        .post("/api/transportation")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          route_name: "Invalid Route",
-          unexpected: true,
-        }),
+      request(app).post("/api/transportation").set("Authorization", `Bearer ${adminToken}`).send({
+        route_name: "Invalid Route",
+        unexpected: true,
+      }),
       request(app)
         .put(`/api/transportation/${uuidv4()}/location`)
         .set("Authorization", `Bearer ${adminToken}`)

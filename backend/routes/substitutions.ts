@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminSubstitution,
@@ -6,7 +6,7 @@ import type {
   AdminSubstitutionUpdatePayload,
 } from "../../shared/admin-substitutions";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -71,15 +71,9 @@ function getSubstitution(id: string, schoolId: string) {
     .get(id, schoolId) as AdminSubstitution | undefined;
 }
 
-function assertTeacherBelongsToSchool(
-  teacherId: string,
-  schoolId: string,
-  label: string,
-) {
+function assertTeacherBelongsToSchool(teacherId: string, schoolId: string, label: string) {
   const teacher = db
-    .prepare(
-      "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
-    )
+    .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'")
     .get(teacherId, schoolId) as { id: string } | undefined;
   if (!teacher) {
     throw new AppError(`${label} not found`, 404);
@@ -103,13 +97,9 @@ router.get(
     const date = typeof req.query.date === "string" ? req.query.date : "";
     const status = typeof req.query.status === "string" ? req.query.status : "";
     const originalTeacherId =
-      typeof req.query.original_teacher_id === "string"
-        ? req.query.original_teacher_id
-        : "";
+      typeof req.query.original_teacher_id === "string" ? req.query.original_teacher_id : "";
     const substituteTeacherId =
-      typeof req.query.substitute_teacher_id === "string"
-        ? req.query.substitute_teacher_id
-        : "";
+      typeof req.query.substitute_teacher_id === "string" ? req.query.substitute_teacher_id : "";
 
     let sql = `SELECT ${SUBSTITUTION_COLUMNS}
                FROM substitutions s
@@ -177,16 +167,8 @@ router.post(
       status,
     } = req.body as AdminSubstitutionCreatePayload;
 
-    assertTeacherBelongsToSchool(
-      original_teacher_id,
-      schoolId,
-      "Original teacher",
-    );
-    assertTeacherBelongsToSchool(
-      substitute_teacher_id,
-      schoolId,
-      "Substitute teacher",
-    );
+    assertTeacherBelongsToSchool(original_teacher_id, schoolId, "Original teacher");
+    assertTeacherBelongsToSchool(substitute_teacher_id, schoolId, "Substitute teacher");
     if (course_id) {
       assertCourseBelongsToSchool(course_id, schoolId);
     }
@@ -237,26 +219,15 @@ router.put(
     }
 
     const body = req.body as Omit<AdminSubstitutionUpdatePayload, "id">;
-    const originalTeacherId =
-      body.original_teacher_id ?? existing.original_teacher_id;
-    const substituteTeacherId =
-      body.substitute_teacher_id ?? existing.substitute_teacher_id;
-    const courseId =
-      body.course_id === undefined ? existing.course_id : body.course_id;
+    const originalTeacherId = body.original_teacher_id ?? existing.original_teacher_id;
+    const substituteTeacherId = body.substitute_teacher_id ?? existing.substitute_teacher_id;
+    const courseId = body.course_id === undefined ? existing.course_id : body.course_id;
 
     if (body.original_teacher_id !== undefined) {
-      assertTeacherBelongsToSchool(
-        body.original_teacher_id,
-        schoolId,
-        "Original teacher",
-      );
+      assertTeacherBelongsToSchool(body.original_teacher_id, schoolId, "Original teacher");
     }
     if (body.substitute_teacher_id !== undefined) {
-      assertTeacherBelongsToSchool(
-        body.substitute_teacher_id,
-        schoolId,
-        "Substitute teacher",
-      );
+      assertTeacherBelongsToSchool(body.substitute_teacher_id, schoolId, "Substitute teacher");
     }
     if (body.course_id) {
       assertCourseBelongsToSchool(body.course_id, schoolId);
@@ -281,9 +252,7 @@ router.put(
       body.date ?? existing.date,
       body.start_time ?? existing.start_time,
       body.end_time ?? existing.end_time,
-      body.reason === undefined
-        ? existing.reason
-        : normalizeOptionalText(body.reason),
+      body.reason === undefined ? existing.reason : normalizeOptionalText(body.reason),
       body.status ?? existing.status,
       req.params.id,
       schoolId,

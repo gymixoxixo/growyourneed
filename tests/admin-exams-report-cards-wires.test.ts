@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin exams and report card wires", () => {
   it("uses shared contracts and typed hooks for exams and report cards", () => {
     const shared = read("shared/admin-exams.ts");
-    const examsHook = read("src/hooks/admin-school/useExams.ts");
-    const reportCardsHook = read("src/hooks/admin-school/useReportCards.ts");
+    const examsHook = read("apps/web/src/hooks/admin-school/useExams.ts");
+    const reportCardsHook = read("apps/web/src/hooks/admin-school/useReportCards.ts");
 
     expect(shared).toContain("adminExamTypes");
     expect(shared).toContain("adminExamStatuses");
@@ -57,9 +57,7 @@ describe("admin exams and report card wires", () => {
     expect(examsRoute).not.toContain("results:");
     expect(examsRoute).not.toContain('message: "Exam deleted"');
 
-    expect(reportCardsRoute).toContain(
-      'router.use(restrictTo("admin", "teacher"))',
-    );
+    expect(reportCardsRoute).toContain('router.use(restrictTo("admin", "teacher"))');
     expect(reportCardsRoute).toContain("validate(reportCardListSchema)");
     expect(reportCardsRoute).toContain("validate(reportCardCreateSchema)");
     expect(reportCardsRoute).toContain("validate(reportCardUpdateSchema)");
@@ -83,13 +81,9 @@ describe("admin exams and report card wires", () => {
   });
 
   it("wires admin exam pages to selectors and removes raw form parsing", () => {
-    const schedulePage = read(
-      "src/pages/admin-school/Exams/ExamSchedule.tsx",
-    );
-    const resultsPage = read("src/pages/admin-school/Exams/ExamResults.tsx");
-    const reportCardsPage = read(
-      "src/pages/admin-school/Exams/ReportCards.tsx",
-    );
+    const schedulePage = read("apps/web/src/pages/admin-school/Exams/ExamSchedule.tsx");
+    const resultsPage = read("apps/web/src/pages/admin-school/Exams/ExamResults.tsx");
+    const reportCardsPage = read("apps/web/src/pages/admin-school/Exams/ReportCards.tsx");
 
     expect(schedulePage).toContain("useCourses");
     expect(schedulePage).toContain("buildExamPayload");
@@ -98,32 +92,34 @@ describe("admin exams and report card wires", () => {
     expect(schedulePage).toContain("ConfirmModal");
     expect(schedulePage).toContain("deleteTarget");
     expect(schedulePage).toContain("confirmDeleteExam");
-    expect(schedulePage).toContain("onCancel={closeDeleteModal}");
+    expect(schedulePage).toContain("closeDeleteModal");
+    expect(schedulePage).toContain("onCancel={controller.closeDeleteModal}");
     expect(schedulePage).not.toContain("new FormData");
     expect(schedulePage).not.toContain("as CreateExamPayload");
     expect(schedulePage).not.toContain(["window", "confirm"].join("."));
     expect(schedulePage).not.toContain(["confirm", "("].join(""));
-    expect(schedulePage).not.toContain("â€“");
-    expect(schedulePage).not.toContain("Â·");
+    expect(schedulePage).not.toContain("Ã¢â‚¬â€œ");
+    expect(schedulePage).not.toContain("Ã‚Â·");
 
     expect(resultsPage).toContain("useExamAttendees");
     expect(resultsPage).toContain("Select an attendee");
     expect(resultsPage).toContain("editRemarks");
     expect(resultsPage).not.toContain("Student ID is required");
     expect(resultsPage).not.toContain("student_id.slice");
-    expect(resultsPage).not.toContain("â€“");
-    expect(resultsPage).not.toContain("Â·");
+    expect(resultsPage).not.toContain("Ã¢â‚¬â€œ");
+    expect(resultsPage).not.toContain("Ã‚Â·");
 
     expect(reportCardsPage).toContain("StudentSelector");
     expect(reportCardsPage).toContain("useStudents()");
     expect(reportCardsPage).toContain("useDownloadReportCardPdf");
-    expect(reportCardsPage).toContain("downloadReportCardPdf.mutateAsync");
+    expect(reportCardsPage).toContain("downloadReportCardPdf.mutate(buildPdfRequest(card),");
     expect(reportCardsPage).toContain("teacher_remarks");
     expect(reportCardsPage).toContain("defaultAcademicYear");
     expect(reportCardsPage).toContain("ConfirmModal");
     expect(reportCardsPage).toContain("deleteTarget");
     expect(reportCardsPage).toContain("confirmDeleteReportCard");
-    expect(reportCardsPage).toContain("onCancel={closeDeleteModal}");
+    expect(reportCardsPage).toContain("closeDeleteModal");
+    expect(reportCardsPage).toContain("onCancel={controller.closeDeleteModal}");
     expect(reportCardsPage).not.toContain("apiClient");
     expect(reportCardsPage).not.toContain("createObjectURL");
     expect(reportCardsPage).not.toContain("document.createElement");
@@ -133,6 +129,6 @@ describe("admin exams and report card wires", () => {
     expect(reportCardsPage).not.toContain("Student ID *");
     expect(reportCardsPage).not.toContain("pending_review");
     expect(reportCardsPage).not.toContain("2024-2025");
-    expect(reportCardsPage).not.toContain("â€“");
+    expect(reportCardsPage).not.toContain("Ã¢â‚¬â€œ");
   });
 });

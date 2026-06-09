@@ -1,12 +1,12 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
-  AttendanceQueryFilters,
-  AttendanceStatus,
-  AttendanceReportRecord,
+  type AttendanceQueryFilters,
+  type AttendanceReportRecord,
+  type AttendanceStatus,
   buildAttendanceQueryFilter,
   buildAttendanceRecordAccessFilter,
   buildAttendanceStatusCounts,
@@ -53,15 +53,10 @@ router.use(restrictTo("teacher", "admin"));
 
 function getAttendanceFilters(req: AuthRequest): AttendanceQueryFilters {
   return {
-    student_id:
-      typeof req.query.student_id === "string"
-        ? req.query.student_id
-        : undefined,
+    student_id: typeof req.query.student_id === "string" ? req.query.student_id : undefined,
     date: typeof req.query.date === "string" ? req.query.date : undefined,
-    date_from:
-      typeof req.query.date_from === "string" ? req.query.date_from : undefined,
-    date_to:
-      typeof req.query.date_to === "string" ? req.query.date_to : undefined,
+    date_from: typeof req.query.date_from === "string" ? req.query.date_from : undefined,
+    date_to: typeof req.query.date_to === "string" ? req.query.date_to : undefined,
     status: parseAttendanceStatusFilter(
       typeof req.query.status === "string" ? req.query.status : undefined,
     ),
@@ -161,16 +156,12 @@ router.get(
 router.get(
   "/my-classes",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const date =
-      typeof req.query.date === "string" ? req.query.date : undefined;
-    const date_from =
-      typeof req.query.date_from === "string" ? req.query.date_from : undefined;
-    const date_to =
-      typeof req.query.date_to === "string" ? req.query.date_to : undefined;
-    const status =
-      parseAttendanceStatusFilter(
-        typeof req.query.status === "string" ? req.query.status : undefined,
-      );
+    const date = typeof req.query.date === "string" ? req.query.date : undefined;
+    const date_from = typeof req.query.date_from === "string" ? req.query.date_from : undefined;
+    const date_to = typeof req.query.date_to === "string" ? req.query.date_to : undefined;
+    const status = parseAttendanceStatusFilter(
+      typeof req.query.status === "string" ? req.query.status : undefined,
+    );
 
     let query = `SELECT ${COLS}
       FROM attendance a
@@ -277,8 +268,7 @@ router.post(
 
     for (const entry of entries) {
       if (
-        !entry.student_id ||
-        !entry.date ||
+        !(entry.student_id && entry.date) ||
         Number.isNaN(Date.parse(entry.date)) ||
         !isAttendanceStatus(entry.status)
       ) {
@@ -294,14 +284,7 @@ router.post(
       const ids: string[] = [];
       for (const row of rows) {
         const id = uuidv4();
-        insert.run(
-          id,
-          row.student_id,
-          row.date,
-          row.status,
-          row.notes ?? null,
-          schoolId,
-        );
+        insert.run(id, row.student_id, row.date, row.status, row.notes ?? null, schoolId);
         ids.push(id);
       }
       return ids;
@@ -319,9 +302,7 @@ router.post(
         action: "created",
       });
     });
-    res
-      .status(201)
-      .json({ status: "success", created: ids.length, data: { ids } });
+    res.status(201).json({ status: "success", created: ids.length, data: { ids } });
   }),
 );
 
@@ -332,8 +313,7 @@ router.put(
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireAttendanceSchoolId(req.user);
     const existing = getAccessibleAttendanceRecord(req, req.params.id);
-    if (!existing)
-      return next(new AppError("Attendance record not found", 404));
+    if (!existing) return next(new AppError("Attendance record not found", 404));
 
     const { status, notes } = req.body as {
       status?: AttendanceStatus;
@@ -377,8 +357,7 @@ router.delete(
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireAttendanceSchoolId(req.user);
     const existing = getAccessibleAttendanceRecord(req, req.params.id);
-    if (!existing)
-      return next(new AppError("Attendance record not found", 404));
+    if (!existing) return next(new AppError("Attendance record not found", 404));
 
     db.prepare("DELETE FROM attendance WHERE id = ? AND school_id = ?").run(
       req.params.id,

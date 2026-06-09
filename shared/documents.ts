@@ -43,8 +43,7 @@ export interface DocumentCreatePayload {
   file_url?: string | null;
 }
 
-export interface DocumentUpdatePayload
-  extends Partial<DocumentCreatePayload> {
+export interface DocumentUpdatePayload extends Partial<DocumentCreatePayload> {
   id: string;
 }
 
@@ -60,10 +59,7 @@ export interface DocumentIngestResult {
   document: DocumentRecord;
 }
 
-export type DocumentListResponse =
-  DocumentsSuccessResponse<DocumentRecord[]>;
+export type DocumentListResponse = DocumentsSuccessResponse<DocumentRecord[]>;
 export type DocumentResponse = DocumentsSuccessResponse<DocumentRecord>;
-export type DocumentDeleteResponse =
-  DocumentsSuccessResponse<DocumentDeleteResult>;
-export type DocumentIngestResponse =
-  DocumentsSuccessResponse<DocumentIngestResult>;
+export type DocumentDeleteResponse = DocumentsSuccessResponse<DocumentDeleteResult>;
+export type DocumentIngestResponse = DocumentsSuccessResponse<DocumentIngestResult>;

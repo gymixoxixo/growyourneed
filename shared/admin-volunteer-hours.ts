@@ -7,24 +7,13 @@ export interface AdminVolunteerHoursDeleteResult {
   id: string;
 }
 
-export const adminServiceHourUserTypes = [
-  "student",
-  "parent",
-  "staff",
-] as const;
+export const adminServiceHourUserTypes = ["student", "parent", "staff"] as const;
 
-export type AdminServiceHourUserType =
-  (typeof adminServiceHourUserTypes)[number];
+export type AdminServiceHourUserType = (typeof adminServiceHourUserTypes)[number];
 
-export const adminServiceHourVerifiedFilters = [
-  "true",
-  "false",
-  "1",
-  "0",
-] as const;
+export const adminServiceHourVerifiedFilters = ["true", "false", "1", "0"] as const;
 
-export type AdminServiceHourVerifiedFilter =
-  (typeof adminServiceHourVerifiedFilters)[number];
+export type AdminServiceHourVerifiedFilter = (typeof adminServiceHourVerifiedFilters)[number];
 
 export interface AdminServiceHour {
   id: string;
@@ -65,14 +54,13 @@ export interface AdminServiceHourCreatePayload {
   notes?: string;
 }
 
-export type AdminServiceHourListResponse =
-  AdminVolunteerHoursSuccessResponse<AdminServiceHour[]>;
+export type AdminServiceHourListResponse = AdminVolunteerHoursSuccessResponse<AdminServiceHour[]>;
 
-export type AdminServiceHourResponse =
-  AdminVolunteerHoursSuccessResponse<AdminServiceHour>;
+export type AdminServiceHourResponse = AdminVolunteerHoursSuccessResponse<AdminServiceHour>;
 
-export type AdminServiceHourLeaderboardResponse =
-  AdminVolunteerHoursSuccessResponse<AdminServiceHourLeaderboardEntry[]>;
+export type AdminServiceHourLeaderboardResponse = AdminVolunteerHoursSuccessResponse<
+  AdminServiceHourLeaderboardEntry[]
+>;
 
 export type AdminServiceHourDeleteResponse =
   AdminVolunteerHoursSuccessResponse<AdminVolunteerHoursDeleteResult>;

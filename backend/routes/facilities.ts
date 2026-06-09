@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminFacility,
@@ -6,7 +6,7 @@ import type {
   AdminFacilityUpdatePayload,
 } from "../../shared/admin-physical-ops";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -16,8 +16,7 @@ import {
   facilityUpdateSchema,
 } from "../validations";
 
-const COLS =
-  "id, name, type, capacity, location, status, school_id, created_at, updated_at";
+const COLS = "id, name, type, capacity, location, status, school_id, created_at, updated_at";
 
 const router = Router();
 router.use(protect);
@@ -31,7 +30,7 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function normalizeOptionalText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -57,8 +56,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const type = typeof req.query.type === "string" ? req.query.type.trim() : "";
-    const status =
-      typeof req.query.status === "string" ? req.query.status : "";
+    const status = typeof req.query.status === "string" ? req.query.status : "";
 
     let query = `SELECT ${COLS} FROM facilities WHERE school_id = ?`;
     const params: (string | number)[] = [schoolId];
@@ -94,8 +92,7 @@ router.post(
   validate(facilityCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const { name, type, capacity, location, status } =
-      req.body as AdminFacilityCreatePayload;
+    const { name, type, capacity, location, status } = req.body as AdminFacilityCreatePayload;
     const id = uuidv4();
 
     db.prepare(
@@ -126,8 +123,10 @@ router.put(
     const existing = getFacility(req.params.id, schoolId);
     if (!existing) throw new AppError("Facility not found", 404);
 
-    const { name, type, capacity, location, status } =
-      req.body as Omit<AdminFacilityUpdatePayload, "id">;
+    const { name, type, capacity, location, status } = req.body as Omit<
+      AdminFacilityUpdatePayload,
+      "id"
+    >;
 
     db.prepare(
       `UPDATE facilities SET

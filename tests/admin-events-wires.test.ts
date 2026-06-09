@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin school events wires", () => {
   it("uses shared event contracts in hooks and Calendar page wiring", () => {
     const shared = read("shared/admin-events.ts");
-    const hook = read("src/hooks/admin-school/useEvents.ts");
-    const page = read("src/pages/admin-school/SchoolLife/Calendar.tsx");
+    const hook = read("apps/web/src/hooks/admin-school/useEvents.ts");
+    const page = read("apps/web/src/pages/admin-school/SchoolLife/Calendar.tsx");
 
     expect(shared).toContain("AdminEventSuccessResponse");
     expect(shared).toContain("AdminSchoolEvent");

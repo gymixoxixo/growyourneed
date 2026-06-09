@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminIdCardBatchGeneratePayload,
@@ -9,7 +9,7 @@ import type {
   AdminStudentIdCard,
 } from "../../shared/admin-id-cards";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -68,11 +68,7 @@ function createCardNumber(id: string): string {
   return `SID-${new Date().getFullYear()}-${id.slice(0, 8).toUpperCase()}`;
 }
 
-function createQrData(
-  schoolId: string,
-  student: StudentIdentityRow,
-  cardNumber: string,
-): string {
+function createQrData(schoolId: string, student: StudentIdentityRow, cardNumber: string): string {
   return JSON.stringify({
     school_id: schoolId,
     student_id: student.id,
@@ -125,13 +121,9 @@ function insertCard(
   const issueDate = body.issue_date || todayDate();
   const expiryDate = body.expiry_date || defaultExpiryDate();
   const className =
-    "class_name" in body && body.class_name
-      ? trimOrNull(body.class_name)
-      : student.grade;
-  const photoUrl =
-    "photo_url" in body && body.photo_url ? trimOrNull(body.photo_url) : null;
-  const status =
-    "status" in body && body.status ? body.status : ("active" as AdminIdCardStatus);
+    "class_name" in body && body.class_name ? trimOrNull(body.class_name) : student.grade;
+  const photoUrl = "photo_url" in body && body.photo_url ? trimOrNull(body.photo_url) : null;
+  const status = "status" in body && body.status ? body.status : ("active" as AdminIdCardStatus);
 
   db.prepare(
     `INSERT INTO student_id_cards (
@@ -182,17 +174,13 @@ function emitCardEvent(
 }
 
 function queryString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0
-    ? value.trim()
-    : undefined;
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 function listFilters(req: AuthRequest): AdminIdCardFilters {
   return {
     status:
-      typeof req.query.status === "string"
-        ? (req.query.status as AdminIdCardStatus)
-        : undefined,
+      typeof req.query.status === "string" ? (req.query.status as AdminIdCardStatus) : undefined,
     class_name: queryString(req.query.class_name),
     search: queryString(req.query.search),
   };
@@ -219,9 +207,7 @@ router.get(
 
     if (filters.search) {
       const pattern = `%${filters.search}%`;
-      whereClauses.push(
-        "(student_name LIKE ? OR card_number LIKE ? OR class_name LIKE ?)",
-      );
+      whereClauses.push("(student_name LIKE ? OR card_number LIKE ? OR class_name LIKE ?)");
       params.push(pattern, pattern, pattern);
     }
 

@@ -1,4 +1,4 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminObjective,
@@ -7,7 +7,7 @@ import type {
   AdminObjectiveUpdatePayload,
 } from "../../shared/admin-strategic-goals";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -40,13 +40,10 @@ function textOrNull(value: string | undefined) {
 }
 
 function hasField<T extends object, K extends keyof T>(value: T, key: K) {
-  return Object.prototype.hasOwnProperty.call(value, key);
+  return Object.hasOwn(value, key);
 }
 
-function assertOwnerInSchool(
-  ownerId: string | null | undefined,
-  schoolId: string,
-) {
+function assertOwnerInSchool(ownerId: string | null | undefined, schoolId: string) {
   if (!ownerId) return;
   const owner = db
     .prepare("SELECT id FROM users WHERE id = ? AND school_id = ?")
@@ -62,9 +59,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const status =
-      typeof req.query.status === "string"
-        ? (req.query.status as AdminObjectiveStatus)
-        : undefined;
+      typeof req.query.status === "string" ? (req.query.status as AdminObjectiveStatus) : undefined;
     let query = `SELECT ${COLS} FROM objectives WHERE school_id = ?`;
     const params: string[] = [schoolId];
     if (status) {
@@ -140,17 +135,11 @@ router.put(
        WHERE id = ? AND school_id = ?`,
     ).run(
       payload.title !== undefined ? payload.title.trim() : existing.title,
-      hasField(payload, "description")
-        ? textOrNull(payload.description)
-        : existing.description,
-      hasField(payload, "target_date")
-        ? textOrNull(payload.target_date)
-        : existing.target_date,
+      hasField(payload, "description") ? textOrNull(payload.description) : existing.description,
+      hasField(payload, "target_date") ? textOrNull(payload.target_date) : existing.target_date,
       payload.status ?? existing.status,
       payload.progress ?? existing.progress,
-      hasField(payload, "owner_id")
-        ? (payload.owner_id ?? null)
-        : existing.owner_id,
+      hasField(payload, "owner_id") ? (payload.owner_id ?? null) : existing.owner_id,
       req.params.id,
       schoolId,
     );

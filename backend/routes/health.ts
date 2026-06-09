@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from "express";
+import { type Request, type Response, Router } from "express";
 import { getProviderReadinessReport } from "../services/provider/infrastructure";
 import { catchAsync } from "../utils/error-handler";
 

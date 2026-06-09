@@ -1,7 +1,7 @@
-import fs from 'fs';
-import path from 'path';
-import { PDFParse } from 'pdf-parse';
-import mammoth from 'mammoth';
+import fs from "fs";
+import mammoth from "mammoth";
+import path from "path";
+import { PDFParse } from "pdf-parse";
 
 export interface ExtractionResult {
   text: string;
@@ -10,12 +10,12 @@ export interface ExtractionResult {
 }
 
 const EXTRACTORS: Record<string, (filePath: string) => Promise<ExtractionResult>> = {
-  '.pdf': extractPdf,
-  '.docx': extractDocx,
-  '.doc': extractDocx,
-  '.txt': extractPlainText,
-  '.csv': extractPlainText,
-  '.md': extractPlainText,
+  ".pdf": extractPdf,
+  ".docx": extractDocx,
+  ".doc": extractDocx,
+  ".txt": extractPlainText,
+  ".csv": extractPlainText,
+  ".md": extractPlainText,
 };
 
 export function canExtract(filename: string): boolean {
@@ -55,7 +55,7 @@ async function extractDocx(filePath: string): Promise<ExtractionResult> {
 }
 
 async function extractPlainText(filePath: string): Promise<ExtractionResult> {
-  const text = fs.readFileSync(filePath, 'utf-8').trim();
+  const text = fs.readFileSync(filePath, "utf-8").trim();
   return {
     text,
     wordCount: text.split(/\s+/).filter(Boolean).length,

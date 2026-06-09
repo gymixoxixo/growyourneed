@@ -3,12 +3,14 @@ import path from "path";
 import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  PARENT_CONFERENCE_BOOKINGS_QUERY_KEY,
+  PARENT_CONFERENCE_OVERVIEW_QUERY_KEY,
+  PARENT_CONFERENCE_SLOTS_QUERY_KEY,
+} from "../apps/web/src/hooks/parent/useParentConferences";
 import db from "../backend/db";
 import parentConferencesRouter from "../backend/routes/parent/conferences";
 import {
-  parentConferenceBookingStatuses,
-  parentConferenceNotesMaxLength,
-  parentConferenceSlotStatuses,
   type ParentConferenceBooking,
   type ParentConferenceBookingEmptyResponse,
   type ParentConferenceBookingResponse,
@@ -16,12 +18,10 @@ import {
   type ParentConferenceOverviewResponse,
   type ParentConferenceSlot,
   type ParentConferenceSlotsResponse,
+  parentConferenceBookingStatuses,
+  parentConferenceNotesMaxLength,
+  parentConferenceSlotStatuses,
 } from "../shared/parent-conferences";
-import {
-  PARENT_CONFERENCE_BOOKINGS_QUERY_KEY,
-  PARENT_CONFERENCE_OVERVIEW_QUERY_KEY,
-  PARENT_CONFERENCE_SLOTS_QUERY_KEY,
-} from "../src/hooks/parent/useParentConferences";
 import { buildApp, createTestUser } from "./helpers";
 
 const RUN_ID = uuidv4().slice(0, 8);
@@ -174,24 +174,14 @@ function buildBooking(): ParentConferenceBooking {
 }
 
 function cleanConferenceTables() {
-  db.prepare(
-    "DELETE FROM conference_bookings WHERE school_id IN (?, ?)",
-  ).run(SCHOOL, OTHER_SCHOOL);
-  db.prepare("DELETE FROM conference_slots WHERE school_id IN (?, ?)").run(
+  db.prepare("DELETE FROM conference_bookings WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM conference_slots WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM guardian_student_relationships WHERE school_id IN (?, ?)").run(
     SCHOOL,
     OTHER_SCHOOL,
   );
-  db.prepare(
-    "DELETE FROM guardian_student_relationships WHERE school_id IN (?, ?)",
-  ).run(SCHOOL, OTHER_SCHOOL);
-  db.prepare("DELETE FROM students WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
-  db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
+  db.prepare("DELETE FROM students WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
 }
 
 describe("parent conference wires", () => {
@@ -207,23 +197,10 @@ describe("parent conference wires", () => {
   });
 
   it("keeps parent conference contracts typed and shared", () => {
-    expect(PARENT_CONFERENCE_OVERVIEW_QUERY_KEY).toEqual([
-      "parent-conferences",
-      "overview",
-    ]);
-    expect(PARENT_CONFERENCE_SLOTS_QUERY_KEY).toEqual([
-      "parent-conferences",
-      "slots",
-    ]);
-    expect(PARENT_CONFERENCE_BOOKINGS_QUERY_KEY).toEqual([
-      "parent-conferences",
-      "bookings",
-    ]);
-    expect(Array.from(parentConferenceSlotStatuses)).toEqual([
-      "available",
-      "booked",
-      "cancelled",
-    ]);
+    expect(PARENT_CONFERENCE_OVERVIEW_QUERY_KEY).toEqual(["parent-conferences", "overview"]);
+    expect(PARENT_CONFERENCE_SLOTS_QUERY_KEY).toEqual(["parent-conferences", "slots"]);
+    expect(PARENT_CONFERENCE_BOOKINGS_QUERY_KEY).toEqual(["parent-conferences", "bookings"]);
+    expect(Array.from(parentConferenceSlotStatuses)).toEqual(["available", "booked", "cancelled"]);
     expect(Array.from(parentConferenceBookingStatuses)).toEqual([
       "booked",
       "cancelled",
@@ -363,9 +340,7 @@ describe("parent conference wires", () => {
       .set("Authorization", `Bearer ${parent.token}`);
 
     expect(slotsRes.status).toBe(200);
-    const listedSlotIds = (slotsRes.body.data as ParentConferenceSlot[]).map(
-      (slot) => slot.id,
-    );
+    const listedSlotIds = (slotsRes.body.data as ParentConferenceSlot[]).map((slot) => slot.id);
     expect(listedSlotIds).toEqual([availableSlotId]);
     expect(listedSlotIds).not.toContain(otherSchoolSlotId);
     expect(listedSlotIds).not.toContain(bookedSlotId);
@@ -432,9 +407,7 @@ describe("parent conference wires", () => {
       .set("Authorization", `Bearer ${parent.token}`);
     expect(overviewRes.status).toBe(200);
     expect(
-      (
-        overviewRes.body.data.myBookings as ParentConferenceBooking[]
-      ).map((booking) => booking.id),
+      (overviewRes.body.data.myBookings as ParentConferenceBooking[]).map((booking) => booking.id),
     ).toEqual([created.id]);
 
     const otherDeleteRes = await request(app)
@@ -529,15 +502,15 @@ describe("parent conference wires", () => {
 
   it("keeps parent conference frontend on typed hooks and modal cancellation", () => {
     const page = fs.readFileSync(
-      path.join(process.cwd(), "src/pages/parent/Conferences/index.tsx"),
+      path.join(process.cwd(), "apps/web/src/pages/parent/Conferences/index.tsx"),
       "utf8",
     );
     const hook = fs.readFileSync(
-      path.join(process.cwd(), "src/hooks/parent/useParentConferences.ts"),
+      path.join(process.cwd(), "apps/web/src/hooks/parent/useParentConferences.ts"),
       "utf8",
     );
     const barrel = fs.readFileSync(
-      path.join(process.cwd(), "src/hooks/parent/index.ts"),
+      path.join(process.cwd(), "apps/web/src/hooks/parent/index.ts"),
       "utf8",
     );
     const route = fs.readFileSync(
@@ -563,7 +536,7 @@ describe("parent conference wires", () => {
     expect(barrel).toContain('export * from "./useParentConferences"');
     expect(route).toContain("Parent access required");
     expect(route).toContain("parentCanAccessStudent");
-    expect(route).toContain("db.transaction");
+    expect(route).toContain("knex.transaction");
     expect(route).toContain("ParentConferenceBookingResponse");
   });
 });

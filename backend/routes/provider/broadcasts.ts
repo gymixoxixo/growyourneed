@@ -1,20 +1,16 @@
-import { Router, type Request, type Response } from "express";
-import {
-  protect,
-  restrictToSuperAdmin,
-  type AuthRequest,
-} from "../../middleware/auth";
+import { type Request, type Response, Router } from "express";
+import { type AuthRequest, protect, restrictToSuperAdmin } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
   createProviderBroadcast,
-  listProviderBroadcastTargets,
   listProviderBroadcasts,
+  listProviderBroadcastTargets,
   previewProviderBroadcast,
 } from "../../services/provider-console";
 import { catchAsync } from "../../utils/error-handler";
 import {
-  providerBroadcastsQuerySchema,
   providerBroadcastPreviewSchema,
+  providerBroadcastsQuerySchema,
   providerBroadcastTargetsQuerySchema,
   providerCreateBroadcastSchema,
 } from "../../validations/provider";

@@ -1,10 +1,12 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
 import { v4 as uuidv4 } from "uuid";
-import db from "../db";
 import type { SessionRegistryEntry } from "../../shared/platform";
-import { getSecurityPolicy } from "./security-policy";
+import { knex, qAll, qGet, qRun } from "../db-query";
+import { parseDatabaseTimestampMs } from "../utils/timestamps";
+import { getSecurityPolicyForSchool } from "./security-policy";
 
 const DEFAULT_SESSION_TTL_DAYS = 30;
+const RETAIN_REVOKED_SESSION_DAYS = 30;
 
 interface SessionUserScope {
   userId: string;
@@ -39,6 +41,12 @@ interface ScopedUser {
   individual_account_id: string | null;
 }
 
+type PublicSessionRow = Omit<SessionRegistryRow, "refresh_token_hash"> & {
+  user_name: string | null;
+  user_email: string;
+  user_role: string;
+};
+
 const sessionTtlDays = Number(process.env.AUTH_SESSION_TTL_DAYS || DEFAULT_SESSION_TTL_DAYS);
 
 const buildExpiryIso = () =>
@@ -61,58 +69,52 @@ const SESSION_SELECT = `SELECT
 export const hashRefreshToken = (refreshToken: string) =>
   crypto.createHash("sha256").update(refreshToken).digest("hex");
 
-const parseStoredTimestampMs = (value: string | null) => {
-  if (!value) {
-    return null;
-  }
-
-  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
-    ? `${value.replace(" ", "T")}Z`
-    : value;
-  const parsed = new Date(normalized).getTime();
-  return Number.isFinite(parsed) ? parsed : null;
+const isAbsoluteSessionExpired = (expiresAt: string | null): boolean => {
+  const expiresAtMs = parseDatabaseTimestampMs(expiresAt);
+  return expiresAtMs !== null && expiresAtMs <= Date.now();
 };
 
-const isSessionIdleExpired = (
+const isSessionIdleExpired = async (
   row: Pick<
     SessionRegistryRow,
     "created_at" | "last_seen_at" | "school_id" | "individual_account_id"
   >,
-) => {
-  const policy = getSecurityPolicy(
-    row.individual_account_id ? null : row.school_id,
-  );
+): Promise<boolean> => {
+  const policy = await getSecurityPolicyForSchool(row.individual_account_id ? null : row.school_id);
   const lastActivity = row.last_seen_at || row.created_at;
-  const lastActivityMs = parseStoredTimestampMs(lastActivity);
+  const lastActivityMs = parseDatabaseTimestampMs(lastActivity);
   if (lastActivityMs === null) {
     return false;
   }
 
-  return (
-    Date.now() - lastActivityMs >=
-    policy.session_timeout_minutes * 60 * 1000
-  );
+  return Date.now() - lastActivityMs >= policy.session_timeout_minutes * 60 * 1000;
 };
 
-const mapActiveSessionRow = (row?: SessionRegistryRow) => {
-  if (!row || isSessionIdleExpired(row)) {
-    return undefined;
+const isActiveSessionRow = async (row: SessionRegistryRow): Promise<boolean> => {
+  if (row.revoked_at || isAbsoluteSessionExpired(row.expires_at)) {
+    return false;
+  }
+
+  return !(await isSessionIdleExpired(row));
+};
+
+const mapActiveSessionRow = async (row?: SessionRegistryRow) => {
+  if (!(row && (await isActiveSessionRow(row)))) {
+    return;
   }
 
   return row;
 };
 
-export const findSessionByRefreshTokenHash = (
+export const findSessionByRefreshTokenHash = async (
   refreshTokenHash: string,
   options?: { activeOnly?: boolean },
-): SessionRegistryRow | undefined => {
-  const row = db
-    .prepare(
-      `${SESSION_SELECT}
-       WHERE refresh_token_hash = ?
-         ${options?.activeOnly === false ? "" : "AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)"}`,
-    )
-    .get(refreshTokenHash) as SessionRegistryRow | undefined;
+): Promise<SessionRegistryRow | undefined> => {
+  const row = await qGet<SessionRegistryRow>(
+    `${SESSION_SELECT}
+       WHERE refresh_token_hash = ?`,
+    [refreshTokenHash],
+  );
 
   if (options?.activeOnly === false) {
     return row;
@@ -121,159 +123,156 @@ export const findSessionByRefreshTokenHash = (
   return mapActiveSessionRow(row);
 };
 
-export const createAuthSession = (
+export const createAuthSession = async (
   input: CreateAuthSessionInput,
-): { sessionId: string; refreshTokenHash: string; expiresAt: string } => {
+): Promise<{ sessionId: string; refreshTokenHash: string; expiresAt: string }> => {
   const sessionId = uuidv4();
   const expiresAt = buildExpiryIso();
   const refreshTokenHash = hashRefreshToken(input.refreshToken);
   const schoolId = input.individualAccountId ? null : input.schoolId;
 
-  db.prepare(
-    `INSERT INTO session_registry (
-       id,
-       user_id,
-       school_id,
-       individual_account_id,
-       refresh_token_hash,
-       ip_address,
-       user_agent,
-       created_at,
-       last_seen_at,
-       expires_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)`,
-  ).run(
-    sessionId,
-    input.userId,
-    schoolId,
-    input.individualAccountId,
-    refreshTokenHash,
-    input.ipAddress,
-    input.userAgent,
-    expiresAt,
-  );
+  await knex("session_registry").insert({
+    id: sessionId,
+    user_id: input.userId,
+    school_id: schoolId,
+    individual_account_id: input.individualAccountId,
+    refresh_token_hash: refreshTokenHash,
+    ip_address: input.ipAddress,
+    user_agent: input.userAgent,
+    created_at: knex.fn.now(),
+    last_seen_at: knex.fn.now(),
+    expires_at: expiresAt,
+  });
 
   return { sessionId, refreshTokenHash, expiresAt };
 };
 
-export const findSessionByRefreshToken = (
+export const findSessionByRefreshToken = async (
   refreshToken: string,
-): SessionRegistryRow | undefined => {
+): Promise<SessionRegistryRow | undefined> => {
   const refreshTokenHash = hashRefreshToken(refreshToken);
   return findSessionByRefreshTokenHash(refreshTokenHash);
 };
 
-export const findActiveSessionById = (
+export const findActiveSessionById = async (
   sessionId: string,
-): SessionRegistryRow | undefined => {
-  const row = db
-    .prepare(
-      `${SESSION_SELECT}
-       WHERE id = ?
-         AND revoked_at IS NULL
-         AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)`,
-    )
-    .get(sessionId) as SessionRegistryRow | undefined;
+): Promise<SessionRegistryRow | undefined> => {
+  const row = await qGet<SessionRegistryRow>(
+    `${SESSION_SELECT}
+       WHERE id = ?`,
+    [sessionId],
+  );
 
   return mapActiveSessionRow(row);
 };
 
-export const touchAuthSession = (sessionId: string) => {
-  db.prepare(
+export const touchAuthSession = async (sessionId: string): Promise<void> => {
+  await qRun(
     `UPDATE session_registry
      SET last_seen_at = CURRENT_TIMESTAMP
      WHERE id = ?
-       AND revoked_at IS NULL
-       AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)`,
-  ).run(sessionId);
+       AND revoked_at IS NULL`,
+    [sessionId],
+  );
 };
 
-export const rotateAuthSession = (
+export const rotateAuthSession = async (
   sessionId: string,
   refreshToken: string,
-): { refreshTokenHash: string; expiresAt: string } => {
+): Promise<{ refreshTokenHash: string; expiresAt: string }> => {
   const refreshTokenHash = hashRefreshToken(refreshToken);
   const expiresAt = buildExpiryIso();
 
-  db.prepare(
+  await qRun(
     `UPDATE session_registry
      SET refresh_token_hash = ?,
          last_seen_at = CURRENT_TIMESTAMP,
          expires_at = ?
      WHERE id = ?`,
-  ).run(refreshTokenHash, expiresAt, sessionId);
+    [refreshTokenHash, expiresAt, sessionId],
+  );
 
   return { refreshTokenHash, expiresAt };
 };
 
-export const revokeAuthSession = (sessionId: string) => {
-  db.prepare(
+export const revokeAuthSession = async (sessionId: string): Promise<void> => {
+  await qRun(
     `UPDATE session_registry
      SET revoked_at = CURRENT_TIMESTAMP
      WHERE id = ? AND revoked_at IS NULL`,
-  ).run(sessionId);
+    [sessionId],
+  );
 };
 
-export const revokeSessionByRefreshToken = (refreshToken: string) => {
-  const session = findSessionByRefreshTokenHash(hashRefreshToken(refreshToken), {
+export const revokeSessionByRefreshToken = async (
+  refreshToken: string,
+): Promise<SessionRegistryRow | undefined> => {
+  const session = await findSessionByRefreshTokenHash(hashRefreshToken(refreshToken), {
     activeOnly: false,
   });
   if (!session) {
-    return undefined;
+    return;
   }
 
-  revokeAuthSession(session.id);
+  await revokeAuthSession(session.id);
   return session;
 };
 
-export const revokeAllUserSessions = (
+export const revokeAllUserSessions = async (
   userId: string,
   options?: { exceptSessionId?: string },
-) => {
+): Promise<void> => {
   if (options?.exceptSessionId) {
-    db.prepare(
+    await qRun(
       `UPDATE session_registry
        SET revoked_at = CURRENT_TIMESTAMP
        WHERE user_id = ?
          AND id != ?
          AND revoked_at IS NULL`,
-    ).run(userId, options.exceptSessionId);
+      [userId, options.exceptSessionId],
+    );
     return;
   }
 
-  db.prepare(
+  await qRun(
     `UPDATE session_registry
      SET revoked_at = CURRENT_TIMESTAMP
      WHERE user_id = ?
        AND revoked_at IS NULL`,
-  ).run(userId);
+    [userId],
+  );
 };
 
-const resolveSessionStatus = (
+const resolveSessionStatus = async (
   row: Pick<
     SessionRegistryRow,
-    "revoked_at" | "expires_at" | "created_at" | "last_seen_at" | "school_id"
+    | "revoked_at"
+    | "expires_at"
+    | "created_at"
+    | "last_seen_at"
+    | "school_id"
+    | "individual_account_id"
   >,
-): SessionRegistryEntry["status"] => {
+): Promise<SessionRegistryEntry["status"]> => {
   if (row.revoked_at) {
     return "revoked";
   }
 
-  if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
+  if (isAbsoluteSessionExpired(row.expires_at)) {
     return "expired";
   }
 
-  if (isSessionIdleExpired(row)) {
+  if (await isSessionIdleExpired(row)) {
     return "expired";
   }
 
   return "active";
 };
 
-export const listScopeSessions = (
+export const listScopeSessions = async (
   requester: ScopedUser,
   currentSessionId?: string,
-): SessionRegistryEntry[] => {
+): Promise<SessionRegistryEntry[]> => {
   const isSchoolAdmin = requester.role === "admin" && Boolean(requester.school_id);
   const isProvider = requester.role === "provider";
   const isIndividual = requester.role === "individual";
@@ -312,51 +311,44 @@ export const listScopeSessions = (
 
   sql += " ORDER BY COALESCE(sr.last_seen_at, sr.created_at) DESC";
 
-  const rows = db.prepare(sql).all(...params) as Array<
-    Omit<SessionRegistryRow, "refresh_token_hash"> & {
-      user_name: string | null;
-      user_email: string;
-      user_role: string;
-    }
-  >;
+  const rows = await qAll<PublicSessionRow>(sql, params);
+  const sessions: SessionRegistryEntry[] = [];
 
-  return rows.map((row) => ({
-    id: row.id,
-    user_id: row.user_id,
-    user_name: row.user_name,
-    user_email: row.user_email,
-    user_role: row.user_role,
-    school_id: row.school_id,
-    individual_account_id: row.individual_account_id,
-    ip_address: row.ip_address,
-    user_agent: row.user_agent,
-    created_at: row.created_at,
-    last_seen_at: row.last_seen_at,
-    expires_at: row.expires_at,
-    revoked_at: row.revoked_at,
-    status: resolveSessionStatus(row),
-    is_current_session: currentSessionId === row.id,
-  }));
+  for (const row of rows) {
+    sessions.push({
+      id: row.id,
+      user_id: row.user_id,
+      user_name: row.user_name,
+      user_email: row.user_email,
+      user_role: row.user_role,
+      school_id: row.school_id,
+      individual_account_id: row.individual_account_id,
+      ip_address: row.ip_address,
+      user_agent: row.user_agent,
+      created_at: row.created_at,
+      last_seen_at: row.last_seen_at,
+      expires_at: row.expires_at,
+      revoked_at: row.revoked_at,
+      status: await resolveSessionStatus(row),
+      is_current_session: currentSessionId === row.id,
+    });
+  }
+
+  return sessions;
 };
 
-export const revokeScopeSession = (
+export const revokeScopeSession = async (
   requester: ScopedUser,
   sessionId: string,
-): boolean => {
-  const row = db
-    .prepare(
-      `SELECT id, user_id, school_id, individual_account_id
+): Promise<boolean> => {
+  const row = await qGet<
+    Pick<SessionRegistryRow, "id" | "user_id" | "school_id" | "individual_account_id">
+  >(
+    `SELECT id, user_id, school_id, individual_account_id
        FROM session_registry
        WHERE id = ?`,
-    )
-    .get(sessionId) as
-    | {
-        id: string;
-        user_id: string;
-        school_id: string | null;
-        individual_account_id: string | null;
-      }
-    | undefined;
+    [sessionId],
+  );
 
   if (!row) {
     return false;
@@ -375,14 +367,19 @@ export const revokeScopeSession = (
     return false;
   }
 
-  revokeAuthSession(sessionId);
+  await revokeAuthSession(sessionId);
   return true;
 };
 
-export const cleanupExpiredSessions = () => {
-  db.prepare(
+export const cleanupExpiredSessions = async (): Promise<void> => {
+  const cutoff = new Date(
+    Date.now() - RETAIN_REVOKED_SESSION_DAYS * 24 * 60 * 60 * 1000,
+  ).toISOString();
+
+  await qRun(
     `DELETE FROM session_registry
-     WHERE (revoked_at IS NOT NULL AND revoked_at < datetime('now', '-30 days'))
-        OR (expires_at IS NOT NULL AND expires_at < datetime('now', '-30 days'))`,
-  ).run();
+     WHERE (revoked_at IS NOT NULL AND revoked_at < ?)
+        OR (expires_at IS NOT NULL AND expires_at < ?)`,
+    [cutoff, cutoff],
+  );
 };

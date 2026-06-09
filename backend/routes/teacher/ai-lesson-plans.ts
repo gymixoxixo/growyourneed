@@ -1,9 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
-import { Response as ExpressResponse, Router as ExpressRouter } from "express";
+import { type Response as ExpressResponse, Router as ExpressRouter } from "express";
 import { v4 as uuidv4 } from "uuid";
 import config from "../../config";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface AiLessonPlanRow {
@@ -56,14 +56,7 @@ router.get(
 router.post(
   "/generate",
   catchAsync(async (req: AuthRequest, res: ExpressResponse) => {
-    const {
-      subject,
-      grade_level,
-      topic,
-      objectives,
-      duration_minutes,
-      course_id,
-    } = req.body as {
+    const { subject, grade_level, topic, objectives, duration_minutes, course_id } = req.body as {
       subject: string;
       grade_level: string;
       topic: string;
@@ -71,7 +64,7 @@ router.post(
       duration_minutes?: number;
       course_id?: string;
     };
-    if (!subject || !grade_level || !topic)
+    if (!(subject && grade_level && topic))
       throw new AppError("subject, grade_level, and topic are required", 400);
 
     const prompt = `Generate a detailed lesson plan for:
@@ -101,8 +94,7 @@ Format as structured JSON with keys: objectives, materials, introduction, direct
         model: "gemini-1.5-flash",
         contents: [{ role: "user", parts: [{ text: prompt }] }],
       });
-      generatedContent =
-        response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+      generatedContent = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
     } else {
       const ollamaRes = await fetch(`${config.ollamaBaseUrl}/api/generate`, {
         method: "POST",
@@ -167,8 +159,7 @@ router.post(
       course_id?: string;
       status?: string;
     };
-    if (!title || !content)
-      throw new AppError("title and content are required", 400);
+    if (!(title && content)) throw new AppError("title and content are required", 400);
     const id = uuidv4();
     db.prepare(
       `INSERT INTO ai_lesson_plans (id, teacher_id, course_id, title, subject, grade_level, objectives, content, duration_minutes, status, school_id)
@@ -203,9 +194,7 @@ router.put(
       .prepare(
         `SELECT id, teacher_id, course_id, title, subject, grade_level, objectives, content, duration_minutes, status, school_id, created_at, updated_at FROM ai_lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?`,
       )
-      .get(req.params.id, req.user.id, req.user.school_id) as
-      | AiLessonPlanRow
-      | undefined;
+      .get(req.params.id, req.user.id, req.user.school_id) as AiLessonPlanRow | undefined;
     if (!existing) throw new AppError("Lesson plan not found", 404);
     const { title, content, objectives, status } = req.body as {
       title?: string;
@@ -231,9 +220,7 @@ router.delete(
   "/:id",
   catchAsync(async (req: AuthRequest, res: ExpressResponse) => {
     const existing = db
-      .prepare(
-        `SELECT id FROM ai_lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT id FROM ai_lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?`)
       .get(req.params.id, req.user.id, req.user.school_id);
     if (!existing) throw new AppError("Lesson plan not found", 404);
     db.prepare(`DELETE FROM ai_lesson_plans WHERE id = ?`).run(req.params.id);

@@ -1,8 +1,9 @@
-import type { UseQueryResult } from "@tanstack/react-query";
 import fs from "node:fs";
 import path from "node:path";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
+  type TeacherFooterAppData,
   useAiLessonPlans,
   useAiQuizzes,
   useBlueprints,
@@ -16,14 +17,13 @@ import {
   useSpeedGraderSubmissions,
   useStandards,
   useTeacherFooterApp,
-  type TeacherFooterAppData,
-} from "../src/hooks/teacher";
+} from "../apps/web/src/hooks/teacher";
 import {
-  footerAppQueryKeys,
   type FooterAppDataForId,
+  footerAppQueryKeys,
   type MediaAppData,
   type WalletAppData,
-} from "../src/types/footer-apps";
+} from "../apps/web/src/types/footer-apps";
 
 const root = process.cwd();
 
@@ -55,11 +55,7 @@ describe("teacher footer app contracts", () => {
   });
 
   it("uses teacher-specific footer app query keys", () => {
-    expect(footerAppQueryKeys.app("teacher", "media")).toEqual([
-      "teacher",
-      "footer-apps",
-      "media",
-    ]);
+    expect(footerAppQueryKeys.app("teacher", "media")).toEqual(["teacher", "footer-apps", "media"]);
     expect(footerAppQueryKeys.preference("teacher", "wallet")).toEqual([
       "teacher",
       "footer-apps",
@@ -69,28 +65,20 @@ describe("teacher footer app contracts", () => {
   });
 
   it("keeps teacher footer app data on the shared role contract", () => {
-    expectTypeOf<TeacherFooterAppData<"media">>().toEqualTypeOf<
-      FooterAppDataForId<"media">
-    >();
-    expectTypeOf<TeacherFooterAppData<"wallet">>().toEqualTypeOf<
-      FooterAppDataForId<"wallet">
-    >();
+    expectTypeOf<TeacherFooterAppData<"media">>().toEqualTypeOf<FooterAppDataForId<"media">>();
+    expectTypeOf<TeacherFooterAppData<"wallet">>().toEqualTypeOf<FooterAppDataForId<"wallet">>();
   });
 
   it("returns typed query results from the teacher role wrapper", () => {
     type TeacherMediaQuery = ReturnType<typeof useTeacherFooterApp<"media">>;
     type TeacherWalletQuery = ReturnType<typeof useTeacherFooterApp<"wallet">>;
 
-    expectTypeOf<TeacherMediaQuery>().toEqualTypeOf<
-      UseQueryResult<MediaAppData, Error>
-    >();
-    expectTypeOf<TeacherWalletQuery>().toEqualTypeOf<
-      UseQueryResult<WalletAppData, Error>
-    >();
+    expectTypeOf<TeacherMediaQuery>().toEqualTypeOf<UseQueryResult<MediaAppData, Error>>();
+    expectTypeOf<TeacherWalletQuery>().toEqualTypeOf<UseQueryResult<WalletAppData, Error>>();
   });
 
   it("keeps the teacher shell mounted on the shared route-backed footer platform", () => {
-    const teacherApp = read("src/pages/teacher/TeacherApp.tsx");
+    const teacherApp = read("apps/web/src/pages/teacher/TeacherApp.tsx");
 
     expect(teacherApp).toContain('createFooterAppPlatform("teacher")');
     expect(teacherApp).toContain('useUpdateAnyFooterAppPreference("teacher")');

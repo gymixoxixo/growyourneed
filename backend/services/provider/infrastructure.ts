@@ -1,9 +1,5 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
 import nodemailer from "nodemailer";
-import config from "../../config";
-import db from "../../db";
-import redisClient, { redisAvailable } from "../../redis";
-import { uploadFile, deleteFile } from "../../utils/storage";
 import type {
   ProviderIntegrationHealthResult,
   ProviderIntegrationKey,
@@ -12,6 +8,10 @@ import type {
   ProviderReadinessReport,
   ProviderReadinessService,
 } from "../../../shared/provider";
+import config from "../../config";
+import { qGet } from "../../db-query";
+import redisClient, { redisAvailable } from "../../redis";
+import { deleteFile, uploadFile } from "../../utils/storage";
 
 const STORAGE_DRIVER = process.env.STORAGE_DRIVER || "local";
 const SENTRY_DSN = process.env.SENTRY_DSN || "";
@@ -22,12 +22,24 @@ const smtpTransport = nodemailer.createTransport({
   host: config.smtpHost,
   port: config.smtpPort,
   secure: config.smtpPort === 465,
-  auth: config.smtpUser
-    ? { user: config.smtpUser, pass: config.smtpPass }
-    : undefined,
+  auth: config.smtpUser ? { user: config.smtpUser, pass: config.smtpPass } : undefined,
 });
 
 type HealthDetails = Record<string, string | number | boolean | null>;
+type NumericHealthValue = string | number | null;
+
+interface DatabaseProbeRow {
+  ok: NumericHealthValue;
+}
+
+interface AnalyticsProbeRow {
+  total: NumericHealthValue;
+}
+
+interface WebhookProbeRow {
+  total_webhooks: NumericHealthValue;
+  active_webhooks: NumericHealthValue;
+}
 
 interface IntegrationProbeResult {
   state: ProviderIntegrationState;
@@ -70,34 +82,60 @@ const buildSummary = (
     probe.check_mode === "live" ? "Run test" : probe.configured ? undefined : "Review config",
 });
 
-const probeDatabaseSync = (): IntegrationProbeResult => {
+const toHealthNumber = (value: NumericHealthValue | undefined): number => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const formatUtcSqlTimestamp = (date: Date): string => {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  const hours = String(date.getUTCHours()).padStart(2, "0");
+  const minutes = String(date.getUTCMinutes()).padStart(2, "0");
+  const seconds = String(date.getUTCSeconds()).padStart(2, "0");
+  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+};
+
+const getThirtyDayWindowStart = () =>
+  formatUtcSqlTimestamp(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
+
+const isDatabaseConfigured = () =>
+  config.dbClient === "pg" ? Boolean(config.pgConnectionString) : config.dbClient === "sqlite3";
+
+const getDatabaseProbeState = (connected: boolean): ProviderIntegrationState => {
+  if (!connected) {
+    return "error";
+  }
+
+  return config.isProduction && config.dbClient !== "pg" ? "degraded" : "healthy";
+};
+
+const getDatabaseProbeSummary = (state: ProviderIntegrationState): string => {
+  if (state === "healthy") {
+    return `${config.dbClient === "pg" ? "PostgreSQL" : "SQLite"} query path is healthy`;
+  }
+
+  return config.isProduction && config.dbClient !== "pg"
+    ? "Production should use PostgreSQL instead of SQLite fallback"
+    : "Database query failed";
+};
+
+const getDatabaseMaskedValue = () =>
+  config.dbClient === "pg" ? "PostgreSQL configured" : "SQLite local fallback";
+
+const probeDatabase = async (): Promise<IntegrationProbeResult> => {
   try {
-    const row = db.prepare("SELECT 1 as ok").get() as { ok: number } | undefined;
-    const connected = row?.ok === 1;
-    const configured =
-      config.dbClient === "pg"
-        ? Boolean(config.pgConnectionString)
-        : config.dbClient === "sqlite3";
-    const state: ProviderIntegrationState = connected
-      ? config.isProduction && config.dbClient !== "pg"
-        ? "degraded"
-        : "healthy"
-      : "error";
+    const row = await qGet<DatabaseProbeRow>("SELECT 1 as ok");
+    const connected = toHealthNumber(row?.ok) === 1;
+    const state = getDatabaseProbeState(connected);
 
     return {
       state,
-      configured,
+      configured: isDatabaseConfigured(),
       check_mode: "live",
-      masked_value:
-        config.dbClient === "pg"
-          ? "PostgreSQL configured"
-          : "SQLite local fallback",
-      summary:
-        state === "healthy"
-          ? `${config.dbClient === "pg" ? "PostgreSQL" : "SQLite"} query path is healthy`
-          : config.isProduction && config.dbClient !== "pg"
-            ? "Production should use PostgreSQL instead of SQLite fallback"
-            : "Database query failed",
+      masked_value: getDatabaseMaskedValue(),
+      summary: getDatabaseProbeSummary(state),
       details: {
         driver: config.dbClient,
         connected,
@@ -107,9 +145,9 @@ const probeDatabaseSync = (): IntegrationProbeResult => {
   } catch (error) {
     return {
       state: "error",
-      configured: Boolean(config.pgConnectionString) || config.dbClient === "sqlite3",
+      configured: isDatabaseConfigured(),
       check_mode: "live",
-      masked_value: config.dbClient === "pg" ? "PostgreSQL configured" : "SQLite local fallback",
+      masked_value: getDatabaseMaskedValue(),
       summary: error instanceof Error ? error.message : "Database health check failed",
       details: {
         driver: config.dbClient,
@@ -123,11 +161,7 @@ const probeDatabaseSync = (): IntegrationProbeResult => {
 const probeRedisSync = (): IntegrationProbeResult => {
   const configured = Boolean(process.env.REDIS_URL);
   return {
-    state: redisAvailable
-      ? "healthy"
-      : config.isProduction
-        ? "degraded"
-        : "missing",
+    state: redisAvailable ? "healthy" : config.isProduction ? "degraded" : "missing",
     configured,
     check_mode: "live",
     masked_value: configured ? "redis://***" : "Default local Redis URL",
@@ -163,9 +197,7 @@ const probeStorageSync = (): IntegrationProbeResult => {
     configured,
     check_mode: "configuration",
     masked_value:
-      STORAGE_DRIVER === "s3"
-        ? process.env.AWS_S3_BUCKET || "S3 bucket missing"
-        : "Local uploads/",
+      STORAGE_DRIVER === "s3" ? process.env.AWS_S3_BUCKET || "S3 bucket missing" : "Local uploads/",
     summary:
       STORAGE_DRIVER === "s3"
         ? configured
@@ -186,9 +218,7 @@ const probeSmtpSync = (): IntegrationProbeResult => {
     configured,
     check_mode: "configuration",
     masked_value: configured ? `${config.smtpHost}:${config.smtpPort}` : "Not configured",
-    summary: configured
-      ? "SMTP credentials are configured"
-      : "SMTP is not configured",
+    summary: configured ? "SMTP credentials are configured" : "SMTP is not configured",
     details: {
       configured,
       port: config.smtpPort,
@@ -198,9 +228,7 @@ const probeSmtpSync = (): IntegrationProbeResult => {
 
 const probeStripeSync = (): IntegrationProbeResult => {
   const configured = Boolean(
-    config.stripeSecretKey &&
-      config.stripePublishableKey &&
-      config.stripeWebhookSecret,
+    config.stripeSecretKey && config.stripePublishableKey && config.stripeWebhookSecret,
   );
 
   return {
@@ -222,9 +250,7 @@ const probeStripeSync = (): IntegrationProbeResult => {
 };
 
 const probeLiveKitSync = (): IntegrationProbeResult => {
-  const configured = Boolean(
-    config.livekitUrl && config.livekitApiKey && config.livekitApiSecret,
-  );
+  const configured = Boolean(config.livekitUrl && config.livekitApiKey && config.livekitApiSecret);
 
   return {
     state: configured ? "healthy" : "missing",
@@ -241,15 +267,14 @@ const probeLiveKitSync = (): IntegrationProbeResult => {
   };
 };
 
-const probeAnalyticsSync = (): IntegrationProbeResult => {
+const probeAnalytics = async (): Promise<IntegrationProbeResult> => {
   try {
-    const row = db
-      .prepare(
-        `SELECT COUNT(*) as total
-         FROM analytics_events
-         WHERE created_at >= datetime('now', '-30 days')`,
-      )
-      .get() as { total: number } | undefined;
+    const row = await qGet<AnalyticsProbeRow>(
+      `SELECT COUNT(*) as total
+       FROM analytics_events
+       WHERE created_at >= ?`,
+      [getThirtyDayWindowStart()],
+    );
 
     return {
       state: "healthy",
@@ -258,7 +283,7 @@ const probeAnalyticsSync = (): IntegrationProbeResult => {
       masked_value: "First-party ingestion active",
       summary: "Analytics events can be queried from the primary database",
       details: {
-        last_30_days_events: row?.total ?? 0,
+        last_30_days_events: toHealthNumber(row?.total),
       },
     };
   } catch (error) {
@@ -267,8 +292,7 @@ const probeAnalyticsSync = (): IntegrationProbeResult => {
       configured: true,
       check_mode: "live",
       masked_value: "First-party ingestion active",
-      summary:
-        error instanceof Error ? error.message : "Analytics query failed",
+      summary: error instanceof Error ? error.message : "Analytics query failed",
       details: {
         last_30_days_events: 0,
       },
@@ -276,37 +300,28 @@ const probeAnalyticsSync = (): IntegrationProbeResult => {
   }
 };
 
-const probeOauthSync = (
-  key: "google_oauth" | "microsoft_oauth",
-): IntegrationProbeResult => {
+const probeOauthSync = (key: "google_oauth" | "microsoft_oauth"): IntegrationProbeResult => {
   const configured =
     key === "google_oauth"
       ? Boolean(config.googleClientId && config.googleClientSecret)
       : Boolean(config.microsoftClientId && config.microsoftClientSecret);
-  const clientId =
-    key === "google_oauth" ? config.googleClientId : config.microsoftClientId;
+  const clientId = key === "google_oauth" ? config.googleClientId : config.microsoftClientId;
 
   return {
     state: configured ? "healthy" : "missing",
     configured,
     check_mode: "configuration",
     masked_value: clientId ? `${clientId.slice(0, 8)}...` : "Not configured",
-    summary: configured
-      ? "OAuth credentials are configured"
-      : "OAuth credentials are missing",
+    summary: configured ? "OAuth credentials are configured" : "OAuth credentials are missing",
     details: {
       configured,
     },
   };
 };
 
-const probeAiSync = (
-  key: "gemini" | "ollama",
-): IntegrationProbeResult => {
+const probeAiSync = (key: "gemini" | "ollama"): IntegrationProbeResult => {
   const configured =
-    key === "gemini"
-      ? Boolean(config.geminiApiKey)
-      : Boolean(config.ollamaBaseUrl);
+    key === "gemini" ? Boolean(config.geminiApiKey) : Boolean(config.ollamaBaseUrl);
   const maskedValue =
     key === "gemini"
       ? config.geminiApiKey
@@ -319,9 +334,7 @@ const probeAiSync = (
     configured,
     check_mode: "configuration",
     masked_value: maskedValue,
-    summary: configured
-      ? "AI runtime is configured"
-      : "AI runtime is not configured",
+    summary: configured ? "AI runtime is configured" : "AI runtime is not configured",
     details: {
       configured,
     },
@@ -344,36 +357,29 @@ const probeSentrySync = (): IntegrationProbeResult => ({
   configured: Boolean(SENTRY_DSN),
   check_mode: "configuration",
   masked_value: SENTRY_DSN ? "DSN configured" : "Not configured",
-  summary: SENTRY_DSN
-    ? "Sentry DSN is configured"
-    : "Sentry DSN is missing",
+  summary: SENTRY_DSN ? "Sentry DSN is configured" : "Sentry DSN is missing",
   details: {
     configured: Boolean(SENTRY_DSN),
   },
 });
 
-const probeWebhooksSync = (): IntegrationProbeResult => {
-  const row = db
-    .prepare(
-      `SELECT
-         COUNT(*) as total_webhooks,
-         SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) as active_webhooks
-       FROM webhooks`,
-    )
-    .get() as { total_webhooks: number; active_webhooks: number | null } | undefined;
+const probeWebhooks = async (): Promise<IntegrationProbeResult> => {
+  const row = await qGet<WebhookProbeRow>(
+    `SELECT
+       COUNT(*) as total_webhooks,
+       COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) as active_webhooks
+     FROM webhooks`,
+  );
 
-  const total = row?.total_webhooks ?? 0;
-  const active = row?.active_webhooks ?? 0;
+  const total = toHealthNumber(row?.total_webhooks);
+  const active = toHealthNumber(row?.active_webhooks);
 
   return {
     state: total > 0 ? "healthy" : "missing",
     configured: total > 0,
     check_mode: "configuration",
     masked_value: total > 0 ? `${active}/${total} active` : "No webhooks",
-    summary:
-      total > 0
-        ? "Outbound webhooks are configured"
-        : "No outbound webhooks are configured",
+    summary: total > 0 ? "Outbound webhooks are configured" : "No outbound webhooks are configured",
     details: {
       total_webhooks: total,
       active_webhooks: active,
@@ -381,12 +387,12 @@ const probeWebhooksSync = (): IntegrationProbeResult => {
   };
 };
 
-const summarizeIntegrationSync = (
+const summarizeIntegration = async (
   key: ProviderIntegrationKey,
-): ProviderIntegrationSummary => {
+): Promise<ProviderIntegrationSummary> => {
   switch (key) {
     case "database":
-      return buildSummary(key, probeDatabaseSync());
+      return buildSummary(key, await probeDatabase());
     case "redis":
       return buildSummary(key, probeRedisSync());
     case "storage":
@@ -398,7 +404,7 @@ const summarizeIntegrationSync = (
     case "livekit":
       return buildSummary(key, probeLiveKitSync());
     case "analytics":
-      return buildSummary(key, probeAnalyticsSync());
+      return buildSummary(key, await probeAnalytics());
     case "google_oauth":
     case "microsoft_oauth":
       return buildSummary(key, probeOauthSync(key));
@@ -410,68 +416,73 @@ const summarizeIntegrationSync = (
     case "sentry":
       return buildSummary(key, probeSentrySync());
     case "webhooks":
-      return buildSummary(key, probeWebhooksSync());
+      return buildSummary(key, await probeWebhooks());
   }
 };
 
-export const getProviderIntegrationSummaries = (): ProviderIntegrationSummary[] =>
-  [
-    "jwt",
-    "database",
-    "redis",
-    "storage",
-    "smtp",
-    "stripe",
-    "livekit",
-    "analytics",
-    "google_oauth",
-    "microsoft_oauth",
-    "gemini",
-    "ollama",
-    "sentry",
-    "webhooks",
-  ].map((key) => summarizeIntegrationSync(key));
+export const getProviderIntegrationSummaries = async (): Promise<ProviderIntegrationSummary[]> =>
+  Promise.all(
+    [
+      "jwt",
+      "database",
+      "redis",
+      "storage",
+      "smtp",
+      "stripe",
+      "livekit",
+      "analytics",
+      "google_oauth",
+      "microsoft_oauth",
+      "gemini",
+      "ollama",
+      "sentry",
+      "webhooks",
+    ].map((key) => summarizeIntegration(key as ProviderIntegrationKey)),
+  );
 
-export const getProviderReadinessSnapshot = (): ProviderReadinessReport => {
-  const services: ProviderReadinessService[] = [
-    summarizeIntegrationSync("database"),
-    summarizeIntegrationSync("redis"),
-    summarizeIntegrationSync("storage"),
-    summarizeIntegrationSync("smtp"),
-    summarizeIntegrationSync("stripe"),
-    summarizeIntegrationSync("livekit"),
-    summarizeIntegrationSync("analytics"),
-    summarizeIntegrationSync("sentry"),
-    {
-      key: "workers",
-      label: "Background Workers",
-      required_in_production: true,
-      state: redisAvailable ? "healthy" : config.isProduction ? "degraded" : "missing",
-      summary: redisAvailable
-        ? "BullMQ workers can fan out across nodes"
-        : "Workers are limited to a single-process runtime without Redis",
-    },
-  ].map((service) => ({
-    ...service,
-    required_in_production:
-      service.key === "workers" ? true : service.key !== "jwt" && service.key !== "webhooks",
-  }));
+export const getProviderReadinessSnapshot = async (): Promise<ProviderReadinessReport> => {
+  const services: ProviderReadinessService[] = (
+    await Promise.all([
+      summarizeIntegration("database"),
+      summarizeIntegration("redis"),
+      summarizeIntegration("storage"),
+      summarizeIntegration("smtp"),
+      summarizeIntegration("stripe"),
+      summarizeIntegration("livekit"),
+      summarizeIntegration("analytics"),
+      summarizeIntegration("sentry"),
+    ])
+  )
+    .concat([
+      {
+        key: "workers",
+        label: "Background Workers",
+        configured: redisAvailable,
+        masked_value: redisAvailable ? "Redis fanout active" : "Single-process fallback",
+        check_mode: "live",
+        required_in_production: true,
+        state: redisAvailable ? "healthy" : config.isProduction ? "degraded" : "missing",
+        summary: redisAvailable
+          ? "BullMQ workers can fan out across nodes"
+          : "Workers are limited to a single-process runtime without Redis",
+      },
+    ])
+    .map((service) => ({
+      ...service,
+      required_in_production:
+        service.key === "workers" ? true : service.key !== "jwt" && service.key !== "webhooks",
+    }));
 
   const blockers = services
     .filter(
       (service) =>
-        config.isProduction &&
-        service.required_in_production &&
-        service.state !== "healthy",
+        config.isProduction && service.required_in_production && service.state !== "healthy",
     )
     .map((service) => `${service.label}: ${service.summary}`);
 
   const warnings = services
     .filter(
-      (service) =>
-        !config.isProduction &&
-        service.state !== "healthy" &&
-        service.key !== "jwt",
+      (service) => !config.isProduction && service.state !== "healthy" && service.key !== "jwt",
     )
     .map((service) => `${service.label}: ${service.summary}`);
 
@@ -484,6 +495,23 @@ export const getProviderReadinessSnapshot = (): ProviderReadinessReport => {
     warnings,
   };
 };
+
+const integrationHealthKeys: ProviderIntegrationKey[] = [
+  "jwt",
+  "database",
+  "redis",
+  "storage",
+  "smtp",
+  "stripe",
+  "livekit",
+  "analytics",
+  "google_oauth",
+  "microsoft_oauth",
+  "gemini",
+  "ollama",
+  "sentry",
+  "webhooks",
+];
 
 const toHealthResult = (
   key: ProviderIntegrationKey,
@@ -577,8 +605,7 @@ const testStorage = async (): Promise<IntegrationProbeResult> => {
     await deleteFile(stored.key);
 
     return {
-      state:
-        config.isProduction && STORAGE_DRIVER === "local" ? "degraded" : "healthy",
+      state: config.isProduction && STORAGE_DRIVER === "local" ? "degraded" : "healthy",
       configured: STORAGE_DRIVER === "s3" ? Boolean(process.env.AWS_S3_BUCKET) : true,
       check_mode: "live",
       masked_value: STORAGE_DRIVER === "s3" ? process.env.AWS_S3_BUCKET || "S3" : "Local uploads/",
@@ -673,7 +700,7 @@ const testStripe = async (): Promise<IntegrationProbeResult> => {
 };
 
 const testLiveKit = async (): Promise<IntegrationProbeResult> => probeLiveKitSync();
-const testAnalytics = async (): Promise<IntegrationProbeResult> => probeAnalyticsSync();
+const testAnalytics = async (): Promise<IntegrationProbeResult> => probeAnalytics();
 
 const testGemini = async (): Promise<IntegrationProbeResult> => {
   if (!config.geminiApiKey) {
@@ -761,9 +788,9 @@ const testOllama = async (): Promise<IntegrationProbeResult> => {
   }
 };
 
-const testDatabase = async (): Promise<IntegrationProbeResult> => probeDatabaseSync();
+const testDatabase = async (): Promise<IntegrationProbeResult> => probeDatabase();
 
-const testWebhooks = async (): Promise<IntegrationProbeResult> => probeWebhooksSync();
+const testWebhooks = async (): Promise<IntegrationProbeResult> => probeWebhooks();
 const testJwt = async (): Promise<IntegrationProbeResult> => probeJwtSync();
 const testOauth = async (
   key: "google_oauth" | "microsoft_oauth",
@@ -821,33 +848,11 @@ export const testProviderIntegration = async (
   return toHealthResult(key, probe);
 };
 
-export const getProviderIntegrationHealth = async (): Promise<
-  ProviderIntegrationHealthResult[]
-> =>
-  Promise.all(
-    (
-      [
-        "database",
-        "redis",
-        "storage",
-        "smtp",
-        "stripe",
-        "livekit",
-        "analytics",
-        "google_oauth",
-        "microsoft_oauth",
-        "gemini",
-        "ollama",
-        "sentry",
-        "webhooks",
-        "jwt",
-      ] as ProviderIntegrationKey[]
-    ).map((key) => testProviderIntegration(key)),
-  );
+export const getProviderIntegrationHealth = async (): Promise<ProviderIntegrationHealthResult[]> =>
+  Promise.all(integrationHealthKeys.map((key) => testProviderIntegration(key)));
 
 export const getProviderReadinessReport = async (): Promise<ProviderReadinessReport> => {
-  const [database, redis, storage, smtp, stripe, livekit, analytics, sentry] =
-    await Promise.all([
+  const [database, redis, storage, smtp, stripe, livekit, analytics, sentry] = await Promise.all([
     testProviderIntegration("database"),
     testProviderIntegration("redis"),
     testProviderIntegration("storage"),
@@ -856,7 +861,7 @@ export const getProviderReadinessReport = async (): Promise<ProviderReadinessRep
     testProviderIntegration("livekit"),
     testProviderIntegration("analytics"),
     testProviderIntegration("sentry"),
-    ]);
+  ]);
 
   const services: ProviderReadinessService[] = [
     database,
@@ -885,18 +890,13 @@ export const getProviderReadinessReport = async (): Promise<ProviderReadinessRep
   const blockers = services
     .filter(
       (service) =>
-        config.isProduction &&
-        service.required_in_production &&
-        service.state !== "healthy",
+        config.isProduction && service.required_in_production && service.state !== "healthy",
     )
     .map((service) => `${service.label}: ${service.summary}`);
 
   const warnings = services
     .filter(
-      (service) =>
-        !config.isProduction &&
-        service.state !== "healthy" &&
-        service.key !== "workers",
+      (service) => !config.isProduction && service.state !== "healthy" && service.key !== "workers",
     )
     .map((service) => `${service.label}: ${service.summary}`);
 

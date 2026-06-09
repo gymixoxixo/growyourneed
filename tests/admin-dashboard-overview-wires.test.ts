@@ -19,8 +19,8 @@ describe("admin dashboard overview wires", () => {
   });
 
   it("uses a typed admin dashboard hook instead of page-level fetching", () => {
-    const hook = read("src/hooks/admin-school/useDashboardOverview.ts");
-    const page = read("src/pages/admin-school/Dashboard/Overview.tsx");
+    const hook = read("apps/web/src/hooks/admin-school/useDashboardOverview.ts");
+    const page = read("apps/web/src/pages/admin-school/Dashboard/Overview.tsx");
 
     expect(hook).toContain("../../../shared/admin-dashboard-overview");
     expect(hook).toContain("AdminDashboardOverviewResponse");
@@ -30,8 +30,9 @@ describe("admin dashboard overview wires", () => {
     expect(hook).not.toContain("as any");
 
     expect(page).toContain("useDashboardOverview");
-    expect(page).toContain("onRetry={() => void refetch()}");
-    expect(page).not.toContain("apiClient.get(\"/overview\")");
+    expect(page).toContain("function retryQuery(refetch: () => unknown)");
+    expect(page).toContain("onRetry={retryQuery(refetch)}");
+    expect(page).not.toContain('apiClient.get("/overview")');
     expect(page).not.toContain("apiClient.get('/overview')");
     expect(page).not.toContain("data.data as");
     expect(page).not.toContain("interface OverviewData");
@@ -45,7 +46,7 @@ describe("admin dashboard overview wires", () => {
     expect(route).toContain("validate(adminDashboardOverviewReadSchema)");
     expect(route).toContain("School context is required");
     expect(route).toContain("AdminDashboardOverview");
-    expect(route).toContain('res.json({');
+    expect(route).toContain("res.json({");
     expect(route).toContain('status: "success"');
     expect(route).not.toContain("results:");
     expect(route).not.toContain("SELECT *");

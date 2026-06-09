@@ -1,11 +1,11 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { parentAnnouncementsListSchema } from "../backend/validations";
 import {
   PARENT_ANNOUNCEMENTS_QUERY_KEY,
-  useParentAnnouncements,
   type ParentAnnouncementListResponse,
-} from "../src/hooks/parent";
+  useParentAnnouncements,
+} from "../apps/web/src/hooks/parent";
+import { parentAnnouncementsListSchema } from "../backend/validations";
 
 describe("parent announcements contract wires", () => {
   it("models parent-visible announcements as a shared success envelope", () => {
@@ -58,26 +58,14 @@ describe("parent announcements contract wires", () => {
   });
 
   it("keeps route, hook, page, and server wired to the shared contract", () => {
-    const sharedContract = readFileSync(
-      "shared/parent-announcements.ts",
-      "utf8",
-    );
-    const route = readFileSync(
-      "backend/routes/parent/announcements.ts",
-      "utf8",
-    );
-    const hook = readFileSync(
-      "src/hooks/parent/useParentAnnouncements.ts",
-      "utf8",
-    );
-    const page = readFileSync(
-      "src/pages/parent/Announcements/index.tsx",
-      "utf8",
-    );
+    const sharedContract = readFileSync("shared/parent-announcements.ts", "utf8");
+    const route = readFileSync("backend/routes/parent/announcements.ts", "utf8");
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentAnnouncements.ts", "utf8");
+    const page = readFileSync("apps/web/src/pages/parent/Announcements/index.tsx", "utf8");
     const server = readFileSync("backend/server.ts", "utf8");
 
     expect(sharedContract).toContain("interface ParentAnnouncement");
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentAnnouncementsListSchema)");
     expect(route).toContain("ParentAnnouncementListResponse");
     expect(hook).toContain("ParentAnnouncementListResponse");
@@ -85,8 +73,6 @@ describe("parent announcements contract wires", () => {
     expect(hook).not.toContain("status: string");
     expect(page).toContain("ParentDataErrorState");
     expect(page).toContain("useParentAnnouncements");
-    expect(server).toContain(
-      'app.use("/api/parent/announcements", parentAnnouncementsRouter)',
-    );
+    expect(server).toContain('app.use("/api/parent/announcements", parentAnnouncementsRouter)');
   });
 });

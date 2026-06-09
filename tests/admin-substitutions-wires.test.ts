@@ -1,4 +1,4 @@
-﻿import fs from "fs";
+import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
 
@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin substitution wires", () => {
   it("uses shared substitution contracts in hooks and selector-backed page wiring", () => {
     const shared = read("shared/admin-substitutions.ts");
-    const hook = read("src/hooks/admin-school/useSubstitutions.ts");
-    const page = read("src/pages/admin-school/SchoolLife/Substitutions.tsx");
+    const hook = read("apps/web/src/hooks/admin-school/useSubstitutions.ts");
+    const page = read("apps/web/src/pages/admin-school/SchoolLife/Substitutions.tsx");
 
     expect(shared).toContain("AdminSubstitutionSuccessResponse");
     expect(shared).toContain("AdminSubstitution");
@@ -29,12 +29,8 @@ describe("admin substitution wires", () => {
     expect(hook).toContain("return data.data");
     expect(hook).toContain("function textParam");
     expect(hook).toContain("date: textParam(filters?.date)");
-    expect(hook).toContain(
-      "original_teacher_id: textParam(filters?.original_teacher_id)",
-    );
-    expect(hook).toContain(
-      "substitute_teacher_id: textParam(filters?.substitute_teacher_id)",
-    );
+    expect(hook).toContain("original_teacher_id: textParam(filters?.original_teacher_id)");
+    expect(hook).toContain("substitute_teacher_id: textParam(filters?.substitute_teacher_id)");
     expect(hook).not.toContain("URLSearchParams");
     expect(hook).not.toContain("status: string");
     expect(hook).not.toContain("as Substitution");

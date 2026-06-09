@@ -65,8 +65,7 @@ export interface AdminActivityLogListResponse
   pagination: AdminActivityLogPagination;
 }
 
-export type AdminActivityLogRecentResponse =
-  AdminActivityLogSuccessResponse<AdminActivityLog[]>;
+export type AdminActivityLogRecentResponse = AdminActivityLogSuccessResponse<AdminActivityLog[]>;
 
 export type AdminActivityLogCreateResponse =
   AdminActivityLogSuccessResponse<AdminActivityLogCreateResult>;

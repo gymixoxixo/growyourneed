@@ -10,9 +10,9 @@ function read(relativePath: string) {
 
 describe("parent auth session wires", () => {
   it("uses the shared auth session for parent shell and dashboard identity", () => {
-    const shell = read("src/pages/parent/ParentApp.tsx");
-    const dashboard = read("src/pages/parent/Dashboard/index.tsx");
-    const authSession = read("src/lib/auth-session.tsx");
+    const shell = read("apps/web/src/pages/parent/ParentApp.tsx");
+    const dashboard = read("apps/web/src/pages/parent/Dashboard/index.tsx");
+    const authSession = read("apps/web/src/lib/auth-session.tsx");
 
     expect(authSession).toContain("export function useAuthSession");
     expect(shell).toContain("useAuthSession");

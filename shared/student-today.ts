@@ -2,8 +2,7 @@ import type { StudentScheduleDay } from "./student-schedule";
 
 export const studentTodayDeadlineTypes = ["assignment", "exam"] as const;
 
-export type StudentTodayDeadlineType =
-  (typeof studentTodayDeadlineTypes)[number];
+export type StudentTodayDeadlineType = (typeof studentTodayDeadlineTypes)[number];
 
 export interface StudentTodayProfile {
   student_id: string;

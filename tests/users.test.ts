@@ -18,31 +18,20 @@ function trackUserId(id: string) {
   transientUserIds.add(id);
 }
 
-describe("Users API role boundaries", () => {
-  beforeAll(() => {
-    app = buildApp({ path: "/api/users", router: usersRouter });
-  });
+function uniqueEmail(prefix: string) {
+  return `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`;
+}
 
-  afterEach(() => {
-    db.prepare("DELETE FROM audit_logs WHERE school_id = ?").run(SCHOOL);
-    db.prepare("DELETE FROM users WHERE school_id = ?").run(SCHOOL);
-
-    const deleteUserById = db.prepare("DELETE FROM users WHERE id = ?");
-    for (const id of transientUserIds) {
-      deleteUserById.run(id);
-    }
-    transientUserIds.clear();
-  });
-
+function registerAllowedAccountCreationTest() {
   it("allows school admins to create teacher, parent, and student accounts", async () => {
     const schoolAdmin = createTestUser({
       role: "admin",
       school_id: SCHOOL,
-      email: `school-admin-${Date.now()}@example.com`,
+      email: uniqueEmail("school-admin"),
     });
 
     for (const role of ["teacher", "parent", "student"] as const) {
-      const email = `${role}-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`;
+      const email = uniqueEmail(role);
       const res = await request(app)
         .post("/api/users")
         .set(authHeader(schoolAdmin.token))
@@ -58,24 +47,26 @@ describe("Users API role boundaries", () => {
       expect(res.body.data.role).toBe(role);
       expect(res.body.data.school_id).toBe(SCHOOL);
 
-      const created = db
-        .prepare("SELECT role, school_id FROM users WHERE email = ?")
-        .get(email) as { role: string; school_id: string } | undefined;
+      const created = db.prepare("SELECT role, school_id FROM users WHERE email = ?").get(email) as
+        | { role: string; school_id: string }
+        | undefined;
 
       expect(created?.role).toBe(role);
       expect(created?.school_id).toBe(SCHOOL);
     }
   });
+}
 
+function registerForbiddenAccountCreationTest() {
   it("rejects school-admin attempts to create admin, provider, or individual accounts", async () => {
     const schoolAdmin = createTestUser({
       role: "admin",
       school_id: SCHOOL,
-      email: `school-admin-forbidden-${Date.now()}@example.com`,
+      email: uniqueEmail("school-admin-forbidden"),
     });
 
     for (const role of FORBIDDEN_ROLES) {
-      const email = `${role}-${Date.now()}-${Math.random().toString(16).slice(2)}@example.com`;
+      const email = uniqueEmail(role);
       const res = await request(app)
         .post("/api/users")
         .set(authHeader(schoolAdmin.token))
@@ -95,17 +86,19 @@ describe("Users API role boundaries", () => {
       expect(created?.count).toBe(0);
     }
   });
+}
 
+function registerRoleMutationBoundaryTests() {
   it("rejects school-admin attempts to update a school user into a provider, admin, or individual account", async () => {
     const schoolAdmin = createTestUser({
       role: "admin",
       school_id: SCHOOL,
-      email: `school-admin-update-${Date.now()}@example.com`,
+      email: uniqueEmail("school-admin-update"),
     });
     const teacher = createTestUser({
       role: "teacher",
       school_id: SCHOOL,
-      email: `teacher-update-${Date.now()}@example.com`,
+      email: uniqueEmail("teacher-update"),
     });
 
     for (const role of FORBIDDEN_ROLES) {
@@ -116,20 +109,22 @@ describe("Users API role boundaries", () => {
 
       expect(res.status).toBe(400);
 
-      const persisted = db
-        .prepare("SELECT role FROM users WHERE id = ?")
-        .get(teacher.id) as { role: string } | undefined;
+      const persisted = db.prepare("SELECT role FROM users WHERE id = ?").get(teacher.id) as
+        | { role: string }
+        | undefined;
 
       expect(persisted?.role).toBe("teacher");
     }
   });
+}
 
+function registerRouteAccessBoundaryTests() {
   it("blocks provider users from the school-admin users route", async () => {
     const provider = createTestUser({
       role: "provider",
       school_id: null,
       is_super_admin: 1,
-      email: `provider-users-${Date.now()}@example.com`,
+      email: uniqueEmail("provider-users"),
     });
     trackUserId(provider.id);
 
@@ -151,7 +146,7 @@ describe("Users API role boundaries", () => {
       role: "individual",
       school_id: null,
       individual_account_id: `test-individual-account-${Date.now()}`,
-      email: `individual-users-${Date.now()}@example.com`,
+      email: uniqueEmail("individual-users"),
     });
     trackUserId(individual.id);
 
@@ -167,24 +162,26 @@ describe("Users API role boundaries", () => {
 
     expect(res.status).toBe(403);
   });
+}
 
+function registerListingBoundaryTests() {
   it("sorts listed users through the allowed sort map", async () => {
     const schoolAdmin = createTestUser({
       role: "admin",
       school_id: SCHOOL,
-      email: `school-admin-sort-${Date.now()}@example.com`,
+      email: uniqueEmail("school-admin-sort"),
     });
 
     createTestUser({
       role: "teacher",
       school_id: SCHOOL,
-      email: `sort-zoe-${Date.now()}@example.com`,
+      email: uniqueEmail("sort-zoe"),
       name: "sort-case Zoe",
     });
     createTestUser({
       role: "teacher",
       school_id: SCHOOL,
-      email: `sort-ada-${Date.now()}@example.com`,
+      email: uniqueEmail("sort-ada"),
       name: "sort-case Ada",
     });
 
@@ -210,7 +207,7 @@ describe("Users API role boundaries", () => {
     const schoolAdmin = createTestUser({
       role: "admin",
       school_id: SCHOOL,
-      email: `school-admin-invalid-sort-${Date.now()}@example.com`,
+      email: uniqueEmail("school-admin-invalid-sort"),
     });
 
     const res = await request(app)
@@ -221,4 +218,30 @@ describe("Users API role boundaries", () => {
     expect(res.status).toBe(400);
     expect(res.body.status).toBe("fail");
   });
+}
+
+function deleteTransientUsers() {
+  const deleteUserById = db.prepare("DELETE FROM users WHERE id = ?");
+  for (const id of transientUserIds) {
+    deleteUserById.run(id);
+  }
+  transientUserIds.clear();
+}
+
+describe("Users API role boundaries", () => {
+  beforeAll(() => {
+    app = buildApp({ path: "/api/users", router: usersRouter });
+  });
+
+  afterEach(() => {
+    db.prepare("DELETE FROM audit_logs WHERE school_id = ?").run(SCHOOL);
+    db.prepare("DELETE FROM users WHERE school_id = ?").run(SCHOOL);
+    deleteTransientUsers();
+  });
+
+  registerAllowedAccountCreationTest();
+  registerForbiddenAccountCreationTest();
+  registerRoleMutationBoundaryTests();
+  registerRouteAccessBoundaryTests();
+  registerListingBoundaryTests();
 });

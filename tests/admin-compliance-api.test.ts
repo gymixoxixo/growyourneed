@@ -104,11 +104,7 @@ describe("admin compliance APIs", () => {
     expect(typesRes.status).toBe(200);
     expect(typesRes.body).toEqual({
       status: "success",
-      data: expect.arrayContaining([
-        "enrollment_census",
-        "attendance_summary",
-        "staff_roster",
-      ]),
+      data: expect.arrayContaining(["enrollment_census", "attendance_summary", "staff_roster"]),
     });
 
     const emptyListRes = await request(app)
@@ -184,13 +180,7 @@ describe("admin compliance APIs", () => {
   });
 
   it("denies compliance endpoints to non-admin roles and schoolless admins", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
       const res = await request(app)
         .get("/api/admin/compliance")
         .set("Authorization", `Bearer ${token}`);
@@ -203,9 +193,7 @@ describe("admin compliance APIs", () => {
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
 
     expect(noSchoolRes.status).toBe(403);
-    expect(noSchoolRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(noSchoolRes.body.message).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid compliance queries, params, and generation bodies", async () => {
@@ -219,40 +207,40 @@ describe("admin compliance APIs", () => {
       invalidParamRes,
       invalidSubmitBodyRes,
     ] = await Promise.all([
-        request(app)
-          .get("/api/admin/compliance?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/admin/compliance?status=done")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/admin/compliance/report-types?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .post("/api/admin/compliance/generate")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({ report_type: "general", report_year: "2026" }),
-        request(app)
-          .post("/api/admin/compliance/generate")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({ report_type: "staff_roster", report_year: "26" }),
-        request(app)
-          .post("/api/admin/compliance/generate")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            report_type: "staff_roster",
-            report_year: "2026",
-            extra: "nope",
-          }),
-        request(app)
-          .patch("/api/admin/compliance/not-a-uuid/submit")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({}),
-        request(app)
-          .patch(`/api/admin/compliance/${uuidv4()}/submit`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({ status: "submitted" }),
-      ]);
+      request(app)
+        .get("/api/admin/compliance?unexpected=1")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/admin/compliance?status=done")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/admin/compliance/report-types?unexpected=1")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .post("/api/admin/compliance/generate")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ report_type: "general", report_year: "2026" }),
+      request(app)
+        .post("/api/admin/compliance/generate")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ report_type: "staff_roster", report_year: "26" }),
+      request(app)
+        .post("/api/admin/compliance/generate")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({
+          report_type: "staff_roster",
+          report_year: "2026",
+          extra: "nope",
+        }),
+      request(app)
+        .patch("/api/admin/compliance/not-a-uuid/submit")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({}),
+      request(app)
+        .patch(`/api/admin/compliance/${uuidv4()}/submit`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ status: "submitted" }),
+    ]);
 
     expect(invalidQueryRes.status).toBe(400);
     expect(invalidStatusRes.status).toBe(400);

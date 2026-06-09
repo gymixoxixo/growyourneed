@@ -1,4 +1,4 @@
-import db from "../db";
+import { qGet } from "../db-query";
 import type { AuthUser } from "../middleware/auth";
 import { AppError } from "../utils/error-handler";
 
@@ -9,6 +9,10 @@ export interface GradeAccessRow {
   student_id: string;
   course_id: string;
   publish_status: GradePublishStatus | null;
+}
+
+interface IdRow {
+  id: string;
 }
 
 export interface GradeSummaryInputRow {
@@ -67,18 +71,14 @@ export function requireGradeSchoolId(user: AuthUser): string {
   return user.school_id;
 }
 
-export function normalizePublishStatus(
-  value: string | null | undefined,
-): GradePublishStatus {
+export function normalizePublishStatus(value: string | null | undefined): GradePublishStatus {
   if (value === "draft" || value === "published" || value === "finalized") {
     return value;
   }
   return "published";
 }
 
-export function assertGradePublishStatus(
-  value: string,
-): asserts value is GradePublishStatus {
+export function assertGradePublishStatus(value: string): asserts value is GradePublishStatus {
   if (value !== "draft" && value !== "published" && value !== "finalized") {
     throw new AppError("Invalid grade publish status", 400);
   }
@@ -96,136 +96,123 @@ export function assertCategoryWeight(value: number) {
   }
 }
 
-export function canManageCourse(
-  user: AuthUser,
-  courseId: string,
-): boolean {
+export async function canManageCourse(user: AuthUser, courseId: string): Promise<boolean> {
   const schoolId = requireGradeSchoolId(user);
   if (user.role === "admin") {
-    return Boolean(
-      db
-        .prepare("SELECT id FROM courses WHERE id = ? AND school_id = ?")
-        .get(courseId, schoolId),
-    );
+    const row = await qGet<IdRow>("SELECT id FROM courses WHERE id = ? AND school_id = ?", [
+      courseId,
+      schoolId,
+    ]);
+    return Boolean(row);
   }
 
   if (user.role === "teacher") {
-    return Boolean(
-      db
-        .prepare(
-          "SELECT id FROM courses WHERE id = ? AND school_id = ? AND teacher_id = ?",
-        )
-        .get(courseId, schoolId, user.id),
+    const row = await qGet<IdRow>(
+      "SELECT id FROM courses WHERE id = ? AND school_id = ? AND teacher_id = ?",
+      [courseId, schoolId, user.id],
     );
+    return Boolean(row);
   }
 
   return false;
 }
 
-export function assertCanManageCourse(user: AuthUser, courseId: string) {
-  if (!canManageCourse(user, courseId)) {
+export async function assertCanManageCourse(user: AuthUser, courseId: string): Promise<void> {
+  if (!(await canManageCourse(user, courseId))) {
     throw new AppError("Course not found or not yours", 403);
   }
 }
 
-export function canGradeStudentInCourse(
+export async function canGradeStudentInCourse(
   user: AuthUser,
   studentId: string,
   courseId: string,
-): boolean {
+): Promise<boolean> {
   const schoolId = requireGradeSchoolId(user);
-  if (!canManageCourse(user, courseId)) return false;
+  if (!(await canManageCourse(user, courseId))) return false;
 
-  return Boolean(
-    db
-      .prepare(
-        `SELECT e.id
-         FROM enrollments e
-         INNER JOIN students s
-           ON s.id = e.student_id
-          AND s.school_id = e.school_id
-         WHERE e.student_id = ?
-           AND e.course_id = ?
-           AND e.school_id = ?
-           AND e.status = 'active'
-           AND s.status = 'active'`,
-      )
-      .get(studentId, courseId, schoolId),
+  const row = await qGet<IdRow>(
+    `SELECT e.id
+     FROM enrollments e
+     INNER JOIN students s
+       ON s.id = e.student_id
+      AND s.school_id = e.school_id
+     WHERE e.student_id = ?
+       AND e.course_id = ?
+       AND e.school_id = ?
+       AND e.status = 'active'
+       AND s.status = 'active'`,
+    [studentId, courseId, schoolId],
   );
+  return Boolean(row);
 }
 
-export function assertCanGradeStudentInCourse(
+export async function assertCanGradeStudentInCourse(
   user: AuthUser,
   studentId: string,
   courseId: string,
-) {
-  if (!canGradeStudentInCourse(user, studentId, courseId)) {
+): Promise<void> {
+  if (!(await canGradeStudentInCourse(user, studentId, courseId))) {
     throw new AppError("Student is not actively enrolled in this course", 403);
   }
 }
 
-export function getManageableGrade(
+export async function getManageableGrade(
   user: AuthUser,
   gradeId: string,
-): GradeAccessRow | undefined {
+): Promise<GradeAccessRow | undefined> {
   const schoolId = requireGradeSchoolId(user);
 
   if (user.role === "admin") {
-    return db
-      .prepare(
-        `SELECT id, student_id, course_id,
-                COALESCE(publish_status, 'published') AS publish_status
-         FROM grades
-         WHERE id = ? AND school_id = ?`,
-      )
-      .get(gradeId, schoolId) as GradeAccessRow | undefined;
+    return qGet<GradeAccessRow>(
+      `SELECT id, student_id, course_id,
+              COALESCE(publish_status, 'published') AS publish_status
+       FROM grades
+       WHERE id = ? AND school_id = ?`,
+      [gradeId, schoolId],
+    );
   }
 
   if (user.role === "teacher") {
-    return db
-      .prepare(
-        `SELECT g.id, g.student_id, g.course_id,
-                COALESCE(g.publish_status, 'published') AS publish_status
-         FROM grades g
-         INNER JOIN courses c
-           ON c.id = g.course_id
-          AND c.school_id = g.school_id
-         WHERE g.id = ?
-           AND g.school_id = ?
-           AND c.teacher_id = ?`,
-      )
-      .get(gradeId, schoolId, user.id) as GradeAccessRow | undefined;
+    return qGet<GradeAccessRow>(
+      `SELECT g.id, g.student_id, g.course_id,
+              COALESCE(g.publish_status, 'published') AS publish_status
+       FROM grades g
+       INNER JOIN courses c
+         ON c.id = g.course_id
+        AND c.school_id = g.school_id
+       WHERE g.id = ?
+         AND g.school_id = ?
+         AND c.teacher_id = ?`,
+      [gradeId, schoolId, user.id],
+    );
   }
 
-  return undefined;
+  return;
 }
 
-export function assertGradeNotFinalizedForTeacher(
-  user: AuthUser,
-  grade: GradeAccessRow,
-) {
+export function assertGradeNotFinalizedForTeacher(user: AuthUser, grade: GradeAccessRow) {
   if (user.role === "teacher" && normalizePublishStatus(grade.publish_status) === "finalized") {
     throw new AppError("Finalized grades cannot be changed by teachers", 403);
   }
 }
 
-export function assertCategoryBelongsToCourse(
+export async function assertCategoryBelongsToCourse(
   user: AuthUser,
   categoryId: string | null | undefined,
   courseId: string,
-) {
+): Promise<void> {
   if (!categoryId) return;
   const schoolId = requireGradeSchoolId(user);
-  const row = db
-    .prepare(
-      `SELECT id
-       FROM grade_categories
-       WHERE id = ?
-         AND school_id = ?
-         AND status = 'active'
-         AND (course_id IS NULL OR course_id = ?)`,
-    )
-    .get(categoryId, schoolId, courseId) as { id: string } | undefined;
+  const row = await qGet<IdRow>(
+    `SELECT id
+     FROM grade_categories
+     WHERE id = ?
+       AND school_id = ?
+       AND status = 'active'
+       AND (course_id IS NULL OR course_id = ?)`,
+    [categoryId, schoolId, courseId],
+  );
   if (!row) {
     throw new AppError("Grade category not found for this course", 403);
   }
@@ -260,10 +247,7 @@ export function buildWeightedGradeSummaries(
 ): StudentGradeSummary[] {
   const byStudent = new Map<string, GradeSummaryInputRow[]>();
   for (const record of records) {
-    byStudent.set(record.student_id, [
-      ...(byStudent.get(record.student_id) ?? []),
-      record,
-    ]);
+    byStudent.set(record.student_id, [...(byStudent.get(record.student_id) ?? []), record]);
   }
 
   return Array.from(byStudent.entries())
@@ -312,7 +296,5 @@ export function buildWeightedGradeSummaries(
         categories,
       };
     })
-    .sort((left, right) =>
-      (left.student_name ?? "").localeCompare(right.student_name ?? ""),
-    );
+    .sort((left, right) => (left.student_name ?? "").localeCompare(right.student_name ?? ""));
 }

@@ -31,21 +31,15 @@ const STARTUP_TIMEOUT_MS = config.env === "test" ? 50 : 15_000;
 const STARTUP_POLL_INTERVAL_MS = config.env === "test" ? 10 : 1_000;
 const STARTING_WINDOW_MS = 30_000;
 
-let cachedProbe:
-  | {
-      value: ConciergeProviderInfo;
-      expiresAt: number;
-    }
-  | null = null;
+let cachedProbe: {
+  value: ConciergeProviderInfo;
+  expiresAt: number;
+} | null = null;
 let providerStartPromise: Promise<ConciergeProviderInfo> | null = null;
 let providerStartRequestedAt = 0;
 
 export const conciergeProviderRuntime = {
-  spawnOllama(
-    command: string,
-    args: string[],
-    options: childProcess.SpawnOptions,
-  ) {
+  spawnOllama(command: string, args: string[], options: childProcess.SpawnOptions) {
     return childProcess.spawn(command, args, options);
   },
 };
@@ -58,13 +52,10 @@ function cacheProbe(value: ConciergeProviderInfo) {
   return value;
 }
 
-function baseInfo(
-  overrides: Partial<ConciergeProviderInfo>,
-): ConciergeProviderInfo {
+function baseInfo(overrides: Partial<ConciergeProviderInfo>): ConciergeProviderInfo {
   return {
     provider: config.aiProvider,
-    model:
-      config.aiProvider === "ollama" ? config.ollamaModel : "gemini-1.5-flash",
+    model: config.aiProvider === "ollama" ? config.ollamaModel : "gemini-1.5-flash",
     providerStatus: "offline",
     ready: false,
     statusMessage: "Provider status unavailable.",
@@ -102,12 +93,7 @@ function resolveOllamaExecutable() {
 
   const localAppData = process.env.LOCALAPPDATA;
   if (localAppData) {
-    const bundledPath = path.join(
-      localAppData,
-      "Programs",
-      "Ollama",
-      "ollama.exe",
-    );
+    const bundledPath = path.join(localAppData, "Programs", "Ollama", "ollama.exe");
     if (fs.existsSync(bundledPath)) {
       return bundledPath;
     }
@@ -116,11 +102,7 @@ function resolveOllamaExecutable() {
   return "ollama";
 }
 
-async function fetchWithTimeout(
-  input: string,
-  init: RequestInit,
-  timeoutMs: number,
-) {
+async function fetchWithTimeout(input: string, init: RequestInit, timeoutMs: number) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -230,7 +212,7 @@ async function buildOllamaInfo(force = false, includeTrainingCapability = true) 
 
     const trainingReady = includeTrainingCapability
       ? await probeOllamaTrainingCapability()
-      : cachedProbe?.value.capabilities.training ?? false;
+      : (cachedProbe?.value.capabilities.training ?? false);
 
     const info = baseInfo({
       provider: "ollama",
@@ -267,15 +249,11 @@ async function spawnDetachedOllama() {
 
   await new Promise<void>((resolve, reject) => {
     try {
-      const child = conciergeProviderRuntime.spawnOllama(
-        executable,
-        ["serve"],
-        {
-          detached: true,
-          stdio: "ignore",
-          windowsHide: true,
-        },
-      );
+      const child = conciergeProviderRuntime.spawnOllama(executable, ["serve"], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      });
 
       let settled = false;
       child.once("error", (error) => {
@@ -307,8 +285,7 @@ export async function probeConciergeProvider(options?: {
   includeTrainingCapability?: boolean;
 }) {
   const force = options?.force ?? false;
-  const includeTrainingCapability =
-    options?.includeTrainingCapability ?? true;
+  const includeTrainingCapability = options?.includeTrainingCapability ?? true;
 
   if (!force && cachedProbe && cachedProbe.expiresAt > Date.now()) {
     return cachedProbe.value;
@@ -327,10 +304,7 @@ export async function startConciergeProvider() {
   }
 
   if (!isLocalAutoStartSupported()) {
-    throw new AppError(
-      "Local Ollama auto-start is only available outside production.",
-      403,
-    );
+    throw new AppError("Local Ollama auto-start is only available outside production.", 403);
   }
 
   const current = await probeConciergeProvider({ force: true });
@@ -365,8 +339,7 @@ export async function startConciergeProvider() {
         baseInfo({
           provider: "ollama",
           providerStatus: "offline",
-          statusMessage:
-            "Couldn't start Ollama automatically. Run ollama serve and try again.",
+          statusMessage: "Couldn't start Ollama automatically. Run ollama serve and try again.",
           autoStartSupported: true,
           manualCommand: getServeCommand(),
         }),
@@ -375,9 +348,7 @@ export async function startConciergeProvider() {
 
     const deadline = Date.now() + STARTUP_TIMEOUT_MS;
     while (Date.now() < deadline) {
-      await new Promise((resolve) =>
-        setTimeout(resolve, STARTUP_POLL_INTERVAL_MS),
-      );
+      await new Promise((resolve) => setTimeout(resolve, STARTUP_POLL_INTERVAL_MS));
       const probe = await probeConciergeProvider({ force: true });
       if (probe.ready || probe.providerStatus === "missing_model") {
         return probe;

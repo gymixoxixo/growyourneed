@@ -7,20 +7,11 @@ export interface AdminPhysicalOpsDeleteResult {
   id: string;
 }
 
-export const adminInventoryStatuses = [
-  "in-stock",
-  "low-stock",
-  "out-of-stock",
-] as const;
+export const adminInventoryStatuses = ["in-stock", "low-stock", "out-of-stock"] as const;
 
 export type AdminInventoryStatus = (typeof adminInventoryStatuses)[number];
 
-export const adminFacilityStatuses = [
-  "available",
-  "maintenance",
-  "occupied",
-  "reserved",
-] as const;
+export const adminFacilityStatuses = ["available", "maintenance", "occupied", "reserved"] as const;
 
 export type AdminFacilityStatus = (typeof adminFacilityStatuses)[number];
 
@@ -77,16 +68,13 @@ export interface AdminInventoryCreatePayload {
   status?: AdminInventoryStatus;
 }
 
-export interface AdminInventoryUpdatePayload
-  extends Partial<AdminInventoryCreatePayload> {
+export interface AdminInventoryUpdatePayload extends Partial<AdminInventoryCreatePayload> {
   id: string;
 }
 
-export type AdminInventoryListResponse =
-  AdminPhysicalOpsSuccessResponse<AdminInventoryItem[]>;
+export type AdminInventoryListResponse = AdminPhysicalOpsSuccessResponse<AdminInventoryItem[]>;
 
-export type AdminInventoryItemResponse =
-  AdminPhysicalOpsSuccessResponse<AdminInventoryItem>;
+export type AdminInventoryItemResponse = AdminPhysicalOpsSuccessResponse<AdminInventoryItem>;
 
 export type AdminInventoryDeleteResponse =
   AdminPhysicalOpsSuccessResponse<AdminPhysicalOpsDeleteResult>;
@@ -130,16 +118,13 @@ export interface AdminBuildingCreatePayload {
   description?: string;
 }
 
-export interface AdminBuildingUpdatePayload
-  extends Partial<AdminBuildingCreatePayload> {
+export interface AdminBuildingUpdatePayload extends Partial<AdminBuildingCreatePayload> {
   id: string;
 }
 
-export type AdminBuildingListResponse =
-  AdminPhysicalOpsSuccessResponse<AdminBuilding[]>;
+export type AdminBuildingListResponse = AdminPhysicalOpsSuccessResponse<AdminBuilding[]>;
 
-export type AdminBuildingResponse =
-  AdminPhysicalOpsSuccessResponse<AdminBuilding>;
+export type AdminBuildingResponse = AdminPhysicalOpsSuccessResponse<AdminBuilding>;
 
 export type AdminBuildingDeleteResponse =
   AdminPhysicalOpsSuccessResponse<AdminPhysicalOpsDeleteResult>;
@@ -169,16 +154,13 @@ export interface AdminFacilityCreatePayload {
   status?: AdminFacilityStatus;
 }
 
-export interface AdminFacilityUpdatePayload
-  extends Partial<AdminFacilityCreatePayload> {
+export interface AdminFacilityUpdatePayload extends Partial<AdminFacilityCreatePayload> {
   id: string;
 }
 
-export type AdminFacilityListResponse =
-  AdminPhysicalOpsSuccessResponse<AdminFacility[]>;
+export type AdminFacilityListResponse = AdminPhysicalOpsSuccessResponse<AdminFacility[]>;
 
-export type AdminFacilityResponse =
-  AdminPhysicalOpsSuccessResponse<AdminFacility>;
+export type AdminFacilityResponse = AdminPhysicalOpsSuccessResponse<AdminFacility>;
 
 export type AdminFacilityDeleteResponse =
   AdminPhysicalOpsSuccessResponse<AdminPhysicalOpsDeleteResult>;

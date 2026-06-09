@@ -1,7 +1,8 @@
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { v4 as uuidv4 } from "uuid";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
+import healthRouter from "../backend/routes/health";
 import providerRouter from "../backend/routes/provider";
 import providerAnalyticsRouter from "../backend/routes/provider/analytics";
 import providerBillingRouter from "../backend/routes/provider/billing";
@@ -14,18 +15,9 @@ import providerMarketplaceRouter from "../backend/routes/provider/marketplace";
 import providerSchoolsRouter from "../backend/routes/provider/schools";
 import providerSettingsRouter from "../backend/routes/provider/settings";
 import providerSupportRouter from "../backend/routes/provider/support";
-import healthRouter from "../backend/routes/health";
 import searchRouter from "../backend/routes/search";
-import {
-  buildApp,
-  cleanupSchoolWorkspace,
-  cleanupUser,
-  createTestUser,
-} from "./helpers";
-import type {
-  ProviderBillingTimelineEvent,
-  ProviderComplianceReport,
-} from "../shared/provider";
+import type { ProviderBillingTimelineEvent, ProviderComplianceReport } from "../shared/provider";
+import { buildApp, cleanupSchoolWorkspace, cleanupUser, createTestUser } from "./helpers";
 
 let app: ReturnType<typeof buildApp>;
 const createdWorkspaceIds = new Set<string>();
@@ -67,9 +59,7 @@ const trackWorkspace = (workspaceId: string) => {
 };
 
 const cleanupOperationalFixtures = (schoolId: string) => {
-  db.prepare("DELETE FROM student_transport_assignments WHERE school_id = ?").run(
-    schoolId,
-  );
+  db.prepare("DELETE FROM student_transport_assignments WHERE school_id = ?").run(schoolId);
   db.prepare("DELETE FROM transportation WHERE school_id = ?").run(schoolId);
   db.prepare("DELETE FROM medical_records WHERE school_id = ?").run(schoolId);
   db.prepare("DELETE FROM students WHERE school_id = ?").run(schoolId);
@@ -214,8 +204,7 @@ describe("Provider console", () => {
       .set(authHeader(provider.token))
       .query({ q: individualBillingEmail });
     expect(individualSearchRes.status).toBe(200);
-    const individualSearchResults = individualSearchRes.body
-      .data as ProviderSearchResult[];
+    const individualSearchResults = individualSearchRes.body.data as ProviderSearchResult[];
     expect(individualSearchResults).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -389,7 +378,7 @@ describe("Provider console", () => {
          id, route_name, driver_name, driver_phone, vehicle_number, capacity,
          stops, current_latitude, current_longitude, location_accuracy_meters,
          location_source, location_updated_at, status, school_id
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       offlineRouteId,
       "Provider Standby Route",
@@ -513,9 +502,7 @@ describe("Provider console", () => {
     ).toBe(true);
 
     const locationUpdateRes = await request(app)
-      .put(
-        `/api/provider/schools/${school.id}/transport/${offlineRouteId}/location`,
-      )
+      .put(`/api/provider/schools/${school.id}/transport/${offlineRouteId}/location`)
       .set(authHeader(provider.token))
       .send({
         current_latitude: 33.57311,
@@ -541,12 +528,8 @@ describe("Provider console", () => {
       .get(`/api/provider/schools/${school.id}`)
       .set(authHeader(provider.token));
     expect(detailAfterLocationRes.status).toBe(200);
-    expect(detailAfterLocationRes.body.data.usage.live_transport_route_count).toBe(
-      2,
-    );
-    expect(
-      detailAfterLocationRes.body.data.operations.live_transport_routes,
-    ).toEqual(
+    expect(detailAfterLocationRes.body.data.usage.live_transport_route_count).toBe(2);
+    expect(detailAfterLocationRes.body.data.operations.live_transport_routes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: offlineRouteId,
@@ -565,9 +548,7 @@ describe("Provider console", () => {
            AND school_id = ?
            AND user_id = ?`,
       )
-      .get(offlineRouteId, school.id, provider.id) as
-      | { id: string }
-      | undefined;
+      .get(offlineRouteId, school.id, provider.id) as { id: string } | undefined;
     expect(transportLocationAnalytics?.id).toEqual(expect.any(String));
 
     const invalidLocationRes = await request(app)
@@ -613,9 +594,7 @@ describe("Provider console", () => {
     expect(planRes.body.data.max_students).toBe(10000);
     expect(planRes.body.data.max_teachers).toBe(500);
 
-    const trialEndsAt = new Date(
-      Date.now() + 21 * 24 * 60 * 60 * 1000,
-    ).toISOString();
+    const trialEndsAt = new Date(Date.now() + 21 * 24 * 60 * 60 * 1000).toISOString();
     const trialRes = await request(app)
       .post(`/api/provider/schools/${school.id}/trial`)
       .set(authHeader(provider.token))
@@ -624,9 +603,7 @@ describe("Provider console", () => {
         notes: "Extended during provider onboarding",
       });
     expect(trialRes.status).toBe(200);
-    expect(String(trialRes.body.data.trial_ends_at)).toContain(
-      trialEndsAt.slice(0, 10),
-    );
+    expect(String(trialRes.body.data.trial_ends_at)).toContain(trialEndsAt.slice(0, 10));
 
     const suspendRes = await request(app)
       .post(`/api/provider/schools/${school.id}/suspend`)
@@ -660,9 +637,7 @@ describe("Provider console", () => {
       action: string;
       school_id: string | null;
     }>;
-    const schoolOperationAuditActions = schoolOperationAuditRows.map(
-      (row) => row.action,
-    );
+    const schoolOperationAuditActions = schoolOperationAuditRows.map((row) => row.action);
     expect(schoolOperationAuditActions).toEqual(
       expect.arrayContaining([
         "PROVIDER_SCHOOL_PLAN_CHANGED",
@@ -675,9 +650,7 @@ describe("Provider console", () => {
         (action) => action === "PROVIDER_SCHOOL_LIFECYCLE_UPDATED",
       ),
     ).toHaveLength(2);
-    expect(
-      schoolOperationAuditRows.every((row) => row.school_id === school.id),
-    ).toBe(true);
+    expect(schoolOperationAuditRows.every((row) => row.school_id === school.id)).toBe(true);
 
     const schoolOperationAnalyticsRows = db
       .prepare(
@@ -696,9 +669,7 @@ describe("Provider console", () => {
       school_id: string | null;
       entity_id: string | null;
     }>;
-    const schoolOperationAnalyticsNames = schoolOperationAnalyticsRows.map(
-      (row) => row.event_name,
-    );
+    const schoolOperationAnalyticsNames = schoolOperationAnalyticsRows.map((row) => row.event_name);
     expect(schoolOperationAnalyticsNames).toEqual(
       expect.arrayContaining([
         "school.plan_changed",
@@ -707,9 +678,7 @@ describe("Provider console", () => {
       ]),
     );
     expect(
-      schoolOperationAnalyticsNames.filter(
-        (eventName) => eventName === "school.lifecycle_updated",
-      ),
+      schoolOperationAnalyticsNames.filter((eventName) => eventName === "school.lifecycle_updated"),
     ).toHaveLength(2);
     expect(
       schoolOperationAnalyticsRows.every(
@@ -766,11 +735,8 @@ describe("Provider console", () => {
       .get(`/api/provider/schools/${school.id}/billing`)
       .set(authHeader(provider.token));
     expect(billingRes.status).toBe(200);
-    const billingEvents = billingRes.body.data
-      .events as ProviderBillingTimelineEvent[];
-    expect(
-      billingEvents.map((event) => event.event_type),
-    ).toEqual(
+    const billingEvents = billingRes.body.data.events as ProviderBillingTimelineEvent[];
+    expect(billingEvents.map((event) => event.event_type)).toEqual(
       expect.arrayContaining([
         "payment",
         "note",
@@ -894,9 +860,7 @@ describe("Provider console", () => {
     expect(directAuditRows.length).toBeGreaterThanOrEqual(3);
     expect(
       directAuditRows.every(
-        (row) =>
-          row.school_id === null &&
-          row.individual_account_id === tempPasswordAccount.id,
+        (row) => row.school_id === null && row.individual_account_id === tempPasswordAccount.id,
       ),
     ).toBe(true);
 
@@ -920,9 +884,7 @@ describe("Provider console", () => {
         billing_email: `updated-${uuidv4()}@example.com`,
       });
     expect(patchRes.status).toBe(200);
-    expect(patchRes.body.data.display_name).toBe(
-      "Temp Password Customer Prime",
-    );
+    expect(patchRes.body.data.display_name).toBe("Temp Password Customer Prime");
     const individualProfileAudit = db
       .prepare(
         `SELECT id
@@ -989,9 +951,7 @@ describe("Provider console", () => {
       school_id: string | null;
       individual_account_id: string | null;
     }>;
-    const individualOperationAuditActions = individualOperationAuditRows.map(
-      (row) => row.action,
-    );
+    const individualOperationAuditActions = individualOperationAuditRows.map((row) => row.action);
     expect(individualOperationAuditActions).toEqual(
       expect.arrayContaining([
         "PROVIDER_INDIVIDUAL_PLAN_CHANGED",
@@ -1006,8 +966,7 @@ describe("Provider console", () => {
     expect(
       individualOperationAuditRows.every(
         (row) =>
-          row.school_id === "platform" &&
-          row.individual_account_id === tempPasswordAccount.id,
+          row.school_id === "platform" && row.individual_account_id === tempPasswordAccount.id,
       ),
     ).toBe(true);
 
@@ -1027,13 +986,11 @@ describe("Provider console", () => {
       individual_account_id: string | null;
       entity_id: string | null;
     }>;
-    const individualOperationAnalyticsNames =
-      individualOperationAnalyticsRows.map((row) => row.event_name);
+    const individualOperationAnalyticsNames = individualOperationAnalyticsRows.map(
+      (row) => row.event_name,
+    );
     expect(individualOperationAnalyticsNames).toEqual(
-      expect.arrayContaining([
-        "individual.plan_changed",
-        "individual.lifecycle_updated",
-      ]),
+      expect.arrayContaining(["individual.plan_changed", "individual.lifecycle_updated"]),
     );
     expect(
       individualOperationAnalyticsNames.filter(
@@ -1058,8 +1015,7 @@ describe("Provider console", () => {
     expect(billingEventRes.status).toBe(201);
     expect(
       billingEventRes.body.data.history.some(
-        (event: { notes?: string | null }) =>
-          event.notes === "Manual provider note",
+        (event: { notes?: string | null }) => event.notes === "Manual provider note",
       ),
     ).toBe(true);
     const individualBillingAudit = db
@@ -1070,9 +1026,7 @@ describe("Provider console", () => {
            AND entity_id = ?
            AND individual_account_id = ?`,
       )
-      .get(tempPasswordAccount.id, tempPasswordAccount.id) as
-      | { id: string }
-      | undefined;
+      .get(tempPasswordAccount.id, tempPasswordAccount.id) as { id: string } | undefined;
     expect(individualBillingAudit?.id).toEqual(expect.any(String));
     const individualBillingAnalytics = db
       .prepare(
@@ -1082,9 +1036,7 @@ describe("Provider console", () => {
            AND entity_id = ?
            AND individual_account_id = ?`,
       )
-      .get(tempPasswordAccount.id, tempPasswordAccount.id) as
-      | { id: string }
-      | undefined;
+      .get(tempPasswordAccount.id, tempPasswordAccount.id) as { id: string } | undefined;
     expect(individualBillingAnalytics?.id).toEqual(expect.any(String));
 
     const supportRes = await request(app)
@@ -1127,9 +1079,7 @@ describe("Provider console", () => {
       .set(authHeader(provider.token));
     expect(targetsRes.status).toBe(200);
     expect(
-      targetsRes.body.data.schools.some(
-        (target: { id: string }) => target.id === school.id,
-      ),
+      targetsRes.body.data.schools.some((target: { id: string }) => target.id === school.id),
     ).toBe(true);
     expect(
       targetsRes.body.data.individuals.some(
@@ -1201,8 +1151,7 @@ describe("Provider console", () => {
     ).toBe(true);
     expect(
       notifications.some(
-        (row) =>
-          row.school_id === null && row.individual_account_id === individual.id,
+        (row) => row.school_id === null && row.individual_account_id === individual.id,
       ),
     ).toBe(true);
 
@@ -1210,9 +1159,7 @@ describe("Provider console", () => {
       .get("/api/provider/broadcasts")
       .set(authHeader(provider.token));
     expect(historyRes.status).toBe(200);
-    expect(
-      historyRes.body.data.some((row: { id: string }) => row.id === broadcastId),
-    ).toBe(true);
+    expect(historyRes.body.data.some((row: { id: string }) => row.id === broadcastId)).toBe(true);
 
     const emptySelectionRes = await request(app)
       .post("/api/provider/broadcasts/preview")
@@ -1311,12 +1258,8 @@ describe("Provider console", () => {
       .get("/api/provider/support/summary")
       .set(authHeader(provider.token));
     expect(summaryRes.status).toBe(200);
-    expect(summaryRes.body.data.open).toBe(
-      baselineSummaryRes.body.data.open + 2,
-    );
-    expect(summaryRes.body.data.schoolTickets).toBe(
-      baselineSummaryRes.body.data.schoolTickets + 1,
-    );
+    expect(summaryRes.body.data.open).toBe(baselineSummaryRes.body.data.open + 2);
+    expect(summaryRes.body.data.schoolTickets).toBe(baselineSummaryRes.body.data.schoolTickets + 1);
     expect(summaryRes.body.data.individualTickets).toBe(
       baselineSummaryRes.body.data.individualTickets + 1,
     );
@@ -1344,14 +1287,11 @@ describe("Provider console", () => {
       .set(authHeader(provider.token));
     expect(assigneesRes.status).toBe(200);
     expect(
-      assigneesRes.body.data.some(
-        (assignee: { id: string }) => assignee.id === provider.id,
-      ),
+      assigneesRes.body.data.some((assignee: { id: string }) => assignee.id === provider.id),
     ).toBe(true);
     expect(
       assigneesRes.body.data.some(
-        (assignee: { id: string }) =>
-          assignee.id === secondaryProviderOwner.id,
+        (assignee: { id: string }) => assignee.id === secondaryProviderOwner.id,
       ),
     ).toBe(true);
 
@@ -1368,9 +1308,7 @@ describe("Provider console", () => {
     expect(updateRes.body.data.status).toBe("resolved");
     expect(updateRes.body.data.priority).toBe("Urgent");
     expect(updateRes.body.data.audience).toBe("individual");
-    expect(updateRes.body.data.individual_account_name).toBe(
-      expectedIndividualAccountName,
-    );
+    expect(updateRes.body.data.individual_account_name).toBe(expectedIndividualAccountName);
     expect(updateRes.body.data.assigned_provider_id).toBe(provider.id);
     expect(updateRes.body.data.resolution_notes).toBe(
       "Resolved directly from the provider console.",
@@ -1440,9 +1378,7 @@ describe("Provider console", () => {
     expect(clearRes.status).toBe(200);
     expect(clearRes.body.data.status).toBe("in-progress");
     expect(clearRes.body.data.audience).toBe("individual");
-    expect(clearRes.body.data.individual_account_name).toBe(
-      expectedIndividualAccountName,
-    );
+    expect(clearRes.body.data.individual_account_name).toBe(expectedIndividualAccountName);
     expect(clearRes.body.data.assigned_provider_id).toBeNull();
     expect(clearRes.body.data.assigned_provider_name).toBeNull();
     expect(clearRes.body.data.resolution_notes).toBeNull();
@@ -1460,12 +1396,8 @@ describe("Provider console", () => {
     expect(closeRes.status).toBe(200);
     expect(closeRes.body.data.status).toBe("closed");
     expect(closeRes.body.data.priority).toBe("Low");
-    expect(closeRes.body.data.assigned_provider_id).toBe(
-      secondaryProviderOwner.id,
-    );
-    expect(closeRes.body.data.resolution_notes).toBe(
-      "Closed after provider follow-up.",
-    );
+    expect(closeRes.body.data.assigned_provider_id).toBe(secondaryProviderOwner.id);
+    expect(closeRes.body.data.resolution_notes).toBe("Closed after provider follow-up.");
     expect(closeRes.body.data.resolved_at).toEqual(expect.any(String));
 
     const supportAudit = db
@@ -1615,14 +1547,7 @@ describe("Provider console", () => {
          school_id,
          created_at
        ) VALUES (?, ?, ?, ?, ?, ?, 'platform', CURRENT_TIMESTAMP)`,
-    ).run(
-      uuidv4(),
-      provider.id,
-      "LOGIN",
-      "USER",
-      provider.id,
-      "Provider test login.",
-    );
+    ).run(uuidv4(), provider.id, "LOGIN", "USER", provider.id, "Provider test login.");
     db.prepare(
       `INSERT INTO audit_logs (
          id,
@@ -1650,12 +1575,8 @@ describe("Provider console", () => {
     expect(settingsRes.body.data.profile.login_email).toBe(provider.email);
     expect(settingsRes.body.data.theme.primary).toEqual(expect.any(String));
     expect(Array.isArray(settingsRes.body.data.integrations)).toBe(true);
-    expect(typeof settingsRes.body.data.integration_posture.configured).toBe(
-      "number",
-    );
-    expect(
-      ["ready", "degraded"].includes(settingsRes.body.data.readiness.status),
-    ).toBe(true);
+    expect(typeof settingsRes.body.data.integration_posture.configured).toBe("number");
+    expect(["ready", "degraded"].includes(settingsRes.body.data.readiness.status)).toBe(true);
 
     const saveProfileRes = await request(app)
       .patch("/api/provider/settings/profile")
@@ -1725,13 +1646,9 @@ describe("Provider console", () => {
       .get("/api/provider/settings/overview")
       .set(authHeader(provider.token));
     expect(refreshedSettingsRes.status).toBe(200);
-    expect(refreshedSettingsRes.body.data.profile.display_name).toBe(
-      "Flagship Console Ops",
-    );
+    expect(refreshedSettingsRes.body.data.profile.display_name).toBe("Flagship Console Ops");
     expect(refreshedSettingsRes.body.data.theme.primary).toBe("#123456");
-    expect(typeof refreshedSettingsRes.body.data.webhook_observability.success_rate).toBe(
-      "number",
-    );
+    expect(typeof refreshedSettingsRes.body.data.webhook_observability.success_rate).toBe("number");
 
     const integrationHealthRes = await request(app)
       .get("/api/provider/settings/integrations/health")
@@ -1769,8 +1686,7 @@ describe("Provider console", () => {
         featured: true,
         badge: "Provider Pick",
         tagline: "Launch-ready school operations",
-        marketing_copy:
-          "Promote the module for schools that need a complete operations surface.",
+        marketing_copy: "Promote the module for schools that need a complete operations surface.",
         accent: "#2f9fb4",
         plan_availability: ["professional", "enterprise"],
         sort_order: 2,
@@ -1779,17 +1695,12 @@ describe("Provider console", () => {
     expect(marketplacePatchRes.body.data.key).toBe(firstModule.key);
     expect(marketplacePatchRes.body.data.featured).toBe(true);
     expect(marketplacePatchRes.body.data.badge).toBe("Provider Pick");
-    expect(marketplacePatchRes.body.data.tagline).toBe(
-      "Launch-ready school operations",
-    );
+    expect(marketplacePatchRes.body.data.tagline).toBe("Launch-ready school operations");
     expect(marketplacePatchRes.body.data.marketing_copy).toBe(
       "Promote the module for schools that need a complete operations surface.",
     );
     expect(marketplacePatchRes.body.data.accent).toBe("#2f9fb4");
-    expect(marketplacePatchRes.body.data.plan_availability).toEqual([
-      "professional",
-      "enterprise",
-    ]);
+    expect(marketplacePatchRes.body.data.plan_availability).toEqual(["professional", "enterprise"]);
     expect(marketplacePatchRes.body.data.sort_order).toBe(2);
 
     const marketplaceAudit = db
@@ -1812,9 +1723,7 @@ describe("Provider console", () => {
       .get(firstModule.key) as { id: string } | undefined;
     expect(marketplaceAnalytics?.id).toEqual(expect.any(String));
 
-    const statsRes = await request(app)
-      .get("/api/provider/stats")
-      .set(authHeader(provider.token));
+    const statsRes = await request(app).get("/api/provider/stats").set(authHeader(provider.token));
     expect(statsRes.status).toBe(200);
     expect(typeof statsRes.body.data.totalSchools).toBe("number");
 
@@ -1829,38 +1738,22 @@ describe("Provider console", () => {
     expect(typeof commandCenterRes.body.data.revenue.lifetime).toBe("number");
     expect(typeof commandCenterRes.body.data.support.sla_breached).toBe("number");
     expect(typeof commandCenterRes.body.data.readiness.blockers).toBe("number");
-    expect(typeof commandCenterRes.body.data.presence.total_countries).toBe(
+    expect(typeof commandCenterRes.body.data.presence.total_countries).toBe("number");
+    expect(Array.isArray(commandCenterRes.body.data.presence.countries)).toBe(true);
+    expect(typeof commandCenterRes.body.data.operations.medical_records).toBe("number");
+    expect(typeof commandCenterRes.body.data.operations.transport_live_coverage_rate).toBe(
       "number",
     );
-    expect(Array.isArray(commandCenterRes.body.data.presence.countries)).toBe(
-      true,
-    );
-    expect(typeof commandCenterRes.body.data.operations.medical_records).toBe(
-      "number",
-    );
-    expect(
-      typeof commandCenterRes.body.data.operations.transport_live_coverage_rate,
-    ).toBe("number");
-    expect(typeof commandCenterRes.body.data.security.active_sessions).toBe(
-      "number",
-    );
-    expect(commandCenterRes.body.data.security.active_sessions).toBeGreaterThanOrEqual(
-      1,
-    );
-    expect(commandCenterRes.body.data.security.logins_24h).toBeGreaterThanOrEqual(
-      1,
-    );
-    expect(
-      commandCenterRes.body.data.security.failed_logins_24h,
-    ).toBeGreaterThanOrEqual(1);
+    expect(typeof commandCenterRes.body.data.security.active_sessions).toBe("number");
+    expect(commandCenterRes.body.data.security.active_sessions).toBeGreaterThanOrEqual(1);
+    expect(commandCenterRes.body.data.security.logins_24h).toBeGreaterThanOrEqual(1);
+    expect(commandCenterRes.body.data.security.failed_logins_24h).toBeGreaterThanOrEqual(1);
     expect(
       commandCenterRes.body.data.action_items.some(
         (item: { key: string }) => item.key === "security_failed_logins",
       ),
     ).toBe(true);
-    expect(Array.isArray(commandCenterRes.body.data.adoption.top_modules)).toBe(
-      true,
-    );
+    expect(Array.isArray(commandCenterRes.body.data.adoption.top_modules)).toBe(true);
     expect(Array.isArray(commandCenterRes.body.data.action_items)).toBe(true);
 
     const activityRes = await request(app)
@@ -1886,9 +1779,7 @@ describe("Provider console", () => {
     expect(typeof clientsSummaryRes.body.data.total).toBe("number");
     expect(typeof clientsSummaryRes.body.data.staff).toBe("number");
     expect(Array.isArray(clientsSummaryRes.body.data.identityBreakdown)).toBe(true);
-    expect(typeof clientsSummaryRes.body.data.activationBreakdown.active).toBe(
-      "number",
-    );
+    expect(typeof clientsSummaryRes.body.data.activationBreakdown.active).toBe("number");
 
     const billingSummaryRes = await request(app)
       .get("/api/provider/billing/summary")

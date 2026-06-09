@@ -1,23 +1,21 @@
 import { describe, expect, it } from "vitest";
-import {
-  studentTranscriptNotesMaxLength,
-  studentTranscriptPurposeMaxLength,
-  studentTranscriptRequestStatuses,
-  type StudentTranscriptRequest,
-  type StudentTranscriptRequestCreateResponse,
-  type StudentTranscriptRequestListResponse,
-} from "../shared/student-transcript-requests";
-import { STUDENT_TRANSCRIPT_REQUESTS_QUERY_KEY } from "../src/hooks/student/useStudentTranscriptRequests";
+import { STUDENT_TRANSCRIPT_REQUESTS_QUERY_KEY } from "../apps/web/src/hooks/student/useStudentTranscriptRequests";
 import {
   studentTranscriptRequestCreateSchema,
   studentTranscriptRequestListQuerySchema,
 } from "../backend/validations";
+import {
+  type StudentTranscriptRequest,
+  type StudentTranscriptRequestCreateResponse,
+  type StudentTranscriptRequestListResponse,
+  studentTranscriptNotesMaxLength,
+  studentTranscriptPurposeMaxLength,
+  studentTranscriptRequestStatuses,
+} from "../shared/student-transcript-requests";
 
 describe("student transcript request contracts", () => {
   it("keeps transcript request statuses and response envelopes shared", () => {
-    expect(STUDENT_TRANSCRIPT_REQUESTS_QUERY_KEY).toEqual([
-      "student-transcript-requests",
-    ]);
+    expect(STUDENT_TRANSCRIPT_REQUESTS_QUERY_KEY).toEqual(["student-transcript-requests"]);
     expect(Array.from(studentTranscriptRequestStatuses)).toEqual([
       "pending",
       "processing",
@@ -46,9 +44,7 @@ describe("student transcript request contracts", () => {
     } satisfies StudentTranscriptRequestCreateResponse;
 
     expect(listResponse.data).toEqual([]);
-    expect(createResponse.data.id).toBe(
-      "11111111-1111-4111-8111-111111111111",
-    );
+    expect(createResponse.data.id).toBe("11111111-1111-4111-8111-111111111111");
     expect(createResponse.data.status).toBe("pending");
   });
 

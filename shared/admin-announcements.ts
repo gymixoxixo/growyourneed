@@ -11,27 +11,15 @@ export const adminAnnouncementAudiences = [
   "staff",
 ] as const;
 
-export type AdminAnnouncementAudience =
-  (typeof adminAnnouncementAudiences)[number];
+export type AdminAnnouncementAudience = (typeof adminAnnouncementAudiences)[number];
 
-export const adminAnnouncementPriorities = [
-  "low",
-  "normal",
-  "high",
-  "urgent",
-] as const;
+export const adminAnnouncementPriorities = ["low", "normal", "high", "urgent"] as const;
 
-export type AdminAnnouncementPriority =
-  (typeof adminAnnouncementPriorities)[number];
+export type AdminAnnouncementPriority = (typeof adminAnnouncementPriorities)[number];
 
-export const adminAnnouncementStatuses = [
-  "draft",
-  "published",
-  "archived",
-] as const;
+export const adminAnnouncementStatuses = ["draft", "published", "archived"] as const;
 
-export type AdminAnnouncementStatus =
-  (typeof adminAnnouncementStatuses)[number];
+export type AdminAnnouncementStatus = (typeof adminAnnouncementStatuses)[number];
 
 export type AdminAnnouncement = {
   id: string;
@@ -61,18 +49,15 @@ export type AdminAnnouncementCreatePayload = {
   expires_at?: string;
 };
 
-export type AdminAnnouncementUpdatePayload =
-  Partial<AdminAnnouncementCreatePayload> & {
-    id: string;
-  };
+export type AdminAnnouncementUpdatePayload = Partial<AdminAnnouncementCreatePayload> & {
+  id: string;
+};
 
 export type AdminAnnouncementDeleteResult = {
   id: string;
 };
 
-export type AdminAnnouncementListResponse =
-  AdminAnnouncementSuccessResponse<AdminAnnouncement[]>;
-export type AdminAnnouncementResponse =
-  AdminAnnouncementSuccessResponse<AdminAnnouncement>;
+export type AdminAnnouncementListResponse = AdminAnnouncementSuccessResponse<AdminAnnouncement[]>;
+export type AdminAnnouncementResponse = AdminAnnouncementSuccessResponse<AdminAnnouncement>;
 export type AdminAnnouncementDeleteResponse =
   AdminAnnouncementSuccessResponse<AdminAnnouncementDeleteResult>;

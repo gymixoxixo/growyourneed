@@ -8,10 +8,7 @@ interface StripePortalSessionResponse {
 
 const STRIPE_API_BASE = "https://api.stripe.com/v1";
 
-export async function createBillingPortalSession(input: {
-  customerId: string;
-  returnUrl: string;
-}) {
+export async function createBillingPortalSession(input: { customerId: string; returnUrl: string }) {
   if (!config.stripeSecretKey) {
     throw new Error("Stripe is not configured for this environment.");
   }

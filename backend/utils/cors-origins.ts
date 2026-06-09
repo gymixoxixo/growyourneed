@@ -10,7 +10,14 @@ export const parseCorsOriginList = (value?: string | null): string[] => {
     return [];
   }
 
-  return [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      value
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ];
 };
 
 export const isDevelopmentLoopbackOrigin = (origin: string): boolean => {
@@ -43,10 +50,7 @@ export const isCorsOriginAllowed = (
 
 export const buildCorsOriginValidator =
   (policy: CorsOriginPolicy) =>
-  (
-    origin: string | undefined,
-    callback: (err: Error | null, allow?: boolean) => void,
-  ): void => {
+  (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void): void => {
     if (isCorsOriginAllowed(origin, policy)) {
       callback(null, true);
       return;

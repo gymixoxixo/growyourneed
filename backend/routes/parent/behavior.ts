@@ -1,16 +1,16 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
-import { listGuardianChildIds } from "../../services/guardian-access";
+import { type Response, Router } from "express";
 import {
   EMPTY_PARENT_BEHAVIOR_SUMMARY,
   type ParentBehaviorListResponse,
   type ParentBehaviorRecord,
   type ParentBehaviorSummary,
 } from "../../../shared/parent-behavior";
-import { parentBehaviorListSchema } from "../../validations";
+import { qAll } from "../../db-query";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { listGuardianChildIds } from "../../services/guardian-access";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import { parentBehaviorListSchema } from "../../validations";
 
 const COLS = `dr.id, dr.student_id, s.name AS student_name, dr.incident_type,
   dr.category, dr.title, dr.description, dr.action_taken, dr.reported_by,
@@ -29,18 +29,14 @@ function isRecentRecord(date: string): boolean {
   return recordDate.getTime() >= cutoff.getTime();
 }
 
-function summarizeParentBehavior(
-  records: ParentBehaviorRecord[],
-): ParentBehaviorSummary {
+function summarizeParentBehavior(records: ParentBehaviorRecord[]): ParentBehaviorSummary {
   return {
     total: records.length,
     recent_concerns: records.filter(
-      (record) =>
-        record.category !== "positive" && isRecentRecord(record.date),
+      (record) => record.category !== "positive" && isRecentRecord(record.date),
     ).length,
     positive_items: records.filter(
-      (record) =>
-        record.category === "positive" && isRecentRecord(record.date),
+      (record) => record.category === "positive" && isRecentRecord(record.date),
     ).length,
     open_items: records.filter((record) => record.status === "open").length,
   };
@@ -50,28 +46,26 @@ function summarizeParentBehavior(
 router.get(
   "/",
   validate(parentBehaviorListSchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<ParentBehaviorListResponse>) => {
-      if (!req.user.school_id) {
-        throw new AppError("Parent school scope is required.", 403);
-      }
+  catchAsync(async (req: AuthRequest, res: Response<ParentBehaviorListResponse>) => {
+    if (!req.user.school_id) {
+      throw new AppError("Parent school scope is required.", 403);
+    }
 
-      const ids = listGuardianChildIds(req.user, "behavior");
+    const ids = await listGuardianChildIds(req.user, "behavior");
 
-      if (ids.length === 0) {
-        res.json({
-          status: "success",
-          data: [],
-          summary: EMPTY_PARENT_BEHAVIOR_SUMMARY,
-        });
-        return;
-      }
+    if (ids.length === 0) {
+      res.json({
+        status: "success",
+        data: [],
+        summary: EMPTY_PARENT_BEHAVIOR_SUMMARY,
+      });
+      return;
+    }
 
-      const childIdMarkers = ids.map(() => "?").join(", ");
+    const childIdMarkers = ids.map(() => "?").join(", ");
 
-      const records = db
-        .prepare(
-          `SELECT ${COLS}
+    const records = await qAll<ParentBehaviorRecord>(
+      `SELECT ${COLS}
          FROM discipline_records dr
          LEFT JOIN students s
            ON dr.student_id = s.id
@@ -82,16 +76,15 @@ router.get(
          WHERE dr.student_id IN (${childIdMarkers})
            AND dr.school_id = ?
          ORDER BY dr.date DESC, dr.created_at DESC`,
-        )
-        .all(...ids, req.user.school_id) as ParentBehaviorRecord[];
+      [...ids, req.user.school_id],
+    );
 
-      res.json({
-        status: "success",
-        data: records,
-        summary: summarizeParentBehavior(records),
-      });
-    },
-  ),
+    res.json({
+      status: "success",
+      data: records,
+      summary: summarizeParentBehavior(records),
+    });
+  }),
 );
 
 export default router;

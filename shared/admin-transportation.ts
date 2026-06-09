@@ -14,11 +14,9 @@ export interface AdminTransportationDeleteResult {
 }
 
 export const adminTransportationStatuses = studentTransportRouteStatuses;
-export type AdminTransportationStatus =
-  (typeof adminTransportationStatuses)[number];
+export type AdminTransportationStatus = (typeof adminTransportationStatuses)[number];
 
-export const adminTransportationAssignmentStatuses =
-  studentTransportAssignmentStatuses;
+export const adminTransportationAssignmentStatuses = studentTransportAssignmentStatuses;
 export type AdminTransportationAssignmentStatus =
   (typeof adminTransportationAssignmentStatuses)[number];
 
@@ -55,11 +53,9 @@ export interface AdminTransportationRouteCreatePayload {
   status?: AdminTransportationStatus;
 }
 
-export type AdminTransportationRouteUpdateBody =
-  Partial<AdminTransportationRouteCreatePayload>;
+export type AdminTransportationRouteUpdateBody = Partial<AdminTransportationRouteCreatePayload>;
 
-export interface AdminTransportationRouteUpdatePayload
-  extends AdminTransportationRouteUpdateBody {
+export interface AdminTransportationRouteUpdatePayload extends AdminTransportationRouteUpdateBody {
   id: string;
 }
 
@@ -71,8 +67,7 @@ export interface AdminTransportationLocationBody {
   location_updated_at?: string;
 }
 
-export interface AdminTransportationLocationPayload
-  extends AdminTransportationLocationBody {
+export interface AdminTransportationLocationPayload extends AdminTransportationLocationBody {
   id: string;
 }
 
@@ -101,8 +96,9 @@ export interface AdminTransportationAssignmentUpdatePayload
   assignment_id: string;
 }
 
-export type AdminTransportationRouteListResponse =
-  AdminTransportationSuccessResponse<AdminTransportationRoute[]>;
+export type AdminTransportationRouteListResponse = AdminTransportationSuccessResponse<
+  AdminTransportationRoute[]
+>;
 
 export type AdminTransportationRouteResponse =
   AdminTransportationSuccessResponse<AdminTransportationRoute>;
@@ -110,8 +106,9 @@ export type AdminTransportationRouteResponse =
 export type AdminTransportationRouteDeleteResponse =
   AdminTransportationSuccessResponse<AdminTransportationDeleteResult>;
 
-export type AdminTransportationAssignmentListResponse =
-  AdminTransportationSuccessResponse<AdminTransportationAssignment[]>;
+export type AdminTransportationAssignmentListResponse = AdminTransportationSuccessResponse<
+  AdminTransportationAssignment[]
+>;
 
 export type AdminTransportationAssignmentResponse =
   AdminTransportationSuccessResponse<AdminTransportationAssignment>;

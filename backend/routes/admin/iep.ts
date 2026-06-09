@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminIepProgramType,
@@ -10,7 +10,7 @@ import type {
   AdminStudentSupportDeleteResult,
 } from "../../../shared/admin-student-support";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import {
@@ -46,7 +46,7 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function normalizeNullableText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -84,9 +84,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const status =
-      typeof req.query.status === "string"
-        ? (req.query.status as AdminIepStatus)
-        : undefined;
+      typeof req.query.status === "string" ? (req.query.status as AdminIepStatus) : undefined;
     const programType =
       typeof req.query.program_type === "string"
         ? (req.query.program_type as AdminIepProgramType)
@@ -223,16 +221,10 @@ router.put(
       start_date ?? existing.start_date,
       nextNullableText(review_date, existing.review_date),
       goals !== undefined ? JSON.stringify(goals) : existing.goals_json,
-      accommodations !== undefined
-        ? JSON.stringify(accommodations)
-        : existing.accommodations_json,
+      accommodations !== undefined ? JSON.stringify(accommodations) : existing.accommodations_json,
       nextNullableText(case_manager, existing.case_manager),
       status ?? existing.status,
-      compliance_flag !== undefined
-        ? compliance_flag
-          ? 1
-          : 0
-        : existing.compliance_flag,
+      compliance_flag !== undefined ? (compliance_flag ? 1 : 0) : existing.compliance_flag,
       nextNullableText(notes, existing.notes),
       req.params.id,
       schoolId,
@@ -252,12 +244,8 @@ router.delete(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const existing = db
-      .prepare(
-        "SELECT id, student_id FROM iep_records WHERE id = ? AND school_id = ?",
-      )
-      .get(req.params.id, schoolId) as
-      | AdminStudentSupportDeleteResult
-      | undefined;
+      .prepare("SELECT id, student_id FROM iep_records WHERE id = ? AND school_id = ?")
+      .get(req.params.id, schoolId) as AdminStudentSupportDeleteResult | undefined;
     if (!existing) throw new AppError("IEP record not found", 404);
 
     db.prepare("DELETE FROM iep_records WHERE id = ? AND school_id = ?").run(

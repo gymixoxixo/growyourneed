@@ -1,19 +1,15 @@
-import { Response, Router } from "express";
-import type { ParsedQs } from "qs";
+import { type Response, Router } from "express";
 import type {
   StudentAnnouncement,
+  StudentAnnouncementAudience,
   StudentAnnouncementListResponse,
   StudentAnnouncementPriority,
-  StudentAnnouncementAudience,
 } from "../../../shared/student-announcements";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import { studentAnnouncementListQuerySchema } from "../../validations";
 
 interface StudentAnnouncementRow {
@@ -39,19 +35,14 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("student"));
 
-type StudentAnnouncementQueryValue =
-  | string
-  | string[]
-  | ParsedQs
-  | ParsedQs[]
-  | undefined;
+type StudentAnnouncementQueryValue = AuthRequest["query"][string];
 
 function getOptionalQueryString(
   value: StudentAnnouncementQueryValue,
   label: string,
 ): string | undefined {
   if (value === undefined) {
-    return undefined;
+    return;
   }
 
   if (typeof value !== "string") {
@@ -92,9 +83,7 @@ function getOptionalPriority(
   }
 }
 
-function serializeAnnouncement(
-  announcement: StudentAnnouncementRow,
-): StudentAnnouncement {
+function serializeAnnouncement(announcement: StudentAnnouncementRow): StudentAnnouncement {
   return {
     id: announcement.id,
     title: announcement.title,

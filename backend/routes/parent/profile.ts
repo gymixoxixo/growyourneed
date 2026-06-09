@@ -1,29 +1,28 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import type {
   ParentProfile,
   ParentProfileResponse,
   UpdateParentProfilePayload,
 } from "../../../shared/parent-profile";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { qGet, qRun } from "../../db-query";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import { profileReadSchema, profileUpdateSchema } from "../../validations";
 
 type ParentProfileRow = ParentProfile;
+type ParentUserIdRow = { id: string };
+type ProfileUpdateParam = string | null;
 
-const USER_COLS =
-  "id, name, email, role, phone, avatar_url, school_id, created_at, updated_at";
+const USER_COLS = "id, name, email, role, phone, avatar_url, school_id, created_at, updated_at";
 
 const hasOwnField = <K extends keyof UpdateParentProfilePayload>(
   payload: UpdateParentProfilePayload,
   field: K,
-) => Object.prototype.hasOwnProperty.call(payload, field);
+) => Object.hasOwn(payload, field);
 
-const normalizeNullableText = (
-  value: string | null | undefined,
-): string | null | undefined => {
-  if (value === undefined) return undefined;
+const normalizeNullableText = (value: string | null | undefined): string | null | undefined => {
+  if (value === undefined) return;
   if (value === null) return null;
   const trimmed = value.trim();
   return trimmed.length ? trimmed : null;
@@ -33,40 +32,43 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("parent"));
 
+const readParentProfile = (userId: string, schoolId: string | null) =>
+  qGet<ParentProfileRow>(
+    `SELECT ${USER_COLS}
+       FROM users
+       WHERE id = ? AND school_id = ? AND role = 'parent'`,
+    [userId, schoolId],
+  );
+
+const readParentUserId = (userId: string, schoolId: string | null) =>
+  qGet<ParentUserIdRow>("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'parent'", [
+    userId,
+    schoolId,
+  ]);
+
+const readEmailConflict = (email: string, schoolId: string | null, userId: string) =>
+  qGet<ParentUserIdRow>("SELECT id FROM users WHERE email = ? AND school_id = ? AND id != ?", [
+    email,
+    schoolId,
+    userId,
+  ]);
+
 // GET /api/parent/profile
 router.get(
   "/",
   validate(profileReadSchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<ParentProfileResponse>,
-      next: NextFunction,
-    ) => {
-      const user = db
-        .prepare(
-          `SELECT ${USER_COLS}
-           FROM users
-           WHERE id = ? AND school_id = ? AND role = 'parent'`,
-        )
-        .get(req.user.id, req.user.school_id) as
-        | ParentProfileRow
-        | undefined;
-      if (!user) return next(new AppError("User not found", 404));
-      res.json({ status: "success", data: user });
-    },
-  ),
+  catchAsync(async (req: AuthRequest, res: Response<ParentProfileResponse>, next: NextFunction) => {
+    const user = await readParentProfile(req.user.id, req.user.school_id);
+    if (!user) return next(new AppError("User not found", 404));
+    res.json({ status: "success", data: user });
+  }),
 );
 
 // PUT /api/parent/profile
 router.put(
   "/",
   validate(profileUpdateSchema),
-  catchAsync(async (
-    req: AuthRequest,
-    res: Response<ParentProfileResponse>,
-    next: NextFunction,
-  ) => {
+  catchAsync(async (req: AuthRequest, res: Response<ParentProfileResponse>, next: NextFunction) => {
     const { body: parsedBody } = profileUpdateSchema.parse({
       body: req.body,
       query: req.query,
@@ -78,26 +80,16 @@ router.put(
     const phone = normalizeNullableText(payload.phone);
     const avatarUrl = normalizeNullableText(payload.avatar_url);
 
-    const existing = db
-      .prepare(
-        "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'parent'",
-      )
-      .get(req.user.id, req.user.school_id) as { id: string } | undefined;
+    const existing = await readParentUserId(req.user.id, req.user.school_id);
     if (!existing) return next(new AppError("User not found", 404));
 
     if (email) {
-      const conflict = db
-        .prepare(
-          "SELECT id FROM users WHERE email = ? AND school_id = ? AND id != ?",
-        )
-        .get(email, req.user.school_id, req.user.id) as
-        | { id: string }
-        | undefined;
+      const conflict = await readEmailConflict(email, req.user.school_id, req.user.id);
       if (conflict) return next(new AppError("Email already in use", 409));
     }
 
     const updates: string[] = [];
-    const params: Array<string | null> = [];
+    const params: ProfileUpdateParam[] = [];
 
     if (hasOwnField(payload, "name")) {
       updates.push("name = ?");
@@ -120,19 +112,15 @@ router.put(
       return next(new AppError("At least one profile field is required", 400));
     }
 
-    db.prepare(
+    await qRun(
       `UPDATE users
        SET ${updates.join(", ")}, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ? AND role = 'parent'`,
-    ).run(...params, req.user.id, req.user.school_id);
+      [...params, req.user.id, req.user.school_id],
+    );
 
-    const updated = db
-      .prepare(
-        `SELECT ${USER_COLS}
-         FROM users
-         WHERE id = ? AND school_id = ? AND role = 'parent'`,
-      )
-      .get(req.user.id, req.user.school_id) as ParentProfileRow;
+    const updated = await readParentProfile(req.user.id, req.user.school_id);
+    if (!updated) return next(new AppError("User not found", 404));
     res.json({ status: "success", data: updated });
   }),
 );

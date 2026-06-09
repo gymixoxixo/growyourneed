@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminActivityLog,
@@ -9,14 +9,11 @@ import {
   adminActivityLogDefaultPage,
 } from "../../shared/admin-activity-logs";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
-import {
-  adminActivityLogListSchema,
-  auditLogSchema,
-} from "../validations";
+import { adminActivityLogListSchema, auditLogSchema } from "../validations";
 
 const router = Router();
 router.use(protect);
@@ -43,9 +40,7 @@ function requireSchoolId(req: AuthRequest): string {
 }
 
 function queryString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim().length > 0
-    ? value.trim()
-    : undefined;
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
 
 function queryNumber(value: unknown, fallback: number): number {
@@ -147,8 +142,7 @@ router.post(
   validate(auditLogSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const { action, entity_type, entity_id, details } =
-      req.body as AdminActivityLogCreatePayload;
+    const { action, entity_type, entity_id, details } = req.body as AdminActivityLogCreatePayload;
     const id = uuidv4();
 
     db.prepare(

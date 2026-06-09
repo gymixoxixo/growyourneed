@@ -1,9 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import config from "../../config";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface AiQuizRow {
@@ -38,29 +38,21 @@ router.get(
 router.post(
   "/generate",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const {
-      topic,
-      subject,
-      grade_level,
-      question_count,
-      difficulty,
-      course_id,
-      question_types,
-    } = req.body as {
-      topic: string;
-      subject?: string;
-      grade_level?: string;
-      question_count?: number;
-      difficulty?: "easy" | "medium" | "hard";
-      course_id?: string;
-      question_types?: string[];
-    };
+    const { topic, subject, grade_level, question_count, difficulty, course_id, question_types } =
+      req.body as {
+        topic: string;
+        subject?: string;
+        grade_level?: string;
+        question_count?: number;
+        difficulty?: "easy" | "medium" | "hard";
+        course_id?: string;
+        question_types?: string[];
+      };
     if (!topic) throw new AppError("topic is required", 400);
 
     const count = question_count ?? 10;
     const diff = difficulty ?? "medium";
-    const types =
-      question_types?.join(", ") ?? "multiple choice, true/false, short answer";
+    const types = question_types?.join(", ") ?? "multiple choice, true/false, short answer";
 
     const prompt = `Generate ${count} ${diff} difficulty assessment questions for:
 Topic: ${topic}
@@ -88,8 +80,7 @@ Only return the JSON array, no other text.`;
         model: "gemini-1.5-flash",
         contents: [{ role: "user", parts: [{ text: prompt }] }],
       });
-      generatedText =
-        response.candidates?.[0]?.content?.parts?.[0]?.text ?? "[]";
+      generatedText = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "[]";
     } else {
       const ollamaRes = await fetch(`${config.ollamaBaseUrl}/api/generate`, {
         method: "POST",
@@ -138,9 +129,7 @@ router.delete(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const existing = db
-      .prepare(
-        `SELECT id FROM ai_quiz_questions WHERE id = ? AND teacher_id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT id FROM ai_quiz_questions WHERE id = ? AND teacher_id = ? AND school_id = ?`)
       .get(req.params.id, req.user.id, req.user.school_id);
     if (!existing) throw new AppError("Quiz not found", 404);
     db.prepare(`DELETE FROM ai_quiz_questions WHERE id = ?`).run(req.params.id);

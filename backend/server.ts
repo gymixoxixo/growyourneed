@@ -7,30 +7,28 @@
 //              circuit breaker, distributed tracing, and resilience patterns
 // ══════════════════════════════════════════════════════════════════════════════
 
+import compression from "compression";
 import cors from "cors";
-import express, { NextFunction, Request, Response, Application } from "express";
+import { EventEmitter } from "events";
+import express, { type Application, type NextFunction, type Request, type Response } from "express";
 import rateLimit, {
   ipKeyGenerator,
-  RateLimitRequestHandler,
-  Options as RateLimitOptions,
-  Store as RateLimitStore,
+  type RateLimitRequestHandler,
+  type Store as RateLimitStore,
 } from "express-rate-limit";
-import session, { SessionOptions, Store as SessionStore } from "express-session";
-import helmet, { HelmetOptions } from "helmet";
-import { createServer as createHttpServer, Server as HttpServer } from "http";
+import session, { type SessionOptions, type Store as SessionStore } from "express-session";
+import helmet, { type HelmetOptions } from "helmet";
+import { createServer as createHttpServer, type Server as HttpServer } from "http";
 import jwt from "jsonwebtoken";
-import morgan, { TokenIndexer } from "morgan";
+import morgan from "morgan";
+import os from "os";
 import path from "path";
+import responseTime from "response-time";
 import swaggerUi from "swagger-ui-express";
 import { fileURLToPath } from "url";
-import { createServer as createViteServer, ViteDevServer } from "vite";
-import compression from "compression";
-import responseTime from "response-time";
 import { promisify } from "util";
-import os from "os";
-import cluster from "cluster";
-import { EventEmitter } from "events";
 import { getHeapStatistics } from "v8";
+import { createServer as createViteServer, type ViteDevServer } from "vite";
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 📦 CORE IMPORTS
@@ -39,7 +37,7 @@ import { getHeapStatistics } from "v8";
 import config from "./config";
 import db from "./db";
 import knexInstance from "./db-knex";
-import { AuthRequest, protect } from "./middleware/auth";
+import { type AuthRequest, protect } from "./middleware/auth";
 import { initSocketIO } from "./socket";
 import { swaggerSpec } from "./swagger";
 import { buildCorsOriginValidator } from "./utils/cors-origins";
@@ -56,8 +54,8 @@ import { nodeProfilingIntegration } from "@sentry/profiling-node";
 import { RedisStore } from "connect-redis";
 import RedisStoreRateLimit from "rate-limit-redis";
 import { v4 as uuidv4 } from "uuid";
-import redisClient, { redisAvailable } from "./redis";
 import { scheduleWeeklyExports } from "./queues/export-queue";
+import redisClient, { redisAvailable } from "./redis";
 import { startBulkNotificationScheduler } from "./services/bulk-notifications";
 import "./workers/export-worker";
 import "./workers/index";
@@ -125,7 +123,9 @@ import modulesRouter from "./routes/modules";
 import notificationsRouter from "./routes/notifications";
 import objectivesRouter from "./routes/objectives";
 import overviewRouter from "./routes/overview";
+import paymentsRouter from "./routes/payments";
 import payrollRouter from "./routes/payroll";
+import pluginsRouter from "./routes/plugins";
 import progressRouter from "./routes/progress";
 import pulseRouter from "./routes/pulse";
 import recentRouter from "./routes/recent";
@@ -136,8 +136,6 @@ import saasAdminRouter from "./routes/saas-admin";
 import scheduleRouter from "./routes/schedule";
 import searchRouter from "./routes/search";
 import securityRouter from "./routes/security";
-import pluginsRouter from "./routes/plugins";
-import { PluginManager } from "./services/plugin-manager";
 import skillsRouter from "./routes/skills";
 import studentsRouter from "./routes/students";
 import studyplansRouter from "./routes/studyplans";
@@ -154,13 +152,14 @@ import verificationRouter from "./routes/verification";
 import visitorsRouter from "./routes/visitors";
 import webhooksRouter from "./routes/webhooks";
 import wellnessRouter from "./routes/wellness";
+import { PluginManager } from "./services/plugin-manager";
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 📦 ROUTE IMPORTS - ADMIN
 // ══════════════════════════════════════════════════════════════════════════════
 
-import adminAtRiskRouter from "./routes/admin/at-risk";
 import adminFooterAppsRouter from "./routes/admin/apps";
+import adminAtRiskRouter from "./routes/admin/at-risk";
 import adminComplianceRouter from "./routes/admin/compliance";
 import adminEnrollmentFunnelRouter from "./routes/admin/enrollment-funnel";
 import adminFundraisingRouter from "./routes/admin/fundraising";
@@ -178,9 +177,9 @@ import adminVolunteerHoursRouter from "./routes/admin/volunteer-hours";
 // ══════════════════════════════════════════════════════════════════════════════
 
 import teacherAiLessonPlansRouter from "./routes/teacher/ai-lesson-plans";
-import teacherFooterAppsRouter from "./routes/teacher/apps";
 import teacherAiQuizGenRouter from "./routes/teacher/ai-quiz-gen";
 import teacherAnnouncementsRouter from "./routes/teacher/announcements";
+import teacherFooterAppsRouter from "./routes/teacher/apps";
 import teacherAssignmentsRouter from "./routes/teacher/assignments";
 import teacherAttendanceRouter from "./routes/teacher/attendance";
 import teacherBehaviorRouter from "./routes/teacher/behavior";
@@ -213,8 +212,8 @@ import teacherTransportRouter from "./routes/teacher/transport";
 // ══════════════════════════════════════════════════════════════════════════════
 
 import studentAITutorRouter from "./routes/student/ai-tutor";
-import studentFooterAppsRouter from "./routes/student/apps";
 import studentAnnouncementsRouter from "./routes/student/announcements";
+import studentFooterAppsRouter from "./routes/student/apps";
 import studentAssignmentsRouter from "./routes/student/assignments";
 import studentAttendanceRouter from "./routes/student/attendance";
 import studentCareerRouter from "./routes/student/career";
@@ -233,11 +232,11 @@ import studentPortfolioRouter from "./routes/student/portfolio";
 import studentProfileRouter from "./routes/student/profile";
 import studentQuizzesRouter from "./routes/student/quizzes";
 import studentScheduleRouter from "./routes/student/schedule";
-import studentSupportRouter from "./routes/student/support";
 import studentStandardsRouter from "./routes/student/standards";
+import studentSupportRouter from "./routes/student/support";
+import studentTodayRouter from "./routes/student/today";
 import studentTranscriptRequestsRouter from "./routes/student/transcript-requests";
 import studentTransportRouter from "./routes/student/transport";
-import studentTodayRouter from "./routes/student/today";
 import studentVirtualSessionsRouter from "./routes/student/virtual-sessions";
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -247,6 +246,7 @@ import studentVirtualSessionsRouter from "./routes/student/virtual-sessions";
 import parentAbsencesRouter from "./routes/parent/absences";
 import parentAchievementsRouter from "./routes/parent/achievements";
 import parentAnnouncementsRouter from "./routes/parent/announcements";
+import parentFooterAppsRouter from "./routes/parent/apps";
 import parentAssignmentsRouter from "./routes/parent/assignments";
 import parentAttendanceRouter from "./routes/parent/attendance";
 import parentBehaviorRouter from "./routes/parent/behavior";
@@ -268,19 +268,20 @@ import parentVolunteersRouter from "./routes/parent/volunteers";
 // 📦 ROUTE IMPORTS - PROVIDER (Super Admin)
 // ══════════════════════════════════════════════════════════════════════════════
 
-import providerOverviewRouter from "./routes/provider/index";
-import providerFooterAppsRouter from "./routes/provider/apps";
-import providerSchoolsRouter from "./routes/provider/schools";
-import providerClientsRouter from "./routes/provider/clients";
-import providerBillingRouter from "./routes/provider/billing";
 import providerAnalyticsRouter from "./routes/provider/analytics";
+import providerFooterAppsRouter from "./routes/provider/apps";
+import providerBillingRouter from "./routes/provider/billing";
 import providerBroadcastsRouter from "./routes/provider/broadcasts";
-import providerSupportRouter from "./routes/provider/support";
-import providerIndividualsRouter from "./routes/provider/individuals";
-import providerGrowthRouter from "./routes/provider/growth";
+import providerClientsRouter from "./routes/provider/clients";
 import providerComplianceRouter from "./routes/provider/compliance";
+import providerConciergeRouter from "./routes/provider/concierge";
+import providerGrowthRouter from "./routes/provider/growth";
+import providerOverviewRouter from "./routes/provider/index";
+import providerIndividualsRouter from "./routes/provider/individuals";
 import providerMarketplaceRouter from "./routes/provider/marketplace";
+import providerSchoolsRouter from "./routes/provider/schools";
 import providerSettingsRouter from "./routes/provider/settings";
+import providerSupportRouter from "./routes/provider/support";
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 🔧 TYPE DEFINITIONS
@@ -372,8 +373,7 @@ type RateLimitPlan = "starter" | "professional" | "enterprise";
 // ══════════════════════════════════════════════════════════════════════════════
 
 function buildRateLimitTiers(baseLimit: number): RateLimitTier {
-  const safeBaseLimit =
-    Number.isFinite(baseLimit) && baseLimit > 0 ? baseLimit : 100;
+  const safeBaseLimit = Number.isFinite(baseLimit) && baseLimit > 0 ? baseLimit : 100;
 
   return {
     free: safeBaseLimit,
@@ -382,9 +382,7 @@ function buildRateLimitTiers(baseLimit: number): RateLimitTier {
   };
 }
 
-const RATE_LIMIT_TIERS: RateLimitTier = buildRateLimitTiers(
-  config.apiRateLimit,
-);
+const RATE_LIMIT_TIERS: RateLimitTier = buildRateLimitTiers(config.apiRateLimit);
 
 const CIRCUIT_BREAKER_CONFIG = {
   failureThreshold: 5,
@@ -881,9 +879,9 @@ function resolveAccountRateLimitTier(
   }
 
   if (user.school_id) {
-    const school = db
-      .prepare("SELECT plan FROM schools WHERE id = ?")
-      .get(user.school_id) as RateLimitPlanRow | undefined;
+    const school = db.prepare("SELECT plan FROM schools WHERE id = ?").get(user.school_id) as
+      | RateLimitPlanRow
+      | undefined;
     return planToRateLimitTier(school?.plan);
   }
 
@@ -898,9 +896,7 @@ function resolveRateLimitAuthContext(req: Request): RateLimitAuthContext | null 
 
   const authenticatedUser = authReq.user;
   if (authenticatedUser?.id) {
-    const authenticatedTier = (
-      authenticatedUser as AuthUser & { tier?: string }
-    ).tier;
+    const authenticatedTier = (authenticatedUser as AuthUser & { tier?: string }).tier;
     const tier: UserTier =
       authenticatedTier === "premium" || authenticatedTier === "enterprise"
         ? authenticatedTier
@@ -915,7 +911,7 @@ function resolveRateLimitAuthContext(req: Request): RateLimitAuthContext | null 
   }
 
   const authorizationHeader = req.headers.authorization;
-  if (!authorizationHeader || !authorizationHeader.startsWith("Bearer ")) {
+  if (!(authorizationHeader && authorizationHeader.startsWith("Bearer "))) {
     authReq.rateLimitAuthContext = null;
     return null;
   }
@@ -934,9 +930,7 @@ function resolveRateLimitAuthContext(req: Request): RateLimitAuthContext | null 
     }
 
     const user = db
-      .prepare(
-        "SELECT id, role, school_id, individual_account_id FROM users WHERE id = ?",
-      )
+      .prepare("SELECT id, role, school_id, individual_account_id FROM users WHERE id = ?")
       .get(decoded.id) as RateLimitUserRow | undefined;
 
     if (!user) {
@@ -975,10 +969,7 @@ function getRateLimitKey(req: Request): string {
   }
 
   const forwardedFor = req.headers["x-forwarded-for"];
-  const fallbackIp =
-    typeof forwardedFor === "string"
-      ? forwardedFor.split(",")[0].trim()
-      : req.ip;
+  const fallbackIp = typeof forwardedFor === "string" ? forwardedFor.split(",")[0].trim() : req.ip;
 
   return fallbackIp ? ipKeyGenerator(fallbackIp) : "unknown";
 }
@@ -1127,10 +1118,7 @@ async function startServer(): Promise<{
   if (config.sentryDsn) {
     Sentry.init({
       dsn: config.sentryDsn,
-      integrations: [
-        nodeProfilingIntegration(),
-        Sentry.httpIntegration({ tracing: true }),
-      ],
+      integrations: [nodeProfilingIntegration(), Sentry.httpIntegration({ tracing: true })],
       tracesSampleRate: config.isProduction ? 0.1 : 1.0,
       profilesSampleRate: config.isProduction ? 0.1 : 1.0,
       environment: config.isProduction ? "production" : "development",
@@ -1153,16 +1141,15 @@ async function startServer(): Promise<{
   const app: Application = express();
   const monitoring = AdvancedMonitoring.getInstance();
   const desiredPort: number = config.port;
-  const explicitPort: number | null = process.env.PORT
-    ? Number(process.env.PORT)
-    : null;
+  const explicitPort: number | null = process.env.PORT ? Number(process.env.PORT) : null;
 
   // Path configuration
   const __filename: string = fileURLToPath(import.meta.url);
   const __dirname: string = path.dirname(__filename);
   const projectRoot: string = path.resolve(__dirname, "..");
-  const publicPath: string = path.join(projectRoot, "public");
-  const distPath: string = path.join(projectRoot, "dist");
+  const webRoot: string = path.join(projectRoot, "apps", "web");
+  const publicPath: string = path.join(webRoot, "public");
+  const distPath: string = path.join(webRoot, "dist");
 
   // Trust proxy for rate limiting behind load balancers
   app.set("trust proxy", config.isProduction ? 1 : false);
@@ -1213,7 +1200,7 @@ async function startServer(): Promise<{
         const server = await listenOnPort(port);
         if (port !== desiredPort) {
           console.warn(
-            `⚠️  Port ${desiredPort} was busy. Started on http://localhost:${port} instead.`
+            `⚠️  Port ${desiredPort} was busy. Started on http://localhost:${port} instead.`,
           );
         }
         return { server, port };
@@ -1229,7 +1216,7 @@ async function startServer(): Promise<{
 
     const errorMessage = lastError ? lastError.message : "Unknown error";
     throw new Error(
-      `❌ Unable to bind to any port between ${desiredPort} and ${maxPort}. ${errorMessage}`
+      `❌ Unable to bind to any port between ${desiredPort} and ${maxPort}. ${errorMessage}`,
     );
   };
 
@@ -1254,7 +1241,7 @@ async function startServer(): Promise<{
       },
       level: 6,
       threshold: 1024,
-    })
+    }),
   );
 
   // ────────────────────────────────────────────────────────────────────────────
@@ -1265,7 +1252,7 @@ async function startServer(): Promise<{
     responseTime((req: Request, res: Response, time: number): void => {
       monitoring.recordResponseTime(time);
       res.setHeader("X-Response-Time", `${time.toFixed(2)}ms`);
-    })
+    }),
   );
 
   // ────────────────────────────────────────────────────────────────────────────
@@ -1281,7 +1268,7 @@ async function startServer(): Promise<{
     res.setHeader("X-XSS-Protection", "1; mode=block");
     res.setHeader(
       "Permissions-Policy",
-      "geolocation=(), microphone=(), camera=(), payment=(), usb=()"
+      "geolocation=(), microphone=(), camera=(), payment=(), usb=()",
     );
     res.setHeader("X-DNS-Prefetch-Control", "off");
     res.setHeader("X-Download-Options", "noopen");
@@ -1322,10 +1309,7 @@ async function startServer(): Promise<{
       },
       skip: (req: Request): boolean => {
         const requestPath = getRequestPath(req);
-        return (
-          isHealthRequestPath(requestPath) ||
-          isAnalyticsEventsRequestPath(requestPath)
-        );
+        return isHealthRequestPath(requestPath) || isAnalyticsEventsRequestPath(requestPath);
       },
       keyGenerator: getRateLimitKey,
     });
@@ -1403,16 +1387,11 @@ async function startServer(): Promise<{
     express.json({
       limit: "10mb",
       strict: true,
-      verify: (
-        req: Request,
-        res: Response,
-        buf: Buffer,
-        encoding: string
-      ): void => {
+      verify: (req: Request, res: Response, buf: Buffer, encoding: string): void => {
         const reqWithRawBody = req as RequestWithRawBody;
         reqWithRawBody.rawBody = buf;
       },
-    })
+    }),
   );
 
   app.use(
@@ -1420,7 +1399,7 @@ async function startServer(): Promise<{
       extended: false,
       limit: "10mb",
       parameterLimit: 1000,
-    })
+    }),
   );
 
   // ────────────────────────────────────────────────────────────────────────────
@@ -1526,7 +1505,7 @@ async function startServer(): Promise<{
           theme: "monokai",
         },
       },
-    })
+    }),
   );
 
   app.get("/api/docs.json", (req: Request, res: Response): void => {
@@ -1549,94 +1528,90 @@ async function startServer(): Promise<{
   });
 
   // Detailed health check endpoint
-  app.get(
-    "/api/health",
-    async (req: Request, res: Response): Promise<void> => {
-      try {
-        const healthMetrics = await monitoring.getHealthMetrics();
-        const appMetrics = monitoring.getApplicationMetrics();
-        const circuitBreakerState = monitoring.getCircuitBreakerState();
-        const cacheStats = monitoring.getCacheStats();
+  app.get("/api/health", async (req: Request, res: Response): Promise<void> => {
+    try {
+      const healthMetrics = await monitoring.getHealthMetrics();
+      const appMetrics = monitoring.getApplicationMetrics();
+      const circuitBreakerState = monitoring.getCircuitBreakerState();
+      const cacheStats = monitoring.getCacheStats();
 
-        const memoryUsagePercent =
-          healthMetrics.memory.heapUsed / healthMetrics.memory.heapLimit;
-        const isHealthy =
-          healthMetrics.database === "connected" &&
-          healthMetrics.eventLoopLag < 200 &&
-          memoryUsagePercent < 0.95;
+      const memoryUsagePercent = healthMetrics.memory.heapUsed / healthMetrics.memory.heapLimit;
+      const isHealthy =
+        healthMetrics.database === "connected" &&
+        healthMetrics.eventLoopLag < 200 &&
+        memoryUsagePercent < 0.95;
 
-        const status = isHealthy ? "ok" : "degraded";
+      const status = isHealthy ? "ok" : "degraded";
 
-        res.status(isHealthy ? 200 : 503).json({
-          status: status,
-          version: process.env.npm_package_version || "1.0.0",
-          environment: config.isProduction ? "production" : "development",
-          system: {
-            uptime: healthMetrics.uptime,
-            timestamp: healthMetrics.timestamp,
-            processId: healthMetrics.processId,
-            nodeVersion: healthMetrics.nodeVersion,
-            platform: healthMetrics.platform,
-            arch: healthMetrics.arch,
+      res.status(isHealthy ? 200 : 503).json({
+        status: status,
+        version: process.env.npm_package_version || "1.0.0",
+        environment: config.isProduction ? "production" : "development",
+        system: {
+          uptime: healthMetrics.uptime,
+          timestamp: healthMetrics.timestamp,
+          processId: healthMetrics.processId,
+          nodeVersion: healthMetrics.nodeVersion,
+          platform: healthMetrics.platform,
+          arch: healthMetrics.arch,
+        },
+        dependencies: {
+          database: {
+            status: healthMetrics.database,
+            type: config.dbClient,
           },
-          dependencies: {
-            database: {
-              status: healthMetrics.database,
-              type: config.dbClient,
-            },
-            redis: {
-              status: healthMetrics.redis,
-            },
-            sentry: {
-              status: config.sentryDsn ? "enabled" : "disabled",
-            },
+          redis: {
+            status: healthMetrics.redis,
           },
-          performance: {
-            eventLoopLag: `${healthMetrics.eventLoopLag}ms`,
-            avgResponseTime: `${appMetrics.averageResponseTime}ms`,
-            requestsPerSecond: appMetrics.requestsPerSecond.toFixed(2),
+          sentry: {
+            status: config.sentryDsn ? "enabled" : "disabled",
           },
-          memory: {
-            heapUsed: `${(healthMetrics.memory.heapUsed / 1024 / 1024).toFixed(2)} MB`,
-            heapTotal: `${(healthMetrics.memory.heapTotal / 1024 / 1024).toFixed(2)} MB`,
-            heapLimit: `${(healthMetrics.memory.heapLimit / 1024 / 1024).toFixed(2)} MB`,
-            rss: `${(healthMetrics.memory.rss / 1024 / 1024).toFixed(2)} MB`,
-            external: `${(healthMetrics.memory.external / 1024 / 1024).toFixed(2)} MB`,
-            usagePercent: `${(memoryUsagePercent * 100).toFixed(1)}%`,
-          },
-          cpu: {
-            loadAverage1m: healthMetrics.cpu[0].toFixed(2),
-            loadAverage5m: healthMetrics.cpu[1].toFixed(2),
-            loadAverage15m: healthMetrics.cpu[2].toFixed(2),
-            cores: os.cpus().length,
-          },
-          application: {
-            totalRequests: appMetrics.totalRequests,
-            totalErrors: appMetrics.totalErrors,
-            errorRate: `${appMetrics.errorRate.toFixed(2)}%`,
-            uptimeMs: appMetrics.uptimeMs,
-          },
-          circuitBreaker: {
-            state: circuitBreakerState.state,
-            failures: circuitBreakerState.failures,
-            successes: circuitBreakerState.successes,
-          },
-          cache: {
-            entries: cacheStats.size,
-            maxEntries: cacheStats.maxSize,
-          },
-        });
-      } catch (error) {
-        monitoring.incrementErrors();
-        console.error("Health check error:", error);
-        res.status(503).json({
-          status: "error",
-          message: "Health check failed",
-          timestamp: new Date().toISOString(),
-        });
-      }
+        },
+        performance: {
+          eventLoopLag: `${healthMetrics.eventLoopLag}ms`,
+          avgResponseTime: `${appMetrics.averageResponseTime}ms`,
+          requestsPerSecond: appMetrics.requestsPerSecond.toFixed(2),
+        },
+        memory: {
+          heapUsed: `${(healthMetrics.memory.heapUsed / 1024 / 1024).toFixed(2)} MB`,
+          heapTotal: `${(healthMetrics.memory.heapTotal / 1024 / 1024).toFixed(2)} MB`,
+          heapLimit: `${(healthMetrics.memory.heapLimit / 1024 / 1024).toFixed(2)} MB`,
+          rss: `${(healthMetrics.memory.rss / 1024 / 1024).toFixed(2)} MB`,
+          external: `${(healthMetrics.memory.external / 1024 / 1024).toFixed(2)} MB`,
+          usagePercent: `${(memoryUsagePercent * 100).toFixed(1)}%`,
+        },
+        cpu: {
+          loadAverage1m: healthMetrics.cpu[0].toFixed(2),
+          loadAverage5m: healthMetrics.cpu[1].toFixed(2),
+          loadAverage15m: healthMetrics.cpu[2].toFixed(2),
+          cores: os.cpus().length,
+        },
+        application: {
+          totalRequests: appMetrics.totalRequests,
+          totalErrors: appMetrics.totalErrors,
+          errorRate: `${appMetrics.errorRate.toFixed(2)}%`,
+          uptimeMs: appMetrics.uptimeMs,
+        },
+        circuitBreaker: {
+          state: circuitBreakerState.state,
+          failures: circuitBreakerState.failures,
+          successes: circuitBreakerState.successes,
+        },
+        cache: {
+          entries: cacheStats.size,
+          maxEntries: cacheStats.maxSize,
+        },
+      });
+    } catch (error) {
+      monitoring.incrementErrors();
+      console.error("Health check error:", error);
+      res.status(503).json({
+        status: "error",
+        message: "Health check failed",
+        timestamp: new Date().toISOString(),
+      });
     }
-  );
+  });
 
   // Additional health router for extended health endpoints
   app.use("/api/health", healthRouter);
@@ -1658,6 +1633,7 @@ async function startServer(): Promise<{
   app.use("/api/budget", budgetRouter);
   app.use("/api/invoices", invoicesRouter);
   app.use("/api/payroll", payrollRouter);
+  app.use("/api/payments", paymentsRouter);
   app.use("/api/reports", reportsRouter);
   app.use("/api/directory", directoryRouter);
   app.use("/api/attendance", attendanceRouter);
@@ -1819,6 +1795,7 @@ async function startServer(): Promise<{
   // ────────────────────────────────────────────────────────────────────────────
 
   app.use("/api/parent/announcements", parentAnnouncementsRouter);
+  app.use("/api/parent/apps", parentFooterAppsRouter);
   app.use("/api/parent/assignments", parentAssignmentsRouter);
   app.use("/api/parent/attendance", parentAttendanceRouter);
   app.use("/api/parent/behavior", parentBehaviorRouter);
@@ -1850,6 +1827,7 @@ async function startServer(): Promise<{
   app.use("/api/provider/analytics", providerAnalyticsRouter);
   app.use("/api/provider/broadcasts", providerBroadcastsRouter);
   app.use("/api/provider/support", providerSupportRouter);
+  app.use("/api/provider/concierge", providerConciergeRouter);
   app.use("/api/provider/individuals", providerIndividualsRouter);
   app.use("/api/provider/growth", providerGrowthRouter);
   app.use("/api/provider/compliance", providerComplianceRouter);
@@ -1879,73 +1857,66 @@ async function startServer(): Promise<{
     });
   });
 
-  app.get(
-    "/manifest.json",
-    (req: Request, res: Response, next: NextFunction): void => {
-      setNoCacheHeaders(res);
-      res.type("application/manifest+json");
-      res.sendFile(path.join(publicPath, "manifest.json"), (err) => {
-        if (err) {
-          next(err);
-        }
-      });
-    }
-  );
+  app.get("/manifest.json", (req: Request, res: Response, next: NextFunction): void => {
+    setNoCacheHeaders(res);
+    res.type("application/manifest+json");
+    res.sendFile(path.join(publicPath, "manifest.json"), (err) => {
+      if (err) {
+        next(err);
+      }
+    });
+  });
 
   // ────────────────────────────────────────────────────────────────────────────
   // ROUTES: PROTECTED UPLOADS
   // ────────────────────────────────────────────────────────────────────────────
 
-  app.get(
-    "/uploads/*",
-    protect,
-    (req: Request, res: Response, next: NextFunction): void => {
-      const extendedReq = req as ExtendedAuthRequest;
-      const requestedPath = extendedReq.params[0];
+  app.get("/uploads/*", protect, (req: Request, res: Response, next: NextFunction): void => {
+    const extendedReq = req as ExtendedAuthRequest;
+    const requestedPath = extendedReq.params[0];
 
-      if (!requestedPath || requestedPath.length === 0) {
-        res.status(400).json({
-          status: "error",
-          message: "Invalid file path",
-        });
-        return;
-      }
-
-      const uploadsDir = path.resolve(process.cwd(), "uploads");
-      const filePath = path.resolve(uploadsDir, requestedPath);
-
-      // Path traversal protection
-      const normalizedUploadsDir = path.normalize(uploadsDir);
-      const normalizedFilePath = path.normalize(filePath);
-
-      if (!normalizedFilePath.startsWith(normalizedUploadsDir + path.sep)) {
-        res.status(403).json({
-          status: "error",
-          message: "Forbidden: Access denied",
-        });
-        return;
-      }
-
-      res.sendFile(filePath, (err) => {
-        if (err) {
-          const nodeError = err as NodeJS.ErrnoException;
-          if (nodeError.code === "ENOENT") {
-            res.status(404).json({
-              status: "error",
-              message: "File not found",
-            });
-          } else if (nodeError.code === "EACCES") {
-            res.status(403).json({
-              status: "error",
-              message: "Access denied to file",
-            });
-          } else {
-            next(err);
-          }
-        }
+    if (!requestedPath || requestedPath.length === 0) {
+      res.status(400).json({
+        status: "error",
+        message: "Invalid file path",
       });
+      return;
     }
-  );
+
+    const uploadsDir = path.resolve(process.cwd(), "uploads");
+    const filePath = path.resolve(uploadsDir, requestedPath);
+
+    // Path traversal protection
+    const normalizedUploadsDir = path.normalize(uploadsDir);
+    const normalizedFilePath = path.normalize(filePath);
+
+    if (!normalizedFilePath.startsWith(normalizedUploadsDir + path.sep)) {
+      res.status(403).json({
+        status: "error",
+        message: "Forbidden: Access denied",
+      });
+      return;
+    }
+
+    res.sendFile(filePath, (err) => {
+      if (err) {
+        const nodeError = err as NodeJS.ErrnoException;
+        if (nodeError.code === "ENOENT") {
+          res.status(404).json({
+            status: "error",
+            message: "File not found",
+          });
+        } else if (nodeError.code === "EACCES") {
+          res.status(403).json({
+            status: "error",
+            message: "Access denied to file",
+          });
+        } else {
+          next(err);
+        }
+      }
+    });
+  });
 
   // ────────────────────────────────────────────────────────────────────────────
   // ERROR HANDLING
@@ -1957,12 +1928,10 @@ async function startServer(): Promise<{
   }
 
   // Track errors in monitoring
-  app.use(
-    (err: Error, req: Request, res: Response, next: NextFunction): void => {
-      monitoring.incrementErrors();
-      next(err);
-    }
-  );
+  app.use((err: Error, req: Request, res: Response, next: NextFunction): void => {
+    monitoring.incrementErrors();
+    next(err);
+  });
 
   // Custom error handler
   app.use(errorHandler);
@@ -1980,6 +1949,8 @@ async function startServer(): Promise<{
     const hmrPort: number | null = hmrPortEnv ? Number(hmrPortEnv) : null;
 
     const viteConfig: Parameters<typeof createViteServer>[0] = {
+      root: webRoot,
+      configFile: path.join(webRoot, "vite.config.ts"),
       server: {
         middlewareMode: true,
         hmr: hmrPort !== null ? { port: hmrPort } : true,
@@ -1999,19 +1970,11 @@ async function startServer(): Promise<{
         immutable: true,
         index: false, // Don't serve index.html automatically
         setHeaders: (res: Response, filePath: string): void => {
-          const relativePath = path
-            .relative(distPath, filePath)
-            .replace(/\\/g, "/");
+          const relativePath = path.relative(distPath, filePath).replace(/\\/g, "/");
 
           // Aggressive caching for hashed assets
-          if (
-            relativePath.startsWith("assets/") ||
-            relativePath.startsWith("icons/")
-          ) {
-            res.setHeader(
-              "Cache-Control",
-              "public, max-age=31536000, immutable"
-            );
+          if (relativePath.startsWith("assets/") || relativePath.startsWith("icons/")) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
             return;
           }
 
@@ -2020,7 +1983,7 @@ async function startServer(): Promise<{
             setNoCacheHeaders(res);
           }
         },
-      })
+      }),
     );
 
     // SPA fallback - serve index.html for all non-API routes
@@ -2050,7 +2013,7 @@ async function startServer(): Promise<{
 
       if (migrations.length > 0) {
         console.log(
-          `✅ Applied ${migrations.length} migration(s) (batch ${batch}): ${migrations.join(", ")}`
+          `✅ Applied ${migrations.length} migration(s) (batch ${batch}): ${migrations.join(", ")}`,
         );
       } else {
         console.log("✅ PostgreSQL schema is up to date.");
@@ -2063,9 +2026,7 @@ async function startServer(): Promise<{
       process.exit(1);
     }
   } else if (config.dbClient === "pg") {
-    console.log(
-      "ℹ️  PostgreSQL active. Skipping auto-migration (AUTO_MIGRATE != true)."
-    );
+    console.log("ℹ️  PostgreSQL active. Skipping auto-migration (AUTO_MIGRATE != true).");
   }
 
   // ────────────────────────────────────────────────────────────────────────────
@@ -2173,16 +2134,13 @@ async function startServer(): Promise<{
   });
 
   // Handle unhandled promise rejections
-  process.on(
-    "unhandledRejection",
-    (reason: unknown, promise: Promise<unknown>): void => {
-      console.error("💥 Unhandled Rejection at:", promise, "reason:", reason);
-      if (config.sentryDsn) {
-        Sentry.captureException(reason);
-      }
-      // Don't exit on unhandled rejection, just log it
+  process.on("unhandledRejection", (reason: unknown, promise: Promise<unknown>): void => {
+    console.error("💥 Unhandled Rejection at:", promise, "reason:", reason);
+    if (config.sentryDsn) {
+      Sentry.captureException(reason);
     }
-  );
+    // Don't exit on unhandled rejection, just log it
+  });
 
   // Return app and server for testing purposes
   return { app, server: httpServer, port: activePort };
@@ -2206,11 +2164,11 @@ if (!process.env.VITEST) {
 // 📤 EXPORTS (For Testing)
 // ══════════════════════════════════════════════════════════════════════════════
 
-export { startServer, AdvancedMonitoring, AdvancedCache, CircuitBreaker };
 export type {
-  HealthMetrics,
   ApplicationMetrics,
   CircuitBreakerState,
-  RequestWithId,
   ExtendedAuthRequest,
+  HealthMetrics,
+  RequestWithId,
 };
+export { AdvancedCache, AdvancedMonitoring, CircuitBreaker, startServer };

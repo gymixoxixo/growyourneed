@@ -1,22 +1,18 @@
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import crypto from "crypto";
-import { NextFunction, Request, Response, Router } from "express";
+import { type NextFunction, type Request, type Response, Router } from "express";
 import jwt from "jsonwebtoken";
 import { v4 as uuidv4 } from "uuid";
 import type {
-  AccountProfileRole,
   AccountProfileResponse,
+  AccountProfileRole,
   AccountProfileStatsResponse,
 } from "../../shared/account-profile";
 import config from "../config";
-import db from "../db";
 import { knex, qGet, qRun } from "../db-query";
-import { AuthRequest, protect } from "../middleware/auth";
+import { type AuthRequest, type AuthUser, protect } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import {
-  consumeOAuthHandoff,
-  createOAuthHandoff,
-} from "../services/oauth-handoffs";
+import { consumeOAuthHandoff, createOAuthHandoff } from "../services/oauth-handoffs";
 import { assertPasswordMeetsPolicy } from "../services/security-policy";
 import {
   createAuthSession,
@@ -31,6 +27,7 @@ import { AppError, catchAsync } from "../utils/error-handler";
 import { provisionIndividualWorkspace } from "../utils/individual-workspace";
 import passportInstance, { findOrCreateOAuthUser } from "../utils/oauth";
 import { buildOwnershipWhere, isIndividualRole } from "../utils/ownership";
+import { isDatabaseTimestampFuture, parseDatabaseTimestampMs } from "../utils/timestamps";
 import {
   changePasswordSchema,
   forgotPasswordSchema,
@@ -78,11 +75,11 @@ interface UserProfileRow {
 }
 
 interface CountRow {
-  c: number;
+  c: number | string;
 }
 
-interface DaysRow {
-  days: number;
+interface CreatedAtRow {
+  created_at: string | null;
 }
 
 interface IdRow {
@@ -125,7 +122,7 @@ const appendAuthAuditLog = async (input: {
   details: string;
   ipAddress: string | null;
 }) => {
-  if (!input.schoolId && !input.individualAccountId) {
+  if (!(input.schoolId || input.individualAccountId)) {
     return;
   }
 
@@ -167,6 +164,87 @@ const normalizeTenantScopedUser = <
       }
     : user;
 
+const countValue = (row?: CountRow): number => Number(row?.c || 0);
+
+const getCount = async (sql: string, params: unknown[] = []): Promise<number> =>
+  countValue(await qGet<CountRow>(sql, params));
+
+const calculateDaysActive = (createdAt: string | null | undefined): number => {
+  const createdAtMs = parseDatabaseTimestampMs(createdAt);
+  if (createdAtMs === null) {
+    return 0;
+  }
+
+  return Math.max(0, Math.floor((Date.now() - createdAtMs) / 86_400_000));
+};
+
+const getAccountDaysActive = async (userId: string): Promise<number> => {
+  const createdAtRow = await qGet<CreatedAtRow>("SELECT created_at FROM users WHERE id = ?", [
+    userId,
+  ]);
+  return calculateDaysActive(createdAtRow?.created_at);
+};
+
+const getIndividualCompletionRate = async (
+  userId: string,
+  ownershipFilter: ReturnType<typeof buildOwnershipWhere>,
+  documentCount: number,
+): Promise<number> => {
+  const profile = await qGet<IndividualCompletionProfileRow>(
+    `SELECT
+       u.name,
+       u.email,
+       u.phone,
+       u.avatar_url,
+       ia.billing_email
+     FROM users u
+     LEFT JOIN individual_accounts ia ON ia.id = u.individual_account_id
+     WHERE u.id = ?`,
+    [userId],
+  );
+  const [conversationCount, trainingCount] = await Promise.all([
+    getCount(
+      `SELECT COUNT(*) as c FROM conversations WHERE ${ownershipFilter.clause} AND user_id = ?`,
+      [...ownershipFilter.params, userId],
+    ),
+    getCount(`SELECT COUNT(*) as c FROM training_sources WHERE ${ownershipFilter.clause}`, [
+      ...ownershipFilter.params,
+    ]),
+  ]);
+
+  let score = 0;
+  if (profile?.name?.trim()) score += 20;
+  if (profile?.email?.trim()) score += 15;
+  if (profile?.phone?.trim()) score += 10;
+  if (profile?.avatar_url?.trim()) score += 10;
+  if (profile?.billing_email?.trim()) score += 10;
+  if (documentCount > 0) score += 15;
+  if (conversationCount > 0) score += 10;
+  if (trainingCount > 0) score += 10;
+
+  return Math.min(100, score);
+};
+
+const getSchoolAssignmentCompletionRate = async (schoolId: string | null): Promise<number> => {
+  const [closedAssignments, totalAssignments] = await Promise.all([
+    getCount("SELECT COUNT(*) as c FROM assignments WHERE school_id = ? AND status = 'closed'", [
+      schoolId,
+    ]),
+    getCount("SELECT COUNT(*) as c FROM assignments WHERE school_id = ?", [schoolId]),
+  ]);
+
+  return totalAssignments > 0 ? Math.round((closedAssignments / totalAssignments) * 100) : 0;
+};
+
+const getProfileCompletionRate = (
+  user: AuthUser,
+  ownershipFilter: ReturnType<typeof buildOwnershipWhere>,
+  documentCount: number,
+): Promise<number> =>
+  isIndividualRole(user.role)
+    ? getIndividualCompletionRate(user.id, ownershipFilter, documentCount)
+    : getSchoolAssignmentCompletionRate(user.school_id);
+
 const buildAuthToken = (
   user: Pick<UserRow, "id" | "role" | "school_id" | "individual_account_id">,
   sessionId?: string,
@@ -185,75 +263,6 @@ const buildAuthToken = (
     { expiresIn: config.jwtExpiresIn } as jwt.SignOptions,
   );
 };
-
-// Seed all demo accounts synchronously at startup so they exist before any login attempt
-const seedDemoAccounts = () => {
-  const accounts: Array<{
-    email: string;
-    password: string;
-    role: string;
-    name: string;
-  }> = [
-    {
-      email: "admin@school.edu",
-      password: "admin123",
-      role: "admin",
-      name: "School Admin",
-    },
-    {
-      email: "teacher@school.edu",
-      password: "teacher123",
-      role: "teacher",
-      name: "Demo Teacher",
-    },
-    {
-      email: "student@school.edu",
-      password: "student123",
-      role: "student",
-      name: "Demo Student",
-    },
-    {
-      email: "parent@school.edu",
-      password: "parent123",
-      role: "parent",
-      name: "Demo Parent",
-    },
-  ];
-
-  for (const acc of accounts) {
-    const existing = db
-      .prepare("SELECT id FROM users WHERE email = ?")
-      .get(acc.email);
-    if (!existing) {
-      const hash = bcrypt.hashSync(acc.password, 10);
-      db.prepare(
-        "INSERT INTO users (id, email, password, role, name, school_id) VALUES (?, ?, ?, ?, ?, ?)",
-      ).run(uuidv4(), acc.email, hash, acc.role, acc.name, "school_1");
-    }
-  }
-
-  // Ensure a corresponding students record exists for the student demo account
-  const studentRecord = db
-    .prepare("SELECT id FROM students WHERE email = ? AND school_id = ?")
-    .get("student@school.edu", "school_1");
-  if (!studentRecord) {
-    db.prepare(
-      "INSERT INTO students (id, name, email, grade, status, school_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(
-      uuidv4(),
-      "Demo Student",
-      "student@school.edu",
-      "10",
-      "active",
-      "school_1",
-    );
-  }
-};
-
-// Only seed demo accounts in development or when explicitly opted in via SEED_DEMO_ACCOUNTS=true
-if (config.seedDemoAccounts) {
-  seedDemoAccounts();
-}
 
 /**
  * @openapi
@@ -311,7 +320,7 @@ router.post(
       "SELECT id, email, password, name, role, phone, school_id, individual_account_id, refresh_token, COALESCE(is_super_admin, 0) AS is_super_admin FROM users WHERE email = ?",
       [email],
     );
-    if (!user || !(await bcrypt.compare(password, user.password))) {
+    if (!(user && (await bcrypt.compare(password, user.password)))) {
       if (user) {
         const normalizedUser = normalizeTenantScopedUser(user);
         await appendAuthAuditLog({
@@ -328,7 +337,7 @@ router.post(
 
     const refreshToken = crypto.randomBytes(40).toString("hex");
     const normalizedUser = normalizeTenantScopedUser(user);
-    const { sessionId } = createAuthSession({
+    const { sessionId } = await createAuthSession({
       userId: normalizedUser.id,
       schoolId: normalizedUser.school_id,
       individualAccountId: normalizedUser.individual_account_id,
@@ -374,9 +383,7 @@ router.post(
     };
 
     const normalizedEmail = email.trim().toLowerCase();
-    const existing = await qGet<IdRow>("SELECT id FROM users WHERE email = ?", [
-      normalizedEmail,
-    ]);
+    const existing = await qGet<IdRow>("SELECT id FROM users WHERE email = ?", [normalizedEmail]);
     if (existing) {
       return next(new AppError("A user with this email already exists", 409));
     }
@@ -480,10 +487,7 @@ router.get(
        WHERE id = ?`,
       [req.user.id],
     );
-    if (!user)
-      return res
-        .status(404)
-        .json({ status: "error", message: "User not found" });
+    if (!user) return res.status(404).json({ status: "error", message: "User not found" });
     const response: AccountProfileResponse = {
       status: "success",
       data: normalizeTenantScopedUser(user),
@@ -503,17 +507,15 @@ router.patch(
       phone?: string | null;
       avatar_url?: string | null;
     };
-    const existing = await qGet<IdRow>("SELECT id FROM users WHERE id = ?", [
-      req.user.id,
-    ]);
+    const existing = await qGet<IdRow>("SELECT id FROM users WHERE id = ?", [req.user.id]);
     if (!existing) return next(new AppError("User not found", 404));
 
     const normalizedEmail = email?.trim().toLowerCase();
     if (normalizedEmail) {
-      const conflict = await qGet<IdRow>(
-        "SELECT id FROM users WHERE email = ? AND id != ?",
-        [normalizedEmail, req.user.id],
-      );
+      const conflict = await qGet<IdRow>("SELECT id FROM users WHERE email = ? AND id != ?", [
+        normalizedEmail,
+        req.user.id,
+      ]);
       if (conflict) {
         return next(new AppError("Email already in use", 409));
       }
@@ -631,73 +633,24 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const uid = req.user.id;
     const ownershipFilter = buildOwnershipWhere(req.user);
-    const loginRow = await qGet<CountRow>(
-      `SELECT COUNT(*) as c
-       FROM audit_logs
-       WHERE user_id = ?
-         AND ${ownershipFilter.clause}
-         AND action LIKE ?`,
-      [uid, ...ownershipFilter.params, "%login%"],
-    );
-    const loginCount = loginRow?.c || 0;
-    const docRow = await qGet<CountRow>(
-      `SELECT COUNT(*) as c FROM documents WHERE ${ownershipFilter.clause}`,
-      ownershipFilter.params,
-    );
-    const docCount = docRow?.c || 0;
-    let completionRate = 0;
-
-    if (isIndividualRole(req.user.role)) {
-      const profile = await qGet<IndividualCompletionProfileRow>(
-        `SELECT
-           u.name,
-           u.email,
-           u.phone,
-           u.avatar_url,
-           ia.billing_email
-         FROM users u
-         LEFT JOIN individual_accounts ia ON ia.id = u.individual_account_id
-         WHERE u.id = ?`,
-        [uid],
-      );
-      const conversationRow = await qGet<CountRow>(
-        `SELECT COUNT(*) as c FROM conversations WHERE ${ownershipFilter.clause} AND user_id = ?`,
-        [...ownershipFilter.params, uid],
-      );
-      const trainingRow = await qGet<CountRow>(
-        `SELECT COUNT(*) as c FROM training_sources WHERE ${ownershipFilter.clause}`,
+    const [loginCount, docCount] = await Promise.all([
+      getCount(
+        `SELECT COUNT(*) as c
+         FROM audit_logs
+         WHERE user_id = ?
+           AND ${ownershipFilter.clause}
+           AND action LIKE ?`,
+        [uid, ...ownershipFilter.params, "%login%"],
+      ),
+      getCount(
+        `SELECT COUNT(*) as c FROM documents WHERE ${ownershipFilter.clause}`,
         ownershipFilter.params,
-      );
-
-      let score = 0;
-      if (profile?.name?.trim()) score += 20;
-      if (profile?.email?.trim()) score += 15;
-      if (profile?.phone?.trim()) score += 10;
-      if (profile?.avatar_url?.trim()) score += 10;
-      if (profile?.billing_email?.trim()) score += 10;
-      if (docCount > 0) score += 15;
-      if (Number(conversationRow?.c || 0) > 0) score += 10;
-      if (Number(trainingRow?.c || 0) > 0) score += 10;
-
-      completionRate = Math.min(100, score);
-    } else {
-      const doneRow = db
-        .prepare(
-          "SELECT COUNT(*) as c FROM assignments WHERE school_id = ? AND status = 'closed'",
-        )
-        .get(req.user.school_id) as CountRow | undefined;
-      const totalRow = db
-        .prepare("SELECT COUNT(*) as c FROM assignments WHERE school_id = ?")
-        .get(req.user.school_id) as CountRow | undefined;
-      completionRate = Math.round(
-        (Number(doneRow?.c || 0) / Number(totalRow?.c || 1)) * 100,
-      );
-    }
-    const daysRow = await qGet<DaysRow>(
-      "SELECT CAST((julianday('now') - julianday(created_at)) AS INTEGER) as days FROM users WHERE id = ?",
-      [uid],
-    );
-    const daysSinceCreation = daysRow?.days || 0;
+      ),
+    ]);
+    const [completionRate, daysSinceCreation] = await Promise.all([
+      getProfileCompletionRate(req.user, ownershipFilter, docCount),
+      getAccountDaysActive(uid),
+    ]);
     const response: AccountProfileStatsResponse = {
       status: "success",
       data: {
@@ -749,16 +702,16 @@ router.post(
       "SELECT id, password, school_id FROM users WHERE id = ?",
       [req.user.id],
     );
-    if (!user || !(await bcrypt.compare(currentPassword, user.password))) {
+    if (!(user && (await bcrypt.compare(currentPassword, user.password)))) {
       return next(new AppError("Current password is incorrect", 401));
     }
     assertPasswordMeetsPolicy(newPassword, user.school_id);
     const hash = await bcrypt.hash(newPassword, 10);
-    await qRun(
-      "UPDATE users SET password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-      [hash, req.user.id],
-    );
-    revokeAllUserSessions(
+    await qRun("UPDATE users SET password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [
+      hash,
+      req.user.id,
+    ]);
+    await revokeAllUserSessions(
       req.user.id,
       req.sessionId ? { exceptSessionId: req.sessionId } : undefined,
     );
@@ -794,9 +747,7 @@ router.post(
   validate(forgotPasswordSchema),
   catchAsync(async (req: Request, res: Response) => {
     const { email } = req.body;
-    const user = await qGet<IdRow>("SELECT id FROM users WHERE email = ?", [
-      email,
-    ]);
+    const user = await qGet<IdRow>("SELECT id FROM users WHERE email = ?", [email]);
 
     // Always return success to prevent email enumeration
     if (!user) {
@@ -807,10 +758,7 @@ router.post(
     }
 
     const resetToken = crypto.randomBytes(32).toString("hex");
-    const hashedToken = crypto
-      .createHash("sha256")
-      .update(resetToken)
-      .digest("hex");
+    const hashedToken = crypto.createHash("sha256").update(resetToken).digest("hex");
     const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString(); // 1 hour
 
     await qRun(
@@ -840,15 +788,14 @@ router.post(
     const { token, newPassword } = req.body;
     const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
 
-    const user = await qGet<Pick<UserRow, "id" | "school_id">>(
-      `SELECT id, school_id
+    const user = await qGet<Pick<UserRow, "id" | "school_id" | "password_reset_expires">>(
+      `SELECT id, school_id, password_reset_expires
        FROM users
-       WHERE password_reset_token = ?
-         AND password_reset_expires > datetime('now')`,
+       WHERE password_reset_token = ?`,
       [hashedToken],
     );
 
-    if (!user) {
+    if (!(user && isDatabaseTimestampFuture(user.password_reset_expires))) {
       return next(new AppError("Invalid or expired reset token", 400));
     }
 
@@ -885,16 +832,11 @@ router.post(
           sid?: string;
         };
         if (decoded.sid) {
-          revokeAuthSession(decoded.sid);
+          await revokeAuthSession(decoded.sid);
         }
         if (decoded.id) {
           logoutContext =
-            (await qGet<
-              Pick<
-                UserRow,
-                "id" | "email" | "school_id" | "individual_account_id"
-              >
-            >(
+            (await qGet<Pick<UserRow, "id" | "email" | "school_id" | "individual_account_id">>(
               `SELECT id, email, school_id, individual_account_id
                FROM users
                WHERE id = ?`,
@@ -907,15 +849,10 @@ router.post(
     }
 
     if (req.body.refreshToken) {
-      const revokedSession = revokeSessionByRefreshToken(req.body.refreshToken);
+      const revokedSession = await revokeSessionByRefreshToken(req.body.refreshToken);
       if (revokedSession && !logoutContext) {
         logoutContext =
-          (await qGet<
-            Pick<
-              UserRow,
-              "id" | "email" | "school_id" | "individual_account_id"
-            >
-          >(
+          (await qGet<Pick<UserRow, "id" | "email" | "school_id" | "individual_account_id">>(
             `SELECT id, email, school_id, individual_account_id
              FROM users
              WHERE id = ?`,
@@ -944,7 +881,7 @@ router.post(
   validate(refreshTokenSchema),
   catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { refreshToken } = req.body;
-    const session = findSessionByRefreshToken(refreshToken);
+    const session = await findSessionByRefreshToken(refreshToken);
     if (!session) {
       return next(new AppError("Invalid refresh token", 401));
     }
@@ -958,7 +895,7 @@ router.post(
     }
 
     const newRefreshToken = crypto.randomBytes(40).toString("hex");
-    rotateAuthSession(session.id, newRefreshToken);
+    await rotateAuthSession(session.id, newRefreshToken);
     const token = buildAuthToken(user, session.id);
 
     res.json({ status: "success", token, refreshToken: newRefreshToken });
@@ -973,7 +910,6 @@ interface OAuthSessionData {
 
 /** Issue a JWT + refresh token for an OAuth-authenticated user and redirect to frontend */
 async function issueOAuthHandoff(
-  req: Request,
   res: Response,
   user: {
     id: string;
@@ -984,7 +920,7 @@ async function issueOAuthHandoff(
     individual_account_id: string | null;
   },
 ): Promise<void> {
-  const { code } = createOAuthHandoff(user.id);
+  const { code } = await createOAuthHandoff(user.id);
   const params = new URLSearchParams({ code });
   res.redirect(`${config.frontendUrl}/auth/callback?${params.toString()}`);
 }
@@ -1002,10 +938,7 @@ async function issueOAuthHandoff(
  *       302:
  *         description: Redirects to Google consent screen
  */
-router.get(
-  "/google",
-  passportInstance.authenticate("google", { scope: ["profile", "email"] }),
-);
+router.get("/google", passportInstance.authenticate("google", { scope: ["profile", "email"] }));
 
 /**
  * @openapi
@@ -1024,7 +957,7 @@ router.get(
     session: false,
     failureRedirect: `${config.frontendUrl}/login?error=google_failed`,
   }),
-  (req: Request, res: Response) => {
+  async (req: Request, res: Response) => {
     const user = req.user as {
       id: string;
       email: string;
@@ -1033,9 +966,11 @@ router.get(
       school_id: string | null;
       individual_account_id: string | null;
     };
-    void issueOAuthHandoff(req, res, user).catch(() => {
+    try {
+      await issueOAuthHandoff(res, user);
+    } catch {
       res.redirect(`${config.frontendUrl}/login?error=session_error`);
-    });
+    }
   },
 );
 
@@ -1054,9 +989,7 @@ router.get(
  */
 router.get("/microsoft", (req: Request, res: Response) => {
   if (!config.microsoftClientId) {
-    return res.redirect(
-      `${config.frontendUrl}/login?error=microsoft_not_configured`,
-    );
+    return res.redirect(`${config.frontendUrl}/login?error=microsoft_not_configured`);
   }
   const state = crypto.randomBytes(16).toString("hex");
   (req.session as OAuthSessionData).oauthState = state;
@@ -1107,39 +1040,32 @@ router.get(
     }
 
     const sessionState = (req.session as OAuthSessionData).oauthState;
-    if (!state || !sessionState || state !== sessionState) {
+    if (!(state && sessionState) || state !== sessionState) {
       return res.redirect(`${config.frontendUrl}/login?error=invalid_state`);
     }
     // Clear state from session
     delete (req.session as OAuthSessionData).oauthState;
 
-    if (!config.microsoftClientId || !config.microsoftClientSecret) {
-      return res.redirect(
-        `${config.frontendUrl}/login?error=microsoft_not_configured`,
-      );
+    if (!(config.microsoftClientId && config.microsoftClientSecret)) {
+      return res.redirect(`${config.frontendUrl}/login?error=microsoft_not_configured`);
     }
 
     // Exchange authorization code for tokens
-    const tokenRes = await fetch(
-      "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          client_id: config.microsoftClientId,
-          client_secret: config.microsoftClientSecret,
-          code: String(code),
-          redirect_uri: `${config.oauthRedirectBase}/api/auth/microsoft/callback`,
-          grant_type: "authorization_code",
-        }),
-      },
-    );
+    const tokenRes = await fetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: config.microsoftClientId,
+        client_secret: config.microsoftClientSecret,
+        code: String(code),
+        redirect_uri: `${config.oauthRedirectBase}/api/auth/microsoft/callback`,
+        grant_type: "authorization_code",
+      }),
+    });
     const tokenData = (await tokenRes.json()) as MicrosoftTokenResponse;
 
     if (!tokenData.access_token) {
-      return res.redirect(
-        `${config.frontendUrl}/login?error=microsoft_token_failed`,
-      );
+      return res.redirect(`${config.frontendUrl}/login?error=microsoft_token_failed`);
     }
 
     // Fetch user profile from Microsoft Graph
@@ -1153,11 +1079,8 @@ router.get(
       return res.redirect(`${config.frontendUrl}/login?error=no_email`);
     }
 
-    const user = await findOrCreateOAuthUser(
-      email,
-      graphUser.displayName ?? email,
-    );
-    await issueOAuthHandoff(req, res, user);
+    const user = await findOrCreateOAuthUser(email, graphUser.displayName ?? email);
+    await issueOAuthHandoff(res, user);
   }),
 );
 
@@ -1165,7 +1088,7 @@ router.post(
   "/oauth/complete",
   validate(oauthCompleteSchema),
   catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    const handoff = consumeOAuthHandoff(req.body.code);
+    const handoff = await consumeOAuthHandoff(req.body.code);
     if (!handoff) {
       return next(new AppError("Invalid or expired OAuth handoff code.", 400));
     }
@@ -1173,13 +1096,7 @@ router.post(
     const user = await qGet<
       Pick<
         UserRow,
-        | "id"
-        | "email"
-        | "name"
-        | "role"
-        | "school_id"
-        | "individual_account_id"
-        | "is_super_admin"
+        "id" | "email" | "name" | "role" | "school_id" | "individual_account_id" | "is_super_admin"
       >
     >(
       `SELECT
@@ -1201,7 +1118,7 @@ router.post(
 
     const refreshToken = crypto.randomBytes(40).toString("hex");
     const normalizedUser = normalizeTenantScopedUser(user);
-    const { sessionId } = createAuthSession({
+    const { sessionId } = await createAuthSession({
       userId: normalizedUser.id,
       schoolId: normalizedUser.school_id,
       individualAccountId: normalizedUser.individual_account_id,

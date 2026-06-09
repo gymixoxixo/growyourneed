@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminComplianceAttendanceSummaryRow,
@@ -12,7 +12,7 @@ import type {
 } from "../../../shared/admin-compliance";
 import { adminComplianceReportTypes } from "../../../shared/admin-compliance";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import {
@@ -114,8 +114,7 @@ router.get(
   validate(complianceListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const reportType =
-      typeof req.query.report_type === "string" ? req.query.report_type : "";
+    const reportType = typeof req.query.report_type === "string" ? req.query.report_type : "";
     const status = typeof req.query.status === "string" ? req.query.status : "";
 
     let sql = `SELECT ${COMPLIANCE_COLUMNS}
@@ -155,8 +154,7 @@ router.post(
   validate(complianceGenerateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const { report_type, report_year, notes } =
-      req.body as AdminComplianceGeneratePayload;
+    const { report_type, report_year, notes } = req.body as AdminComplianceGeneratePayload;
 
     const reportData = buildReportData(report_type, report_year, schoolId);
     const id = uuidv4();
@@ -165,15 +163,7 @@ router.post(
          id, report_type, report_year, status, file_url, generated_by, notes,
          school_id
        ) VALUES (?, ?, ?, 'generated', ?, ?, ?, ?)`,
-    ).run(
-      id,
-      report_type,
-      report_year,
-      null,
-      req.user.id,
-      normalizeOptionalText(notes),
-      schoolId,
-    );
+    ).run(id, report_type, report_year, null, req.user.id, normalizeOptionalText(notes), schoolId);
 
     const report = getComplianceReport(id, schoolId);
     if (!report) throw new AppError("Compliance report could not be loaded", 500);

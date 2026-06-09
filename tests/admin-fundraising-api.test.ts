@@ -27,17 +27,7 @@ function insertCampaign(schoolId: string, title: string) {
       id, title, description, goal_amount, raised_amount, start_date, end_date,
       status, school_id
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    id,
-    title,
-    "Foreign description",
-    500,
-    25,
-    "2027-01-01",
-    "2027-02-01",
-    "active",
-    schoolId,
-  );
+  ).run(id, title, "Foreign description", 500, 25, "2027-01-01", "2027-02-01", "active", schoolId);
   return id;
 }
 
@@ -227,13 +217,7 @@ describe("admin fundraising APIs", () => {
   });
 
   it("denies fundraising APIs to non-admin roles and schoolless admins", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       const [listRes, createRes] = await Promise.all([
         request(app)
           .get("/api/admin/fundraising/campaigns")
@@ -257,33 +241,28 @@ describe("admin fundraising APIs", () => {
       .set("Authorization", `Bearer ${schoollessAdminToken}`);
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
 
-    const anonymousRes = await request(app).get(
-      "/api/admin/fundraising/campaigns",
-    );
+    const anonymousRes = await request(app).get("/api/admin/fundraising/campaigns");
     expect(anonymousRes.status).toBe(401);
   });
 
   it("rejects invalid fundraising params, queries, bodies, and empty updates", async () => {
-    const [unknownQueryRes, invalidStatusRes, invalidIdRes, emptyUpdateRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/admin/fundraising/campaigns?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/admin/fundraising/campaigns?status=paused")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .delete("/api/admin/fundraising/campaigns/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/admin/fundraising/campaigns/${uuidv4()}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({}),
-      ]);
+    const [unknownQueryRes, invalidStatusRes, invalidIdRes, emptyUpdateRes] = await Promise.all([
+      request(app)
+        .get("/api/admin/fundraising/campaigns?unexpected=1")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/admin/fundraising/campaigns?status=paused")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .delete("/api/admin/fundraising/campaigns/not-a-uuid")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/admin/fundraising/campaigns/${uuidv4()}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({}),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidStatusRes.status).toBe(400);
@@ -331,20 +310,19 @@ describe("admin fundraising APIs", () => {
   });
 
   it("keeps campaigns and donations school-scoped", async () => {
-    const [foreignUpdateRes, foreignDeleteRes, foreignDonationsRes] =
-      await Promise.all([
-        request(app)
-          .put(`/api/admin/fundraising/campaigns/${foreignCampaignId}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({ title: "Should not update" }),
-        request(app)
-          .delete(`/api/admin/fundraising/campaigns/${foreignCampaignId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .post(`/api/admin/fundraising/campaigns/${foreignCampaignId}/donations`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({ donor_name: "Denied", amount: 50 }),
-      ]);
+    const [foreignUpdateRes, foreignDeleteRes, foreignDonationsRes] = await Promise.all([
+      request(app)
+        .put(`/api/admin/fundraising/campaigns/${foreignCampaignId}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ title: "Should not update" }),
+      request(app)
+        .delete(`/api/admin/fundraising/campaigns/${foreignCampaignId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .post(`/api/admin/fundraising/campaigns/${foreignCampaignId}/donations`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ donor_name: "Denied", amount: 50 }),
+    ]);
 
     expect(foreignUpdateRes.status).toBe(404);
     expect(foreignDeleteRes.status).toBe(404);

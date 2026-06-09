@@ -1,0 +1,25 @@
+{
+  "extends": "../../packages/config/tsconfig/react.json",
+  "compilerOptions": {
+    "composite": true,
+    "incremental": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "baseUrl": ".",
+    "paths": {
+      "@eduflow/ui": ["../../packages/ui/src"],
+      "@eduflow/utils": ["../../packages/utils/src"]
+    },
+    "types": ["vite/client"],
+    "tsBuildInfoFile": "tsconfig.tsbuildinfo"
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "src/**/*.d.ts",
+    "shared/**/*.ts",
+    "../../shared/**/*.ts"
+  ],
+  "references": [{ "path": "../../packages/utils" }, { "path": "../../packages/ui" }]
+}

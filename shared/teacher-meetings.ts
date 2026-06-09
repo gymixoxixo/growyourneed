@@ -1,9 +1,5 @@
 export const teacherMeetingTypes = ["video", "in-person", "phone"] as const;
-export const teacherMeetingStatuses = [
-  "scheduled",
-  "completed",
-  "cancelled",
-] as const;
+export const teacherMeetingStatuses = ["scheduled", "completed", "cancelled"] as const;
 export const teacherOfficeHourDays = [
   "Monday",
   "Tuesday",
@@ -56,8 +52,7 @@ export interface CreateTeacherMeetingPayload {
   notes?: string;
 }
 
-export interface UpdateTeacherMeetingPayload
-  extends Partial<CreateTeacherMeetingPayload> {
+export interface UpdateTeacherMeetingPayload extends Partial<CreateTeacherMeetingPayload> {
   status?: TeacherMeetingStatus;
 }
 

@@ -10,7 +10,7 @@ function read(relativePath: string) {
 
 describe("student notification wires", () => {
   it("wires the Student shell notification button to real student notification data", () => {
-    const app = read("src/pages/student/StudentApp.tsx");
+    const app = read("apps/web/src/pages/student/StudentApp.tsx");
 
     expect(app).toContain("useStudentNotifications");
     expect(app).toContain("useRealtimeStudentNotifications");
@@ -18,12 +18,12 @@ describe("student notification wires", () => {
     expect(app).toContain("unreadNotificationCount > 0");
     expect(app).toContain("aria-label={notificationButtonLabel}");
     expect(app).toContain("<StudentNotificationCenterPanel");
-    expect(app).toContain("variant=\"drawer\"");
+    expect(app).toContain('variant="drawer"');
     expect(app).not.toContain('aria-label="Open notifications"');
   });
 
   it("uses a student-specific panel with shared notification view contracts and real delete confirmation", () => {
-    const panel = read("src/pages/student/StudentNotificationCenterPanel.tsx");
+    const panel = read("apps/web/src/pages/student/StudentNotificationCenterPanel.tsx");
     const nativeConfirmCall = ["window", "confirm"].join(".");
     const nativePromptCall = ["window", "prompt"].join(".");
 
@@ -42,8 +42,8 @@ describe("student notification wires", () => {
   });
 
   it("keeps student notification hooks on the shared notifications API contract", () => {
-    const hook = read("src/hooks/student/useStudentNotifications.ts");
-    const barrel = read("src/hooks/student/index.ts");
+    const hook = read("apps/web/src/hooks/student/useStudentNotifications.ts");
+    const barrel = read("apps/web/src/hooks/student/index.ts");
 
     expect(hook).toContain("../../../shared/notifications");
     expect(hook).toContain("NotificationListResponse");

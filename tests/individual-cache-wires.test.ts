@@ -1,24 +1,24 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { invalidateFooterAppSavedItemCaches } from "../apps/web/src/hooks/footer-apps/useFooterApps";
 import {
-  invalidateIndividualAccountIdentityCaches,
-  invalidateIndividualBillingUsageCaches,
-  invalidateIndividualProfileCaches,
   individualSupportTicketsRootKey,
+  invalidateIndividualAccountIdentityCaches,
   invalidateIndividualAssistantConversationCaches,
+  invalidateIndividualBillingUsageCaches,
   invalidateIndividualDocumentCaches,
   invalidateIndividualFinanceImportCaches,
   invalidateIndividualFinanceSignalCaches,
   invalidateIndividualFinanceTemplateCaches,
   invalidateIndividualNotificationCaches,
+  invalidateIndividualProfileCaches,
   invalidateIndividualSearchAnalyticsCaches,
   invalidateIndividualSecurityCaches,
   invalidateIndividualSupportCaches,
   invalidateIndividualTrainingCaches,
-} from "../src/hooks/individual/cache";
-import { invalidateFooterAppSavedItemCaches } from "../src/hooks/footer-apps/useFooterApps";
-import { footerAppQueryKeys } from "../src/types/footer-apps";
-import { individualQueryKeys } from "../src/types/individual";
+} from "../apps/web/src/hooks/individual/cache";
+import { footerAppQueryKeys } from "../apps/web/src/types/footer-apps";
+import { individualQueryKeys } from "../apps/web/src/types/individual";
 
 const createQueryClient = () =>
   new QueryClient({

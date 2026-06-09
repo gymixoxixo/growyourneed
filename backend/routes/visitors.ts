@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminVisitor,
@@ -6,7 +6,7 @@ import type {
   AdminVisitorUpdatePayload,
 } from "../../shared/admin-visitors";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -68,8 +68,7 @@ router.get(
     const schoolId = requireSchoolId(req);
     const status = typeof req.query.status === "string" ? req.query.status : "";
     const date = typeof req.query.date === "string" ? req.query.date : "";
-    const purpose =
-      typeof req.query.purpose === "string" ? req.query.purpose : "";
+    const purpose = typeof req.query.purpose === "string" ? req.query.purpose : "";
 
     let sql = `SELECT ${VISITOR_COLUMNS} FROM visitors WHERE school_id = ?`;
     const params: string[] = [schoolId];
@@ -100,9 +99,7 @@ router.get(
     const schoolId = requireSchoolId(req);
     const today = new Date().toISOString().split("T")[0];
     const totalToday = db
-      .prepare(
-        "SELECT COUNT(*) as count FROM visitors WHERE school_id = ? AND date(check_in) = ?",
-      )
+      .prepare("SELECT COUNT(*) as count FROM visitors WHERE school_id = ? AND date(check_in) = ?")
       .get(schoolId, today) as CountRow;
     const currentlyIn = db
       .prepare(
@@ -263,9 +260,7 @@ router.put(
         ? existing.visiting_whom
         : normalizeOptionalText(body.visiting_whom),
       body.id_type === undefined ? existing.id_type : body.id_type,
-      body.id_number === undefined
-        ? existing.id_number
-        : normalizeOptionalText(body.id_number),
+      body.id_number === undefined ? existing.id_number : normalizeOptionalText(body.id_number),
       body.badge_number === undefined
         ? existing.badge_number
         : normalizeOptionalText(body.badge_number),
@@ -295,10 +290,7 @@ router.delete(
       throw new AppError("Visitor not found", 404);
     }
 
-    db.prepare("DELETE FROM visitors WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM visitors WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin collaboration wires", () => {
   it("uses shared collaboration contracts in hooks and edit-capable page wiring", () => {
     const shared = read("shared/admin-collaboration.ts");
-    const hook = read("src/hooks/admin-school/useCollaboration.ts");
-    const page = read("src/pages/admin-school/SchoolLife/Collaboration.tsx");
+    const hook = read("apps/web/src/hooks/admin-school/useCollaboration.ts");
+    const page = read("apps/web/src/pages/admin-school/SchoolLife/Collaboration.tsx");
 
     expect(shared).toContain("AdminCollaborationSuccessResponse");
     expect(shared).toContain("AdminCollaborationRoom");
@@ -55,8 +55,8 @@ describe("admin collaboration wires", () => {
     expect(page).toContain("disabled={isSaving}");
     expect(page).not.toContain("JSON.parse");
     expect(page).not.toContain("err instanceof Error");
-    expect(page).not.toContain("âˆž");
-    expect(page).not.toContain("toast.error(\"Failed\")");
+    expect(page).not.toContain("Ã¢Ë†Å¾");
+    expect(page).not.toContain('toast.error("Failed")');
   });
 
   it("hardens collaboration routes and validation for admin school scope", () => {
@@ -75,7 +75,7 @@ describe("admin collaboration wires", () => {
     expect(route).toContain("WHERE id = ? AND school_id = ?");
     expect(route).toContain("data: deleteResult(req.params.id)");
     expect(route).not.toContain("results:");
-    expect(route).not.toContain("message: \"Collaboration room deleted\"");
+    expect(route).not.toContain('message: "Collaboration room deleted"');
     expect(route).not.toContain("SELECT *");
 
     expect(validations).toContain("export const collaborationListSchema");
@@ -83,8 +83,6 @@ describe("admin collaboration wires", () => {
     expect(validations).toContain("export const collaborationCreateSchema");
     expect(validations).toContain("export const collaborationUpdateSchema");
     expect(validations).toContain("adminCollaborationStatuses");
-    expect(validations).toContain(
-      "At least one collaboration room field is required",
-    );
+    expect(validations).toContain("At least one collaboration room field is required");
   });
 });

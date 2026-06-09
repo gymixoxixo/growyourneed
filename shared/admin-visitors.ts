@@ -3,12 +3,7 @@ export interface AdminVisitorSuccessResponse<T> {
   data: T;
 }
 
-export const adminVisitorStatuses = [
-  "checked-in",
-  "checked-out",
-  "expected",
-  "denied",
-] as const;
+export const adminVisitorStatuses = ["checked-in", "checked-out", "expected", "denied"] as const;
 
 export type AdminVisitorStatus = (typeof adminVisitorStatuses)[number];
 
@@ -23,11 +18,7 @@ export const adminVisitorPurposes = [
 
 export type AdminVisitorPurpose = (typeof adminVisitorPurposes)[number];
 
-export const adminVisitorIdTypes = [
-  "passport",
-  "drivers_license",
-  "national_id",
-] as const;
+export const adminVisitorIdTypes = ["passport", "drivers_license", "national_id"] as const;
 
 export type AdminVisitorIdType = (typeof adminVisitorIdTypes)[number];
 
@@ -87,13 +78,10 @@ export interface AdminVisitorDeleteResult {
   id: string;
 }
 
-export type AdminVisitorListResponse =
-  AdminVisitorSuccessResponse<AdminVisitor[]>;
+export type AdminVisitorListResponse = AdminVisitorSuccessResponse<AdminVisitor[]>;
 
 export type AdminVisitorResponse = AdminVisitorSuccessResponse<AdminVisitor>;
 
-export type AdminVisitorStatsResponse =
-  AdminVisitorSuccessResponse<AdminVisitorStats>;
+export type AdminVisitorStatsResponse = AdminVisitorSuccessResponse<AdminVisitorStats>;
 
-export type AdminVisitorDeleteResponse =
-  AdminVisitorSuccessResponse<AdminVisitorDeleteResult>;
+export type AdminVisitorDeleteResponse = AdminVisitorSuccessResponse<AdminVisitorDeleteResult>;

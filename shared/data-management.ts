@@ -617,9 +617,7 @@ export const schoolDataExportTables = [
 
 export type SchoolDataTableName = (typeof schoolDataExportTables)[number]["name"];
 
-export type SchoolDataSnapshotTables = Partial<
-  Record<SchoolDataTableName, SchoolDataExportRow[]>
->;
+export type SchoolDataSnapshotTables = Partial<Record<SchoolDataTableName, SchoolDataExportRow[]>>;
 
 export interface SchoolDataSnapshot {
   schema_version: 1;
@@ -630,12 +628,7 @@ export interface SchoolDataSnapshot {
   tables: SchoolDataSnapshotTables;
 }
 
-export const backupStatuses = [
-  "pending",
-  "in_progress",
-  "completed",
-  "failed",
-] as const;
+export const backupStatuses = ["pending", "in_progress", "completed", "failed"] as const;
 
 export type BackupStatus = (typeof backupStatuses)[number];
 
@@ -690,17 +683,11 @@ export interface DataManagementDeleteResult {
   id: string;
 }
 
-export type SchoolDataSettingsResponse = DataManagementSuccessResponse<
-  SchoolDataSettingRow[]
->;
+export type SchoolDataSettingsResponse = DataManagementSuccessResponse<SchoolDataSettingRow[]>;
 export type SchoolDataSettingUpsertResponse =
   DataManagementSuccessResponse<SchoolDataSettingUpsertResult>;
-export type DataManagementDbStatsResponse =
-  DataManagementSuccessResponse<DbStats>;
+export type DataManagementDbStatsResponse = DataManagementSuccessResponse<DbStats>;
 export type BackupListResponse = DataManagementSuccessResponse<BackupRecord[]>;
 export type BackupCreateResponse = DataManagementSuccessResponse<BackupRecord>;
-export type BackupDeleteResponse =
-  DataManagementSuccessResponse<DataManagementDeleteResult>;
-export type IntegrationStatusListResponse = DataManagementSuccessResponse<
-  IntegrationStatus[]
->;
+export type BackupDeleteResponse = DataManagementSuccessResponse<DataManagementDeleteResult>;
+export type IntegrationStatusListResponse = DataManagementSuccessResponse<IntegrationStatus[]>;

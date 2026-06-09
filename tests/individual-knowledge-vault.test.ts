@@ -1,14 +1,10 @@
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { v4 as uuidv4 } from "uuid";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import individualRouter from "../backend/routes/individual";
 import type { IndividualKnowledgeVaultData } from "../shared/individual";
-import {
-  buildApp,
-  cleanupIndividualWorkspace,
-  createIndividualTestWorkspace,
-} from "./helpers";
+import { buildApp, cleanupIndividualWorkspace, createIndividualTestWorkspace } from "./helpers";
 
 let app: ReturnType<typeof buildApp>;
 const createdAccountIds = new Set<string>();
@@ -164,9 +160,7 @@ describe("Individual knowledge vault", () => {
     expect(data.documents.map((document) => document.id)).toEqual(
       expect.arrayContaining([documentId, noteId]),
     );
-    expect(data.documents.some((document) => document.id === otherDocumentId)).toBe(
-      false,
-    );
+    expect(data.documents.some((document) => document.id === otherDocumentId)).toBe(false);
     expect(data.documents.find((document) => document.id === documentId)).toEqual(
       expect.objectContaining({
         summary: "A concise stored summary.",
@@ -191,9 +185,7 @@ describe("Individual knowledge vault", () => {
     expect(data.entities.map((entity) => entity.name)).toEqual(
       expect.arrayContaining(["Knowledge brief", "Personal note"]),
     );
-    expect(data.entities.map((entity) => entity.name)).not.toContain(
-      "Other entity",
-    );
+    expect(data.entities.map((entity) => entity.name)).not.toContain("Other entity");
     expect(data.recent_searches).toEqual([
       expect.objectContaining({
         query: "knowledge brief",

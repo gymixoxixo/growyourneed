@@ -1,12 +1,12 @@
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import pluginsRouter from "../backend/routes/plugins";
+import { PluginManager } from "../backend/services/plugin-manager";
 import type {
   PluginListItem,
   PluginListResponse,
   PluginToggleApiResponse,
 } from "../shared/plugins";
-import pluginsRouter from "../backend/routes/plugins";
-import { PluginManager } from "../backend/services/plugin-manager";
 import { buildApp, cleanTable, cleanupUser, createTestUser } from "./helpers";
 
 const SCHOOL = "test-plugins-school";
@@ -57,9 +57,7 @@ describe("Settings Plugins API", () => {
   });
 
   it("lists loaded plugins for school admins", async () => {
-    const res = await request(app)
-      .get("/api/settings/plugins")
-      .set(authHeader(adminToken));
+    const res = await request(app).get("/api/settings/plugins").set(authHeader(adminToken));
 
     expect(res.status).toBe(200);
     const body = res.body as PluginListResponse;
@@ -75,9 +73,7 @@ describe("Settings Plugins API", () => {
   });
 
   it("rejects plugin access for non-admin school users", async () => {
-    const res = await request(app)
-      .get("/api/settings/plugins")
-      .set(authHeader(teacherToken));
+    const res = await request(app).get("/api/settings/plugins").set(authHeader(teacherToken));
 
     expect(res.status).toBe(403);
   });

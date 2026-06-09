@@ -1,22 +1,18 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
-import { catchAsync } from "../../utils/error-handler";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
-import { studentVirtualSessionListQuerySchema } from "../../validations";
+import { type Response, Router } from "express";
 import type {
   StudentVirtualSession,
   StudentVirtualSessionListResponse,
   StudentVirtualSessionStatus,
 } from "../../../shared/student-virtual-sessions";
 import { getSafeStudentVirtualSessionUrl } from "../../../shared/student-virtual-sessions";
+import db from "../../db";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { catchAsync } from "../../utils/error-handler";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
+import { studentVirtualSessionListQuerySchema } from "../../validations";
 
-interface VirtualSessionRow
-  extends Omit<StudentVirtualSession, "session_url" | "has_join_url"> {
+interface VirtualSessionRow extends Omit<StudentVirtualSession, "session_url" | "has_join_url"> {
   session_url: string | null;
   status: StudentVirtualSessionStatus;
 }
@@ -71,9 +67,7 @@ function listStudentVirtualSessions(
   return sessions.map(serializeVirtualSession);
 }
 
-function serializeVirtualSession(
-  session: VirtualSessionRow,
-): StudentVirtualSession {
+function serializeVirtualSession(session: VirtualSessionRow): StudentVirtualSession {
   const safeSessionUrl = getSafeStudentVirtualSessionUrl(session.session_url);
   return {
     id: session.id,
@@ -101,53 +95,38 @@ router.use(restrictTo("student"));
 router.get(
   "/",
   validate(studentVirtualSessionListQuerySchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<StudentVirtualSessionListResponse>,
-    ) => {
-      const schoolId = requireStudentSchoolId(req);
-      const student = getActiveStudentIdentity(req);
-      if (!student) {
-        res.json({ status: "success", data: [] });
-        return;
-      }
+  catchAsync(async (req: AuthRequest, res: Response<StudentVirtualSessionListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+    if (!student) {
+      res.json({ status: "success", data: [] });
+      return;
+    }
 
-      res.json({
-        status: "success",
-        data: listStudentVirtualSessions(
-          student.id,
-          schoolId,
-          ["upcoming", "live"],
-          50,
-        ),
-      });
-    },
-  ),
+    res.json({
+      status: "success",
+      data: listStudentVirtualSessions(student.id, schoolId, ["upcoming", "live"], 50),
+    });
+  }),
 );
 
 // GET /api/student/virtual-sessions/all - all sessions for active enrollments
 router.get(
   "/all",
   validate(studentVirtualSessionListQuerySchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<StudentVirtualSessionListResponse>,
-    ) => {
-      const schoolId = requireStudentSchoolId(req);
-      const student = getActiveStudentIdentity(req);
-      if (!student) {
-        res.json({ status: "success", data: [] });
-        return;
-      }
+  catchAsync(async (req: AuthRequest, res: Response<StudentVirtualSessionListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+    if (!student) {
+      res.json({ status: "success", data: [] });
+      return;
+    }
 
-      res.json({
-        status: "success",
-        data: listStudentVirtualSessions(student.id, schoolId),
-      });
-    },
-  ),
+    res.json({
+      status: "success",
+      data: listStudentVirtualSessions(student.id, schoolId),
+    });
+  }),
 );
 
 export default router;

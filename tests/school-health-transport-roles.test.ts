@@ -256,9 +256,7 @@ describe("school role health and transport APIs", () => {
     cleanTable("students", SCHOOL);
     cleanTable("students", OTHER_SCHOOL);
     cleanTable("users", SCHOOL);
-    db.prepare("DELETE FROM users WHERE email = ?").run(
-      "role-parent-no-school@test.edu",
-    );
+    db.prepare("DELETE FROM users WHERE email = ?").run("role-parent-no-school@test.edu");
     db.prepare("DELETE FROM users WHERE email = ?").run("role-provider@test.edu");
   });
 
@@ -437,9 +435,7 @@ describe("school role health and transport APIs", () => {
       .send({
         student_id: clinicStudentId,
         allergies: "Dust",
-        immunizations_json: JSON.stringify([
-          { name: "MMR", status: "complete" },
-        ]),
+        immunizations_json: JSON.stringify([{ name: "MMR", status: "complete" }]),
         last_clinic_visit: today(),
         notes: "Clinic visit recorded",
       });
@@ -543,12 +539,8 @@ describe("school role health and transport APIs", () => {
 
   it("returns the signed-in student's own health and transport records", async () => {
     const [healthRes, transportRes] = await Promise.all([
-      request(app)
-        .get("/api/student/health")
-        .set("Authorization", `Bearer ${studentToken}`),
-      request(app)
-        .get("/api/student/transport")
-        .set("Authorization", `Bearer ${studentToken}`),
+      request(app).get("/api/student/health").set("Authorization", `Bearer ${studentToken}`),
+      request(app).get("/api/student/transport").set("Authorization", `Bearer ${studentToken}`),
     ]);
 
     expect(healthRes.status).toBe(200);
@@ -572,12 +564,8 @@ describe("school role health and transport APIs", () => {
 
   it("limits teacher health and transport to enrolled students", async () => {
     const [healthRes, transportRes] = await Promise.all([
-      request(app)
-        .get("/api/teacher/health")
-        .set("Authorization", `Bearer ${teacherToken}`),
-      request(app)
-        .get("/api/teacher/transport")
-        .set("Authorization", `Bearer ${teacherToken}`),
+      request(app).get("/api/teacher/health").set("Authorization", `Bearer ${teacherToken}`),
+      request(app).get("/api/teacher/transport").set("Authorization", `Bearer ${teacherToken}`),
     ]);
 
     expect(healthRes.status).toBe(200);
@@ -589,9 +577,7 @@ describe("school role health and transport APIs", () => {
       }),
     );
     expect(
-      healthRes.body.data.some(
-        (row: { student_id: string }) => row.student_id === otherStudentId,
-      ),
+      healthRes.body.data.some((row: { student_id: string }) => row.student_id === otherStudentId),
     ).toBe(false);
 
     expect(transportRes.status).toBe(200);
@@ -619,12 +605,8 @@ describe("school role health and transport APIs", () => {
 
   it("returns parent-visible child health and transport records", async () => {
     const [healthRes, transportRes, allRoutesRes] = await Promise.all([
-      request(app)
-        .get("/api/parent/health")
-        .set("Authorization", `Bearer ${parentToken}`),
-      request(app)
-        .get("/api/parent/transport")
-        .set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/parent/health").set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/parent/transport").set("Authorization", `Bearer ${parentToken}`),
       request(app)
         .get("/api/parent/transport/all-routes")
         .set("Authorization", `Bearer ${parentToken}`),
@@ -691,15 +673,9 @@ describe("school role health and transport APIs", () => {
     );
 
     const [studentRes, teacherRes, parentRes] = await Promise.all([
-      request(app)
-        .get("/api/student/transport")
-        .set("Authorization", `Bearer ${studentToken}`),
-      request(app)
-        .get("/api/teacher/transport")
-        .set("Authorization", `Bearer ${teacherToken}`),
-      request(app)
-        .get("/api/parent/transport")
-        .set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/student/transport").set("Authorization", `Bearer ${studentToken}`),
+      request(app).get("/api/teacher/transport").set("Authorization", `Bearer ${teacherToken}`),
+      request(app).get("/api/parent/transport").set("Authorization", `Bearer ${parentToken}`),
     ]);
 
     expect(studentRes.status).toBe(200);
@@ -740,9 +716,7 @@ describe("school role health and transport APIs", () => {
 
   it("requires parent health and transport access to stay school-scoped", async () => {
     const [healthRes, transportRes] = await Promise.all([
-      request(app)
-        .get("/api/parent/health")
-        .set("Authorization", `Bearer ${parentNoSchoolToken}`),
+      request(app).get("/api/parent/health").set("Authorization", `Bearer ${parentNoSchoolToken}`),
       request(app)
         .get("/api/parent/transport")
         .set("Authorization", `Bearer ${parentNoSchoolToken}`),
@@ -754,12 +728,8 @@ describe("school role health and transport APIs", () => {
 
   it("keeps provider users out of school health and transport role APIs", async () => {
     const [studentHealthRes, teacherTransportRes] = await Promise.all([
-      request(app)
-        .get("/api/student/health")
-        .set("Authorization", `Bearer ${providerToken}`),
-      request(app)
-        .get("/api/teacher/transport")
-        .set("Authorization", `Bearer ${providerToken}`),
+      request(app).get("/api/student/health").set("Authorization", `Bearer ${providerToken}`),
+      request(app).get("/api/teacher/transport").set("Authorization", `Bearer ${providerToken}`),
     ]);
 
     expect(studentHealthRes.status).toBe(403);

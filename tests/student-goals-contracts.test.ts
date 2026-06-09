@@ -1,18 +1,18 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import {
-  studentGoalCreateSchema,
-  studentGoalListQuerySchema,
-  studentGoalUpdateSchema,
-} from "../backend/validations";
-import {
   STUDENT_GOALS_QUERY_KEY,
   type StudentGoalEmptyResponse,
   type StudentGoalListResponse,
   type StudentGoalMutationResponse,
   type StudentGoalResponse,
   type StudentGoalUpdatePayload,
-} from "../src/hooks/student/useStudentGoals";
+} from "../apps/web/src/hooks/student/useStudentGoals";
+import {
+  studentGoalCreateSchema,
+  studentGoalListQuerySchema,
+  studentGoalUpdateSchema,
+} from "../backend/validations";
 import { studentGoalStatuses } from "../shared/student-goals";
 
 describe("student goal contracts", () => {
@@ -88,14 +88,9 @@ describe("student goal contracts", () => {
   });
 
   it("returns the typed delete success envelope from the goal hook", () => {
-    const hookSource = readFileSync(
-      "src/hooks/student/useStudentGoals.ts",
-      "utf8",
-    );
+    const hookSource = readFileSync("apps/web/src/hooks/student/useStudentGoals.ts", "utf8");
 
-    expect(hookSource).toContain(
-      "return useMutation<StudentGoalEmptyResponse, Error, string>",
-    );
+    expect(hookSource).toContain("return useMutation<StudentGoalEmptyResponse, Error, string>");
     expect(hookSource).toContain(
       "const { data } = await apiClient.delete<StudentGoalEmptyResponse>",
     );

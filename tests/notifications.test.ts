@@ -40,9 +40,7 @@ interface NotificationReadState {
   read: number | boolean;
 }
 
-const getNotificationReadState = (
-  id: string,
-): NotificationReadState | undefined => {
+const getNotificationReadState = (id: string): NotificationReadState | undefined => {
   return db.prepare("SELECT read FROM notifications WHERE id = ?").get(id) as
     | NotificationReadState
     | undefined;
@@ -156,7 +154,7 @@ describe("Notifications API", () => {
         message: " This is a test notification ",
         type: "info",
         link: "/admin/settings/notifications",
-    });
+      });
 
     expect(createRes.status).toBe(201);
     const notificationId = String(createRes.body.data.id);
@@ -236,12 +234,8 @@ describe("Notifications API", () => {
     expect(createRes.body.data.user_id).toBe(adminId);
 
     const [adminListRes, teacherListRes] = await Promise.all([
-      request(app)
-        .get("/api/notifications")
-        .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .get("/api/notifications")
-        .set("Authorization", `Bearer ${teacherToken}`),
+      request(app).get("/api/notifications").set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/notifications").set("Authorization", `Bearer ${teacherToken}`),
     ]);
 
     expect(adminListRes.status).toBe(200);
@@ -256,8 +250,7 @@ describe("Notifications API", () => {
     expect(teacherListRes.status).toBe(200);
     expect(
       teacherListRes.body.data.some(
-        (notification: { id: string }) =>
-          notification.id === createRes.body.data.id,
+        (notification: { id: string }) => notification.id === createRes.body.data.id,
       ),
     ).toBe(false);
   });
@@ -334,9 +327,7 @@ describe("Notifications API", () => {
 
     expect(listRes.status).toBe(200);
     const listedIds = new Set(
-      (listRes.body.data as Array<{ id: string }>).map(
-        (notification) => notification.id,
-      ),
+      (listRes.body.data as Array<{ id: string }>).map((notification) => notification.id),
     );
     expect(listedIds.has(privateNotificationId)).toBe(true);
     expect(listedIds.has(broadcastNotificationId)).toBe(true);
@@ -487,9 +478,7 @@ describe("Notifications API", () => {
 
     expect(listRes.status).toBe(200);
     const listedIds = new Set(
-      (listRes.body.data as Array<{ id: string }>).map(
-        (notification) => notification.id,
-      ),
+      (listRes.body.data as Array<{ id: string }>).map((notification) => notification.id),
     );
     expect(listedIds.has(privateNotificationId)).toBe(true);
     expect(listedIds.has(broadcastNotificationId)).toBe(true);
@@ -611,9 +600,7 @@ describe("Notifications API", () => {
 
     expect(listRes.status).toBe(200);
     const listedIds = new Set(
-      (listRes.body.data as Array<{ id: string }>).map(
-        (notification) => notification.id,
-      ),
+      (listRes.body.data as Array<{ id: string }>).map((notification) => notification.id),
     );
     expect(listedIds.has(privateNotificationId)).toBe(true);
     expect(listedIds.has(broadcastNotificationId)).toBe(true);
@@ -706,16 +693,11 @@ describe("Notifications API", () => {
             title: "Denied",
             message: "Teachers cannot create shared notifications",
           }),
-        request(app)
-          .post("/api/notifications")
-          .set("Authorization", `Bearer ${parentToken}`)
-          .send({
-            title: "Denied",
-            message: "Parents cannot create shared notifications",
-          }),
-        request(app)
-          .get("/api/notifications")
-          .set("Authorization", `Bearer ${providerToken}`),
+        request(app).post("/api/notifications").set("Authorization", `Bearer ${parentToken}`).send({
+          title: "Denied",
+          message: "Parents cannot create shared notifications",
+        }),
+        request(app).get("/api/notifications").set("Authorization", `Bearer ${providerToken}`),
         request(app)
           .get("/api/notifications")
           .set("Authorization", `Bearer ${schoollessAdminToken}`),
@@ -728,32 +710,25 @@ describe("Notifications API", () => {
   });
 
   it("rejects unsafe links, invalid params, unknown query/body keys, and cross-school recipients", async () => {
-    const [unsafeLinkRes, invalidIdRes, unknownQueryRes, unknownBodyRes] =
-      await Promise.all([
-        request(app)
-          .post("/api/notifications")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            title: "Unsafe Alert",
-            message: "Unsafe link",
-            type: "warning",
-            link: "javascript:alert(1)",
-          }),
-        request(app)
-          .patch("/api/notifications/not-a-uuid/read")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/notifications?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .post("/api/notifications")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            title: "Unknown",
-            message: "Unknown body key",
-            extra: "nope",
-          }),
-      ]);
+    const [unsafeLinkRes, invalidIdRes, unknownQueryRes, unknownBodyRes] = await Promise.all([
+      request(app).post("/api/notifications").set("Authorization", `Bearer ${adminToken}`).send({
+        title: "Unsafe Alert",
+        message: "Unsafe link",
+        type: "warning",
+        link: "javascript:alert(1)",
+      }),
+      request(app)
+        .patch("/api/notifications/not-a-uuid/read")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/notifications?unexpected=1")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app).post("/api/notifications").set("Authorization", `Bearer ${adminToken}`).send({
+        title: "Unknown",
+        message: "Unknown body key",
+        extra: "nope",
+      }),
+    ]);
 
     expect(unsafeLinkRes.status).toBe(400);
     expect(unsafeLinkRes.body.message).toContain(
@@ -773,9 +748,7 @@ describe("Notifications API", () => {
       });
 
     expect(crossSchoolRes.status).toBe(404);
-    expect(crossSchoolRes.body.message).toContain(
-      "Notification recipient not found",
-    );
+    expect(crossSchoolRes.body.message).toContain("Notification recipient not found");
   });
 
   it("keeps individual notifications scoped to the individual account", async () => {

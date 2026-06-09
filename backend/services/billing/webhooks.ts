@@ -1,9 +1,12 @@
-import crypto from "crypto";
-import type { BillingPlan, BillingInterval } from "../../types/billing";
+import crypto from "node:crypto";
+import { isPaymentProviderId, type PaymentProviderId } from "../../../shared/payments";
+import type { BillingInterval, BillingPlan } from "../../types/billing";
+import { applyProviderPaymentStatus } from "../payments/ledger";
 import { getBillingPriceByStripePriceId } from "./catalog";
 import {
   appendAccountBillingEvent,
   appendSchoolBillingEvent,
+  type BillingOwnerRef,
   findBillingOwnerByStripeCustomerId,
   findBillingOwnerByStripeInvoiceId,
   findBillingOwnerByStripeSubscriptionId,
@@ -22,7 +25,6 @@ import {
   upsertBillingInvoice,
   upsertBillingPaymentMethod,
   upsertBillingSubscription,
-  type BillingOwnerRef,
 } from "./projection";
 
 interface StripeEventLike {
@@ -38,8 +40,7 @@ const STRIPE_TOLERANCE_SECONDS = 300;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const asString = (value: unknown) =>
-  typeof value === "string" && value.length > 0 ? value : null;
+const asString = (value: unknown) => (typeof value === "string" && value.length > 0 ? value : null);
 
 const asNumber = (value: unknown) =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -99,6 +100,46 @@ const getEventObject = (event: StripeEventLike) =>
 const getMetadata = (object: Record<string, unknown>) =>
   isRecord(object.metadata) ? object.metadata : {};
 
+const getPaymentProviderFromMetadata = (metadata: Record<string, unknown>) => {
+  const provider = asString(metadata.payment_provider);
+  return provider && isPaymentProviderId(provider) ? provider : "stripe";
+};
+
+const getPaymentOwnershipFromMetadata = (metadata: Record<string, unknown>) => ({
+  expectedSchoolId: asString(metadata.school_id),
+  expectedStudentId: asString(metadata.student_id),
+});
+
+async function applyRequiredProviderPaymentStatus(input: {
+  paymentId: string;
+  provider: PaymentProviderId;
+  status: "pending" | "completed" | "failed" | "refunded";
+  providerPaymentId?: string | null;
+  providerRefundId?: string | null;
+  refundAmount?: number | null;
+  providerPayload?: string | null;
+  expectedSchoolId?: string | null;
+  expectedStudentId?: string | null;
+}) {
+  const snapshot = await applyProviderPaymentStatus(input);
+  if (!snapshot) {
+    throw new Error("Payment transaction not found for provider webhook.");
+  }
+
+  return snapshot;
+}
+
+const getStripeRefundId = (object: Record<string, unknown>) => {
+  if (isRecord(object.refunds) && Array.isArray(object.refunds.data)) {
+    const [refund] = object.refunds.data;
+    if (isRecord(refund)) {
+      return asString(refund.id);
+    }
+  }
+
+  return asString(object.refund);
+};
+
 const getCustomerId = (object: Record<string, unknown>) => {
   const direct = asString(object.customer);
   if (direct) return direct;
@@ -118,12 +159,12 @@ const getSubscriptionId = (object: Record<string, unknown>) => {
 };
 
 const extractStripePrice = (object: Record<string, unknown>) => {
-  if (!isRecord(object.items) || !Array.isArray(object.items.data)) {
+  if (!(isRecord(object.items) && Array.isArray(object.items.data))) {
     return null;
   }
 
   const [item] = object.items.data;
-  if (!isRecord(item) || !isRecord(item.price)) return null;
+  if (!(isRecord(item) && isRecord(item.price))) return null;
 
   const stripePriceId = asString(item.price.id);
   const currency = asString(item.price.currency);
@@ -139,12 +180,12 @@ const extractStripePrice = (object: Record<string, unknown>) => {
 };
 
 const extractInvoicePeriod = (object: Record<string, unknown>) => {
-  if (!isRecord(object.lines) || !Array.isArray(object.lines.data)) {
+  if (!(isRecord(object.lines) && Array.isArray(object.lines.data))) {
     return { start: null, end: null };
   }
 
   const [line] = object.lines.data;
-  if (!isRecord(line) || !isRecord(line.period)) {
+  if (!(isRecord(line) && isRecord(line.period))) {
     return { start: null, end: null };
   }
 
@@ -266,18 +307,14 @@ export function verifyStripeSignature(input: {
   webhookSecret: string;
 }) {
   const payload =
-    typeof input.payload === "string"
-      ? input.payload
-      : input.payload.toString("utf8");
+    typeof input.payload === "string" ? input.payload : input.payload.toString("utf8");
   const parts = input.signatureHeader
     .split(",")
     .map((part) => part.trim())
     .filter(Boolean);
 
   const timestamp = parts.find((part) => part.startsWith("t="))?.slice(2);
-  const signatures = parts
-    .filter((part) => part.startsWith("v1="))
-    .map((part) => part.slice(3));
+  const signatures = parts.filter((part) => part.startsWith("v1=")).map((part) => part.slice(3));
 
   if (!timestamp || signatures.length === 0) {
     return false;
@@ -298,10 +335,7 @@ export function verifyStripeSignature(input: {
     const provided = Buffer.from(signature, "hex");
     const candidate = Buffer.from(expected, "hex");
 
-    return (
-      provided.length === candidate.length &&
-      crypto.timingSafeEqual(provided, candidate)
-    );
+    return provided.length === candidate.length && crypto.timingSafeEqual(provided, candidate);
   });
 }
 
@@ -313,7 +347,7 @@ export async function processStripeWebhookEvent(input: {
   const object = getEventObject(input.event);
   let owner = resolveBillingOwner(input.event.type, object);
 
-  const existingEvent = getBillingWebhookEvent(input.event.id);
+  const existingEvent = await getBillingWebhookEvent(input.event.id);
   if (existingEvent?.processed === 1) {
     return {
       alreadyProcessed: true,
@@ -322,7 +356,7 @@ export async function processStripeWebhookEvent(input: {
     };
   }
 
-  recordWebhookReceipt({
+  await recordWebhookReceipt({
     providerEventId: input.event.id,
     schoolId: owner?.schoolId ?? null,
     individualAccountId: owner?.individualAccountId ?? null,
@@ -334,13 +368,25 @@ export async function processStripeWebhookEvent(input: {
   try {
     switch (input.event.type) {
       case "checkout.session.completed": {
+        const metadata = getMetadata(object);
+        const paymentTransactionId = asString(metadata.payment_transaction_id);
+        if (paymentTransactionId) {
+          await applyRequiredProviderPaymentStatus({
+            paymentId: paymentTransactionId,
+            provider: getPaymentProviderFromMetadata(metadata),
+            status: asString(object.payment_status) === "paid" ? "completed" : "pending",
+            providerPaymentId: asString(object.payment_intent) || asString(object.id),
+            providerPayload: JSON.stringify(object),
+            ...getPaymentOwnershipFromMetadata(metadata),
+          });
+          break;
+        }
+
         const customerId = getCustomerId(object);
         owner = owner || resolveBillingOwner(input.event.type, object);
 
         if (owner && customerId) {
-          const customerDetails = isRecord(object.customer_details)
-            ? object.customer_details
-            : {};
+          const customerDetails = isRecord(object.customer_details) ? object.customer_details : {};
 
           upsertBillingCustomer({
             schoolId: owner.schoolId,
@@ -362,6 +408,38 @@ export async function processStripeWebhookEvent(input: {
         break;
       }
 
+      case "payment_intent.succeeded": {
+        const metadata = getMetadata(object);
+        const paymentTransactionId = asString(metadata.payment_transaction_id);
+        if (paymentTransactionId) {
+          await applyRequiredProviderPaymentStatus({
+            paymentId: paymentTransactionId,
+            provider: getPaymentProviderFromMetadata(metadata),
+            status: "completed",
+            providerPaymentId: asString(object.id),
+            providerPayload: JSON.stringify(object),
+            ...getPaymentOwnershipFromMetadata(metadata),
+          });
+        }
+        break;
+      }
+
+      case "payment_intent.payment_failed": {
+        const metadata = getMetadata(object);
+        const paymentTransactionId = asString(metadata.payment_transaction_id);
+        if (paymentTransactionId) {
+          await applyRequiredProviderPaymentStatus({
+            paymentId: paymentTransactionId,
+            provider: getPaymentProviderFromMetadata(metadata),
+            status: "failed",
+            providerPaymentId: asString(object.id),
+            providerPayload: JSON.stringify(object),
+            ...getPaymentOwnershipFromMetadata(metadata),
+          });
+        }
+        break;
+      }
+
       case "customer.updated": {
         const customerId = asString(object.id);
         const ownerFromCustomer = customerId
@@ -370,9 +448,7 @@ export async function processStripeWebhookEvent(input: {
 
         if (customerId && ownerFromCustomer) {
           owner = owner || ownerFromCustomer;
-          const invoiceSettings = isRecord(object.invoice_settings)
-            ? object.invoice_settings
-            : {};
+          const invoiceSettings = isRecord(object.invoice_settings) ? object.invoice_settings : {};
 
           upsertBillingCustomer({
             schoolId: ownerFromCustomer.schoolId,
@@ -392,7 +468,7 @@ export async function processStripeWebhookEvent(input: {
         const customerId = getCustomerId(object);
         const subscriptionId = asString(object.id);
 
-        if (!customerId || !subscriptionId) {
+        if (!(customerId && subscriptionId)) {
           throw new Error("Missing Stripe customer or subscription identifier.");
         }
 
@@ -422,9 +498,7 @@ export async function processStripeWebhookEvent(input: {
         }
 
         const nextPlan = priceRecord?.plan_id || previousState.plan;
-        const nextStatus = mapTenantStatus(
-          asString(object.status) || "incomplete",
-        );
+        const nextStatus = mapTenantStatus(asString(object.status) || "incomplete");
         const subscription = upsertBillingSubscription({
           schoolId: owner.schoolId,
           individualAccountId: owner.individualAccountId,
@@ -499,9 +573,7 @@ export async function processStripeWebhookEvent(input: {
         owner =
           owner ||
           (customerId ? findBillingOwnerByStripeCustomerId(customerId) : null) ||
-          (subscriptionId
-            ? findBillingOwnerByStripeSubscriptionId(subscriptionId)
-            : null);
+          (subscriptionId ? findBillingOwnerByStripeSubscriptionId(subscriptionId) : null);
 
         if (!owner) {
           throw new Error("Unable to resolve billing owner for the invoice event.");
@@ -560,7 +632,7 @@ export async function processStripeWebhookEvent(input: {
       case "payment_method.updated": {
         const paymentMethodId = asString(object.id);
         const customerId = getCustomerId(object);
-        if (!paymentMethodId || !customerId) {
+        if (!(paymentMethodId && customerId)) {
           throw new Error("Missing Stripe payment method identifiers.");
         }
 
@@ -576,9 +648,7 @@ export async function processStripeWebhookEvent(input: {
             ? Boolean(owner.schoolId && getCurrentBillingSubscription(owner.schoolId))
             : Boolean(
                 owner.individualAccountId &&
-                  getCurrentBillingSubscriptionForIndividual(
-                    owner.individualAccountId,
-                  ),
+                  getCurrentBillingSubscriptionForIndividual(owner.individualAccountId),
               );
 
         upsertBillingPaymentMethod({
@@ -602,6 +672,20 @@ export async function processStripeWebhookEvent(input: {
       }
 
       case "charge.refunded": {
+        const metadata = getMetadata(object);
+        const paymentTransactionId = asString(metadata.payment_transaction_id);
+        if (paymentTransactionId) {
+          await applyRequiredProviderPaymentStatus({
+            paymentId: paymentTransactionId,
+            provider: getPaymentProviderFromMetadata(metadata),
+            status: "refunded",
+            providerRefundId: getStripeRefundId(object),
+            refundAmount: centsToAmount(object.amount_refunded),
+            providerPayload: JSON.stringify(object),
+            ...getPaymentOwnershipFromMetadata(metadata),
+          });
+        }
+
         const invoiceId = asString(object.invoice);
         const customerId = getCustomerId(object);
         owner =
@@ -625,7 +709,7 @@ export async function processStripeWebhookEvent(input: {
         break;
     }
 
-    markWebhookProcessed(
+    await markWebhookProcessed(
       input.event.id,
       owner?.schoolId ?? null,
       owner?.individualAccountId ?? null,
@@ -636,14 +720,13 @@ export async function processStripeWebhookEvent(input: {
       individualAccountId: owner?.individualAccountId ?? null,
     };
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unknown webhook failure";
-    markWebhookFailed(
-      input.event.id,
-      message,
-      owner?.schoolId ?? null,
-      owner?.individualAccountId ?? null,
-    );
+    const message = error instanceof Error ? error.message : "Unknown webhook failure";
+    await markWebhookFailed({
+      providerEventId: input.event.id,
+      errorMessage: message,
+      schoolId: owner?.schoolId ?? null,
+      individualAccountId: owner?.individualAccountId ?? null,
+    });
     throw error;
   }
 }

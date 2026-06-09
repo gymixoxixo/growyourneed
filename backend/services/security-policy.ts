@@ -1,6 +1,7 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
 import db from "../db";
 import { AppError } from "../utils/error-handler";
+import { listSchoolSettingsByKeys } from "./school-settings";
 
 export interface SecurityPolicy {
   session_timeout_minutes: number;
@@ -22,6 +23,17 @@ const SECURITY_SETTING_KEYS = new Set<keyof SecurityPolicy>([
   "require_uppercase",
   "require_numbers",
 ]);
+const SECURITY_SETTING_STORAGE_KEYS = [
+  "security_session_timeout_minutes",
+  "security_min_password_length",
+  "security_require_uppercase",
+  "security_require_numbers",
+] as const;
+
+interface SecuritySettingRow {
+  key: string;
+  value: string;
+}
 
 const toBoolean = (value: string) => value === "true";
 
@@ -30,9 +42,7 @@ const toNumber = (value: string, fallback: number) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
-export const normalizeSecurityPolicy = (
-  input: Partial<SecurityPolicy>,
-): SecurityPolicy => ({
+export const normalizeSecurityPolicy = (input: Partial<SecurityPolicy>): SecurityPolicy => ({
   session_timeout_minutes: Math.min(
     1440,
     Math.max(
@@ -51,10 +61,40 @@ export const normalizeSecurityPolicy = (
         : DEFAULT_SECURITY_POLICY.min_password_length,
     ),
   ),
-  require_uppercase:
-    input.require_uppercase ?? DEFAULT_SECURITY_POLICY.require_uppercase,
+  require_uppercase: input.require_uppercase ?? DEFAULT_SECURITY_POLICY.require_uppercase,
   require_numbers: input.require_numbers ?? DEFAULT_SECURITY_POLICY.require_numbers,
 });
+
+const buildSecurityPolicyFromRows = (rows: readonly SecuritySettingRow[]): SecurityPolicy => {
+  const partial: Partial<SecurityPolicy> = {};
+
+  for (const row of rows) {
+    const field = row.key.replace("security_", "") as keyof SecurityPolicy;
+    if (!SECURITY_SETTING_KEYS.has(field)) {
+      continue;
+    }
+
+    if (field === "require_uppercase" || field === "require_numbers") {
+      partial[field] = toBoolean(row.value);
+      continue;
+    }
+
+    partial[field] = toNumber(row.value, DEFAULT_SECURITY_POLICY[field] as number) as never;
+  }
+
+  return normalizeSecurityPolicy(partial);
+};
+
+export const getSecurityPolicyForSchool = async (
+  schoolId: string | null,
+): Promise<SecurityPolicy> => {
+  if (!schoolId) {
+    return DEFAULT_SECURITY_POLICY;
+  }
+
+  const rows = await listSchoolSettingsByKeys(schoolId, SECURITY_SETTING_STORAGE_KEYS);
+  return buildSecurityPolicyFromRows(rows);
+};
 
 export const getSecurityPolicy = (schoolId: string | null): SecurityPolicy => {
   if (!schoolId) {
@@ -76,26 +116,7 @@ export const getSecurityPolicy = (schoolId: string | null): SecurityPolicy => {
       "security_require_numbers",
     ) as Array<{ key: string; value: string }>;
 
-  const partial: Partial<SecurityPolicy> = {};
-
-  for (const row of rows) {
-    const field = row.key.replace("security_", "") as keyof SecurityPolicy;
-    if (!SECURITY_SETTING_KEYS.has(field)) {
-      continue;
-    }
-
-    if (field === "require_uppercase" || field === "require_numbers") {
-      partial[field] = toBoolean(row.value);
-      continue;
-    }
-
-    partial[field] = toNumber(
-      row.value,
-      DEFAULT_SECURITY_POLICY[field] as number,
-    ) as never;
-  }
-
-  return normalizeSecurityPolicy(partial);
+  return buildSecurityPolicyFromRows(rows);
 };
 
 export const assertPasswordMeetsPolicy = (
@@ -115,10 +136,7 @@ export const assertPasswordMeetsPolicy = (
   }
 
   if (policy.require_uppercase && !/[A-Z]/.test(password)) {
-    throw new AppError(
-      "Password must include at least one uppercase letter.",
-      400,
-    );
+    throw new AppError("Password must include at least one uppercase letter.", 400);
   }
 
   if (policy.require_numbers && !/\d/.test(password)) {
@@ -160,10 +178,7 @@ export const generatePolicyCompliantTemporaryPassword = (
 
   for (let index = required.length - 1; index > 0; index -= 1) {
     const swapIndex = crypto.randomInt(0, index + 1);
-    [required[index], required[swapIndex]] = [
-      required[swapIndex],
-      required[index],
-    ];
+    [required[index], required[swapIndex]] = [required[swapIndex], required[index]];
   }
 
   const password = required.join("");

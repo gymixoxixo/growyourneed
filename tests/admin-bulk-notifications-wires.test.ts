@@ -11,7 +11,7 @@ function read(relativePath: string) {
 describe("admin bulk notifications wires", () => {
   it("uses shared contracts and typed response envelopes in the hook", () => {
     const shared = read("shared/bulk-notifications.ts");
-    const hook = read("src/hooks/admin-school/useBulkNotifications.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useBulkNotifications.ts");
 
     expect(shared).toContain("BulkNotificationSuccessResponse");
     expect(shared).toContain("BulkNotificationListResponse");
@@ -43,7 +43,7 @@ describe("admin bulk notifications wires", () => {
     expect(route).toContain("validate(bulkNotificationUpdateSchema)");
     expect(route).toContain("normalizeScheduledAt");
     expect(route).toContain('res.json({ status: "success", data: { id: req.params.id } })');
-    expect(route).not.toContain("res.json({ status: \"success\", data: null })");
+    expect(route).not.toContain('res.json({ status: "success", data: null })');
     expect(route).not.toContain(["SELECT", "*"].join(" "));
 
     expect(validations).toContain("isValidBulkNotificationScheduledAt");
@@ -57,7 +57,7 @@ describe("admin bulk notifications wires", () => {
   });
 
   it("wires the admin page to real mutations, cancellation, and truthful errors", () => {
-    const page = read("src/pages/admin-school/BulkNotifications/Notifications.tsx");
+    const page = read("apps/web/src/pages/admin-school/BulkNotifications/Notifications.tsx");
 
     expect(page).toContain("useTranslation");
     expect(page).toContain("useBulkNotifications()");

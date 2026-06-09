@@ -1,6 +1,6 @@
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { v4 as uuidv4 } from "uuid";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import db from "../backend/db";
 import searchRouter from "../backend/routes/search";
@@ -106,14 +106,7 @@ describe("Search API", () => {
          id, title, description, event_type, start_date, end_date, location,
          target_audience, is_holiday, color, school_id
        ) VALUES (?, ?, 'Searchable calendar event', 'academic', ?, ?, ?, 'all', 0, '#4F46E5', ?)`,
-    ).run(
-      eventId,
-      eventTitle,
-      "2026-09-01",
-      "2026-09-01",
-      "Main Hall",
-      schoolId,
-    );
+    ).run(eventId, eventTitle, "2026-09-01", "2026-09-01", "Main Hall", schoolId);
 
     const studentSearchRes = await request(app)
       .get("/api/search")

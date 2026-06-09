@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminAsset,
@@ -9,7 +9,7 @@ import type {
   AdminAssetUpdatePayload,
 } from "../../shared/admin-assets";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -48,7 +48,7 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function normalizeOptionalText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -88,17 +88,13 @@ function countAssets(schoolId: string, status?: string) {
   if (status) {
     return (
       db
-        .prepare(
-          "SELECT COUNT(*) as count FROM assets WHERE school_id = ? AND status = ?",
-        )
+        .prepare("SELECT COUNT(*) as count FROM assets WHERE school_id = ? AND status = ?")
         .get(schoolId, status) as CountRow
     ).count;
   }
 
   return (
-    db
-      .prepare("SELECT COUNT(*) as count FROM assets WHERE school_id = ?")
-      .get(schoolId) as CountRow
+    db.prepare("SELECT COUNT(*) as count FROM assets WHERE school_id = ?").get(schoolId) as CountRow
   ).count;
 }
 
@@ -107,13 +103,10 @@ router.get(
   validate(assetListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const category =
-      typeof req.query.category === "string" ? req.query.category : "";
+    const category = typeof req.query.category === "string" ? req.query.category : "";
     const status = typeof req.query.status === "string" ? req.query.status : "";
-    const condition =
-      typeof req.query.condition === "string" ? req.query.condition : "";
-    const search =
-      typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const condition = typeof req.query.condition === "string" ? req.query.condition : "";
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
 
     let sql = `SELECT ${ASSET_COLUMNS} FROM assets WHERE school_id = ?`;
     const params: string[] = [schoolId];
@@ -149,9 +142,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const totalValue = db
-      .prepare(
-        "SELECT COALESCE(SUM(purchase_cost), 0) as total FROM assets WHERE school_id = ?",
-      )
+      .prepare("SELECT COALESCE(SUM(purchase_cost), 0) as total FROM assets WHERE school_id = ?")
       .get(schoolId) as TotalValueRow;
     const byCategory = db
       .prepare(
@@ -310,8 +301,10 @@ router.post(
     const existing = getAsset(req.params.id, schoolId);
     if (!existing) throw new AppError("Asset not found", 404);
 
-    const { assigned_to, assigned_to_name, location } =
-      req.body as Omit<AdminAssetAssignPayload, "id">;
+    const { assigned_to, assigned_to_name, location } = req.body as Omit<
+      AdminAssetAssignPayload,
+      "id"
+    >;
     ensureSameSchoolUser(assigned_to, schoolId);
 
     db.prepare(
@@ -367,10 +360,7 @@ router.delete(
     const existing = getAsset(req.params.id, schoolId);
     if (!existing) throw new AppError("Asset not found", 404);
 
-    db.prepare("DELETE FROM assets WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM assets WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

@@ -1,4 +1,24 @@
-import db from "../../db";
+import type {
+  BookingAppData,
+  FoodAppData,
+  FooterAppAccessContext,
+  FooterAppId,
+  FooterAppMetric,
+  FooterAppProviderStatus,
+  FooterSavedItem,
+  FooterStatusRow,
+  FooterVisualCard,
+  MarketAppData,
+  MediaAppData,
+  ReligionAppData,
+  SportAppData,
+  StudioAppData,
+  WalletAppData,
+} from "../../../shared/footer-apps";
+import { qAll, qGet } from "../../db-query";
+import { fetchFinanceReportData, fetchInvoiceListPage } from "../../routes/individual/finance-lib";
+import { AppError } from "../../utils/error-handler";
+import { getIndividualAccountById } from "../../utils/ownership";
 import { listBillingPlans } from "../billing/catalog";
 import {
   getBillingCustomerByIndividualAccountId,
@@ -11,12 +31,6 @@ import {
   getDefaultPaymentMethodForSchool,
   getSchoolBillingState,
 } from "../billing/projection";
-import { getIndividualAccountById } from "../../utils/ownership";
-import {
-  fetchFinanceReportData,
-  fetchInvoiceListPage,
-} from "../../routes/individual/finance-lib";
-import { AppError } from "../../utils/error-handler";
 import {
   getProviderBillingSummary,
   listProviderBillingInvoices,
@@ -29,26 +43,46 @@ import {
   markSavedChannels,
   markSavedVisualCards,
 } from "./state";
-import type {
-  BookingAppData,
-  FoodAppData,
-  FooterAppAccessContext,
-  FooterAppId,
-  FooterAppMetric,
-  FooterAppPreference,
-  FooterAppProviderStatus,
-  FooterSavedItem,
-  FooterStatusRow,
-  FooterVisualCard,
-  MarketAppData,
-  MediaAppData,
-  ReligionAppData,
-  SportAppData,
-  StudioAppData,
-  WalletAppData,
-} from "../../../shared/footer-apps";
 
 type ExternalPayload<T> = Omit<T, "provider_status" | "saved_items" | "preference">;
+
+interface SchoolBillingEventRow {
+  id: string;
+  event_type: string;
+  notes: string;
+  amount: number | null;
+  currency: string | null;
+  created_at: string;
+}
+
+interface IndividualBillingEventRow {
+  id: string;
+  event_type: string;
+  notes: string;
+  amount: number | null;
+  currency: string | null;
+  created_at: string;
+}
+
+interface IndividualFinanceEntryRow {
+  id: string;
+  entry_type: string;
+  label: string;
+  amount: number;
+  currency: string | null;
+  created_at: string;
+}
+
+interface FooterSchoolRow {
+  id: string;
+  name: string;
+  plan: string;
+  status: string;
+  admin_email: string;
+  timezone: string;
+  trial_ends_at: string | null;
+  updated_at: string;
+}
 
 type FooterAppData =
   | MediaAppData
@@ -70,10 +104,7 @@ const formatMajorCurrency = (amount: number, currency = "USD") =>
 const formatMinorCurrency = (amount: number, currency = "USD") =>
   formatMajorCurrency(amount / 100, currency);
 
-const buildReadyProviderStatus = (
-  provider: string,
-  message: string,
-): FooterAppProviderStatus => ({
+const buildReadyProviderStatus = (provider: string, message: string): FooterAppProviderStatus => ({
   provider,
   configured: true,
   state: "ready",
@@ -92,10 +123,7 @@ const countMetric = (
   tone,
 });
 
-const mergeCard = (
-  card: FooterVisualCard | null,
-  savedItems: FooterSavedItem[],
-) => {
+const mergeCard = (card: FooterVisualCard | null, savedItems: FooterSavedItem[]) => {
   if (!card) {
     return null;
   }
@@ -120,6 +148,7 @@ const workspaceLabelMap: Record<FooterAppAccessContext["workspace_role"], string
   provider: "provider workspace",
   teacher: "teacher workspace",
   student: "student workspace",
+  parent: "parent workspace",
   admin: "school admin workspace",
 };
 
@@ -185,7 +214,12 @@ const buildExternalUnavailableCopy = (
         provider: "religion",
         message: `Set FOOTER_RELIGION_ENABLED=true and FOOTER_RELIGION_PROVIDER_URL to load real prayer, Quran, duas, lectures, and qibla data for the ${workspaceLabel}.`,
         metrics: [
-          countMetric("Provider", "Unavailable", "External religion source not configured", "amber"),
+          countMetric(
+            "Provider",
+            "Unavailable",
+            "External religion source not configured",
+            "amber",
+          ),
           countMetric("Saved", "0", "Saved religion items stay local to this workspace", "emerald"),
           countMetric("Guidance", "0", "Prayer and qibla data require a connected provider", "sky"),
         ],
@@ -203,10 +237,7 @@ const buildExternalUnavailableCopy = (
   }
 };
 
-const mergeVisualLists = (
-  primary: FooterVisualCard[],
-  secondary: FooterVisualCard[],
-) => {
+const mergeVisualLists = (primary: FooterVisualCard[], secondary: FooterVisualCard[]) => {
   const byId = new Map<string, FooterVisualCard>();
   [...primary, ...secondary].forEach((item) => {
     if (!byId.has(item.id)) {
@@ -216,10 +247,7 @@ const mergeVisualLists = (
   return [...byId.values()];
 };
 
-const mergeStatusLists = (
-  primary: FooterStatusRow[],
-  secondary: FooterStatusRow[],
-) => {
+const mergeStatusLists = (primary: FooterStatusRow[], secondary: FooterStatusRow[]) => {
   const byId = new Map<string, FooterStatusRow>();
   [...primary, ...secondary].forEach((item) => {
     if (!byId.has(item.id)) {
@@ -229,13 +257,12 @@ const mergeStatusLists = (
   return [...byId.values()];
 };
 
-const buildSchoolWalletHistory = (
+const buildSchoolWalletHistory = async (
   schoolId: string,
   currency: string,
-): FooterStatusRow[] => {
-  const billingEvents = db
-    .prepare(
-      `SELECT
+): Promise<FooterStatusRow[]> => {
+  const billingEvents = await qAll<SchoolBillingEventRow>(
+    `SELECT
          id,
          event_type,
          COALESCE(notes, '') AS notes,
@@ -246,15 +273,8 @@ const buildSchoolWalletHistory = (
        WHERE school_id = ?
        ORDER BY created_at DESC
        LIMIT 10`,
-    )
-    .all(schoolId) as Array<{
-      id: string;
-      event_type: string;
-      notes: string;
-      amount: number | null;
-      currency: string | null;
-      created_at: string;
-    }>;
+    [schoolId],
+  );
 
   return billingEvents.map((event) => ({
     id: `school-billing-${event.id}`,
@@ -263,9 +283,7 @@ const buildSchoolWalletHistory = (
     status: "School billing",
     detail: event.notes || "Billing event recorded for this school.",
     amount_label:
-      event.amount != null
-        ? formatMajorCurrency(event.amount, event.currency || currency)
-        : null,
+      event.amount != null ? formatMajorCurrency(event.amount, event.currency || currency) : null,
     timestamp: event.created_at,
   }));
 };
@@ -281,13 +299,12 @@ const buildProviderWalletHistory = (): FooterStatusRow[] =>
     timestamp: invoice.created_at,
   }));
 
-const buildIndividualWalletHistory = (
+const buildIndividualWalletHistory = async (
   accountId: string,
   financeCurrency: string,
-): FooterStatusRow[] => {
-  const billingEvents = db
-    .prepare(
-      `SELECT
+): Promise<FooterStatusRow[]> => {
+  const billingEvents = await qAll<IndividualBillingEventRow>(
+    `SELECT
          id,
          event_type,
          COALESCE(notes, '') AS notes,
@@ -298,19 +315,11 @@ const buildIndividualWalletHistory = (
        WHERE individual_account_id = ?
        ORDER BY created_at DESC
        LIMIT 8`,
-    )
-    .all(accountId) as Array<{
-      id: string;
-      event_type: string;
-      notes: string;
-      amount: number | null;
-      currency: string;
-      created_at: string;
-    }>;
+    [accountId],
+  );
 
-  const financeEntries = db
-    .prepare(
-      `SELECT
+  const financeEntries = await qAll<IndividualFinanceEntryRow>(
+    `SELECT
          payments.id AS id,
          payments.entry_type AS entry_type,
          COALESCE(clients.name, invoices.invoice_number) AS label,
@@ -323,15 +332,8 @@ const buildIndividualWalletHistory = (
        WHERE payments.individual_account_id = ?
        ORDER BY payments.payment_date DESC
        LIMIT 8`,
-    )
-    .all(accountId) as Array<{
-      id: string;
-      entry_type: string;
-      label: string;
-      amount: number;
-      currency: string;
-      created_at: string;
-    }>;
+    [accountId],
+  );
 
   const combined = [
     ...billingEvents.map(
@@ -342,68 +344,46 @@ const buildIndividualWalletHistory = (
         status: "Billing",
         detail: event.notes || "Billing event recorded for this account.",
         amount_label:
-          event.amount != null
-            ? formatMajorCurrency(event.amount, event.currency || "USD")
-            : null,
+          event.amount != null ? formatMajorCurrency(event.amount, event.currency || "USD") : null,
         timestamp: event.created_at,
       }),
     ),
     ...financeEntries.map(
       (entry): FooterStatusRow => ({
         id: `finance-${entry.id}`,
-        title:
-          entry.entry_type === "refund" ? "Refund recorded" : "Payment recorded",
+        title: entry.entry_type === "refund" ? "Refund recorded" : "Payment recorded",
         subtitle: entry.label,
         status: entry.entry_type === "refund" ? "Refund" : "Payment",
         detail: `Finance ledger entry in ${entry.currency || financeCurrency}.`,
-        amount_label: formatMajorCurrency(
-          entry.amount,
-          entry.currency || financeCurrency,
-        ),
+        amount_label: formatMajorCurrency(entry.amount, entry.currency || financeCurrency),
         timestamp: entry.created_at,
       }),
     ),
   ];
 
   return combined
-    .sort((left, right) =>
-      (right.timestamp ?? "").localeCompare(left.timestamp ?? ""),
-    )
+    .sort((left, right) => (right.timestamp ?? "").localeCompare(left.timestamp ?? ""))
     .slice(0, 10);
 };
 
-const getSchoolWalletAppData = async (
-  context: FooterAppAccessContext,
-): Promise<WalletAppData> => {
+const getSchoolWalletAppData = async (context: FooterAppAccessContext): Promise<WalletAppData> => {
   if (!context.school_id) {
     throw new AppError("School-scoped footer apps require a school id.", 404);
   }
 
-  const school = db
-    .prepare(
-      `SELECT id, name, plan, status, admin_email, timezone, trial_ends_at, updated_at
+  const school = await qGet<FooterSchoolRow>(
+    `SELECT id, name, plan, status, admin_email, timezone, trial_ends_at, updated_at
        FROM schools
        WHERE id = ?`,
-    )
-    .get(context.school_id) as
-      | {
-          id: string;
-          name: string;
-          plan: string;
-          status: string;
-          admin_email: string;
-          timezone: string;
-          trial_ends_at: string | null;
-          updated_at: string;
-        }
-      | undefined;
+    [context.school_id],
+  );
 
   if (!school) {
     throw new AppError("School not found.", 404);
   }
 
-  const preference = getFooterAppPreference(context, "wallet") ?? null;
-  const savedItems = listFooterAppSavedItems(context, "wallet");
+  const preference = (await getFooterAppPreference(context, "wallet")) ?? null;
+  const savedItems = await listFooterAppSavedItems(context, "wallet");
   const schoolBillingState = getSchoolBillingState(context.school_id);
   const customer = getBillingCustomerBySchoolId(context.school_id);
   const subscription = getCurrentBillingSubscription(context.school_id);
@@ -411,8 +391,7 @@ const getSchoolWalletAppData = async (
   const billingInvoices = getBillingInvoicesForSchool(context.school_id, 8);
   const planCatalog = listBillingPlans();
   const selectedPlan = planCatalog.find((plan) => plan.id === school.plan);
-  const billingCurrency =
-    subscription?.currency || billingInvoices[0]?.currency || "USD";
+  const billingCurrency = subscription?.currency || billingInvoices[0]?.currency || "USD";
 
   const internalData: WalletAppData = {
     provider_status: buildReadyProviderStatus(
@@ -444,12 +423,11 @@ const getSchoolWalletAppData = async (
       id: `school-wallet-${school.id}`,
       title: selectedPlan?.name || school.plan,
       subtitle: school.name,
-      description:
-        subscription?.current_period_end
-          ? `Renews ${subscription.current_period_end.slice(0, 10)}`
-          : school.trial_ends_at
-            ? `Trial ends ${school.trial_ends_at.slice(0, 10)}`
-            : "Billing cadence appears after the next subscription update.",
+      description: subscription?.current_period_end
+        ? `Renews ${subscription.current_period_end.slice(0, 10)}`
+        : school.trial_ends_at
+          ? `Trial ends ${school.trial_ends_at.slice(0, 10)}`
+          : "Billing cadence appears after the next subscription update.",
       image_url: null,
       badge: subscription?.status || schoolBillingState?.status || school.status,
       meta_primary:
@@ -469,8 +447,7 @@ const getSchoolWalletAppData = async (
         description: "Subscription, hosted invoices, and customer identity for this school tenant.",
         image_url: null,
         badge: school.plan,
-        meta_primary:
-          subscription?.current_period_end?.slice(0, 10) || "No renewal date",
+        meta_primary: subscription?.current_period_end?.slice(0, 10) || "No renewal date",
         meta_secondary: subscription?.status || school.status,
         saved: false,
       },
@@ -478,7 +455,8 @@ const getSchoolWalletAppData = async (
         id: "school-wallet-overview-workspace",
         title: "Workspace visibility",
         subtitle: workspaceLabelMap[context.workspace_role],
-        description: "This wallet surface follows school tenancy while keeping saved items per user and workspace.",
+        description:
+          "This wallet surface follows school tenancy while keeping saved items per user and workspace.",
         image_url: null,
         badge: "Scoped",
         meta_primary: school.timezone,
@@ -506,10 +484,9 @@ const getSchoolWalletAppData = async (
         id: "school-wallet-customer",
         title: customer?.provider_customer_id || "Customer profile pending",
         subtitle: customer?.email || school.admin_email,
-        description:
-          customer?.provider_customer_id
-            ? "Stripe customer record already exists for this school."
-            : "A hosted checkout will create the provider customer profile the first time billing is activated.",
+        description: customer?.provider_customer_id
+          ? "Stripe customer record already exists for this school."
+          : "A hosted checkout will create the provider customer profile the first time billing is activated.",
         image_url: null,
         badge: customer ? "Customer" : "Provisioning",
         meta_primary: selectedPlan?.name || school.plan,
@@ -522,9 +499,7 @@ const getSchoolWalletAppData = async (
       title: invoice.provider_invoice_id,
       subtitle: invoice.billing_reason,
       status: invoice.status,
-      detail:
-        invoice.hosted_invoice_url ||
-        "Hosted invoice URL unavailable for this record.",
+      detail: invoice.hosted_invoice_url || "Hosted invoice URL unavailable for this record.",
       amount_label:
         invoice.amount_due != null
           ? formatMinorCurrency(invoice.amount_due, invoice.currency || billingCurrency)
@@ -537,10 +512,9 @@ const getSchoolWalletAppData = async (
         title: selectedPlan?.name || school.plan,
         subtitle: subscription?.provider_subscription_id || "No provider subscription id",
         status: subscription?.status || school.status,
-        detail:
-          subscription?.current_period_end
-            ? `Current period ends ${subscription.current_period_end.slice(0, 10)}`
-            : "No active billing period is recorded yet.",
+        detail: subscription?.current_period_end
+          ? `Current period ends ${subscription.current_period_end.slice(0, 10)}`
+          : "No active billing period is recorded yet.",
         amount_label:
           subscription?.unit_amount != null
             ? formatMinorCurrency(subscription.unit_amount, billingCurrency)
@@ -559,7 +533,7 @@ const getSchoolWalletAppData = async (
         timestamp: school.updated_at,
       })),
     ],
-    history: buildSchoolWalletHistory(context.school_id, billingCurrency),
+    history: await buildSchoolWalletHistory(context.school_id, billingCurrency),
     saved_items: savedItems,
     preference,
   };
@@ -573,30 +547,30 @@ const getSchoolWalletAppData = async (
     return markWalletSavedItems(internalData, savedItems);
   }
 
-  return markWalletSavedItems({
-    ...internalData,
-    provider_status: buildReadyProviderStatus(
-      "internal+external",
-      `Wallet is using internal school billing data with external wallet enrichment for the ${workspaceLabelMap[context.workspace_role]}.`,
-    ),
-    metrics: [...internalData.metrics, ...externalWallet.metrics].slice(0, 6),
-    featured: externalWallet.featured ?? internalData.featured,
-    overview: mergeVisualLists(internalData.overview, externalWallet.overview),
-    cards: mergeVisualLists(internalData.cards, externalWallet.cards),
-    bills: mergeStatusLists(internalData.bills, externalWallet.bills),
-    subscriptions: mergeStatusLists(
-      internalData.subscriptions,
-      externalWallet.subscriptions,
-    ),
-    history: mergeStatusLists(internalData.history, externalWallet.history),
-  }, savedItems);
+  return markWalletSavedItems(
+    {
+      ...internalData,
+      provider_status: buildReadyProviderStatus(
+        "internal+external",
+        `Wallet is using internal school billing data with external wallet enrichment for the ${workspaceLabelMap[context.workspace_role]}.`,
+      ),
+      metrics: [...internalData.metrics, ...externalWallet.metrics].slice(0, 6),
+      featured: externalWallet.featured ?? internalData.featured,
+      overview: mergeVisualLists(internalData.overview, externalWallet.overview),
+      cards: mergeVisualLists(internalData.cards, externalWallet.cards),
+      bills: mergeStatusLists(internalData.bills, externalWallet.bills),
+      subscriptions: mergeStatusLists(internalData.subscriptions, externalWallet.subscriptions),
+      history: mergeStatusLists(internalData.history, externalWallet.history),
+    },
+    savedItems,
+  );
 };
 
 const getProviderWalletAppData = async (
   context: FooterAppAccessContext,
 ): Promise<WalletAppData> => {
-  const preference = getFooterAppPreference(context, "wallet") ?? null;
-  const savedItems = listFooterAppSavedItems(context, "wallet");
+  const preference = (await getFooterAppPreference(context, "wallet")) ?? null;
+  const savedItems = await listFooterAppSavedItems(context, "wallet");
   const summary = getProviderBillingSummary();
   const invoices = listProviderBillingInvoices(8);
   const plans = listProviderBillingPlans();
@@ -607,16 +581,37 @@ const getProviderWalletAppData = async (
       "Wallet is powered by the existing provider billing console.",
     ),
     metrics: [
-      countMetric("Total revenue", formatMajorCurrency(summary.total, "USD"), "Aggregate provider revenue", "emerald"),
-      countMetric("This month", formatMajorCurrency(summary.thisMonth, "USD"), "Current month recognized revenue", "indigo"),
-      countMetric("Pending", formatMajorCurrency(summary.pending, "USD"), "Pending provider receivables", "amber"),
-      countMetric("Overdue", formatMajorCurrency(summary.overdue, "USD"), "Overdue balances across tenants", "rose"),
+      countMetric(
+        "Total revenue",
+        formatMajorCurrency(summary.total, "USD"),
+        "Aggregate provider revenue",
+        "emerald",
+      ),
+      countMetric(
+        "This month",
+        formatMajorCurrency(summary.thisMonth, "USD"),
+        "Current month recognized revenue",
+        "indigo",
+      ),
+      countMetric(
+        "Pending",
+        formatMajorCurrency(summary.pending, "USD"),
+        "Pending provider receivables",
+        "amber",
+      ),
+      countMetric(
+        "Overdue",
+        formatMajorCurrency(summary.overdue, "USD"),
+        "Overdue balances across tenants",
+        "rose",
+      ),
     ],
     featured: {
       id: "provider-wallet-featured",
       title: "Provider revenue center",
       subtitle: "All schools and individuals",
-      description: "Commercial summary for the provider tenant across plan mix, invoices, and active billing records.",
+      description:
+        "Commercial summary for the provider tenant across plan mix, invoices, and active billing records.",
       image_url: null,
       badge: "Provider",
       meta_primary: formatMajorCurrency(summary.schoolRevenue, "USD"),
@@ -692,23 +687,23 @@ const getProviderWalletAppData = async (
     return markWalletSavedItems(internalData, savedItems);
   }
 
-  return markWalletSavedItems({
-    ...internalData,
-    provider_status: buildReadyProviderStatus(
-      "internal+external",
-      "Wallet is using provider console data with external wallet enrichment.",
-    ),
-    metrics: [...internalData.metrics, ...externalWallet.metrics].slice(0, 6),
-    featured: externalWallet.featured ?? internalData.featured,
-    overview: mergeVisualLists(internalData.overview, externalWallet.overview),
-    cards: mergeVisualLists(internalData.cards, externalWallet.cards),
-    bills: mergeStatusLists(internalData.bills, externalWallet.bills),
-    subscriptions: mergeStatusLists(
-      internalData.subscriptions,
-      externalWallet.subscriptions,
-    ),
-    history: mergeStatusLists(internalData.history, externalWallet.history),
-  }, savedItems);
+  return markWalletSavedItems(
+    {
+      ...internalData,
+      provider_status: buildReadyProviderStatus(
+        "internal+external",
+        "Wallet is using provider console data with external wallet enrichment.",
+      ),
+      metrics: [...internalData.metrics, ...externalWallet.metrics].slice(0, 6),
+      featured: externalWallet.featured ?? internalData.featured,
+      overview: mergeVisualLists(internalData.overview, externalWallet.overview),
+      cards: mergeVisualLists(internalData.cards, externalWallet.cards),
+      bills: mergeStatusLists(internalData.bills, externalWallet.bills),
+      subscriptions: mergeStatusLists(internalData.subscriptions, externalWallet.subscriptions),
+      history: mergeStatusLists(internalData.history, externalWallet.history),
+    },
+    savedItems,
+  );
 };
 
 const getIndividualWalletAppData = async (
@@ -718,36 +713,26 @@ const getIndividualWalletAppData = async (
     throw new AppError("Individual account not found.", 404);
   }
 
-  const account = getIndividualAccountById(context.individual_account_id);
+  const account = await getIndividualAccountById(context.individual_account_id);
   if (!account) {
     throw new AppError("Individual account not found.", 404);
   }
 
-  const preference = getFooterAppPreference(context, "wallet") ?? null;
-  const savedItems = listFooterAppSavedItems(context, "wallet");
-  const customer = getBillingCustomerByIndividualAccountId(
-    context.individual_account_id,
-  );
-  const subscription = getCurrentBillingSubscriptionForIndividual(
-    context.individual_account_id,
-  );
-  const paymentMethod = getDefaultPaymentMethodForIndividual(
-    context.individual_account_id,
-  );
-  const billingInvoices = getBillingInvoicesForIndividual(
-    context.individual_account_id,
-    8,
-  );
-  const financeReport = fetchFinanceReportData(context.individual_account_id);
-  const financeInvoices = fetchInvoiceListPage(context.individual_account_id, {
+  const preference = (await getFooterAppPreference(context, "wallet")) ?? null;
+  const savedItems = await listFooterAppSavedItems(context, "wallet");
+  const customer = getBillingCustomerByIndividualAccountId(context.individual_account_id);
+  const subscription = getCurrentBillingSubscriptionForIndividual(context.individual_account_id);
+  const paymentMethod = getDefaultPaymentMethodForIndividual(context.individual_account_id);
+  const billingInvoices = getBillingInvoicesForIndividual(context.individual_account_id, 8);
+  const financeReport = await fetchFinanceReportData(context.individual_account_id);
+  const financeInvoices = await fetchInvoiceListPage(context.individual_account_id, {
     limit: 6,
     sortBy: "updated_at",
     sortDir: "desc",
   });
   const planCatalog = listBillingPlans();
   const selectedPlan = planCatalog.find((plan) => plan.id === account.plan);
-  const billingCurrency =
-    subscription?.currency || billingInvoices[0]?.currency || "USD";
+  const billingCurrency = subscription?.currency || billingInvoices[0]?.currency || "USD";
 
   const internalData: WalletAppData = {
     provider_status: buildReadyProviderStatus(
@@ -784,10 +769,9 @@ const getIndividualWalletAppData = async (
       id: `wallet-${account.id}`,
       title: selectedPlan?.name || account.plan,
       subtitle: account.display_name,
-      description:
-        subscription?.current_period_end
-          ? `Renews ${subscription.current_period_end.slice(0, 10)}`
-          : "Billing cadence will appear after the next subscription update.",
+      description: subscription?.current_period_end
+        ? `Renews ${subscription.current_period_end.slice(0, 10)}`
+        : "Billing cadence will appear after the next subscription update.",
       image_url: null,
       badge: subscription?.status || account.status,
       meta_primary:
@@ -807,8 +791,7 @@ const getIndividualWalletAppData = async (
         description: "Stripe-backed subscription status, invoices, and customer identity.",
         image_url: null,
         badge: account.plan,
-        meta_primary:
-          subscription?.current_period_end?.slice(0, 10) || "No renewal date",
+        meta_primary: subscription?.current_period_end?.slice(0, 10) || "No renewal date",
         meta_secondary: subscription?.status || account.status,
         saved: false,
       },
@@ -819,10 +802,7 @@ const getIndividualWalletAppData = async (
         description: "Individual-only invoice reporting, deliveries, and settlements.",
         image_url: null,
         badge: "Finance",
-        meta_primary: formatMajorCurrency(
-          financeReport.summary.total_invoiced,
-          "USD",
-        ),
+        meta_primary: formatMajorCurrency(financeReport.summary.total_invoiced, "USD"),
         meta_secondary: `${financeReport.summary.paid_invoice_count} paid`,
         saved: false,
       },
@@ -858,10 +838,9 @@ const getIndividualWalletAppData = async (
         id: "wallet-card-customer",
         title: customer?.provider_customer_id || "Customer profile pending",
         subtitle: customer?.email || account.billing_email,
-        description:
-          customer?.provider_customer_id
-            ? "Stripe customer record already exists for this individual account."
-            : "A hosted checkout will create the Stripe customer profile the first time billing is activated.",
+        description: customer?.provider_customer_id
+          ? "Stripe customer record already exists for this individual account."
+          : "A hosted checkout will create the Stripe customer profile the first time billing is activated.",
         image_url: null,
         badge: customer ? "Customer" : "Provisioning",
         meta_primary: selectedPlan?.name || account.plan,
@@ -874,9 +853,7 @@ const getIndividualWalletAppData = async (
       title: invoice.provider_invoice_id,
       subtitle: invoice.billing_reason,
       status: invoice.status,
-      detail:
-        invoice.hosted_invoice_url ||
-        "Hosted invoice URL unavailable for this record.",
+      detail: invoice.hosted_invoice_url || "Hosted invoice URL unavailable for this record.",
       amount_label:
         invoice.amount_due != null
           ? formatMinorCurrency(invoice.amount_due, invoice.currency || billingCurrency)
@@ -889,10 +866,9 @@ const getIndividualWalletAppData = async (
         title: selectedPlan?.name || account.plan,
         subtitle: subscription?.provider_subscription_id || "No provider subscription id",
         status: subscription?.status || account.status,
-        detail:
-          subscription?.current_period_end
-            ? `Current period ends ${subscription.current_period_end.slice(0, 10)}`
-            : "No active billing period is recorded yet.",
+        detail: subscription?.current_period_end
+          ? `Current period ends ${subscription.current_period_end.slice(0, 10)}`
+          : "No active billing period is recorded yet.",
         amount_label:
           subscription?.unit_amount != null
             ? formatMinorCurrency(subscription.unit_amount, billingCurrency)
@@ -904,8 +880,7 @@ const getIndividualWalletAppData = async (
         title: plan.name,
         subtitle: plan.tagline || null,
         status: plan.id === account.plan ? "Current plan" : "Catalog",
-        detail:
-          plan.description || "Plan details are available in the billing catalog.",
+        detail: plan.description || "Plan details are available in the billing catalog.",
         amount_label: plan.prices[0]
           ? formatMinorCurrency(plan.prices[0].amount, plan.prices[0].currency)
           : null,
@@ -921,10 +896,7 @@ const getIndividualWalletAppData = async (
         timestamp: invoice.updated_at,
       })),
     ],
-    history: buildIndividualWalletHistory(
-      context.individual_account_id,
-      billingCurrency,
-    ),
+    history: await buildIndividualWalletHistory(context.individual_account_id, billingCurrency),
     saved_items: savedItems,
     preference,
   };
@@ -938,34 +910,29 @@ const getIndividualWalletAppData = async (
     return markWalletSavedItems(internalData, savedItems);
   }
 
-  return markWalletSavedItems({
-    ...internalData,
-    provider_status: buildReadyProviderStatus(
-      "internal+external",
-      "Wallet is using internal billing and finance data with external wallet enrichment.",
-    ),
-    metrics: [...internalData.metrics, ...externalWallet.metrics].slice(0, 6),
-    featured: externalWallet.featured ?? internalData.featured,
-    overview: mergeVisualLists(internalData.overview, externalWallet.overview),
-    cards: mergeVisualLists(internalData.cards, externalWallet.cards),
-    bills: mergeStatusLists(internalData.bills, externalWallet.bills),
-    subscriptions: mergeStatusLists(
-      internalData.subscriptions,
-      externalWallet.subscriptions,
-    ),
-    history: mergeStatusLists(internalData.history, externalWallet.history),
-  }, savedItems);
+  return markWalletSavedItems(
+    {
+      ...internalData,
+      provider_status: buildReadyProviderStatus(
+        "internal+external",
+        "Wallet is using internal billing and finance data with external wallet enrichment.",
+      ),
+      metrics: [...internalData.metrics, ...externalWallet.metrics].slice(0, 6),
+      featured: externalWallet.featured ?? internalData.featured,
+      overview: mergeVisualLists(internalData.overview, externalWallet.overview),
+      cards: mergeVisualLists(internalData.cards, externalWallet.cards),
+      bills: mergeStatusLists(internalData.bills, externalWallet.bills),
+      subscriptions: mergeStatusLists(internalData.subscriptions, externalWallet.subscriptions),
+      history: mergeStatusLists(internalData.history, externalWallet.history),
+    },
+    savedItems,
+  );
 };
 
-const loadMediaAppData = async (
-  context: FooterAppAccessContext,
-): Promise<MediaAppData> => {
-  const savedItems = listFooterAppSavedItems(context, "media");
-  const preference = getFooterAppPreference(context, "media") ?? null;
-  const payload = await fetchExternalAppPayload<ExternalPayload<MediaAppData>>(
-    "media",
-    context,
-  );
+const loadMediaAppData = async (context: FooterAppAccessContext): Promise<MediaAppData> => {
+  const savedItems = await listFooterAppSavedItems(context, "media");
+  const preference = (await getFooterAppPreference(context, "media")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<MediaAppData>>("media", context);
 
   if (!payload) {
     const copy = buildExternalUnavailableCopy("media", context);
@@ -1007,16 +974,10 @@ const loadMediaAppData = async (
   };
 };
 
-const loadStudioAppData = async (
-  context: FooterAppAccessContext,
-): Promise<StudioAppData> => {
-  const savedItems = listFooterAppSavedItems(context, "studio");
-  const preference = getFooterAppPreference(context, "studio") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<StudioAppData>>(
-      "studio",
-      context,
-    );
+const loadStudioAppData = async (context: FooterAppAccessContext): Promise<StudioAppData> => {
+  const savedItems = await listFooterAppSavedItems(context, "studio");
+  const preference = (await getFooterAppPreference(context, "studio")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<StudioAppData>>("studio", context);
 
   if (!payload) {
     const copy = buildExternalUnavailableCopy("studio", context);
@@ -1059,16 +1020,10 @@ const loadStudioAppData = async (
   };
 };
 
-const loadMarketAppData = async (
-  context: FooterAppAccessContext,
-): Promise<MarketAppData> => {
-  const savedItems = listFooterAppSavedItems(context, "market");
-  const preference = getFooterAppPreference(context, "market") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<MarketAppData>>(
-      "market",
-      context,
-    );
+const loadMarketAppData = async (context: FooterAppAccessContext): Promise<MarketAppData> => {
+  const savedItems = await listFooterAppSavedItems(context, "market");
+  const preference = (await getFooterAppPreference(context, "market")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<MarketAppData>>("market", context);
 
   if (!payload) {
     const copy = buildExternalUnavailableCopy("market", context);
@@ -1108,16 +1063,10 @@ const loadMarketAppData = async (
   };
 };
 
-const loadFoodAppData = async (
-  context: FooterAppAccessContext,
-): Promise<FoodAppData> => {
-  const savedItems = listFooterAppSavedItems(context, "food");
-  const preference = getFooterAppPreference(context, "food") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<FoodAppData>>(
-      "food",
-      context,
-    );
+const loadFoodAppData = async (context: FooterAppAccessContext): Promise<FoodAppData> => {
+  const savedItems = await listFooterAppSavedItems(context, "food");
+  const preference = (await getFooterAppPreference(context, "food")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<FoodAppData>>("food", context);
 
   if (!payload) {
     const copy = buildExternalUnavailableCopy("food", context);
@@ -1158,16 +1107,13 @@ const loadFoodAppData = async (
   };
 };
 
-const loadBookingAppData = async (
-  context: FooterAppAccessContext,
-): Promise<BookingAppData> => {
-  const savedItems = listFooterAppSavedItems(context, "booking");
-  const preference = getFooterAppPreference(context, "booking") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<BookingAppData>>(
-      "booking",
-      context,
-    );
+const loadBookingAppData = async (context: FooterAppAccessContext): Promise<BookingAppData> => {
+  const savedItems = await listFooterAppSavedItems(context, "booking");
+  const preference = (await getFooterAppPreference(context, "booking")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<BookingAppData>>(
+    "booking",
+    context,
+  );
 
   if (!payload) {
     const copy = buildExternalUnavailableCopy("booking", context);
@@ -1208,16 +1154,13 @@ const loadBookingAppData = async (
   };
 };
 
-const loadReligionAppData = async (
-  context: FooterAppAccessContext,
-): Promise<ReligionAppData> => {
-  const savedItems = listFooterAppSavedItems(context, "religion");
-  const preference = getFooterAppPreference(context, "religion") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<ReligionAppData>>(
-      "religion",
-      context,
-    );
+const loadReligionAppData = async (context: FooterAppAccessContext): Promise<ReligionAppData> => {
+  const savedItems = await listFooterAppSavedItems(context, "religion");
+  const preference = (await getFooterAppPreference(context, "religion")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<ReligionAppData>>(
+    "religion",
+    context,
+  );
 
   if (!payload) {
     const copy = buildExternalUnavailableCopy("religion", context);
@@ -1258,16 +1201,10 @@ const loadReligionAppData = async (
   };
 };
 
-const loadSportAppData = async (
-  context: FooterAppAccessContext,
-): Promise<SportAppData> => {
-  const savedItems = listFooterAppSavedItems(context, "sport");
-  const preference = getFooterAppPreference(context, "sport") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<SportAppData>>(
-      "sport",
-      context,
-    );
+const loadSportAppData = async (context: FooterAppAccessContext): Promise<SportAppData> => {
+  const savedItems = await listFooterAppSavedItems(context, "sport");
+  const preference = (await getFooterAppPreference(context, "sport")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<SportAppData>>("sport", context);
 
   if (!payload) {
     const copy = buildExternalUnavailableCopy("sport", context);
@@ -1307,9 +1244,7 @@ const loadSportAppData = async (
   };
 };
 
-const loadWalletAppData = async (
-  context: FooterAppAccessContext,
-): Promise<WalletAppData> => {
+const loadWalletAppData = async (context: FooterAppAccessContext): Promise<WalletAppData> => {
   if (context.workspace_role === "provider") {
     return getProviderWalletAppData(context);
   }

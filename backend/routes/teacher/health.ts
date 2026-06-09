@@ -1,10 +1,7 @@
-import { Response, Router } from "express";
-import type {
-  TeacherHealthRecord,
-  TeacherHealthResponse,
-} from "../../../shared/teacher-health";
+import { type Response, Router } from "express";
+import type { TeacherHealthRecord, TeacherHealthResponse } from "../../../shared/teacher-health";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import { schoolRoleStudentQuerySchema } from "../../validations";
@@ -20,8 +17,7 @@ router.get(
     if (!req.user.school_id) {
       throw new AppError("School-scoped access required", 403);
     }
-    const studentId =
-      typeof req.query.student_id === "string" ? req.query.student_id : undefined;
+    const studentId = typeof req.query.student_id === "string" ? req.query.student_id : undefined;
 
     let sql = `
       SELECT DISTINCT m.id, m.student_id, s.name AS student_name, s.grade,

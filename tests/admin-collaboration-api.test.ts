@@ -126,9 +126,7 @@ describe("admin collaboration room APIs", () => {
   });
 
   it("allows school admins to create, list, read, update, join, leave, and delete rooms", async () => {
-    const emptyRes = await request(app)
-      .get("/api/collaboration")
-      .set(authHeader(adminToken));
+    const emptyRes = await request(app).get("/api/collaboration").set(authHeader(adminToken));
 
     expect(emptyRes.status).toBe(200);
     expect(emptyRes.body).toEqual({
@@ -241,16 +239,8 @@ describe("admin collaboration room APIs", () => {
   });
 
   it("allows only school admins and denies schoolless admins", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
-      const res = await request(app)
-        .get("/api/collaboration")
-        .set(authHeader(token));
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
+      const res = await request(app).get("/api/collaboration").set(authHeader(token));
       expect(res.status).toBe(403);
     }
 
@@ -258,9 +248,7 @@ describe("admin collaboration room APIs", () => {
       .get("/api/collaboration")
       .set(authHeader(adminNoSchoolToken));
     expect(schoollessRes.status).toBe(403);
-    expect(String(schoollessRes.body.message)).toContain(
-      "School-scoped admin access required",
-    );
+    expect(String(schoollessRes.body.message)).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid inputs, cross-school participants, and cross-school rooms", async () => {
@@ -322,10 +310,7 @@ describe("admin collaboration room APIs", () => {
           ? `/api/collaboration/${foreignRoomId}/join`
           : `/api/collaboration/${foreignRoomId}`;
       const req = request(app)[method](path).set(authHeader(adminToken));
-      const res =
-        method === "put"
-          ? await req.send({ name: "Cross-school room" })
-          : await req;
+      const res = method === "put" ? await req.send({ name: "Cross-school room" }) : await req;
       expect(res.status).toBe(404);
     }
   });

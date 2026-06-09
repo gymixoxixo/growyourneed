@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   StudentProfilePreferences,
@@ -11,7 +11,7 @@ import type {
 } from "../../../shared/student-profile";
 import { studentProfilePreferenceDefaults } from "../../../shared/student-profile";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import { requireStudentSchoolId } from "../../utils/student-identity";
@@ -55,8 +55,7 @@ interface UserPreferenceRow {
   preferences: string;
 }
 
-const USER_COLS =
-  "id, name, email, role, phone, avatar_url, school_id, created_at, updated_at";
+const USER_COLS = "id, name, email, role, phone, avatar_url, school_id, created_at, updated_at";
 const STUDENT_COLS =
   "id, name, email, grade, status, parent_name, parent_email, parent_phone, date_of_birth, address, school_id, created_at, updated_at";
 const STUDENT_PREFERENCES_CATEGORY = "student_preferences";
@@ -65,19 +64,15 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("student"));
 
-function normalizeOptionalText(
-  value: string | null | undefined,
-): string | null | undefined {
-  if (value === undefined) return undefined;
+function normalizeOptionalText(value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return;
   if (value === null) return null;
   const trimmed = value.trim();
   return trimmed.length ? trimmed : null;
 }
 
-function normalizeOptionalRequiredText(
-  value: string | undefined,
-): string | undefined {
-  if (value === undefined) return undefined;
+function normalizeOptionalRequiredText(value: string | undefined): string | undefined {
+  if (value === undefined) return;
   return value.trim();
 }
 
@@ -98,10 +93,7 @@ function normalizeProfilePayload(
   return normalized;
 }
 
-function serializeProfile(
-  user: UserRow,
-  student: StudentRow | undefined,
-): StudentProfileUser {
+function serializeProfile(user: UserRow, student: StudentRow | undefined): StudentProfileUser {
   return {
     id: user.id,
     name: user.name,
@@ -150,10 +142,7 @@ function getStudentUser(userId: string, schoolId: string): UserRow {
   return user;
 }
 
-function getStudentRecordByEmail(
-  email: string,
-  schoolId: string,
-): StudentRow | undefined {
+function getStudentRecordByEmail(email: string, schoolId: string): StudentRow | undefined {
   return db
     .prepare(
       `SELECT ${STUDENT_COLS}
@@ -164,10 +153,7 @@ function getStudentRecordByEmail(
     .get(email, schoolId) as StudentRow | undefined;
 }
 
-function getStudentRecordById(
-  id: string,
-  schoolId: string,
-): StudentRow | undefined {
+function getStudentRecordById(id: string, schoolId: string): StudentRow | undefined {
   return db
     .prepare(
       `SELECT ${STUDENT_COLS}
@@ -178,19 +164,14 @@ function getStudentRecordById(
     .get(id, schoolId) as StudentRow | undefined;
 }
 
-function readStudentPreferences(
-  userId: string,
-  schoolId: string,
-): StudentProfilePreferences {
+function readStudentPreferences(userId: string, schoolId: string): StudentProfilePreferences {
   const row = db
     .prepare(
       `SELECT preferences
        FROM user_preferences
        WHERE user_id = ? AND category = ? AND school_id = ?`,
     )
-    .get(userId, STUDENT_PREFERENCES_CATEGORY, schoolId) as
-    | UserPreferenceRow
-    | undefined;
+    .get(userId, STUDENT_PREFERENCES_CATEGORY, schoolId) as UserPreferenceRow | undefined;
 
   if (!row) {
     return { ...studentProfilePreferenceDefaults };
@@ -213,14 +194,11 @@ function readStudentPreferences(
 
   return {
     assignmentReminders:
-      preferences.assignmentReminders ??
-      studentProfilePreferenceDefaults.assignmentReminders,
+      preferences.assignmentReminders ?? studentProfilePreferenceDefaults.assignmentReminders,
     gradeNotifications:
-      preferences.gradeNotifications ??
-      studentProfilePreferenceDefaults.gradeNotifications,
+      preferences.gradeNotifications ?? studentProfilePreferenceDefaults.gradeNotifications,
     emailAnnouncements:
-      preferences.emailAnnouncements ??
-      studentProfilePreferenceDefaults.emailAnnouncements,
+      preferences.emailAnnouncements ?? studentProfilePreferenceDefaults.emailAnnouncements,
   };
 }
 
@@ -240,13 +218,7 @@ function saveStudentPreferences(
      ON CONFLICT(user_id, category, school_id)
      DO UPDATE SET preferences = excluded.preferences,
                    updated_at = CURRENT_TIMESTAMP`,
-  ).run(
-    uuidv4(),
-    userId,
-    STUDENT_PREFERENCES_CATEGORY,
-    JSON.stringify(preferences),
-    schoolId,
-  );
+  ).run(uuidv4(), userId, STUDENT_PREFERENCES_CATEGORY, JSON.stringify(preferences), schoolId);
 }
 
 router.get(
@@ -271,13 +243,8 @@ router.put(
   catchAsync(async (req: AuthRequest, res: Response<StudentProfileResponse>) => {
     const schoolId = requireStudentSchoolId(req);
     const existingUser = getStudentUser(req.user.id, schoolId);
-    const existingStudent = getStudentRecordByEmail(
-      existingUser.email,
-      schoolId,
-    );
-    const payload = normalizeProfilePayload(
-      req.body as StudentProfileUpdatePayload,
-    );
+    const existingStudent = getStudentRecordByEmail(existingUser.email, schoolId);
+    const payload = normalizeProfilePayload(req.body as StudentProfileUpdatePayload);
 
     if (payload.email) {
       const conflict = db
@@ -288,9 +255,7 @@ router.put(
              AND id != ?
              AND school_id = ?`,
         )
-        .get(payload.email, req.user.id, schoolId) as
-        | { id: string }
-        | undefined;
+        .get(payload.email, req.user.id, schoolId) as { id: string } | undefined;
 
       if (conflict) {
         throw new AppError("Email already in use", 409);
@@ -304,9 +269,7 @@ router.put(
              AND school_id = ?
              AND id != ?`,
         )
-        .get(payload.email, schoolId, existingStudent?.id ?? "") as
-        | { id: string }
-        | undefined;
+        .get(payload.email, schoolId, existingStudent?.id ?? "") as { id: string } | undefined;
 
       if (studentConflict) {
         throw new AppError("Email already in use", 409);
@@ -369,44 +332,34 @@ router.put(
 router.get(
   "/preferences",
   validate(studentProfilePreferencesQuerySchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<StudentProfilePreferencesResponse>,
-    ) => {
-      const schoolId = requireStudentSchoolId(req);
-      getStudentUser(req.user.id, schoolId);
-      const response: StudentProfilePreferencesResponse = {
-        status: "success",
-        data: readStudentPreferences(req.user.id, schoolId),
-      };
+  catchAsync(async (req: AuthRequest, res: Response<StudentProfilePreferencesResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    getStudentUser(req.user.id, schoolId);
+    const response: StudentProfilePreferencesResponse = {
+      status: "success",
+      data: readStudentPreferences(req.user.id, schoolId),
+    };
 
-      res.json(response);
-    },
-  ),
+    res.json(response);
+  }),
 );
 
 router.put(
   "/preferences",
   validate(studentProfilePreferencesUpdateSchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<StudentProfilePreferencesResponse>,
-    ) => {
-      const schoolId = requireStudentSchoolId(req);
-      getStudentUser(req.user.id, schoolId);
-      const preferences = req.body as StudentProfilePreferences;
-      saveStudentPreferences(req.user.id, schoolId, preferences);
+  catchAsync(async (req: AuthRequest, res: Response<StudentProfilePreferencesResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    getStudentUser(req.user.id, schoolId);
+    const preferences = req.body as StudentProfilePreferences;
+    saveStudentPreferences(req.user.id, schoolId, preferences);
 
-      const response: StudentProfilePreferencesResponse = {
-        status: "success",
-        data: preferences,
-      };
+    const response: StudentProfilePreferencesResponse = {
+      status: "success",
+      data: preferences,
+    };
 
-      res.json(response);
-    },
-  ),
+    res.json(response);
+  }),
 );
 
 export default router;

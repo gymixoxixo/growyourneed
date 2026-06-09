@@ -1,24 +1,20 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import type {
   SchoolLocalizationSettings,
   SchoolLocalizationSettingsResponse,
 } from "../../shared/school-settings";
-import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import { AppError, catchAsync } from "../utils/error-handler";
 import {
-  localizationSettingsSchema,
-  schoolSettingsReadSchema,
-} from "../validations";
+  listSchoolSettingsByPrefix,
+  type SchoolSettingInput,
+  upsertSchoolSettings,
+} from "../services/school-settings";
+import { AppError, catchAsync } from "../utils/error-handler";
+import { localizationSettingsSchema, schoolSettingsReadSchema } from "../validations";
 
 const router = Router();
 router.use(protect);
-
-interface SettingRow {
-  key: string;
-  value: string;
-}
 
 const localizationDefaults: SchoolLocalizationSettings = {
   timezone: "UTC",
@@ -38,42 +34,29 @@ function requireSchoolId(req: AuthRequest): string {
   return req.user.school_id;
 }
 
-function isLocalizationSettingKey(
-  value: string,
-): value is keyof SchoolLocalizationSettings {
-  return localizationSettingKeys.includes(
-    value as keyof SchoolLocalizationSettings,
-  );
+function isLocalizationSettingKey(value: string): value is keyof SchoolLocalizationSettings {
+  return localizationSettingKeys.includes(value as keyof SchoolLocalizationSettings);
 }
 
 router.get(
   "/",
   restrictTo("admin"),
   validate(schoolSettingsReadSchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<SchoolLocalizationSettingsResponse>,
-    ) => {
-      const schoolId = requireSchoolId(req);
-      const rows = db
-        .prepare(
-          "SELECT key, value FROM settings WHERE school_id = ? AND key LIKE 'localization_%'",
-        )
-        .all(schoolId) as SettingRow[];
+  catchAsync(async (req: AuthRequest, res: Response<SchoolLocalizationSettingsResponse>) => {
+    const schoolId = requireSchoolId(req);
+    const rows = await listSchoolSettingsByPrefix(schoolId, "localization_");
 
-      const settings: SchoolLocalizationSettings = { ...localizationDefaults };
+    const settings: SchoolLocalizationSettings = { ...localizationDefaults };
 
-      rows.forEach((row) => {
-        const field = row.key.replace("localization_", "");
-        if (isLocalizationSettingKey(field)) {
-          settings[field] = row.value;
-        }
-      });
+    for (const row of rows) {
+      const field = row.key.replace("localization_", "");
+      if (isLocalizationSettingKey(field)) {
+        settings[field] = row.value;
+      }
+    }
 
-      res.json({ status: "success", data: settings });
-    },
-  ),
+    res.json({ status: "success", data: settings });
+  }),
 );
 
 router.post(
@@ -83,13 +66,16 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const settings = req.body as Partial<SchoolLocalizationSettings>;
-    const stmt = db.prepare(
-      "INSERT OR REPLACE INTO settings (key, value, school_id) VALUES (?, ?, ?)",
-    );
+    const rows: SchoolSettingInput[] = [];
 
-    Object.entries(settings).forEach(([key, value]) => {
-      stmt.run(`localization_${key}`, String(value), schoolId);
-    });
+    for (const key of localizationSettingKeys) {
+      const value = settings[key];
+      if (value !== undefined) {
+        rows.push({ key: `localization_${key}`, value: String(value) });
+      }
+    }
+
+    await upsertSchoolSettings(schoolId, rows);
 
     res.json({ status: "success" });
   }),

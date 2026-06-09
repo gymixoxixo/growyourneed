@@ -101,9 +101,7 @@ describe("student career wires", () => {
   });
 
   it("creates and lists only the signed-in student's career goals", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `career-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`career-${uuidv4()}@example.com`);
     const otherStudentId = uuidv4();
     db.prepare(
       `INSERT INTO students (
@@ -179,9 +177,7 @@ describe("student career wires", () => {
   });
 
   it("validates create and update payloads strictly", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `career-validate-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`career-validate-${uuidv4()}@example.com`);
     const goalId = seedCareerGoal(studentId, SCHOOL, "Owned career path");
 
     const unsupportedListQuery = await request(app)
@@ -254,9 +250,7 @@ describe("student career wires", () => {
   });
 
   it("updates, clears nullable fields, and deletes only owned career goals", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `career-update-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`career-update-${uuidv4()}@example.com`);
     const ownedId = seedCareerGoal(studentId, SCHOOL, "Owned career path");
     const otherStudentId = uuidv4();
     db.prepare(
@@ -269,11 +263,7 @@ describe("student career wires", () => {
          school_id
        ) VALUES (?, 'Other Career Student', ?, 'Grade 11', 'active', ?)`,
     ).run(otherStudentId, `career-other-${uuidv4()}@example.com`, SCHOOL);
-    const foreignId = seedCareerGoal(
-      otherStudentId,
-      SCHOOL,
-      "Foreign career path",
-    );
+    const foreignId = seedCareerGoal(otherStudentId, SCHOOL, "Foreign career path");
 
     const foreignUpdate = await request(app)
       .put(`/api/student/career/${foreignId}`)
@@ -374,17 +364,15 @@ describe("student career wires", () => {
     expect(ownedDelete.status).toBe(200);
     expect(ownedDelete.body).toEqual({ status: "success", data: null });
 
-    const remaining = db
-      .prepare("SELECT id FROM career_goals WHERE id = ?")
-      .get(ownedId);
+    const remaining = db.prepare("SELECT id FROM career_goals WHERE id = ?").get(ownedId);
     expect(remaining).toBeUndefined();
   });
 
   it("wires career updates to returned goal DTOs and hook cache replacement", () => {
     const shared = read("shared/student-career.ts");
     const route = read("backend/routes/student/career.ts");
-    const hook = read("src/hooks/student/useStudentCareer.ts");
-    const page = read("src/pages/student/Career/index.tsx");
+    const hook = read("apps/web/src/hooks/student/useStudentCareer.ts");
+    const page = read("apps/web/src/pages/student/Career/index.tsx");
 
     expect(shared).toContain("StudentCareerGoalResponse");
     expect(shared).not.toContain("StudentCareerGoalMutationResult");
@@ -407,9 +395,7 @@ describe("student career wires", () => {
   });
 
   it("surfaces malformed stored career steps instead of hiding them", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `career-malformed-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`career-malformed-${uuidv4()}@example.com`);
     const malformedId = uuidv4();
     db.prepare(
       `INSERT INTO career_goals (
@@ -431,9 +417,7 @@ describe("student career wires", () => {
     expect(listRes.status).toBe(500);
     expect(listRes.body).toMatchObject({
       status: "error",
-      message: expect.stringContaining(
-        "Stored career goal steps are malformed",
-      ),
+      message: expect.stringContaining("Stored career goal steps are malformed"),
     });
   });
 

@@ -10,18 +10,16 @@ function read(relativePath: string) {
 
 describe("parent profile page wires", () => {
   it("exposes the route-backed parent notification preferences tab", () => {
-    const app = read("src/pages/parent/ParentApp.tsx");
-    const page = read("src/pages/parent/Profile/index.tsx");
+    const app = read("apps/web/src/pages/parent/ParentApp.tsx");
+    const page = read("apps/web/src/pages/parent/Profile/index.tsx");
 
-    expect(app).toContain(
-      '{ icon: Bell, label: "Notifications", key: "notifications" }',
-    );
+    expect(app).toContain('{ icon: Bell, label: "Notifications", key: "notifications" }');
     expect(page).toContain("notifications: NotificationPreferences");
-    expect(page).toContain("navigate(\"/p/profile/my-profile\"");
+    expect(page).toContain('navigate("/p/profile/my-profile"');
   });
 
   it("normalizes profile form values before mutation and exposes retryable read errors", () => {
-    const page = read("src/pages/parent/Profile/index.tsx");
+    const page = read("apps/web/src/pages/parent/Profile/index.tsx");
     const myProfile = page.slice(
       page.indexOf("function MyProfile()"),
       page.indexOf("interface PrefToggleProps"),

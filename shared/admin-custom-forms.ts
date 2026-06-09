@@ -24,8 +24,7 @@ export const adminCustomFormAudiences = [
   "staff",
 ] as const;
 
-export type AdminCustomFormAudience =
-  (typeof adminCustomFormAudiences)[number];
+export type AdminCustomFormAudience = (typeof adminCustomFormAudiences)[number];
 
 export const adminCustomFormAudienceLabels = {
   all: "All",
@@ -49,8 +48,7 @@ export const adminCustomFormFieldTypes = [
   "rating",
 ] as const;
 
-export type AdminCustomFormFieldType =
-  (typeof adminCustomFormFieldTypes)[number];
+export type AdminCustomFormFieldType = (typeof adminCustomFormFieldTypes)[number];
 
 export const adminCustomFormFieldTypeLabels = {
   text: "Short Text",
@@ -86,9 +84,7 @@ export interface AdminCustomFormOptionObject {
   value: AdminCustomFormJsonPrimitive;
 }
 
-export type AdminCustomFormOption =
-  | string
-  | AdminCustomFormOptionObject;
+export type AdminCustomFormOption = string | AdminCustomFormOptionObject;
 
 export interface AdminCustomFormField {
   id?: string;
@@ -157,8 +153,7 @@ export interface AdminCustomFormCreatePayload {
   ends_at?: string;
 }
 
-export interface AdminCustomFormUpdatePayload
-  extends Partial<AdminCustomFormCreatePayload> {
+export interface AdminCustomFormUpdatePayload extends Partial<AdminCustomFormCreatePayload> {
   id: string;
 }
 
@@ -178,12 +173,9 @@ export interface AdminCustomFormSuccessResponse<T> {
   data: T;
 }
 
-export type AdminCustomFormListResponse =
-  AdminCustomFormSuccessResponse<AdminCustomForm[]>;
-export type AdminCustomFormResponse =
-  AdminCustomFormSuccessResponse<AdminCustomForm>;
-export type AdminCustomFormDetailResponse =
-  AdminCustomFormSuccessResponse<AdminCustomFormDetail>;
+export type AdminCustomFormListResponse = AdminCustomFormSuccessResponse<AdminCustomForm[]>;
+export type AdminCustomFormResponse = AdminCustomFormSuccessResponse<AdminCustomForm>;
+export type AdminCustomFormDetailResponse = AdminCustomFormSuccessResponse<AdminCustomFormDetail>;
 export type AdminCustomFormDeleteResponse =
   AdminCustomFormSuccessResponse<AdminCustomFormMutationResult>;
 export type AdminCustomFormSubmitResponse =

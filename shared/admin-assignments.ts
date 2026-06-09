@@ -51,16 +51,13 @@ export interface AdminAssignmentCreatePayload {
   status?: AdminAssignmentStatus;
 }
 
-export interface AdminAssignmentUpdatePayload
-  extends Partial<AdminAssignmentCreatePayload> {
+export interface AdminAssignmentUpdatePayload extends Partial<AdminAssignmentCreatePayload> {
   id: string;
 }
 
-export type AdminAssignmentListResponse =
-  AdminAssignmentsSuccessResponse<AdminAssignmentRecord[]>;
+export type AdminAssignmentListResponse = AdminAssignmentsSuccessResponse<AdminAssignmentRecord[]>;
 
-export type AdminAssignmentResponse =
-  AdminAssignmentsSuccessResponse<AdminAssignmentRecord>;
+export type AdminAssignmentResponse = AdminAssignmentsSuccessResponse<AdminAssignmentRecord>;
 
 export type AdminAssignmentDeleteResponse = AdminAssignmentsSuccessResponse<{
   id: string;

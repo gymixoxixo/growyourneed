@@ -238,16 +238,8 @@ describe("admin discipline APIs", () => {
   });
 
   it("allows only school admins and denies schoolless admins", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
-      const res = await request(app)
-        .get("/api/discipline")
-        .set("Authorization", `Bearer ${token}`);
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
+      const res = await request(app).get("/api/discipline").set("Authorization", `Bearer ${token}`);
 
       expect(res.status).toBe(403);
     }
@@ -257,9 +249,7 @@ describe("admin discipline APIs", () => {
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
 
     expect(noSchoolRes.status).toBe(403);
-    expect(noSchoolRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(noSchoolRes.body.message).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid inputs, old swapped values, and cross-school records", async () => {
@@ -276,47 +266,34 @@ describe("admin discipline APIs", () => {
       crossSchoolUpdateRes,
       crossSchoolDeleteRes,
     ] = await Promise.all([
-      request(app)
-        .get("/api/discipline?unexpected=1")
-        .set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/discipline?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
       request(app)
         .get("/api/discipline?category=minor")
         .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .post("/api/discipline")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          student_id: studentId,
-          incident_type: "behavioral",
-          category: "minor",
-          title: "Old swapped values",
-        }),
-      request(app)
-        .get("/api/discipline/not-a-uuid")
-        .set("Authorization", `Bearer ${adminToken}`),
+      request(app).post("/api/discipline").set("Authorization", `Bearer ${adminToken}`).send({
+        student_id: studentId,
+        incident_type: "behavioral",
+        category: "minor",
+        title: "Old swapped values",
+      }),
+      request(app).get("/api/discipline/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
       request(app)
         .put(`/api/discipline/${uuidv4()}`)
         .set("Authorization", `Bearer ${adminToken}`)
         .send({}),
-      request(app)
-        .post("/api/discipline")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          student_id: foreignStudentId,
-          incident_type: "minor",
-          category: "behavioral",
-          title: "Foreign student",
-        }),
-      request(app)
-        .post("/api/discipline")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          student_id: studentId,
-          reported_by: foreignReporterId,
-          incident_type: "minor",
-          category: "behavioral",
-          title: "Foreign reporter",
-        }),
+      request(app).post("/api/discipline").set("Authorization", `Bearer ${adminToken}`).send({
+        student_id: foreignStudentId,
+        incident_type: "minor",
+        category: "behavioral",
+        title: "Foreign student",
+      }),
+      request(app).post("/api/discipline").set("Authorization", `Bearer ${adminToken}`).send({
+        student_id: studentId,
+        reported_by: foreignReporterId,
+        incident_type: "minor",
+        category: "behavioral",
+        title: "Foreign reporter",
+      }),
       request(app)
         .get(`/api/discipline?student_id=${foreignStudentId}`)
         .set("Authorization", `Bearer ${adminToken}`),

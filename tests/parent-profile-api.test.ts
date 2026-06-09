@@ -2,10 +2,7 @@ import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import parentProfileRouter from "../backend/routes/parent/profile";
-import type {
-  ParentProfile,
-  ParentProfileResponse,
-} from "../shared/parent-profile";
+import type { ParentProfile, ParentProfileResponse } from "../shared/parent-profile";
 import { buildApp, cleanTable, createTestUser } from "./helpers";
 
 const SCHOOL = "test-parent-profile-school";
@@ -92,9 +89,7 @@ describe("Parent profile API", () => {
       }),
     });
 
-    const stored = db
-      .prepare("SELECT name, email, phone FROM users WHERE id = ?")
-      .get(parent.id) as
+    const stored = db.prepare("SELECT name, email, phone FROM users WHERE id = ?").get(parent.id) as
       | { name: string; email: string; phone: string | null }
       | undefined;
 
@@ -114,9 +109,11 @@ describe("Parent profile API", () => {
       name: "Nullable Parent",
     });
 
-    db.prepare(
-      "UPDATE users SET phone = ?, avatar_url = ? WHERE id = ?",
-    ).run("555-0123", "/uploads/avatars/parent-profile.png", parent.id);
+    db.prepare("UPDATE users SET phone = ?, avatar_url = ? WHERE id = ?").run(
+      "555-0123",
+      "/uploads/avatars/parent-profile.png",
+      parent.id,
+    );
 
     const nullRes = await request(app)
       .put("/api/parent/profile")
@@ -136,9 +133,11 @@ describe("Parent profile API", () => {
       }),
     });
 
-    db.prepare(
-      "UPDATE users SET phone = ?, avatar_url = ? WHERE id = ?",
-    ).run("555-0456", "/uploads/avatars/parent-profile-reset.png", parent.id);
+    db.prepare("UPDATE users SET phone = ?, avatar_url = ? WHERE id = ?").run(
+      "555-0456",
+      "/uploads/avatars/parent-profile-reset.png",
+      parent.id,
+    );
 
     const blankRes = await request(app)
       .put("/api/parent/profile")
@@ -158,9 +157,7 @@ describe("Parent profile API", () => {
       }),
     });
 
-    const stored = db
-      .prepare("SELECT phone, avatar_url FROM users WHERE id = ?")
-      .get(parent.id) as
+    const stored = db.prepare("SELECT phone, avatar_url FROM users WHERE id = ?").get(parent.id) as
       | { phone: string | null; avatar_url: string | null }
       | undefined;
 
@@ -202,9 +199,7 @@ describe("Parent profile API", () => {
     });
 
     const [readRes, updateRes] = await Promise.all([
-      request(app)
-        .get("/api/parent/profile")
-        .set("Authorization", `Bearer ${teacher.token}`),
+      request(app).get("/api/parent/profile").set("Authorization", `Bearer ${teacher.token}`),
       request(app)
         .put("/api/parent/profile")
         .set("Authorization", `Bearer ${teacher.token}`)

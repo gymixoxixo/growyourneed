@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from "express";
+import { type Request, type Response, Router } from "express";
 import { protect, restrictToSuperAdmin } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
@@ -34,12 +34,8 @@ router.get(
     res.json({
       status: "success",
       data: listProviderComplianceReports({
-        report_type:
-          typeof req.query.report_type === "string"
-            ? req.query.report_type
-            : undefined,
-        status:
-          typeof req.query.status === "string" ? req.query.status : undefined,
+        report_type: typeof req.query.report_type === "string" ? req.query.report_type : undefined,
+        status: typeof req.query.status === "string" ? req.query.status : undefined,
         year: typeof req.query.year === "string" ? req.query.year : undefined,
       }),
     });

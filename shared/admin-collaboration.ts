@@ -3,14 +3,9 @@ export type AdminCollaborationSuccessResponse<T> = {
   data: T;
 };
 
-export const adminCollaborationStatuses = [
-  "active",
-  "archived",
-  "closed",
-] as const;
+export const adminCollaborationStatuses = ["active", "archived", "closed"] as const;
 
-export type AdminCollaborationStatus =
-  (typeof adminCollaborationStatuses)[number];
+export type AdminCollaborationStatus = (typeof adminCollaborationStatuses)[number];
 
 export type AdminCollaborationRoom = {
   id: string;
@@ -37,23 +32,20 @@ export type AdminCollaborationCreatePayload = {
   participant_ids?: string[];
 };
 
-export type AdminCollaborationUpdatePayload =
-  Partial<AdminCollaborationCreatePayload>;
+export type AdminCollaborationUpdatePayload = Partial<AdminCollaborationCreatePayload>;
 
 export type AdminCollaborationDeleteResult = {
   id: string;
 };
 
-export type AdminCollaborationListResponse =
-  AdminCollaborationSuccessResponse<AdminCollaborationRoom[]>;
-export type AdminCollaborationResponse =
-  AdminCollaborationSuccessResponse<AdminCollaborationRoom>;
+export type AdminCollaborationListResponse = AdminCollaborationSuccessResponse<
+  AdminCollaborationRoom[]
+>;
+export type AdminCollaborationResponse = AdminCollaborationSuccessResponse<AdminCollaborationRoom>;
 export type AdminCollaborationDeleteResponse =
   AdminCollaborationSuccessResponse<AdminCollaborationDeleteResult>;
 
-export function parseAdminCollaborationParticipantIds(
-  participantIds: string,
-): string[] | null {
+export function parseAdminCollaborationParticipantIds(participantIds: string): string[] | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(participantIds || "[]");
@@ -64,10 +56,7 @@ export function parseAdminCollaborationParticipantIds(
     throw error;
   }
 
-  if (
-    !Array.isArray(parsed) ||
-    parsed.some((participantId) => typeof participantId !== "string")
-  ) {
+  if (!Array.isArray(parsed) || parsed.some((participantId) => typeof participantId !== "string")) {
     return null;
   }
 

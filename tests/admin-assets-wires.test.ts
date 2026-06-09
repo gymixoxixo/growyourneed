@@ -1,4 +1,4 @@
-﻿import fs from "fs";
+import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
 
@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin assets wires", () => {
   it("uses shared asset contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-assets.ts");
-    const hook = read("src/hooks/admin-school/useAssets.ts");
-    const page = read("src/pages/admin-school/Assets/AssetList.tsx");
+    const hook = read("apps/web/src/hooks/admin-school/useAssets.ts");
+    const page = read("apps/web/src/pages/admin-school/Assets/AssetList.tsx");
 
     expect(shared).toContain("AdminAsset");
     expect(shared).toContain("adminAssetCategories");

@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
-import {
-  getSafeStudentContentUrl,
-  studentContentTypes,
-  type StudentCourseContent,
-  type StudentCourseContentListResponse,
-  type StudentCourseContentResponse,
-} from "../shared/student-content";
-import { STUDENT_CONTENT_QUERY_KEY } from "../src/hooks/student/useStudentContent";
+import { STUDENT_CONTENT_QUERY_KEY } from "../apps/web/src/hooks/student/useStudentContent";
 import {
   studentContentEmptyQuerySchema,
   studentContentListQuerySchema,
   studentContentParamsSchema,
 } from "../backend/validations";
+import {
+  getSafeStudentContentUrl,
+  type StudentCourseContent,
+  type StudentCourseContentListResponse,
+  type StudentCourseContentResponse,
+  studentContentTypes,
+} from "../shared/student-content";
 
 const contentId = "11111111-1111-4111-8111-111111111111";
 const courseId = "22222222-2222-4222-8222-222222222222";
@@ -37,13 +37,7 @@ function buildContent(): StudentCourseContent {
 describe("student content contracts", () => {
   it("keeps content types, query key, and response envelopes shared", () => {
     expect(STUDENT_CONTENT_QUERY_KEY).toEqual(["student-content"]);
-    expect(Array.from(studentContentTypes)).toEqual([
-      "video",
-      "pdf",
-      "slides",
-      "link",
-      "document",
-    ]);
+    expect(Array.from(studentContentTypes)).toEqual(["video", "pdf", "slides", "link", "document"]);
 
     const content = buildContent();
     const listResponse = {
@@ -63,9 +57,9 @@ describe("student content contracts", () => {
     expect(getSafeStudentContentUrl("/uploads/content/reading-pack.pdf")).toBe(
       "/uploads/content/reading-pack.pdf",
     );
-    expect(
-      getSafeStudentContentUrl(" https://content.example.test/reading-pack.pdf "),
-    ).toBe("https://content.example.test/reading-pack.pdf");
+    expect(getSafeStudentContentUrl(" https://content.example.test/reading-pack.pdf ")).toBe(
+      "https://content.example.test/reading-pack.pdf",
+    );
     expect(getSafeStudentContentUrl("//evil.example.test/file.pdf")).toBeNull();
     expect(getSafeStudentContentUrl("javascript:alert(1)")).toBeNull();
     expect(getSafeStudentContentUrl("")).toBeNull();

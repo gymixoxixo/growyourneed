@@ -1,12 +1,6 @@
-export const adminAcademicYearStatuses = [
-  "planning",
-  "active",
-  "completed",
-  "archived",
-] as const;
+export const adminAcademicYearStatuses = ["planning", "active", "completed", "archived"] as const;
 
-export type AdminAcademicYearStatus =
-  (typeof adminAcademicYearStatuses)[number];
+export type AdminAcademicYearStatus = (typeof adminAcademicYearStatuses)[number];
 
 export const adminAcademicYearRolloverActions = [
   "promote",
@@ -15,8 +9,7 @@ export const adminAcademicYearRolloverActions = [
   "archive",
 ] as const;
 
-export type AdminAcademicYearRolloverAction =
-  (typeof adminAcademicYearRolloverActions)[number];
+export type AdminAcademicYearRolloverAction = (typeof adminAcademicYearRolloverActions)[number];
 
 export const adminAcademicYearRolloverStatuses = [
   "pending",
@@ -26,8 +19,7 @@ export const adminAcademicYearRolloverStatuses = [
   "rolled-back",
 ] as const;
 
-export type AdminAcademicYearRolloverStatus =
-  (typeof adminAcademicYearRolloverStatuses)[number];
+export type AdminAcademicYearRolloverStatus = (typeof adminAcademicYearRolloverStatuses)[number];
 
 export const adminAcademicYearNameMaxLength = 80;
 
@@ -51,8 +43,7 @@ export interface AdminAcademicYearCreatePayload {
   status?: AdminAcademicYearStatus;
 }
 
-export type AdminAcademicYearUpdatePayload =
-  Partial<AdminAcademicYearCreatePayload>;
+export type AdminAcademicYearUpdatePayload = Partial<AdminAcademicYearCreatePayload>;
 
 export interface AdminAcademicYearDeleteResult {
   id: string;
@@ -91,15 +82,14 @@ export interface AdminAcademicYearSuccessResponse<T> {
   data: T;
 }
 
-export type AdminAcademicYearListResponse =
-  AdminAcademicYearSuccessResponse<AdminAcademicYear[]>;
-export type AdminAcademicYearResponse =
-  AdminAcademicYearSuccessResponse<AdminAcademicYear>;
+export type AdminAcademicYearListResponse = AdminAcademicYearSuccessResponse<AdminAcademicYear[]>;
+export type AdminAcademicYearResponse = AdminAcademicYearSuccessResponse<AdminAcademicYear>;
 export type AdminCurrentAcademicYearResponse =
   AdminAcademicYearSuccessResponse<AdminAcademicYear | null>;
 export type AdminAcademicYearDeleteResponse =
   AdminAcademicYearSuccessResponse<AdminAcademicYearDeleteResult>;
 export type AdminAcademicYearRolloverResponse =
   AdminAcademicYearSuccessResponse<AdminAcademicYearRolloverResult>;
-export type AdminAcademicYearRolloverLogListResponse =
-  AdminAcademicYearSuccessResponse<AdminAcademicYearRolloverLog[]>;
+export type AdminAcademicYearRolloverLogListResponse = AdminAcademicYearSuccessResponse<
+  AdminAcademicYearRolloverLog[]
+>;

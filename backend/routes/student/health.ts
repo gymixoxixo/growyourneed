@@ -1,20 +1,11 @@
-import { Response, Router } from "express";
-import type {
-  StudentHealthRecord,
-  StudentHealthResponse,
-} from "../../../shared/student-health";
-import {
-  hasImmunizationRecord,
-  parseImmunizationEntries,
-} from "../../../shared/immunizations";
+import { type Response, Router } from "express";
+import { hasImmunizationRecord, parseImmunizationEntries } from "../../../shared/immunizations";
+import type { StudentHealthRecord, StudentHealthResponse } from "../../../shared/student-health";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { catchAsync } from "../../utils/error-handler";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import { studentHealthQuerySchema } from "../../validations";
 
 interface StudentHealthRow {

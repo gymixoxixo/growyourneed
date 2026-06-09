@@ -30,15 +30,7 @@ function seedStudent(id: string, schoolId: string, name: string, email: string) 
     `INSERT INTO students (
       id, name, email, grade, status, parent_name, parent_email, school_id
     ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`,
-  ).run(
-    id,
-    name,
-    email,
-    "Grade 8",
-    `${name} Parent`,
-    `parent-${email}`,
-    schoolId,
-  );
+  ).run(id, name, email, "Grade 8", `${name} Parent`, `parent-${email}`, schoolId);
 }
 
 describe("admin credential APIs", () => {
@@ -88,18 +80,8 @@ describe("admin credential APIs", () => {
 
     studentId = uuidv4();
     otherStudentId = uuidv4();
-    seedStudent(
-      studentId,
-      SCHOOL,
-      "Credential Student",
-      `credential-student@${EMAIL_DOMAIN}`,
-    );
-    seedStudent(
-      otherStudentId,
-      OTHER_SCHOOL,
-      "Foreign Student",
-      `foreign-student@${EMAIL_DOMAIN}`,
-    );
+    seedStudent(studentId, SCHOOL, "Credential Student", `credential-student@${EMAIL_DOMAIN}`);
+    seedStudent(otherStudentId, OTHER_SCHOOL, "Foreign Student", `foreign-student@${EMAIL_DOMAIN}`);
 
     foreignCertificateId = uuidv4();
     db.prepare(
@@ -121,14 +103,7 @@ describe("admin credential APIs", () => {
       `INSERT INTO badges (
         id, name, description, icon, criteria, school_id
       ) VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(
-      foreignBadgeId,
-      "Foreign Badge",
-      null,
-      null,
-      null,
-      OTHER_SCHOOL,
-    );
+    ).run(foreignBadgeId, "Foreign Badge", null, null, null, OTHER_SCHOOL);
   });
 
   afterAll(() => {
@@ -374,18 +349,11 @@ describe("admin credential APIs", () => {
 
   it("denies credential management to non-admin roles and schoolless admins", async () => {
     for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
-      const [certificateListRes, badgeListRes, verificationRes] =
-        await Promise.all([
-          request(app)
-            .get("/api/certificates")
-            .set("Authorization", `Bearer ${token}`),
-          request(app)
-            .get("/api/badges")
-            .set("Authorization", `Bearer ${token}`),
-          request(app)
-            .get("/api/verification")
-            .set("Authorization", `Bearer ${token}`),
-        ]);
+      const [certificateListRes, badgeListRes, verificationRes] = await Promise.all([
+        request(app).get("/api/certificates").set("Authorization", `Bearer ${token}`),
+        request(app).get("/api/badges").set("Authorization", `Bearer ${token}`),
+        request(app).get("/api/verification").set("Authorization", `Bearer ${token}`),
+      ]);
 
       expect(certificateListRes.status).toBe(403);
       expect(badgeListRes.status).toBe(403);
@@ -393,12 +361,8 @@ describe("admin credential APIs", () => {
     }
 
     const [schoollessCertificateRes, schoollessBadgeRes] = await Promise.all([
-      request(app)
-        .get("/api/certificates")
-        .set("Authorization", `Bearer ${adminNoSchoolToken}`),
-      request(app)
-        .get("/api/badges")
-        .set("Authorization", `Bearer ${adminNoSchoolToken}`),
+      request(app).get("/api/certificates").set("Authorization", `Bearer ${adminNoSchoolToken}`),
+      request(app).get("/api/badges").set("Authorization", `Bearer ${adminNoSchoolToken}`),
     ]);
 
     expect(schoollessCertificateRes.status).toBe(403);
@@ -406,9 +370,7 @@ describe("admin credential APIs", () => {
       "School-scoped credential access required",
     );
     expect(schoollessBadgeRes.status).toBe(403);
-    expect(schoollessBadgeRes.body.message).toContain(
-      "School-scoped credential access required",
-    );
+    expect(schoollessBadgeRes.body.message).toContain("School-scoped credential access required");
   });
 
   it("rejects invalid credential params, queries, bodies, and cross-school records", async () => {
@@ -473,19 +435,14 @@ describe("admin credential APIs", () => {
 
     expect(foreignCertificateReadRes.status).toBe(404);
 
-    const [badBadgeQueryRes, badBadgeIdRes, emptyBadgeUpdateRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/badges?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/badges/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/badges/${uuidv4()}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({}),
-      ]);
+    const [badBadgeQueryRes, badBadgeIdRes, emptyBadgeUpdateRes] = await Promise.all([
+      request(app).get("/api/badges?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/badges/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/badges/${uuidv4()}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({}),
+    ]);
 
     expect(badBadgeQueryRes.status).toBe(400);
     expect(badBadgeIdRes.status).toBe(400);

@@ -1,9 +1,5 @@
-import { Router, type Request, type Response } from "express";
-import {
-  protect,
-  restrictToSuperAdmin,
-  type AuthRequest,
-} from "../../middleware/auth";
+import { type Request, type Response, Router } from "express";
+import { type AuthRequest, protect, restrictToSuperAdmin } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
   changeProviderIndividualPlan,
@@ -41,8 +37,7 @@ router.get(
       data: listProviderIndividuals({
         q: typeof req.query.q === "string" ? req.query.q : undefined,
         plan: typeof req.query.plan === "string" ? req.query.plan : undefined,
-        status:
-          typeof req.query.status === "string" ? req.query.status : undefined,
+        status: typeof req.query.status === "string" ? req.query.status : undefined,
       }),
     });
   }),
@@ -124,11 +119,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: changeProviderIndividualPlan(
-        req.params.id,
-        req.body ?? {},
-        req.user.id,
-      ),
+      data: changeProviderIndividualPlan(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );
@@ -139,11 +130,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.status(201).json({
       status: "success",
-      data: recordProviderIndividualBillingEvent(
-        req.params.id,
-        req.body ?? {},
-        req.user.id,
-      ),
+      data: recordProviderIndividualBillingEvent(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );

@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminCertificate,
@@ -9,7 +9,7 @@ import type {
   AdminCertificateUpdatePayload,
 } from "../../shared/admin-credentials";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -37,8 +37,7 @@ const CERTIFICATE_SELECT = `
   c.updated_at
 `;
 
-const TEMPLATE_COLUMNS =
-  "id, name, type, description, content, school_id, created_at, updated_at";
+const TEMPLATE_COLUMNS = "id, name, type, description, content, school_id, created_at, updated_at";
 
 interface IdentityRow {
   id: string;
@@ -49,10 +48,7 @@ interface CertificateIdentityRow extends IdentityRow {
 }
 
 type AdminCertificateUpdateBody = Omit<AdminCertificateUpdatePayload, "id">;
-type AdminCertificateTemplateUpdateBody = Omit<
-  AdminCertificateTemplateUpdatePayload,
-  "id"
->;
+type AdminCertificateTemplateUpdateBody = Omit<AdminCertificateTemplateUpdatePayload, "id">;
 
 const router = Router();
 router.use(protect);
@@ -66,13 +62,13 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function nullableText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
 function nullableDate(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -113,11 +109,9 @@ router.get(
   validate(certificateListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const studentId =
-      typeof req.query.student_id === "string" ? req.query.student_id : "";
+    const studentId = typeof req.query.student_id === "string" ? req.query.student_id : "";
     const type = typeof req.query.type === "string" ? req.query.type.trim() : "";
-    const status =
-      typeof req.query.status === "string" ? req.query.status : "";
+    const status = typeof req.query.status === "string" ? req.query.status : "";
 
     let query = `SELECT ${CERTIFICATE_SELECT}
       FROM certificates c
@@ -294,8 +288,7 @@ router.post(
   validate(certificateTemplateCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const { name, type, description, content } =
-      req.body as AdminCertificateTemplateCreatePayload;
+    const { name, type, description, content } = req.body as AdminCertificateTemplateCreatePayload;
     const id = uuidv4();
     db.prepare(
       `INSERT INTO certificate_templates (
@@ -357,9 +350,10 @@ router.delete(
     if (!existing) {
       throw new AppError("Template not found", 404);
     }
-    db.prepare(
-      "DELETE FROM certificate_templates WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, schoolId);
+    db.prepare("DELETE FROM certificate_templates WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      schoolId,
+    );
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

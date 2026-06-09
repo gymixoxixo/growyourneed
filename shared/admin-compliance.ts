@@ -15,8 +15,7 @@ export const adminComplianceReportTypes = [
   "discipline_summary",
 ] as const;
 
-export type AdminComplianceReportType =
-  (typeof adminComplianceReportTypes)[number];
+export type AdminComplianceReportType = (typeof adminComplianceReportTypes)[number];
 
 export const adminComplianceReportStatuses = [
   "pending",
@@ -25,8 +24,7 @@ export const adminComplianceReportStatuses = [
   "error",
 ] as const;
 
-export type AdminComplianceReportStatus =
-  (typeof adminComplianceReportStatuses)[number];
+export type AdminComplianceReportStatus = (typeof adminComplianceReportStatuses)[number];
 
 export interface AdminComplianceReport {
   id: string;
@@ -96,14 +94,13 @@ export interface AdminComplianceGenerateResult {
   report_data: AdminComplianceReportData;
 }
 
-export type AdminComplianceListResponse =
-  AdminComplianceSuccessResponse<AdminComplianceReport[]>;
+export type AdminComplianceListResponse = AdminComplianceSuccessResponse<AdminComplianceReport[]>;
 
-export type AdminComplianceReportTypesResponse =
-  AdminComplianceSuccessResponse<AdminComplianceReportType[]>;
+export type AdminComplianceReportTypesResponse = AdminComplianceSuccessResponse<
+  AdminComplianceReportType[]
+>;
 
 export type AdminComplianceGenerateResponse =
   AdminComplianceSuccessResponse<AdminComplianceGenerateResult>;
 
-export type AdminComplianceSubmitResponse =
-  AdminComplianceSuccessResponse<AdminComplianceReport>;
+export type AdminComplianceSubmitResponse = AdminComplianceSuccessResponse<AdminComplianceReport>;

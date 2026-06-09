@@ -5,8 +5,7 @@ export const studentTranscriptRequestStatuses = [
   "delivered",
 ] as const;
 
-export type StudentTranscriptRequestStatus =
-  (typeof studentTranscriptRequestStatuses)[number];
+export type StudentTranscriptRequestStatus = (typeof studentTranscriptRequestStatuses)[number];
 
 export const studentTranscriptPurposeMaxLength = 500;
 export const studentTranscriptNotesMaxLength = 2000;

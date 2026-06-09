@@ -186,17 +186,12 @@ export interface AdminAnalyticsAcademic {
   classes_by_level: AdminAnalyticsClassesByLevelRow[];
 }
 
-export type AdminAnalyticsOverviewResponse =
-  AdminAnalyticsSuccessResponse<AdminAnalyticsOverview>;
+export type AdminAnalyticsOverviewResponse = AdminAnalyticsSuccessResponse<AdminAnalyticsOverview>;
 
-export type AdminAnalyticsFinanceResponse =
-  AdminAnalyticsSuccessResponse<AdminAnalyticsFinance>;
+export type AdminAnalyticsFinanceResponse = AdminAnalyticsSuccessResponse<AdminAnalyticsFinance>;
 
-export type AdminAnalyticsStudentsResponse =
-  AdminAnalyticsSuccessResponse<AdminAnalyticsStudents>;
+export type AdminAnalyticsStudentsResponse = AdminAnalyticsSuccessResponse<AdminAnalyticsStudents>;
 
-export type AdminAnalyticsStaffResponse =
-  AdminAnalyticsSuccessResponse<AdminAnalyticsStaff>;
+export type AdminAnalyticsStaffResponse = AdminAnalyticsSuccessResponse<AdminAnalyticsStaff>;
 
-export type AdminAnalyticsAcademicResponse =
-  AdminAnalyticsSuccessResponse<AdminAnalyticsAcademic>;
+export type AdminAnalyticsAcademicResponse = AdminAnalyticsSuccessResponse<AdminAnalyticsAcademic>;

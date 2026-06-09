@@ -1,16 +1,13 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import type {
   AdminCertificateVerificationResult,
   AdminVerifiedCertificate,
 } from "../../shared/admin-credentials";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
-import {
-  certificateVerificationIdSchema,
-  certificateVerificationListSchema,
-} from "../validations";
+import { certificateVerificationIdSchema, certificateVerificationListSchema } from "../validations";
 
 const VERIFIED_CERTIFICATE_SELECT = `
   c.id,

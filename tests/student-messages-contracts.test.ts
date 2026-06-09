@@ -1,19 +1,16 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import {
+  STUDENT_MESSAGES_QUERY_KEY,
+  type StudentMessageListResponse,
+  type StudentMessageResponse,
+} from "../apps/web/src/hooks/student/useStudentMessages";
+import {
   studentMessageCreateSchema,
   studentMessageListQuerySchema,
   studentMessageReadParamsSchema,
 } from "../backend/validations";
-import {
-  STUDENT_MESSAGES_QUERY_KEY,
-  type StudentMessageListResponse,
-  type StudentMessageResponse,
-} from "../src/hooks/student/useStudentMessages";
-import {
-  getSafeMessageAttachmentUrl,
-  type MessageAttachment,
-} from "../shared/platform";
+import { getSafeMessageAttachmentUrl, type MessageAttachment } from "../shared/platform";
 import {
   isStudentMessageAllowedRecipientRole,
   studentMessageAllowedRecipientRoles,
@@ -60,9 +57,9 @@ describe("student message contracts", () => {
     expect(getSafeMessageAttachmentUrl("/uploads/general/note.txt")).toBe(
       "/uploads/general/note.txt",
     );
-    expect(
-      getSafeMessageAttachmentUrl(" https://school.example.test/note.txt "),
-    ).toBe("https://school.example.test/note.txt");
+    expect(getSafeMessageAttachmentUrl(" https://school.example.test/note.txt ")).toBe(
+      "https://school.example.test/note.txt",
+    );
     expect(getSafeMessageAttachmentUrl("//evil.example.test/note.txt")).toBeNull();
     expect(getSafeMessageAttachmentUrl("javascript:alert(1)")).toBeNull();
     expect(getSafeMessageAttachmentUrl("")).toBeNull();
@@ -87,51 +84,28 @@ describe("student message contracts", () => {
 
     expect(attachment.file_url).toBeNull();
 
-    const workspace = readFileSync(
-      "src/components/messaging/ThreadWorkspace.tsx",
-      "utf8",
-    );
+    const workspace = readFileSync("apps/web/src/components/messaging/ThreadWorkspace.tsx", "utf8");
     expect(workspace).toContain("getSafeMessageAttachmentUrl");
-    expect(workspace).toContain(
-      "thread-message-attachment-unavailable",
-    );
+    expect(workspace).toContain("thread-message-attachment-unavailable");
     expect(workspace).not.toContain("href={attachment.file_url}");
   });
 
   it("uses one shared student recipient role policy for UI and backend enforcement", () => {
-    expect(studentMessageAllowedRecipientRoles).toEqual([
-      "admin",
-      "teacher",
-      "staff",
-      "parent",
-    ]);
+    expect(studentMessageAllowedRecipientRoles).toEqual(["admin", "teacher", "staff", "parent"]);
     expect(isStudentMessageAllowedRecipientRole("teacher")).toBe(true);
     expect(isStudentMessageAllowedRecipientRole("student")).toBe(false);
 
-    const studentPage = readFileSync(
-      "src/pages/student/Messages/index.tsx",
-      "utf8",
-    );
-    const messagingService = readFileSync(
-      "backend/services/messaging.ts",
-      "utf8",
-    );
+    const studentPage = readFileSync("apps/web/src/pages/student/Messages/index.tsx", "utf8");
+    const messagingService = readFileSync("backend/services/messaging.ts", "utf8");
 
     expect(studentPage).toContain("studentMessageAllowedRecipientRoles");
-    expect(studentPage).not.toContain(
-      'allowedRoles={["admin", "teacher", "staff", "parent"]}',
-    );
-    expect(messagingService).toContain(
-      "isStudentMessageAllowedRecipientRole",
-    );
+    expect(studentPage).not.toContain('allowedRoles={["admin", "teacher", "staff", "parent"]}');
+    expect(messagingService).toContain("isStudentMessageAllowedRecipientRole");
     expect(messagingService).toContain("assertMessagePeerRole");
   });
 
   it("keeps shared messaging workspace copy behind translation keys", () => {
-    const workspace = readFileSync(
-      "src/components/messaging/ThreadWorkspace.tsx",
-      "utf8",
-    );
+    const workspace = readFileSync("apps/web/src/components/messaging/ThreadWorkspace.tsx", "utf8");
 
     expect(workspace).toContain("useTranslation");
     expect(workspace).toContain("messaging.contacts.searchPlaceholder");
@@ -147,10 +121,7 @@ describe("student message contracts", () => {
   });
 
   it("uses returned message DTOs for student message cache updates", () => {
-    const hook = readFileSync(
-      "src/hooks/student/useStudentMessages.ts",
-      "utf8",
-    );
+    const hook = readFileSync("apps/web/src/hooks/student/useStudentMessages.ts", "utf8");
 
     expect(hook).toContain("function upsertStudentMessage");
     expect(hook).toContain("queryClient.setQueryData<StudentMessage[]>");

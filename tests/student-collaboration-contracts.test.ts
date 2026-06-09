@@ -1,30 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import {
-  studentCollaborationGroupDescriptionMaxLength,
-  studentCollaborationGroupMemberRoles,
-  studentCollaborationGroupNameMaxLength,
-  studentCollaborationTaskDescriptionMaxLength,
-  studentCollaborationTaskStatuses,
-  studentCollaborationTaskTitleMaxLength,
-  type StudentCollaborationEmptyResponse,
-  type StudentCollaborationGroup,
-  type StudentCollaborationGroupListResponse,
-  type StudentCollaborationGroupMemberRole,
-  type StudentCollaborationGroupResponse,
-  type StudentCollaborationGroupUpdatePayload,
-  type StudentCollaborationMutationResponse,
-  type StudentCollaborationTask,
-  type StudentCollaborationTaskListResponse,
-  type StudentCollaborationTaskResponse,
-  type StudentCollaborationTaskUpdatePayload,
-} from "../shared/student-collaboration";
-import {
   STUDENT_COLLAB_AVAILABLE_GROUPS_QUERY_KEY,
   STUDENT_COLLAB_GROUPS_QUERY_KEY,
   STUDENT_COLLAB_TASKS_QUERY_KEY,
   updateStudentCollaborationTaskCache,
-} from "../src/hooks/student/useStudentCollaboration";
+} from "../apps/web/src/hooks/student/useStudentCollaboration";
 import {
   studentCollaborationGroupCreateSchema,
   studentCollaborationGroupJoinSchema,
@@ -36,6 +17,25 @@ import {
   studentCollaborationTaskStatusSchema,
   studentCollaborationTaskUpdateSchema,
 } from "../backend/validations";
+import {
+  type StudentCollaborationEmptyResponse,
+  type StudentCollaborationGroup,
+  type StudentCollaborationGroupListResponse,
+  type StudentCollaborationGroupMemberRole,
+  type StudentCollaborationGroupResponse,
+  type StudentCollaborationGroupUpdatePayload,
+  type StudentCollaborationMutationResponse,
+  type StudentCollaborationTask,
+  type StudentCollaborationTaskListResponse,
+  type StudentCollaborationTaskResponse,
+  type StudentCollaborationTaskUpdatePayload,
+  studentCollaborationGroupDescriptionMaxLength,
+  studentCollaborationGroupMemberRoles,
+  studentCollaborationGroupNameMaxLength,
+  studentCollaborationTaskDescriptionMaxLength,
+  studentCollaborationTaskStatuses,
+  studentCollaborationTaskTitleMaxLength,
+} from "../shared/student-collaboration";
 
 const groupId = "11111111-1111-4111-8111-111111111111";
 const taskId = "22222222-2222-4222-8222-222222222222";
@@ -58,9 +58,7 @@ function buildGroup(): StudentCollaborationGroup {
   };
 }
 
-function buildTask(
-  overrides: Partial<StudentCollaborationTask> = {},
-): StudentCollaborationTask {
+function buildTask(overrides: Partial<StudentCollaborationTask> = {}): StudentCollaborationTask {
   return {
     id: taskId,
     group_id: groupId,
@@ -79,24 +77,13 @@ function buildTask(
 
 describe("student collaboration contracts", () => {
   it("keeps collaboration query keys, statuses, and envelopes shared", () => {
-    expect(STUDENT_COLLAB_GROUPS_QUERY_KEY).toEqual([
-      "student-collaboration-groups",
-    ]);
+    expect(STUDENT_COLLAB_GROUPS_QUERY_KEY).toEqual(["student-collaboration-groups"]);
     expect(STUDENT_COLLAB_AVAILABLE_GROUPS_QUERY_KEY).toEqual([
       "student-collaboration-available-groups",
     ]);
-    expect(STUDENT_COLLAB_TASKS_QUERY_KEY).toEqual([
-      "student-collaboration-tasks",
-    ]);
-    expect(Array.from(studentCollaborationTaskStatuses)).toEqual([
-      "todo",
-      "in-progress",
-      "done",
-    ]);
-    expect(Array.from(studentCollaborationGroupMemberRoles)).toEqual([
-      "owner",
-      "member",
-    ]);
+    expect(STUDENT_COLLAB_TASKS_QUERY_KEY).toEqual(["student-collaboration-tasks"]);
+    expect(Array.from(studentCollaborationTaskStatuses)).toEqual(["todo", "in-progress", "done"]);
+    expect(Array.from(studentCollaborationGroupMemberRoles)).toEqual(["owner", "member"]);
 
     const group = buildGroup();
     const task = buildTask();
@@ -159,9 +146,7 @@ describe("student collaboration contracts", () => {
         query: {},
         body: {
           name: "x".repeat(studentCollaborationGroupNameMaxLength),
-          description: "x".repeat(
-            studentCollaborationGroupDescriptionMaxLength,
-          ),
+          description: "x".repeat(studentCollaborationGroupDescriptionMaxLength),
           course_id: courseId,
         },
       }).success,
@@ -189,9 +174,7 @@ describe("student collaboration contracts", () => {
         query: {},
         body: {
           name: "Valid group",
-          description: "x".repeat(
-            studentCollaborationGroupDescriptionMaxLength + 1,
-          ),
+          description: "x".repeat(studentCollaborationGroupDescriptionMaxLength + 1),
         },
       }).success,
     ).toBe(false);
@@ -322,9 +305,7 @@ describe("student collaboration contracts", () => {
         query: {},
         body: {
           title: "x".repeat(studentCollaborationTaskTitleMaxLength),
-          description: "x".repeat(
-            studentCollaborationTaskDescriptionMaxLength,
-          ),
+          description: "x".repeat(studentCollaborationTaskDescriptionMaxLength),
           assigned_to: studentId,
           due_date: "2026-06-10",
         },
@@ -359,9 +340,7 @@ describe("student collaboration contracts", () => {
         query: {},
         body: {
           title: "Valid task",
-          description: "x".repeat(
-            studentCollaborationTaskDescriptionMaxLength + 1,
-          ),
+          description: "x".repeat(studentCollaborationTaskDescriptionMaxLength + 1),
         },
       }).success,
     ).toBe(false);
@@ -541,31 +520,19 @@ describe("student collaboration contracts", () => {
       updated_at: "2026-06-05T10:00:00.000Z",
     });
 
-    const sourceGroupQueryKey = [
-      ...STUDENT_COLLAB_TASKS_QUERY_KEY,
-      groupId,
-    ] as const;
-    const otherGroupQueryKey = [
-      ...STUDENT_COLLAB_TASKS_QUERY_KEY,
-      otherGroupId,
-    ] as const;
+    const sourceGroupQueryKey = [...STUDENT_COLLAB_TASKS_QUERY_KEY, groupId] as const;
+    const otherGroupQueryKey = [...STUDENT_COLLAB_TASKS_QUERY_KEY, otherGroupId] as const;
 
-    queryClient.setQueryData<StudentCollaborationTask[]>(
-      sourceGroupQueryKey,
-      [sourceTask],
-    );
-    queryClient.setQueryData<StudentCollaborationTask[]>(
-      otherGroupQueryKey,
-      [otherGroupTask],
-    );
+    queryClient.setQueryData<StudentCollaborationTask[]>(sourceGroupQueryKey, [sourceTask]);
+    queryClient.setQueryData<StudentCollaborationTask[]>(otherGroupQueryKey, [otherGroupTask]);
 
     updateStudentCollaborationTaskCache(queryClient, updatedTask);
 
-    expect(
-      queryClient.getQueryData<StudentCollaborationTask[]>(sourceGroupQueryKey),
-    ).toEqual([updatedTask]);
-    expect(
-      queryClient.getQueryData<StudentCollaborationTask[]>(otherGroupQueryKey),
-    ).toEqual([otherGroupTask]);
+    expect(queryClient.getQueryData<StudentCollaborationTask[]>(sourceGroupQueryKey)).toEqual([
+      updatedTask,
+    ]);
+    expect(queryClient.getQueryData<StudentCollaborationTask[]>(otherGroupQueryKey)).toEqual([
+      otherGroupTask,
+    ]);
   });
 });

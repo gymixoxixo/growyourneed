@@ -112,11 +112,7 @@ describe("admin substitution APIs", () => {
       name: "Foreign Substitute Teacher",
     });
     foreignSubstituteTeacherId = foreignSubstituteTeacher.id;
-    foreignCourseId = insertCourse(
-      OTHER_SCHOOL,
-      foreignOriginalTeacherId,
-      `${RUN_ID}-other`,
-    );
+    foreignCourseId = insertCourse(OTHER_SCHOOL, foreignOriginalTeacherId, `${RUN_ID}-other`);
     foreignSubstitutionId = uuidv4();
     db.prepare(
       `INSERT INTO substitutions (
@@ -199,8 +195,8 @@ describe("admin substitution APIs", () => {
       data: [expect.objectContaining({ id, status: "pending" })],
     });
 
-    const [dateFilterRes, originalTeacherFilterRes, substituteTeacherFilterRes] =
-      await Promise.all([
+    const [dateFilterRes, originalTeacherFilterRes, substituteTeacherFilterRes] = await Promise.all(
+      [
         request(app)
           .get("/api/substitutions?date=2026-03-10")
           .set("Authorization", `Bearer ${adminToken}`),
@@ -210,12 +206,11 @@ describe("admin substitution APIs", () => {
         request(app)
           .get(`/api/substitutions?substitute_teacher_id=${substituteTeacherId}`)
           .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+      ],
+    );
 
     expect(dateFilterRes.status).toBe(200);
-    expect(dateFilterRes.body.data).toEqual([
-      expect.objectContaining({ id, date: "2026-03-10" }),
-    ]);
+    expect(dateFilterRes.body.data).toEqual([expect.objectContaining({ id, date: "2026-03-10" })]);
     expect(originalTeacherFilterRes.status).toBe(200);
     expect(originalTeacherFilterRes.body.data).toEqual([
       expect.objectContaining({ id, original_teacher_id: originalTeacherId }),
@@ -273,13 +268,7 @@ describe("admin substitution APIs", () => {
   });
 
   it("allows only school admins and denies schoolless admins", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
       const res = await request(app)
         .get("/api/substitutions")
         .set("Authorization", `Bearer ${token}`);
@@ -292,9 +281,7 @@ describe("admin substitution APIs", () => {
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
 
     expect(noSchoolRes.status).toBe(403);
-    expect(noSchoolRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(noSchoolRes.body.message).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid inputs and cross-school records", async () => {
@@ -327,51 +314,39 @@ describe("admin substitution APIs", () => {
       request(app)
         .get("/api/substitutions/not-a-uuid")
         .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .post("/api/substitutions")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          original_teacher_id: originalTeacherId,
-          substitute_teacher_id: substituteTeacherId,
-          date: "not-a-date",
-          start_time: "8:00",
-          end_time: "09:00",
-        }),
+      request(app).post("/api/substitutions").set("Authorization", `Bearer ${adminToken}`).send({
+        original_teacher_id: originalTeacherId,
+        substitute_teacher_id: substituteTeacherId,
+        date: "not-a-date",
+        start_time: "8:00",
+        end_time: "09:00",
+      }),
       request(app)
         .put(`/api/substitutions/${uuidv4()}`)
         .set("Authorization", `Bearer ${adminToken}`)
         .send({}),
-      request(app)
-        .post("/api/substitutions")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          original_teacher_id: foreignOriginalTeacherId,
-          substitute_teacher_id: substituteTeacherId,
-          date: "2026-03-11",
-          start_time: "08:00",
-          end_time: "09:00",
-        }),
-      request(app)
-        .post("/api/substitutions")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          original_teacher_id: originalTeacherId,
-          substitute_teacher_id: foreignSubstituteTeacherId,
-          date: "2026-03-11",
-          start_time: "08:00",
-          end_time: "09:00",
-        }),
-      request(app)
-        .post("/api/substitutions")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          original_teacher_id: originalTeacherId,
-          substitute_teacher_id: substituteTeacherId,
-          course_id: foreignCourseId,
-          date: "2026-03-11",
-          start_time: "08:00",
-          end_time: "09:00",
-        }),
+      request(app).post("/api/substitutions").set("Authorization", `Bearer ${adminToken}`).send({
+        original_teacher_id: foreignOriginalTeacherId,
+        substitute_teacher_id: substituteTeacherId,
+        date: "2026-03-11",
+        start_time: "08:00",
+        end_time: "09:00",
+      }),
+      request(app).post("/api/substitutions").set("Authorization", `Bearer ${adminToken}`).send({
+        original_teacher_id: originalTeacherId,
+        substitute_teacher_id: foreignSubstituteTeacherId,
+        date: "2026-03-11",
+        start_time: "08:00",
+        end_time: "09:00",
+      }),
+      request(app).post("/api/substitutions").set("Authorization", `Bearer ${adminToken}`).send({
+        original_teacher_id: originalTeacherId,
+        substitute_teacher_id: substituteTeacherId,
+        course_id: foreignCourseId,
+        date: "2026-03-11",
+        start_time: "08:00",
+        end_time: "09:00",
+      }),
       request(app)
         .put(`/api/substitutions/${foreignSubstitutionId}`)
         .set("Authorization", `Bearer ${adminToken}`)

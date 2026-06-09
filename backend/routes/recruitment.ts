@@ -1,12 +1,10 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import type {
-  AdminRecruitmentPosting,
-} from "../../shared/admin-recruitment";
+import type { AdminRecruitmentPosting } from "../../shared/admin-recruitment";
 import { adminRecruitmentStatuses } from "../../shared/admin-recruitment";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -16,9 +14,7 @@ import {
   recruitmentUpdateSchema,
 } from "../validations";
 
-type RecruitmentListQuery = NonNullable<
-  z.infer<typeof recruitmentListSchema>["query"]
->;
+type RecruitmentListQuery = NonNullable<z.infer<typeof recruitmentListSchema>["query"]>;
 type RecruitmentIdParams = z.infer<typeof recruitmentIdSchema>["params"];
 type RecruitmentCreateBody = z.infer<typeof recruitmentCreateSchema>["body"];
 type RecruitmentUpdateBody = z.infer<typeof recruitmentUpdateSchema>["body"];
@@ -59,10 +55,7 @@ function normalizeOptionalText(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function nextOptionalText(
-  value: string | undefined,
-  fallback: string | null,
-): string | null {
+function nextOptionalText(value: string | undefined, fallback: string | null): string | null {
   if (value === undefined) return fallback;
   return normalizeOptionalText(value);
 }
@@ -98,10 +91,7 @@ function parseUpdateRequest(req: AuthRequest): {
   };
 }
 
-function getRecruitmentPosting(
-  id: string,
-  schoolId: string,
-): AdminRecruitmentPosting | undefined {
+function getRecruitmentPosting(id: string, schoolId: string): AdminRecruitmentPosting | undefined {
   const row = db
     .prepare(`SELECT ${COLS} FROM recruitment WHERE id = ? AND school_id = ?`)
     .get(id, schoolId);
@@ -157,15 +147,8 @@ router.post(
   validate(recruitmentCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const {
-      job_title,
-      department,
-      description,
-      requirements,
-      salary_range,
-      deadline,
-      status,
-    } = parseCreateBody(req);
+    const { job_title, department, description, requirements, salary_range, deadline, status } =
+      parseCreateBody(req);
     const id = uuidv4();
 
     db.prepare(
@@ -200,15 +183,8 @@ router.put(
     const existing = getRecruitmentPosting(routeParams.id, schoolId);
     if (!existing) throw new AppError("Recruitment posting not found", 404);
 
-    const {
-      job_title,
-      department,
-      description,
-      requirements,
-      salary_range,
-      deadline,
-      status,
-    } = body;
+    const { job_title, department, description, requirements, salary_range, deadline, status } =
+      body;
 
     db.prepare(
       `UPDATE recruitment SET
@@ -248,10 +224,7 @@ router.delete(
     const existing = getRecruitmentPosting(id, schoolId);
     if (!existing) throw new AppError("Recruitment posting not found", 404);
 
-    db.prepare("DELETE FROM recruitment WHERE id = ? AND school_id = ?").run(
-      id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM recruitment WHERE id = ? AND school_id = ?").run(id, schoolId);
     res.json({ status: "success", data: { id } });
   }),
 );

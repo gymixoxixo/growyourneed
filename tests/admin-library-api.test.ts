@@ -27,14 +27,7 @@ function seedStudent(schoolId: string, name: string) {
     `INSERT INTO students (
        id, name, email, grade, status, school_id
      ) VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(
-    id,
-    name,
-    `${id.slice(0, 8)}@${EMAIL_DOMAIN}`,
-    "10",
-    "active",
-    schoolId,
-  );
+  ).run(id, name, `${id.slice(0, 8)}@${EMAIL_DOMAIN}`, "10", "active", schoolId);
   return id;
 }
 
@@ -260,14 +253,12 @@ describe("admin library APIs", () => {
       .set("Authorization", `Bearer ${schoollessAdminToken}`);
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped library access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped library access required");
   });
 
   it("rejects invalid library params, queries, bodies, and empty updates", async () => {
-    const [unknownBookQueryRes, invalidStatusRes, invalidIdRes, emptyUpdateRes] =
-      await Promise.all([
+    const [unknownBookQueryRes, invalidStatusRes, invalidIdRes, emptyUpdateRes] = await Promise.all(
+      [
         request(app)
           .get("/api/library/books?unexpected=1")
           .set("Authorization", `Bearer ${adminToken}`),
@@ -281,7 +272,8 @@ describe("admin library APIs", () => {
           .put(`/api/library/books/${uuidv4()}`)
           .set("Authorization", `Bearer ${adminToken}`)
           .send({}),
-      ]);
+      ],
+    );
 
     expect(unknownBookQueryRes.status).toBe(400);
     expect(invalidStatusRes.status).toBe(400);
@@ -317,28 +309,27 @@ describe("admin library APIs", () => {
       });
     const bookId = String(createRes.body.data.id);
 
-    const [foreignReadRes, foreignBookIssueRes, foreignBorrowerIssueRes] =
-      await Promise.all([
-        request(app)
-          .get(`/api/library/books/${foreignBookId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .post("/api/library/transactions/issue")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            book_id: foreignBookId,
-            borrower_id: studentBorrowerId,
-            borrower_type: "student",
-          }),
-        request(app)
-          .post("/api/library/transactions/issue")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            book_id: bookId,
-            borrower_id: foreignStudentBorrowerId,
-            borrower_type: "student",
-          }),
-      ]);
+    const [foreignReadRes, foreignBookIssueRes, foreignBorrowerIssueRes] = await Promise.all([
+      request(app)
+        .get(`/api/library/books/${foreignBookId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .post("/api/library/transactions/issue")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({
+          book_id: foreignBookId,
+          borrower_id: studentBorrowerId,
+          borrower_type: "student",
+        }),
+      request(app)
+        .post("/api/library/transactions/issue")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({
+          book_id: bookId,
+          borrower_id: foreignStudentBorrowerId,
+          borrower_type: "student",
+        }),
+    ]);
 
     expect(foreignReadRes.status).toBe(404);
     expect(foreignBookIssueRes.status).toBe(404);

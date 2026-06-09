@@ -7,8 +7,8 @@ import type {
   ProviderActivityPage,
   ProviderAlert,
   ProviderAnalyticsOverview,
-  ProviderBillingPlan,
   ProviderBillingInvoiceRow,
+  ProviderBillingPlan,
   ProviderBillingPlanSummary,
   ProviderBillingSummary,
   ProviderBroadcastPreview,
@@ -27,11 +27,11 @@ import type {
   ProviderIndividualBilling,
   ProviderIndividualDetail,
   ProviderIndividualSummary,
-  ProviderMarketplaceOverview,
   ProviderLifecycleStatus,
+  ProviderMarketplaceOverview,
+  ProviderOverviewStats,
   ProviderOwnerActionItem,
   ProviderOwnerCommandCenter,
-  ProviderOverviewStats,
   ProviderSchoolBilling,
   ProviderSchoolClinicVisit,
   ProviderSchoolDetail,
@@ -46,19 +46,17 @@ import type {
 } from "../../shared/provider";
 import config from "../config";
 import db from "../db";
+import { qAll, qGet, qRun } from "../db-query";
 import {
   emitBroadcastProgress,
   emitProviderActivityUpdated,
   emitTransportLocationUpdated,
 } from "../socket";
 import type { BillingPlan } from "../types/billing";
-import {
-  announcementEmail,
-  passwordResetEmail,
-  sendEmail,
-} from "../utils/email";
+import { announcementEmail, passwordResetEmail, sendEmail } from "../utils/email";
 import { AppError } from "../utils/error-handler";
 import { provisionIndividualWorkspace } from "../utils/individual-workspace";
+import { parseDatabaseTimestampMs } from "../utils/timestamps";
 import { getProviderEngagementMetrics, trackAnalyticsEvent } from "./analytics";
 import { listBillingPlans } from "./billing/catalog";
 import {
@@ -82,18 +80,8 @@ import {
 } from "./security-policy";
 
 const VALID_PLANS = ["starter", "professional", "enterprise"] as const;
-const VALID_SCHOOL_STATUSES = [
-  "trial",
-  "active",
-  "suspended",
-  "cancelled",
-] as const;
-const VALID_ACCOUNT_STATUSES = [
-  "trial",
-  "active",
-  "suspended",
-  "cancelled",
-] as const;
+const VALID_SCHOOL_STATUSES = ["trial", "active", "suspended", "cancelled"] as const;
+const VALID_ACCOUNT_STATUSES = ["trial", "active", "suspended", "cancelled"] as const;
 const VALID_BILLING_EVENTS = [
   "plan_change",
   "trial_extension",
@@ -106,12 +94,7 @@ const VALID_BILLING_EVENTS = [
 ] as const;
 const VALID_BROADCAST_TYPES = ["info", "warning", "success", "error"] as const;
 const VALID_BROADCAST_AUDIENCES = ["schools", "individuals", "all"] as const;
-const VALID_TICKET_STATUSES = [
-  "open",
-  "in-progress",
-  "resolved",
-  "closed",
-] as const;
+const VALID_TICKET_STATUSES = ["open", "in-progress", "resolved", "closed"] as const;
 const VALID_TICKET_PRIORITIES = ["Low", "Medium", "High", "Urgent"] as const;
 const COMPLIANCE_REPORT_TYPES = [
   "enrollment_census",
@@ -125,10 +108,7 @@ const COMPLIANCE_REPORT_TYPES = [
   "discipline_summary",
 ] as const;
 
-const PLAN_DEFAULTS: Record<
-  BillingPlan,
-  { max_students: number; max_teachers: number }
-> = {
+const PLAN_DEFAULTS: Record<BillingPlan, { max_students: number; max_teachers: number }> = {
   starter: { max_students: 500, max_teachers: 50 },
   professional: { max_students: 2000, max_teachers: 200 },
   enterprise: { max_students: 10000, max_teachers: 500 },
@@ -169,10 +149,7 @@ const PROVIDER_ADMIN_CHROME = {
   footerText: "#6b7280",
 } as const;
 
-const sanitizeProviderThemeColor = (
-  value: string | null | undefined,
-  fallback: string,
-) => {
+const sanitizeProviderThemeColor = (value: string | null | undefined, fallback: string) => {
   const trimmed = value?.trim();
   return trimmed && trimmed.length > 0 ? trimmed : fallback;
 };
@@ -199,33 +176,16 @@ const toProviderThemeGlow = (hex: string) => {
   return `rgba(${red}, ${green}, ${blue}, 0.22)`;
 };
 
-const buildProviderTheme = (
-  input: Partial<typeof PROVIDER_THEME_FALLBACK> | null | undefined,
-) => {
-  const primary = sanitizeProviderThemeColor(
-    input?.primary,
-    PROVIDER_THEME_FALLBACK.primary,
-  );
-  const pageBg = sanitizeProviderThemeColor(
-    input?.pageBg,
-    PROVIDER_THEME_FALLBACK.pageBg,
-  );
-  const accent = sanitizeProviderThemeColor(
-    input?.accent,
-    PROVIDER_THEME_FALLBACK.accent,
-  );
-  const chrome = sanitizeProviderThemeColor(
-    input?.chrome,
-    PROVIDER_THEME_FALLBACK.chrome,
-  );
+const buildProviderTheme = (input: Partial<typeof PROVIDER_THEME_FALLBACK> | null | undefined) => {
+  const primary = sanitizeProviderThemeColor(input?.primary, PROVIDER_THEME_FALLBACK.primary);
+  const pageBg = sanitizeProviderThemeColor(input?.pageBg, PROVIDER_THEME_FALLBACK.pageBg);
+  const accent = sanitizeProviderThemeColor(input?.accent, PROVIDER_THEME_FALLBACK.accent);
+  const chrome = sanitizeProviderThemeColor(input?.chrome, PROVIDER_THEME_FALLBACK.chrome);
 
   return {
     ...PROVIDER_THEME_FALLBACK,
     primary,
-    primaryGlow: sanitizeProviderThemeColor(
-      input?.primaryGlow,
-      toProviderThemeGlow(primary),
-    ),
+    primaryGlow: sanitizeProviderThemeColor(input?.primaryGlow, toProviderThemeGlow(primary)),
     pageBg,
     accent,
     chrome,
@@ -264,6 +224,31 @@ interface ProviderSupportTicketDetailRow extends ProviderSupportTicketRow {
   user_id?: string | null;
   updated_at?: string;
   user_role?: string | null;
+}
+
+interface ProviderIdRow {
+  id: string;
+}
+
+interface ProviderSupportSummaryRow {
+  open: number | null;
+  inProgress: number | null;
+  resolved: number | null;
+  total: number | null;
+  schoolTickets: number | null;
+  individualTickets: number | null;
+  unassigned: number | null;
+  slaBreached: number | null;
+  dueWithin24Hours: number | null;
+  averageResolutionHours: number | null;
+  averageFirstResponseHours: number | null;
+}
+
+interface ProviderSupportTicketIdentityRow {
+  id: string;
+  status: string;
+  school_id: string | null;
+  individual_account_id: string | null;
 }
 
 interface ProviderWebhookDeliveryRow {
@@ -353,9 +338,7 @@ const normalizeTicketPriority = (value: string | null | undefined) => {
   return isOneOf(VALID_TICKET_PRIORITIES, value) ? value : undefined;
 };
 
-const normalizeAssignableProviderOwnerId = (
-  value: string | null | undefined,
-) => {
+const normalizeAssignableProviderOwnerId = async (value: string | null | undefined) => {
   if (value === undefined || value === null) {
     return value;
   }
@@ -365,22 +348,18 @@ const normalizeAssignableProviderOwnerId = (
     throw new AppError("Assigned provider is required.", 400);
   }
 
-  const provider = db
-    .prepare(
-      `SELECT id
-       FROM users
-       WHERE id = ?
-         AND role = 'provider'
-         AND COALESCE(is_super_admin, 0) = 1
-         AND COALESCE(is_active, 1) = 1`,
-    )
-    .get(providerId) as { id: string } | undefined;
+  const provider = await qGet<ProviderIdRow>(
+    `SELECT id
+     FROM users
+     WHERE id = ?
+       AND role = 'provider'
+       AND COALESCE(is_super_admin, 0) = 1
+       AND COALESCE(is_active, 1) = 1`,
+    [providerId],
+  );
 
   if (!provider) {
-    throw new AppError(
-      "Assigned provider must be an active provider owner.",
-      400,
-    );
+    throw new AppError("Assigned provider must be an active provider owner.", 400);
   }
 
   return provider.id;
@@ -398,9 +377,7 @@ const normalizeBroadcastAudience = (
   return isOneOf(VALID_BROADCAST_AUDIENCES, value) ? value : "all";
 };
 
-const normalizeBroadcastTargetIds = (
-  values: string[] | undefined,
-): string[] => {
+const normalizeBroadcastTargetIds = (values: string[] | undefined): string[] => {
   if (!Array.isArray(values)) {
     return [];
   }
@@ -419,28 +396,21 @@ const normalizeBroadcastTargetIds = (
   return ids.slice(0, 500);
 };
 
-const normalizeBroadcastFilters = (
-  input: {
-    school_ids?: string[];
-    individual_account_ids?: string[];
-  },
-): ProviderBroadcastFilters => ({
+const normalizeBroadcastFilters = (input: {
+  school_ids?: string[];
+  individual_account_ids?: string[];
+}): ProviderBroadcastFilters => ({
   school_ids: normalizeBroadcastTargetIds(input.school_ids),
-  individual_account_ids: normalizeBroadcastTargetIds(
-    input.individual_account_ids,
-  ),
+  individual_account_ids: normalizeBroadcastTargetIds(input.individual_account_ids),
 });
 
 const filterBroadcastTargetsForAudience = (
   audience: (typeof VALID_BROADCAST_AUDIENCES)[number],
   filters: ProviderBroadcastFilters,
 ): ProviderBroadcastFilters => ({
-  school_ids:
-    audience === "schools" || audience === "all" ? filters.school_ids : [],
+  school_ids: audience === "schools" || audience === "all" ? filters.school_ids : [],
   individual_account_ids:
-    audience === "individuals" || audience === "all"
-      ? filters.individual_account_ids
-      : [],
+    audience === "individuals" || audience === "all" ? filters.individual_account_ids : [],
 });
 
 const hasSelectedBroadcastTargets = (filters: ProviderBroadcastFilters) =>
@@ -477,26 +447,18 @@ const individualBroadcastTargetSelect = `
   LEFT JOIN users u ON u.id = ia.user_id
   WHERE ia.status IN ('trial','active')`;
 
-const listSchoolBroadcastTargets = (
-  ids?: string[],
-): SchoolBroadcastTargetRow[] => {
+const listSchoolBroadcastTargets = (ids?: string[]): SchoolBroadcastTargetRow[] => {
   const hasIdFilter = Array.isArray(ids) && ids.length > 0;
-  const idClause = hasIdFilter
-    ? ` AND id IN (${ids.map(() => "?").join(", ")})`
-    : "";
+  const idClause = hasIdFilter ? ` AND id IN (${ids.map(() => "?").join(", ")})` : "";
 
   return db
     .prepare(`${schoolBroadcastTargetSelect}${idClause} ORDER BY name COLLATE NOCASE ASC`)
     .all(...(ids ?? [])) as SchoolBroadcastTargetRow[];
 };
 
-const listIndividualBroadcastTargets = (
-  ids?: string[],
-): IndividualBroadcastTargetRow[] => {
+const listIndividualBroadcastTargets = (ids?: string[]): IndividualBroadcastTargetRow[] => {
   const hasIdFilter = Array.isArray(ids) && ids.length > 0;
-  const idClause = hasIdFilter
-    ? ` AND ia.id IN (${ids.map(() => "?").join(", ")})`
-    : "";
+  const idClause = hasIdFilter ? ` AND ia.id IN (${ids.map(() => "?").join(", ")})` : "";
 
   return db
     .prepare(
@@ -513,14 +475,9 @@ const resolveProviderBroadcastTargeting = (
     audience,
     normalizeBroadcastFilters(input),
   );
-  const targetMode = normalizeBroadcastTargetMode(
-    input.target_mode,
-    audienceFilters,
-  );
+  const targetMode = normalizeBroadcastTargetMode(input.target_mode, audienceFilters);
   const filters =
-    targetMode === "selected"
-      ? audienceFilters
-      : { school_ids: [], individual_account_ids: [] };
+    targetMode === "selected" ? audienceFilters : { school_ids: [], individual_account_ids: [] };
 
   if (targetMode === "selected" && !hasSelectedBroadcastTargets(filters)) {
     throw new AppError("Select at least one broadcast target.", 400);
@@ -528,16 +485,12 @@ const resolveProviderBroadcastTargeting = (
 
   const schoolTargets =
     audience === "all" || audience === "schools"
-      ? listSchoolBroadcastTargets(
-          targetMode === "selected" ? filters.school_ids : undefined,
-        )
+      ? listSchoolBroadcastTargets(targetMode === "selected" ? filters.school_ids : undefined)
       : [];
   const individualTargets =
     audience === "all" || audience === "individuals"
       ? listIndividualBroadcastTargets(
-          targetMode === "selected"
-            ? filters.individual_account_ids
-            : undefined,
+          targetMode === "selected" ? filters.individual_account_ids : undefined,
         )
       : [];
   const schoolCount = schoolTargets.length;
@@ -570,19 +523,13 @@ const getMonthKeys = (count = 12) => {
   const months: string[] = [];
   const now = new Date();
   for (let index = count - 1; index >= 0; index -= 1) {
-    const date = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - index, 1),
-    );
-    months.push(
-      `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`,
-    );
+    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - index, 1));
+    months.push(`${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`);
   }
   return months;
 };
 
-const fillMonthSeries = <
-  T extends { month: string } & Record<string, string | number | null>,
->(
+const fillMonthSeries = <T extends { month: string } & Record<string, string | number | null>>(
   rows: T[],
   fields: string[],
 ) => {
@@ -597,10 +544,90 @@ const fillMonthSeries = <
   });
 };
 
+type ProviderAnalyticsNumberValue = string | number | null;
+
+interface ProviderAnalyticsCreatedAtRow {
+  created_at: string | null;
+}
+
+interface ProviderAnalyticsRevenueCreatedAtRow extends ProviderAnalyticsCreatedAtRow {
+  revenue: ProviderAnalyticsNumberValue;
+}
+
+interface ProviderPlanDistributionRow {
+  plan: string;
+  count: ProviderAnalyticsNumberValue;
+}
+
+interface ProviderAnalyticsCountRow {
+  count: ProviderAnalyticsNumberValue;
+}
+
+interface ProviderModuleAdoptionRow {
+  module_key: string;
+  enabled_count: ProviderAnalyticsNumberValue;
+}
+
+interface ProviderTopSchoolAnalyticsRow {
+  id: string;
+  name: string;
+  plan: string;
+  student_count: ProviderAnalyticsNumberValue;
+  user_count: ProviderAnalyticsNumberValue;
+  revenue: ProviderAnalyticsNumberValue;
+}
+
+const toProviderAnalyticsNumber = (value: ProviderAnalyticsNumberValue | undefined): number => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const getMonthKeyFromDatabaseTimestamp = (value: string | null): string | null => {
+  const timestampMs = parseDatabaseTimestampMs(value);
+  if (timestampMs === null) {
+    return null;
+  }
+
+  const date = new Date(timestampMs);
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+
+const buildMonthlyCountRows = (
+  rows: ProviderAnalyticsCreatedAtRow[],
+): Array<{ month: string; count: number }> => {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const month = getMonthKeyFromDatabaseTimestamp(row.created_at);
+    if (month) {
+      counts.set(month, (counts.get(month) ?? 0) + 1);
+    }
+  }
+
+  return Array.from(counts.entries())
+    .map(([month, count]) => ({ month, count }))
+    .sort((left, right) => left.month.localeCompare(right.month));
+};
+
+const buildMonthlyRevenueRows = (
+  rows: ProviderAnalyticsRevenueCreatedAtRow[],
+): Array<{ month: string; revenue: number }> => {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const month = getMonthKeyFromDatabaseTimestamp(row.created_at);
+    if (month) {
+      totals.set(month, (totals.get(month) ?? 0) + toProviderAnalyticsNumber(row.revenue));
+    }
+  }
+
+  return Array.from(totals.entries())
+    .map(([month, revenue]) => ({ month, revenue }))
+    .sort((left, right) => left.month.localeCompare(right.month));
+};
+
 const readPlatformSetting = <T>(key: string, fallback: T) => {
-  const row = db
-    .prepare("SELECT value FROM platform_settings WHERE key = ?")
-    .get(key) as { value: string } | undefined;
+  const row = db.prepare("SELECT value FROM platform_settings WHERE key = ?").get(key) as
+    | { value: string }
+    | undefined;
   return parseJson(row?.value, fallback);
 };
 
@@ -643,10 +670,7 @@ const ensureProviderModuleCatalogSeeded = () => {
 
 const issueActivationReset = async (userId: string, email: string) => {
   const resetToken = crypto.randomBytes(32).toString("hex");
-  const hashedToken = crypto
-    .createHash("sha256")
-    .update(resetToken)
-    .digest("hex");
+  const hashedToken = crypto.createHash("sha256").update(resetToken).digest("hex");
   const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const resetUrl = `${config.frontendUrl}/reset-password?token=${resetToken}`;
 
@@ -881,8 +905,7 @@ export const getProviderOverviewStats = (): ProviderOverviewStats => {
     applicationsThisMonth: row?.applicationsThisMonth ?? 0,
     unresolvedTickets: row?.unresolvedTickets ?? 0,
     overdueInvoices: row?.overdueInvoices ?? 0,
-    totalRevenue:
-      Number(row?.schoolRevenue ?? 0) + Number(row?.individualRevenue ?? 0),
+    totalRevenue: Number(row?.schoolRevenue ?? 0) + Number(row?.individualRevenue ?? 0),
     alerts: getProviderAlerts(),
   };
 };
@@ -984,18 +1007,16 @@ const getProviderOwnerPresenceAggregate = (): ProviderOwnerPresenceAggregate => 
     });
 
   return {
-    total_countries: countries.filter((country) => country.country !== "Unspecified")
-      .length,
+    total_countries: countries.filter((country) => country.country !== "Unspecified").length,
     top_country: countries[0]?.country ?? null,
     countries: countries.slice(0, 6),
   };
 };
 
-const getProviderOwnerOperationsAggregate =
-  (): ProviderOwnerOperationsAggregate => {
-    const row = db
-      .prepare(
-        `SELECT
+const getProviderOwnerOperationsAggregate = (): ProviderOwnerOperationsAggregate => {
+  const row = db
+    .prepare(
+      `SELECT
            (SELECT COUNT(*) FROM medical_records) AS medical_records,
            (SELECT COUNT(*) FROM medical_records
              WHERE last_clinic_visit IS NOT NULL
@@ -1012,26 +1033,26 @@ const getProviderOwnerOperationsAggregate =
                AND current_longitude IS NOT NULL) AS live_transport_routes,
            (SELECT COUNT(*) FROM student_transport_assignments
              WHERE status = 'active') AS transport_assignments`,
-      )
-      .get() as ProviderOwnerOperationsAggregateRow | undefined;
+    )
+    .get() as ProviderOwnerOperationsAggregateRow | undefined;
 
-    const activeTransportRoutes = Number(row?.active_transport_routes ?? 0);
-    const liveTransportRoutes = Number(row?.live_transport_routes ?? 0);
+  const activeTransportRoutes = Number(row?.active_transport_routes ?? 0);
+  const liveTransportRoutes = Number(row?.live_transport_routes ?? 0);
 
-    return {
-      medical_records: Number(row?.medical_records ?? 0),
-      clinic_visit_records: Number(row?.clinic_visit_records ?? 0),
-      recent_clinic_visits: Number(row?.recent_clinic_visits ?? 0),
-      transport_routes: Number(row?.transport_routes ?? 0),
-      active_transport_routes: activeTransportRoutes,
-      live_transport_routes: liveTransportRoutes,
-      transport_assignments: Number(row?.transport_assignments ?? 0),
-      transport_live_coverage_rate:
-        activeTransportRoutes > 0
-          ? Math.round((liveTransportRoutes / activeTransportRoutes) * 100)
-          : 0,
-    };
+  return {
+    medical_records: Number(row?.medical_records ?? 0),
+    clinic_visit_records: Number(row?.clinic_visit_records ?? 0),
+    recent_clinic_visits: Number(row?.recent_clinic_visits ?? 0),
+    transport_routes: Number(row?.transport_routes ?? 0),
+    active_transport_routes: activeTransportRoutes,
+    live_transport_routes: liveTransportRoutes,
+    transport_assignments: Number(row?.transport_assignments ?? 0),
+    transport_live_coverage_rate:
+      activeTransportRoutes > 0
+        ? Math.round((liveTransportRoutes / activeTransportRoutes) * 100)
+        : 0,
   };
+};
 
 const getProviderOwnerSecurityAggregate = (): ProviderOwnerSecurityAggregate => {
   const row = db
@@ -1064,16 +1085,16 @@ const getProviderOwnerSecurityAggregate = (): ProviderOwnerSecurityAggregate => 
   };
 };
 
-export const getProviderOwnerCommandCenter = (
+export const getProviderOwnerCommandCenter = async (
   userId: string,
-): ProviderOwnerCommandCenter => {
+): Promise<ProviderOwnerCommandCenter> => {
   const stats = getProviderOverviewStats();
   const billing = getProviderBillingSummary();
   const growth = getProviderGrowthOverview();
-  const support = getProviderSupportSummary();
+  const support = await getProviderSupportSummary();
   const compliance = getProviderComplianceOverview();
-  const analytics = getProviderAnalyticsOverview();
-  const settings = getProviderSettingsOverview(userId);
+  const analytics = await getProviderAnalyticsOverview();
+  const settings = await getProviderSettingsOverview(userId);
   const presence = getProviderOwnerPresenceAggregate();
   const operations = getProviderOwnerOperationsAggregate();
   const security = getProviderOwnerSecurityAggregate();
@@ -1114,9 +1135,7 @@ export const getProviderOwnerCommandCenter = (
   appendActionItem({
     key: "integration_gaps",
     tone: "warning",
-    value:
-      settings.integration_posture.missing +
-      settings.integration_posture.degraded,
+    value: settings.integration_posture.missing + settings.integration_posture.degraded,
     href: "/pv/settings/integrations",
   });
   appendActionItem({
@@ -1153,10 +1172,7 @@ export const getProviderOwnerCommandCenter = (
   appendActionItem({
     key: "transport_gps_gap",
     tone: "warning",
-    value: Math.max(
-      operations.active_transport_routes - operations.live_transport_routes,
-      0,
-    ),
+    value: Math.max(operations.active_transport_routes - operations.live_transport_routes, 0),
     href: "/pv/schools/usage",
   });
   appendActionItem({
@@ -1221,8 +1237,7 @@ export const getProviderOwnerCommandCenter = (
       healthy_integrations: settings.integration_posture.healthy,
       degraded_integrations: settings.integration_posture.degraded,
       missing_integrations: settings.integration_posture.missing,
-      webhook_success_rate:
-        settings.webhook_observability.success_rate,
+      webhook_success_rate: settings.webhook_observability.success_rate,
     },
     adoption: {
       enabled_modules: topModules.length,
@@ -1338,9 +1353,7 @@ const getSchoolTransportRouteOperation = (
   return row ? mapSchoolTransportRouteOperation(row) : null;
 };
 
-const getSchoolOperationsSnapshot = (
-  schoolId: string,
-): ProviderSchoolOperations => {
+const getSchoolOperationsSnapshot = (schoolId: string): ProviderSchoolOperations => {
   const recentClinicVisits = db
     .prepare(
       `SELECT
@@ -1578,9 +1591,7 @@ export const listProviderSchools = (filters?: {
   return db.prepare(sql).all(...params) as ProviderSchoolRow[];
 };
 
-export const getProviderSchoolDetail = (
-  schoolId: string,
-): ProviderSchoolDetail => {
+export const getProviderSchoolDetail = (schoolId: string): ProviderSchoolDetail => {
   const school = getSchoolRow(schoolId);
   if (!school) {
     throw new AppError("School not found.", 404);
@@ -1610,13 +1621,9 @@ export const getProviderSchoolDetail = (
     usage,
     operations,
     student_utilization:
-      school.max_students > 0
-        ? Math.round((usage.student_count / school.max_students) * 100)
-        : 0,
+      school.max_students > 0 ? Math.round((usage.student_count / school.max_students) * 100) : 0,
     teacher_utilization:
-      school.max_teachers > 0
-        ? Math.round((usage.teacher_count / school.max_teachers) * 100)
-        : 0,
+      school.max_teachers > 0 ? Math.round((usage.teacher_count / school.max_teachers) * 100) : 0,
     recent_activity: recentActivity,
   };
 };
@@ -1632,13 +1639,9 @@ export const getProviderSchoolUsage = (schoolId: string) => {
     max_students: school.max_students,
     max_teachers: school.max_teachers,
     student_utilization:
-      school.max_students > 0
-        ? Math.round((usage.student_count / school.max_students) * 100)
-        : 0,
+      school.max_students > 0 ? Math.round((usage.student_count / school.max_students) * 100) : 0,
     teacher_utilization:
-      school.max_teachers > 0
-        ? Math.round((usage.teacher_count / school.max_teachers) * 100)
-        : 0,
+      school.max_teachers > 0 ? Math.round((usage.teacher_count / school.max_teachers) * 100) : 0,
   };
 };
 
@@ -1659,8 +1662,7 @@ export const updateProviderSchoolTransportLocation = (
   }
 
   const reportedAt =
-    input.location_updated_at &&
-    !Number.isNaN(new Date(input.location_updated_at).getTime())
+    input.location_updated_at && !Number.isNaN(new Date(input.location_updated_at).getTime())
       ? input.location_updated_at
       : new Date().toISOString();
   const source = input.location_source?.trim() || "provider";
@@ -1748,9 +1750,7 @@ export const updateProviderSchoolTransportLocation = (
   return updated;
 };
 
-export const getProviderSchoolBilling = (
-  schoolId: string,
-): ProviderSchoolBilling => {
+export const getProviderSchoolBilling = (schoolId: string): ProviderSchoolBilling => {
   const school = getSchoolRow(schoolId);
   if (!school) {
     throw new AppError("School not found.", 404);
@@ -1807,13 +1807,9 @@ export const getProviderSchoolBilling = (
     },
     events,
     invoices: getBillingInvoicesForSchool(schoolId, 24),
-    subscription:
-      (getCurrentBillingSubscription(schoolId) as BillingStateRecord | null) ??
-      null,
+    subscription: (getCurrentBillingSubscription(schoolId) as BillingStateRecord | null) ?? null,
     payment_method:
-      (getDefaultPaymentMethodForSchool(
-        schoolId,
-      ) as BillingStateRecord | null) ?? null,
+      (getDefaultPaymentMethodForSchool(schoolId) as BillingStateRecord | null) ?? null,
   };
 };
 
@@ -1838,16 +1834,12 @@ export const createProviderSchool = async (
     throw new AppError("School name is required.", 400);
   }
 
-  const adminEmail = (input.admin_email || input.email || "")
-    .trim()
-    .toLowerCase();
+  const adminEmail = (input.admin_email || input.email || "").trim().toLowerCase();
   if (!adminEmail) {
     throw new AppError("School admin email is required.", 400);
   }
 
-  const existingUser = db
-    .prepare("SELECT id FROM users WHERE email = ?")
-    .get(adminEmail);
+  const existingUser = db.prepare("SELECT id FROM users WHERE email = ?").get(adminEmail);
   if (existingUser) {
     throw new AppError("That admin email is already in use.", 409);
   }
@@ -1857,13 +1849,11 @@ export const createProviderSchool = async (
   const plan = normalizePlan(input.plan);
   const defaults = PLAN_DEFAULTS[plan];
   const temporaryPassword =
-    input.admin_password?.trim() ||
-    generatePolicyCompliantTemporaryPassword(null);
+    input.admin_password?.trim() || generatePolicyCompliantTemporaryPassword(null);
   assertPasswordMeetsPolicy(temporaryPassword, null);
   const passwordHash = await bcrypt.hash(temporaryPassword, 10);
   const trialEndsAt =
-    input.trial_ends_at ??
-    new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+    input.trial_ends_at ?? new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
   const slug = ensureUniqueSchoolSlug(name);
 
   const transaction = db.transaction(() => {
@@ -2012,9 +2002,7 @@ export const updateProviderSchool = (
     input.country?.trim() ? "country" : null,
     input.max_students !== undefined ? "max_students" : null,
     input.max_teachers !== undefined ? "max_teachers" : null,
-    typeof input.trial_ends_at === "string" && input.trial_ends_at.trim()
-      ? "trial_ends_at"
-      : null,
+    typeof input.trial_ends_at === "string" && input.trial_ends_at.trim() ? "trial_ends_at" : null,
   ].filter((field): field is string => field !== null);
   const details =
     updatedFields.length > 0
@@ -2084,8 +2072,7 @@ export const updateProviderSchool = (
       email_updated: updatedFields.includes("email"),
       admin_email_updated: updatedFields.includes("admin_email"),
       capacity_updated:
-        updatedFields.includes("max_students") ||
-        updatedFields.includes("max_teachers"),
+        updatedFields.includes("max_students") || updatedFields.includes("max_teachers"),
       trial_updated: updatedFields.includes("trial_ends_at"),
       updated_field_count: updatedFields.length,
     },
@@ -2289,9 +2276,7 @@ export const extendProviderSchoolTrial = (
        WHERE id = ? AND tenant_type = 'school'`,
     ).run(input.trial_ends_at, schoolId);
 
-    db.prepare("UPDATE users SET is_active = 1 WHERE school_id = ?").run(
-      schoolId,
-    );
+    db.prepare("UPDATE users SET is_active = 1 WHERE school_id = ?").run(schoolId);
 
     appendSchoolBillingEvent({
       schoolId,
@@ -2460,16 +2445,12 @@ export const listProviderClients = (filters?: {
     WHERE 1 = 1`;
 
   if (filters?.q?.trim()) {
-    sql +=
-      " AND (u.name LIKE ? OR u.email LIKE ? OR s.name LIKE ? OR ia.display_name LIKE ?)";
+    sql += " AND (u.name LIKE ? OR u.email LIKE ? OR s.name LIKE ? OR ia.display_name LIKE ?)";
     const term = `%${filters.q.trim()}%`;
     params.push(term, term, term, term);
   }
 
-  if (
-    filters?.audience &&
-    ["provider", "school", "individual"].includes(filters.audience)
-  ) {
+  if (filters?.audience && ["provider", "school", "individual"].includes(filters.audience)) {
     if (filters.audience === "provider") {
       sql += " AND u.role = 'provider'";
     } else if (filters.audience === "individual") {
@@ -2549,11 +2530,7 @@ export const getProviderClientSummary = (): ProviderClientSummary => {
   };
 
   const schoolAudienceTotal =
-    summary.admins +
-    summary.teachers +
-    summary.parents +
-    summary.students +
-    summary.staff;
+    summary.admins + summary.teachers + summary.parents + summary.students + summary.staff;
 
   return {
     total: summary.total,
@@ -2640,9 +2617,7 @@ export const listProviderIndividuals = (filters?: {
   return db.prepare(sql).all(...params) as ProviderIndividualSummary[];
 };
 
-export const getProviderIndividualDetail = (
-  accountId: string,
-): ProviderIndividualDetail => {
+export const getProviderIndividualDetail = (accountId: string): ProviderIndividualDetail => {
   const account = getIndividualRow(accountId);
   if (!account) {
     throw new AppError("Individual account not found.", 404);
@@ -2671,9 +2646,7 @@ export const getProviderIndividualDetail = (
   };
 };
 
-export const getProviderIndividualBilling = (
-  accountId: string,
-): ProviderIndividualBilling => {
+export const getProviderIndividualBilling = (accountId: string): ProviderIndividualBilling => {
   const account = getIndividualRow(accountId);
   if (!account) {
     throw new AppError("Individual account not found.", 404);
@@ -2720,20 +2693,14 @@ export const getProviderIndividualBilling = (
     usage,
     history,
     subscription:
-      (getCurrentBillingSubscriptionForIndividual(
-        accountId,
-      ) as BillingStateRecord | null) ?? null,
+      (getCurrentBillingSubscriptionForIndividual(accountId) as BillingStateRecord | null) ?? null,
     payment_method:
-      (getDefaultPaymentMethodForIndividual(
-        accountId,
-      ) as BillingStateRecord | null) ?? null,
+      (getDefaultPaymentMethodForIndividual(accountId) as BillingStateRecord | null) ?? null,
     invoices: getBillingInvoicesForIndividual(accountId, 24),
   };
 };
 
-export const getProviderIndividualSupport = (
-  accountId: string,
-): ProviderSupportTicketRow[] => {
+export const getProviderIndividualSupport = (accountId: string): ProviderSupportTicketRow[] => {
   if (!getIndividualRow(accountId)) {
     throw new AppError("Individual account not found.", 404);
   }
@@ -2786,20 +2753,16 @@ export const createProviderIndividual = async (
     throw new AppError("Email is required.", 400);
   }
 
-  const existingUser = db
-    .prepare("SELECT id FROM users WHERE email = ?")
-    .get(email);
+  const existingUser = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
   if (existingUser) {
     throw new AppError("A user with this email already exists.", 409);
   }
 
   const plan = normalizePlan(input.plan);
-  const onboardingMode =
-    input.onboarding_mode === "invite" ? "invite" : "temp_password";
+  const onboardingMode = input.onboarding_mode === "invite" ? "invite" : "temp_password";
   const temporaryPassword =
     onboardingMode === "temp_password"
-      ? input.temporary_password?.trim() ||
-        generatePolicyCompliantTemporaryPassword(null)
+      ? input.temporary_password?.trim() || generatePolicyCompliantTemporaryPassword(null)
       : generatePolicyCompliantTemporaryPassword(null);
   assertPasswordMeetsPolicy(temporaryPassword, null);
   const passwordHash = await bcrypt.hash(temporaryPassword, 12);
@@ -2808,10 +2771,7 @@ export const createProviderIndividual = async (
     email,
     name,
     password: passwordHash,
-    source:
-      onboardingMode === "invite"
-        ? "provider_invite"
-        : "provider_temp_password",
+    source: onboardingMode === "invite" ? "provider_invite" : "provider_temp_password",
     plan,
     billingEmail: input.billing_email?.trim().toLowerCase() || email,
     timezone: input.timezone?.trim() || "UTC",
@@ -2875,8 +2835,7 @@ export const createProviderIndividual = async (
   return {
     ...getProviderIndividualDetail(user.individual_account_id),
     onboarding_mode: onboardingMode,
-    temporary_password:
-      onboardingMode === "temp_password" ? temporaryPassword : null,
+    temporary_password: onboardingMode === "temp_password" ? temporaryPassword : null,
     ...activation,
   };
 };
@@ -2933,12 +2892,7 @@ export const updateProviderIndividual = (
            phone = COALESCE(?, phone),
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-    ).run(
-      input.name?.trim() || null,
-      email || null,
-      input.phone?.trim() || null,
-      existing.user_id,
-    );
+    ).run(input.name?.trim() || null, email || null, input.phone?.trim() || null, existing.user_id);
 
     db.prepare(
       `UPDATE individual_accounts
@@ -3346,10 +3300,7 @@ export const listProviderBillingPlans = (): ProviderBillingPlanSummary[] => {
     individual_count: number;
   }>;
 
-  const usageMap = new Map<
-    BillingPlan,
-    { schoolCount: number; individualCount: number }
-  >();
+  const usageMap = new Map<BillingPlan, { schoolCount: number; individualCount: number }>();
 
   planUsageRows.forEach((row) => {
     const current = usageMap.get(row.plan) ?? {
@@ -3368,131 +3319,155 @@ export const listProviderBillingPlans = (): ProviderBillingPlanSummary[] => {
   }));
 };
 
-export const getProviderAnalyticsOverview = (): ProviderAnalyticsOverview => {
-  const monthlySchools = fillMonthSeries(
-    db
-      .prepare(
-        `SELECT strftime('%Y-%m', created_at) as month, COUNT(*) as count
-         FROM schools
-         WHERE tenant_type = 'school'
-         GROUP BY month
-         ORDER BY month ASC`,
-      )
-      .all() as Array<{ month: string; count: number }>,
-    ["count"],
+const listProviderSchoolCreatedAtRows = () =>
+  qAll<ProviderAnalyticsCreatedAtRow>(
+    `SELECT created_at
+     FROM schools
+     WHERE tenant_type = 'school'`,
   );
 
-  const monthlyIndividuals = fillMonthSeries(
-    db
-      .prepare(
-        `SELECT strftime('%Y-%m', created_at) as month, COUNT(*) as count
-         FROM individual_accounts
-         GROUP BY month
-         ORDER BY month ASC`,
-      )
-      .all() as Array<{ month: string; count: number }>,
-    ["count"],
+const listProviderIndividualCreatedAtRows = () =>
+  qAll<ProviderAnalyticsCreatedAtRow>(
+    `SELECT created_at
+     FROM individual_accounts`,
   );
 
-  const monthlyRevenue = fillMonthSeries(
-    db
-      .prepare(
-        `SELECT strftime('%Y-%m', created_at) as month, COALESCE(SUM(amount_paid), 0) as revenue
-         FROM billing_invoices
-         WHERE status = 'paid'
-         GROUP BY month
-         ORDER BY month ASC`,
-      )
-      .all() as Array<{ month: string; revenue: number }>,
-    ["revenue"],
+const listProviderPaidInvoiceRevenueRows = () =>
+  qAll<ProviderAnalyticsRevenueCreatedAtRow>(
+    `SELECT created_at, amount_paid as revenue
+     FROM billing_invoices
+     WHERE status = 'paid'`,
   );
 
-  const planDistribution = {
-    schools: db
-      .prepare(
-        `SELECT plan, COUNT(*) as count
-         FROM schools
-         WHERE tenant_type = 'school'
-         GROUP BY plan
-         ORDER BY count DESC`,
-      )
-      .all() as Array<{ plan: string; count: number }>,
-    individuals: db
-      .prepare(
-        `SELECT plan, COUNT(*) as count
-         FROM individual_accounts
-         GROUP BY plan
-         ORDER BY count DESC`,
-      )
-      .all() as Array<{ plan: string; count: number }>,
-  };
+const listProviderSchoolPlanDistributionRows = () =>
+  qAll<ProviderPlanDistributionRow>(
+    `SELECT plan, COUNT(*) as count
+     FROM schools
+     WHERE tenant_type = 'school'
+     GROUP BY plan
+     ORDER BY count DESC`,
+  );
 
-  const totalSchools =
-    (
-      db
-        .prepare(
-          "SELECT COUNT(*) as count FROM schools WHERE tenant_type = 'school'",
-        )
-        .get() as { count: number } | undefined
-    )?.count ?? 0;
+const listProviderIndividualPlanDistributionRows = () =>
+  qAll<ProviderPlanDistributionRow>(
+    `SELECT plan, COUNT(*) as count
+     FROM individual_accounts
+     GROUP BY plan
+     ORDER BY count DESC`,
+  );
 
-  const moduleAdoptionRows = db
-    .prepare(
-      `SELECT module_key, COUNT(*) as enabled_count
-       FROM module_config
-       WHERE is_enabled = 1
-       GROUP BY module_key`,
-    )
-    .all() as Array<{ module_key: string; enabled_count: number }>;
+const readProviderSchoolCount = () =>
+  qGet<ProviderAnalyticsCountRow>(
+    `SELECT COUNT(*) as count
+     FROM schools
+     WHERE tenant_type = 'school'`,
+  );
 
+const listProviderModuleAdoptionRows = () =>
+  qAll<ProviderModuleAdoptionRow>(
+    `SELECT module_key, COUNT(*) as enabled_count
+     FROM module_config
+     WHERE is_enabled = 1
+     GROUP BY module_key`,
+  );
+
+const listProviderTopSchoolRows = () =>
+  qAll<ProviderTopSchoolAnalyticsRow>(
+    `SELECT
+       s.id,
+       s.name,
+       s.plan,
+       (SELECT COUNT(*) FROM students st WHERE st.school_id = s.id) as student_count,
+       (SELECT COUNT(*) FROM users u WHERE u.school_id = s.id AND u.role IN ('admin','teacher','parent','student','staff')) as user_count,
+       (SELECT COALESCE(SUM(amount_paid), 0) FROM billing_invoices bi WHERE bi.school_id = s.id AND bi.status = 'paid') as revenue
+     FROM schools s
+     WHERE s.tenant_type = 'school'
+     ORDER BY revenue DESC, student_count DESC, user_count DESC
+     LIMIT 10`,
+  );
+
+const mapProviderPlanDistribution = (rows: ProviderPlanDistributionRow[]) =>
+  rows.map((row) => ({
+    plan: row.plan,
+    count: toProviderAnalyticsNumber(row.count),
+  }));
+
+const buildProviderModuleAdoption = (
+  rows: ProviderModuleAdoptionRow[],
+  totalSchools: number,
+): ProviderAnalyticsOverview["moduleAdoption"] => {
   const moduleMap = new Map(
-    moduleAdoptionRows.map((row) => [
-      row.module_key,
-      Number(row.enabled_count),
-    ]),
+    rows.map((row) => [row.module_key, toProviderAnalyticsNumber(row.enabled_count)]),
   );
 
-  const moduleAdoption = PLATFORM_MODULE_CATALOG.map((module) => {
+  return PLATFORM_MODULE_CATALOG.map((module) => {
     const enabledCount = moduleMap.get(module.key) ?? 0;
     return {
       ...module,
       enabled_count: enabledCount,
-      adoption_rate:
-        totalSchools > 0 ? Math.round((enabledCount / totalSchools) * 100) : 0,
+      adoption_rate: totalSchools > 0 ? Math.round((enabledCount / totalSchools) * 100) : 0,
     };
   }).sort((left, right) => right.enabled_count - left.enabled_count);
+};
 
-  const topSchools = db
-    .prepare(
-      `SELECT
-         s.id,
-         s.name,
-         s.plan,
-         (SELECT COUNT(*) FROM students st WHERE st.school_id = s.id) as student_count,
-         (SELECT COUNT(*) FROM users u WHERE u.school_id = s.id AND u.role IN ('admin','teacher','parent','student','staff')) as user_count,
-         (SELECT COALESCE(SUM(amount_paid), 0) FROM billing_invoices bi WHERE bi.school_id = s.id AND bi.status = 'paid') as revenue
-       FROM schools s
-       WHERE s.tenant_type = 'school'
-       ORDER BY revenue DESC, student_count DESC, user_count DESC
-       LIMIT 10`,
-    )
-    .all() as Array<{
-    id: string;
-    name: string;
-    plan: string;
-    student_count: number;
-    user_count: number;
-    revenue: number;
-  }>;
+const mapProviderTopSchools = (
+  rows: ProviderTopSchoolAnalyticsRow[],
+): ProviderAnalyticsOverview["topSchools"] =>
+  rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    plan: row.plan,
+    student_count: toProviderAnalyticsNumber(row.student_count),
+    user_count: toProviderAnalyticsNumber(row.user_count),
+    revenue: toProviderAnalyticsNumber(row.revenue),
+  }));
+
+export const getProviderAnalyticsOverview = async (): Promise<ProviderAnalyticsOverview> => {
+  const [
+    monthlySchoolRows,
+    monthlyIndividualRows,
+    monthlyRevenueRows,
+    schoolPlanRows,
+    individualPlanRows,
+    totalSchoolsRow,
+    moduleAdoptionRows,
+    topSchoolRows,
+    engagement,
+  ] = await Promise.all([
+    listProviderSchoolCreatedAtRows(),
+    listProviderIndividualCreatedAtRows(),
+    listProviderPaidInvoiceRevenueRows(),
+    listProviderSchoolPlanDistributionRows(),
+    listProviderIndividualPlanDistributionRows(),
+    readProviderSchoolCount(),
+    listProviderModuleAdoptionRows(),
+    listProviderTopSchoolRows(),
+    getProviderEngagementMetrics(),
+  ]);
+
+  const monthlySchools = fillMonthSeries(buildMonthlyCountRows(monthlySchoolRows), ["count"]);
+
+  const monthlyIndividuals = fillMonthSeries(buildMonthlyCountRows(monthlyIndividualRows), [
+    "count",
+  ]);
+
+  const monthlyRevenue = fillMonthSeries(buildMonthlyRevenueRows(monthlyRevenueRows), ["revenue"]);
+
+  const planDistribution = {
+    schools: mapProviderPlanDistribution(schoolPlanRows),
+    individuals: mapProviderPlanDistribution(individualPlanRows),
+  };
+
+  const totalSchools = toProviderAnalyticsNumber(totalSchoolsRow?.count);
 
   return {
     monthlySchools,
     monthlyIndividuals,
     monthlyRevenue,
-    engagement: getProviderEngagementMetrics(),
+    engagement,
     planDistribution,
-    moduleAdoption,
-    topSchools,
+    moduleAdoption: buildProviderModuleAdoption(moduleAdoptionRows, totalSchools),
+    topSchools: mapProviderTopSchools(topSchoolRows),
   };
 };
 
@@ -3738,10 +3713,7 @@ export const getProviderComplianceOverview = (): ProviderComplianceOverview => {
     reportTypeBreakdown,
     recentActivity,
     reportTypes: [...COMPLIANCE_REPORT_TYPES],
-    reportYears:
-      reportYears.length > 0
-        ? reportYears.map((row) => row.report_year)
-        : [currentYear],
+    reportYears: reportYears.length > 0 ? reportYears.map((row) => row.report_year) : [currentYear],
     currentYear,
   };
 };
@@ -3786,21 +3758,18 @@ export const listProviderComplianceReports = (filters?: {
   return db.prepare(sql).all(...params) as ProviderComplianceReport[];
 };
 
-export const getProviderMarketplaceOverview =
-  (): ProviderMarketplaceOverview => {
-    ensureProviderModuleCatalogSeeded();
-    const totalSchools =
-      (
-        db
-          .prepare(
-            "SELECT COUNT(*) as count FROM schools WHERE tenant_type = 'school'",
-          )
-          .get() as { count: number } | undefined
-      )?.count ?? 0;
+export const getProviderMarketplaceOverview = (): ProviderMarketplaceOverview => {
+  ensureProviderModuleCatalogSeeded();
+  const totalSchools =
+    (
+      db.prepare("SELECT COUNT(*) as count FROM schools WHERE tenant_type = 'school'").get() as
+        | { count: number }
+        | undefined
+    )?.count ?? 0;
 
-    const rows = db
-      .prepare(
-        `SELECT
+  const rows = db
+    .prepare(
+      `SELECT
          pmc.module_key,
          pmc.featured,
          pmc.badge,
@@ -3819,53 +3788,47 @@ export const getProviderMarketplaceOverview =
          GROUP BY module_key
        ) mc ON mc.module_key = pmc.module_key
        ORDER BY pmc.sort_order ASC, pmc.module_key ASC`,
-      )
-      .all() as Array<{
-      module_key: string;
-      featured: number;
-      badge: string | null;
-      tagline: string | null;
-      marketing_copy: string | null;
-      accent: string | null;
-      plan_availability_json: string;
-      sort_order: number;
-      updated_at: string;
-      enabled_count: number;
-    }>;
+    )
+    .all() as Array<{
+    module_key: string;
+    featured: number;
+    badge: string | null;
+    tagline: string | null;
+    marketing_copy: string | null;
+    accent: string | null;
+    plan_availability_json: string;
+    sort_order: number;
+    updated_at: string;
+    enabled_count: number;
+  }>;
 
-    const catalog = rows.map((row) => {
-      const module = PLATFORM_MODULE_CATALOG.find(
-        (item) => item.key === row.module_key,
-      );
-      return {
-        key: row.module_key,
-        label: module?.label ?? row.module_key,
-        description: module?.description ?? row.marketing_copy ?? "",
-        category: module?.category ?? "Platform",
-        featured: row.featured === 1,
-        badge: row.badge,
-        tagline: row.tagline,
-        marketing_copy: row.marketing_copy,
-        accent: row.accent,
-        plan_availability: parseJson<string[]>(row.plan_availability_json, [
-          ...VALID_PLANS,
-        ]),
-        sort_order: row.sort_order,
-        enabled_count: Number(row.enabled_count ?? 0),
-        adoption_rate:
-          totalSchools > 0
-            ? Math.round((Number(row.enabled_count ?? 0) / totalSchools) * 100)
-            : 0,
-        updated_at: row.updated_at,
-      };
-    });
-
+  const catalog = rows.map((row) => {
+    const module = PLATFORM_MODULE_CATALOG.find((item) => item.key === row.module_key);
     return {
-      totalSchools,
-      modules: catalog,
-      featured: catalog.filter((module) => module.featured),
+      key: row.module_key,
+      label: module?.label ?? row.module_key,
+      description: module?.description ?? row.marketing_copy ?? "",
+      category: module?.category ?? "Platform",
+      featured: row.featured === 1,
+      badge: row.badge,
+      tagline: row.tagline,
+      marketing_copy: row.marketing_copy,
+      accent: row.accent,
+      plan_availability: parseJson<string[]>(row.plan_availability_json, [...VALID_PLANS]),
+      sort_order: row.sort_order,
+      enabled_count: Number(row.enabled_count ?? 0),
+      adoption_rate:
+        totalSchools > 0 ? Math.round((Number(row.enabled_count ?? 0) / totalSchools) * 100) : 0,
+      updated_at: row.updated_at,
     };
+  });
+
+  return {
+    totalSchools,
+    modules: catalog,
+    featured: catalog.filter((module) => module.featured),
   };
+};
 
 export const updateProviderModuleCatalog = (
   moduleKey: string,
@@ -3881,16 +3844,13 @@ export const updateProviderModuleCatalog = (
   actorId: string,
 ) => {
   ensureProviderModuleCatalogSeeded();
-  const exists = PLATFORM_MODULE_CATALOG.some(
-    (module) => module.key === moduleKey,
-  );
+  const exists = PLATFORM_MODULE_CATALOG.some((module) => module.key === moduleKey);
   if (!exists) {
     throw new AppError("Unknown module key.", 404);
   }
 
   const planAvailability =
-    input.plan_availability?.filter((plan) => VALID_PLANS.includes(plan)) ??
-    undefined;
+    input.plan_availability?.filter((plan) => VALID_PLANS.includes(plan)) ?? undefined;
 
   db.prepare(
     `UPDATE provider_module_catalog
@@ -3924,12 +3884,7 @@ export const updateProviderModuleCatalog = (
        details,
        school_id
      ) VALUES (?, ?, 'MARKETPLACE_MODULE_UPDATED', 'PROVIDER_MARKETPLACE_MODULE', ?, ?, 'platform')`,
-  ).run(
-    uuidv4(),
-    actorId,
-    moduleKey,
-    `Provider marketplace module "${moduleKey}" was updated.`,
-  );
+  ).run(uuidv4(), actorId, moduleKey, `Provider marketplace module "${moduleKey}" was updated.`);
 
   emitProviderActivityUpdated({
     entity_type: "PROVIDER_MARKETPLACE_MODULE",
@@ -3956,9 +3911,7 @@ export const updateProviderModuleCatalog = (
     },
   });
 
-  return getProviderMarketplaceOverview().modules.find(
-    (module) => module.key === moduleKey,
-  );
+  return getProviderMarketplaceOverview().modules.find((module) => module.key === moduleKey);
 };
 
 export const listProviderBroadcastTargets = (filters?: {
@@ -4109,7 +4062,7 @@ export const createProviderBroadcast = (
 ): ProviderBroadcastRow => {
   const title = input.title?.trim();
   const message = input.message?.trim();
-  if (!title || !message) {
+  if (!(title && message)) {
     throw new AppError("Title and message are required.", 400);
   }
 
@@ -4172,16 +4125,7 @@ export const createProviderBroadcast = (
     );
 
     for (const school of schoolTargets) {
-      notificationStmt.run(
-        uuidv4(),
-        null,
-        title,
-        message,
-        type,
-        school.id,
-        null,
-        broadcastId,
-      );
+      notificationStmt.run(uuidv4(), null, title, message, type, school.id, null, broadcastId);
     }
 
     for (const account of individualTargets) {
@@ -4284,51 +4228,35 @@ export const createProviderBroadcast = (
   };
 };
 
-export const getProviderSupportSummary = (): ProviderSupportSummary => {
-  const row = db
-    .prepare(
-      `SELECT
-         SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) as open,
-         SUM(CASE WHEN status = 'in-progress' THEN 1 ELSE 0 END) as inProgress,
-         SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) as resolved,
-         COUNT(*) as total,
-         SUM(CASE WHEN individual_account_id IS NULL THEN 1 ELSE 0 END) as schoolTickets,
-         SUM(CASE WHEN individual_account_id IS NOT NULL THEN 1 ELSE 0 END) as individualTickets,
-         SUM(CASE WHEN assigned_provider_id IS NULL AND status IN ('open', 'in-progress') THEN 1 ELSE 0 END) as unassigned,
-         SUM(CASE WHEN status IN ('open','in-progress') AND datetime(created_at) <= datetime('now', '-48 hours') THEN 1 ELSE 0 END) as slaBreached,
-         SUM(CASE WHEN status IN ('open','in-progress')
-                    AND datetime(created_at) <= datetime('now', '-24 hours')
-                    AND datetime(created_at) > datetime('now', '-48 hours')
-                  THEN 1 ELSE 0 END) as dueWithin24Hours,
-         AVG(
-           CASE
-             WHEN resolved_at IS NOT NULL THEN (julianday(resolved_at) - julianday(created_at)) * 24
-             ELSE NULL
-           END
-         ) as averageResolutionHours,
-         AVG(
-           CASE
-             WHEN updated_at IS NOT NULL THEN (julianday(updated_at) - julianday(created_at)) * 24
-             ELSE NULL
-           END
-         ) as averageFirstResponseHours
-       FROM support_tickets`,
-    )
-    .get() as
-    | {
-        open: number;
-        inProgress: number;
-        resolved: number;
-        total: number;
-        schoolTickets: number;
-        individualTickets: number;
-        unassigned: number;
-        slaBreached: number;
-        dueWithin24Hours: number;
-        averageResolutionHours: number | null;
-        averageFirstResponseHours: number | null;
-      }
-    | undefined;
+export const getProviderSupportSummary = async (): Promise<ProviderSupportSummary> => {
+  const row = await qGet<ProviderSupportSummaryRow>(
+    `SELECT
+       SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) as open,
+       SUM(CASE WHEN status = 'in-progress' THEN 1 ELSE 0 END) as inProgress,
+       SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) as resolved,
+       COUNT(*) as total,
+       SUM(CASE WHEN individual_account_id IS NULL THEN 1 ELSE 0 END) as schoolTickets,
+       SUM(CASE WHEN individual_account_id IS NOT NULL THEN 1 ELSE 0 END) as individualTickets,
+       SUM(CASE WHEN assigned_provider_id IS NULL AND status IN ('open', 'in-progress') THEN 1 ELSE 0 END) as unassigned,
+       SUM(CASE WHEN status IN ('open','in-progress') AND datetime(created_at) <= datetime('now', '-48 hours') THEN 1 ELSE 0 END) as slaBreached,
+       SUM(CASE WHEN status IN ('open','in-progress')
+                  AND datetime(created_at) <= datetime('now', '-24 hours')
+                  AND datetime(created_at) > datetime('now', '-48 hours')
+                THEN 1 ELSE 0 END) as dueWithin24Hours,
+       AVG(
+         CASE
+           WHEN resolved_at IS NOT NULL THEN (julianday(resolved_at) - julianday(created_at)) * 24
+           ELSE NULL
+         END
+       ) as averageResolutionHours,
+       AVG(
+         CASE
+           WHEN updated_at IS NOT NULL THEN (julianday(updated_at) - julianday(created_at)) * 24
+           ELSE NULL
+         END
+       ) as averageFirstResponseHours
+     FROM support_tickets`,
+  );
 
   return {
     open: Number(row?.open ?? 0),
@@ -4345,27 +4273,24 @@ export const getProviderSupportSummary = (): ProviderSupportSummary => {
   };
 };
 
-export const listProviderSupportAssignees =
-  (): ProviderSupportAssigneeOption[] => {
-    return db
-      .prepare(
-        `SELECT id, COALESCE(NULLIF(TRIM(name), ''), email) as name, email
-         FROM users
-         WHERE role = 'provider'
-           AND COALESCE(is_super_admin, 0) = 1
-           AND COALESCE(is_active, 1) = 1
-         ORDER BY COALESCE(NULLIF(TRIM(name), ''), email) COLLATE NOCASE ASC`,
-      )
-      .all() as ProviderSupportAssigneeOption[];
-  };
+export const listProviderSupportAssignees = async (): Promise<ProviderSupportAssigneeOption[]> => {
+  return qAll<ProviderSupportAssigneeOption>(
+    `SELECT id, COALESCE(NULLIF(TRIM(name), ''), email) as name, email
+     FROM users
+     WHERE role = 'provider'
+       AND COALESCE(is_super_admin, 0) = 1
+       AND COALESCE(is_active, 1) = 1
+     ORDER BY COALESCE(NULLIF(TRIM(name), ''), email) COLLATE NOCASE ASC`,
+  );
+};
 
-export const listProviderSupportTickets = (filters?: {
+export const listProviderSupportTickets = async (filters?: {
   q?: string;
   audience?: string;
   school_id?: string;
   status?: string;
   priority?: string;
-}): ProviderSupportTicketRow[] => {
+}): Promise<ProviderSupportTicketRow[]> => {
   const params: Array<string> = [];
   let sql = `SELECT
       st.id,
@@ -4403,10 +4328,7 @@ export const listProviderSupportTickets = (filters?: {
     params.push(term, term, term, term, term, term);
   }
 
-  if (
-    filters?.audience &&
-    ["school", "individual"].includes(filters.audience)
-  ) {
+  if (filters?.audience && ["school", "individual"].includes(filters.audience)) {
     sql +=
       filters.audience === "individual"
         ? " AND st.individual_account_id IS NOT NULL"
@@ -4432,10 +4354,10 @@ export const listProviderSupportTickets = (filters?: {
 
   sql +=
     " ORDER BY CASE WHEN st.status IN ('open','in-progress') THEN 0 ELSE 1 END, st.created_at DESC LIMIT 250";
-  return db.prepare(sql).all(...params) as ProviderSupportTicketDetailRow[];
+  return qAll<ProviderSupportTicketDetailRow>(sql, params);
 };
 
-export const updateProviderSupportTicket = (
+export const updateProviderSupportTicket = async (
   ticketId: string,
   input: {
     status?: string;
@@ -4444,43 +4366,31 @@ export const updateProviderSupportTicket = (
     resolution_notes?: string | null;
   },
   actorId: string,
-): ProviderSupportTicketRow | undefined => {
-  const existing = db
-    .prepare(
-      `SELECT id, status, school_id, individual_account_id
-       FROM support_tickets
-       WHERE id = ?`,
-    )
-    .get(ticketId) as
-    | {
-        id: string;
-        status: string;
-        school_id: string | null;
-        individual_account_id: string | null;
-      }
-    | undefined;
+): Promise<ProviderSupportTicketRow | undefined> => {
+  const existing = await qGet<ProviderSupportTicketIdentityRow>(
+    `SELECT id, status, school_id, individual_account_id
+     FROM support_tickets
+     WHERE id = ?`,
+    [ticketId],
+  );
   if (!existing) {
     throw new AppError("Ticket not found.", 404);
   }
 
   const status = normalizeTicketStatus(input.status);
   const priority = normalizeTicketPriority(input.priority);
-  const assignedProviderId = normalizeAssignableProviderOwnerId(
-    input.assigned_provider_id,
-  );
+  const assignedProviderId = await normalizeAssignableProviderOwnerId(input.assigned_provider_id);
   const resolvedAt =
     status === "resolved" || status === "closed"
       ? new Date().toISOString()
-      : status &&
-          (existing.status === "resolved" || existing.status === "closed")
+      : status && (existing.status === "resolved" || existing.status === "closed")
         ? null
         : undefined;
-  const hasAssignedProviderUpdate =
-    assignedProviderId !== undefined ? 1 : 0;
+  const hasAssignedProviderUpdate = assignedProviderId !== undefined ? 1 : 0;
   const hasResolutionNotesUpdate = input.resolution_notes !== undefined ? 1 : 0;
   const hasResolvedAtUpdate = resolvedAt !== undefined ? 1 : 0;
 
-  db.prepare(
+  await qRun(
     `UPDATE support_tickets
      SET status = COALESCE(?, status),
          priority = COALESCE(?, priority),
@@ -4489,16 +4399,17 @@ export const updateProviderSupportTicket = (
          resolved_at = CASE WHEN ? = 1 THEN ? ELSE resolved_at END,
          updated_at = CURRENT_TIMESTAMP
      WHERE id = ?`,
-  ).run(
-    status ?? null,
-    priority ?? null,
-    hasAssignedProviderUpdate,
-    assignedProviderId ?? null,
-    hasResolutionNotesUpdate,
-    input.resolution_notes ?? null,
-    hasResolvedAtUpdate,
-    resolvedAt ?? null,
-    ticketId,
+    [
+      status ?? null,
+      priority ?? null,
+      hasAssignedProviderUpdate,
+      assignedProviderId ?? null,
+      hasResolutionNotesUpdate,
+      input.resolution_notes ?? null,
+      hasResolvedAtUpdate,
+      resolvedAt ?? null,
+      ticketId,
+    ],
   );
 
   const actionDetails = [
@@ -4510,7 +4421,7 @@ export const updateProviderSupportTicket = (
     .filter((detail): detail is string => detail !== null)
     .join(", ");
 
-  db.prepare(
+  await qRun(
     `INSERT INTO audit_logs (
        id,
        user_id,
@@ -4521,13 +4432,14 @@ export const updateProviderSupportTicket = (
        school_id,
        individual_account_id
      ) VALUES (?, ?, 'SUPPORT_TICKET_UPDATED', 'SUPPORT_TICKET', ?, ?, ?, ?)`,
-  ).run(
-    uuidv4(),
-    actorId,
-    ticketId,
-    actionDetails || "Provider support ticket updated.",
-    existing.school_id ?? "platform",
-    existing.individual_account_id ?? null,
+    [
+      uuidv4(),
+      actorId,
+      ticketId,
+      actionDetails || "Provider support ticket updated.",
+      existing.school_id ?? "platform",
+      existing.individual_account_id ?? null,
+    ],
   );
 
   emitProviderActivityUpdated({
@@ -4553,46 +4465,41 @@ export const updateProviderSupportTicket = (
     },
   });
 
-  return db
-    .prepare(
-      `SELECT
-         st.id,
-         st.subject,
-         st.category,
-         st.priority,
-         st.message,
-         st.status,
-         st.created_at,
-         st.updated_at,
-         st.assigned_provider_id,
-         st.resolution_notes,
-         st.resolved_at,
-         u.name as user_name,
-         u.email as user_email,
-         s.name as school_name,
-         ia.display_name as individual_account_name,
-         assignee.name as assigned_provider_name,
-         CASE WHEN st.individual_account_id IS NOT NULL THEN 'individual' ELSE 'school' END as audience
-       FROM support_tickets st
-       LEFT JOIN users u ON st.user_id = u.id
-       LEFT JOIN schools s ON st.school_id = s.id AND s.tenant_type = 'school'
-       LEFT JOIN individual_accounts ia ON st.individual_account_id = ia.id
-       LEFT JOIN users assignee ON assignee.id = st.assigned_provider_id
-       WHERE st.id = ?`,
-    )
-    .get(ticketId) as ProviderSupportTicketDetailRow | undefined;
+  return qGet<ProviderSupportTicketDetailRow>(
+    `SELECT
+       st.id,
+       st.subject,
+       st.category,
+       st.priority,
+       st.message,
+       st.status,
+       st.created_at,
+       st.updated_at,
+       st.assigned_provider_id,
+       st.resolution_notes,
+       st.resolved_at,
+       u.name as user_name,
+       u.email as user_email,
+       s.name as school_name,
+       ia.display_name as individual_account_name,
+       assignee.name as assigned_provider_name,
+       CASE WHEN st.individual_account_id IS NOT NULL THEN 'individual' ELSE 'school' END as audience
+     FROM support_tickets st
+     LEFT JOIN users u ON st.user_id = u.id
+     LEFT JOIN schools s ON st.school_id = s.id AND s.tenant_type = 'school'
+     LEFT JOIN individual_accounts ia ON st.individual_account_id = ia.id
+     LEFT JOIN users assignee ON assignee.id = st.assigned_provider_id
+     WHERE st.id = ?`,
+    [ticketId],
+  );
 };
 
-export const getProviderSettingsOverview = (
+export const getProviderSettingsOverview = async (
   userId: string,
-): ProviderSettingsOverview => {
+): Promise<ProviderSettingsOverview> => {
   const user = db
-    .prepare(
-      "SELECT id, name, email FROM users WHERE id = ? AND role = 'provider'",
-    )
-    .get(userId) as
-    | { id: string; name: string | null; email: string }
-    | undefined;
+    .prepare("SELECT id, name, email FROM users WHERE id = ? AND role = 'provider'")
+    .get(userId) as { id: string; name: string | null; email: string } | undefined;
   if (!user) {
     throw new AppError("Provider profile not found.", 404);
   }
@@ -4654,14 +4561,15 @@ export const getProviderSettingsOverview = (
     )
     .all() as ProviderWebhookDeliveryRow[];
 
-  const integrations = getProviderIntegrationSummaries();
-  const readiness = getProviderReadinessSnapshot();
+  const [integrations, readiness] = await Promise.all([
+    getProviderIntegrationSummaries(),
+    getProviderReadinessSnapshot(),
+  ]);
   const healthyIntegrations = integrations.filter(
     (integration) => integration.state === "healthy",
   ).length;
   const degradedIntegrations = integrations.filter(
-    (integration) =>
-      integration.state === "degraded" || integration.state === "error",
+    (integration) => integration.state === "degraded" || integration.state === "error",
   ).length;
   const missingIntegrations = integrations.filter(
     (integration) => integration.state === "missing",
@@ -4674,13 +4582,10 @@ export const getProviderSettingsOverview = (
       support_email: profile?.support_email || user.email,
       login_email: user.email,
     },
-    theme: buildProviderTheme(
-      readPlatformSetting("provider_theme", PROVIDER_THEME_FALLBACK),
-    ),
+    theme: buildProviderTheme(readPlatformSetting("provider_theme", PROVIDER_THEME_FALLBACK)),
     integrations,
     integration_posture: {
-      configured: integrations.filter((integration) => integration.configured)
-        .length,
+      configured: integrations.filter((integration) => integration.configured).length,
       healthy: healthyIntegrations,
       degraded: degradedIntegrations,
       missing: missingIntegrations,
@@ -4694,8 +4599,7 @@ export const getProviderSettingsOverview = (
       success_rate:
         (deliveries?.total_deliveries ?? 0) > 0
           ? Math.round(
-              ((deliveries?.successful_deliveries ?? 0) /
-                (deliveries?.total_deliveries ?? 1)) *
+              ((deliveries?.successful_deliveries ?? 0) / (deliveries?.total_deliveries ?? 1)) *
                 100,
             )
           : 0,
@@ -4705,17 +4609,17 @@ export const getProviderSettingsOverview = (
   };
 };
 
-export const updateProviderProfileSettings = (
+export const updateProviderProfileSettings = async (
   userId: string,
   input: {
     display_name?: string;
     company_name?: string;
     support_email?: string;
   },
-) => {
-  const user = db
-    .prepare("SELECT id FROM users WHERE id = ? AND role = 'provider'")
-    .get(userId) as { id: string } | undefined;
+): Promise<ProviderSettingsOverview["profile"]> => {
+  const user = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'provider'").get(userId) as
+    | { id: string }
+    | undefined;
   if (!user) {
     throw new AppError("Provider profile not found.", 404);
   }
@@ -4743,9 +4647,10 @@ export const updateProviderProfileSettings = (
     );
 
     if (input.display_name?.trim()) {
-      db.prepare(
-        "UPDATE users SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-      ).run(input.display_name.trim(), userId);
+      db.prepare("UPDATE users SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(
+        input.display_name.trim(),
+        userId,
+      );
     }
   })();
 
@@ -4793,7 +4698,7 @@ export const updateProviderProfileSettings = (
     },
   });
 
-  return getProviderSettingsOverview(userId).profile;
+  return (await getProviderSettingsOverview(userId)).profile;
 };
 
 export const updateProviderThemeSettings = (

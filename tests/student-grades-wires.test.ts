@@ -74,13 +74,7 @@ function createStudentWorkspace(
          status,
          school_id
        ) VALUES (?, ?, ?, 'Grade 10', ?, ?)`,
-    ).run(
-      studentId,
-      user.name,
-      email,
-      options.studentStatus ?? "active",
-      schoolId,
-    );
+    ).run(studentId, user.name, email, options.studentStatus ?? "active", schoolId);
   }
 
   return { user, studentId };
@@ -95,11 +89,7 @@ function seedTeacher(schoolId = SCHOOL) {
   });
 }
 
-function seedCourse(
-  schoolId: string,
-  teacherId: string,
-  name = "Student Algebra",
-) {
+function seedCourse(schoolId: string, teacherId: string, name = "Student Algebra") {
   const id = uuidv4();
   db.prepare(
     `INSERT INTO courses (
@@ -116,12 +106,7 @@ function seedCourse(
   return id;
 }
 
-function seedCategory(
-  schoolId: string,
-  courseId: string,
-  name = "Exam",
-  weight = 60,
-) {
+function seedCategory(schoolId: string, courseId: string, name = "Exam", weight = 60) {
   const id = uuidv4();
   db.prepare(
     `INSERT INTO grade_categories (
@@ -137,23 +122,21 @@ function seedCategory(
   return id;
 }
 
-function seedGrade(
-  overrides: {
-    schoolId?: string;
-    studentId: string;
-    courseId: string;
-    categoryId?: string | null;
-    grade?: string;
-    score?: number | null;
-    weight?: number | null;
-    semester?: string | null;
-    comments?: string | null;
-    publishStatus?: "draft" | "published" | "finalized" | null;
-    publishedAt?: string | null;
-    finalizedAt?: string | null;
-    createdAt?: string;
-  },
-) {
+function seedGrade(overrides: {
+  schoolId?: string;
+  studentId: string;
+  courseId: string;
+  categoryId?: string | null;
+  grade?: string;
+  score?: number | null;
+  weight?: number | null;
+  semester?: string | null;
+  comments?: string | null;
+  publishStatus?: "draft" | "published" | "finalized" | null;
+  publishedAt?: string | null;
+  finalizedAt?: string | null;
+  createdAt?: string;
+}) {
   const id = uuidv4();
   const schoolId = overrides.schoolId ?? SCHOOL;
   const createdAt = overrides.createdAt ?? "2026-06-01 09:00:00";
@@ -204,14 +187,12 @@ afterEach(() => {
 describe("student grade wires", () => {
   it("lists only the signed-in active student's visible grades in school scope", async () => {
     cleanStudentGradeTables();
-    const { user, studentId } = createStudentWorkspace(
-      "student-grades-primary@test.edu",
-      { name: "Primary Grade Student" },
-    );
-    const { studentId: classmateId } = createStudentWorkspace(
-      "student-grades-classmate@test.edu",
-      { name: "Classmate Grade Student" },
-    );
+    const { user, studentId } = createStudentWorkspace("student-grades-primary@test.edu", {
+      name: "Primary Grade Student",
+    });
+    const { studentId: classmateId } = createStudentWorkspace("student-grades-classmate@test.edu", {
+      name: "Classmate Grade Student",
+    });
     const { studentId: otherSchoolStudentId } = createStudentWorkspace(
       "student-grades-other-school@test.edu",
       {
@@ -222,11 +203,7 @@ describe("student grade wires", () => {
     const teacher = seedTeacher();
     const otherTeacher = seedTeacher(OTHER_SCHOOL);
     const courseId = seedCourse(SCHOOL, teacher.id, "Student Algebra");
-    const otherCourseId = seedCourse(
-      OTHER_SCHOOL,
-      otherTeacher.id,
-      "Other Algebra",
-    );
+    const otherCourseId = seedCourse(OTHER_SCHOOL, otherTeacher.id, "Other Algebra");
     const categoryId = seedCategory(SCHOOL, courseId, "Exam", 60);
 
     const publishedId = seedGrade({
@@ -290,11 +267,7 @@ describe("student grade wires", () => {
 
     expect(res.status).toBe(200);
     const grades = res.body.data as StudentGradeResponse[];
-    expect(grades.map((grade) => grade.id)).toEqual([
-      publishedId,
-      finalizedId,
-      legacyPublishedId,
-    ]);
+    expect(grades.map((grade) => grade.id)).toEqual([publishedId, finalizedId, legacyPublishedId]);
     expect(grades[0]).toEqual(
       expect.objectContaining({
         id: publishedId,
@@ -326,9 +299,7 @@ describe("student grade wires", () => {
 
   it("applies strict course and semester filters", async () => {
     cleanStudentGradeTables();
-    const { user, studentId } = createStudentWorkspace(
-      "student-grades-filter@test.edu",
-    );
+    const { user, studentId } = createStudentWorkspace("student-grades-filter@test.edu");
     const teacher = seedTeacher();
     const algebraCourseId = seedCourse(SCHOOL, teacher.id, "Filtered Algebra");
     const scienceCourseId = seedCourse(SCHOOL, teacher.id, "Filtered Science");
@@ -364,11 +335,9 @@ describe("student grade wires", () => {
       .set("Authorization", `Bearer ${user.token}`);
 
     expect(filteredRes.status).toBe(200);
-    expect(
-      (filteredRes.body.data as StudentGradeResponse[]).map(
-        (grade) => grade.id,
-      ),
-    ).toEqual([targetId]);
+    expect((filteredRes.body.data as StudentGradeResponse[]).map((grade) => grade.id)).toEqual([
+      targetId,
+    ]);
 
     const invalidCourseRes = await request(app)
       .get("/api/student/grades?course_id=not-a-course")
@@ -405,18 +374,12 @@ describe("student grade wires", () => {
       email: "student-grades-admin@test.edu",
       name: "Student Grades Admin",
     });
-    const missingProfile = createStudentWorkspace(
-      "student-grades-missing-profile@test.edu",
-      {
-        seedStudent: false,
-      },
-    );
-    const inactiveProfile = createStudentWorkspace(
-      "student-grades-inactive-profile@test.edu",
-      {
-        studentStatus: "inactive",
-      },
-    );
+    const missingProfile = createStudentWorkspace("student-grades-missing-profile@test.edu", {
+      seedStudent: false,
+    });
+    const inactiveProfile = createStudentWorkspace("student-grades-inactive-profile@test.edu", {
+      studentStatus: "inactive",
+    });
 
     const adminRes = await request(app)
       .get("/api/student/grades")

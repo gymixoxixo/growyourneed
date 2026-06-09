@@ -51,19 +51,15 @@ export interface AdminPayrollCreatePayload {
   deductions?: number;
 }
 
-export interface AdminPayrollUpdatePayload
-  extends Partial<AdminPayrollCreatePayload> {
+export interface AdminPayrollUpdatePayload extends Partial<AdminPayrollCreatePayload> {
   id: string;
 }
 
-export type AdminPayrollListResponse = AdminPayrollSuccessResponse<
-  AdminPayrollRecord[]
-> & {
+export type AdminPayrollListResponse = AdminPayrollSuccessResponse<AdminPayrollRecord[]> & {
   pagination: AdminPayrollPagination;
 };
 
-export type AdminPayrollResponse =
-  AdminPayrollSuccessResponse<AdminPayrollRecord>;
+export type AdminPayrollResponse = AdminPayrollSuccessResponse<AdminPayrollRecord>;
 
 export type AdminPayrollDeleteResponse = AdminPayrollSuccessResponse<{
   id: string;

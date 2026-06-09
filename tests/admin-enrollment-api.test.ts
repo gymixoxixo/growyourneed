@@ -29,15 +29,7 @@ function seedStudent(id: string, schoolId: string, name: string, email: string) 
     `INSERT INTO students (
       id, name, email, grade, status, parent_name, parent_email, school_id
     ) VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`,
-  ).run(
-    id,
-    name,
-    email,
-    "Grade 8",
-    `${name} Parent`,
-    `parent-${email}`,
-    schoolId,
-  );
+  ).run(id, name, email, "Grade 8", `${name} Parent`, `parent-${email}`, schoolId);
 }
 
 function seedCourse(id: string, schoolId: string, name: string, code: string) {
@@ -93,19 +85,9 @@ describe("admin enrollment APIs", () => {
     courseId = uuidv4();
     otherStudentId = uuidv4();
     otherCourseId = uuidv4();
-    seedStudent(
-      studentId,
-      SCHOOL,
-      "Enrollment Student",
-      `enrollment-student@${EMAIL_DOMAIN}`,
-    );
+    seedStudent(studentId, SCHOOL, "Enrollment Student", `enrollment-student@${EMAIL_DOMAIN}`);
     seedCourse(courseId, SCHOOL, "Biology", `BIO-${RUN_ID}`);
-    seedStudent(
-      otherStudentId,
-      OTHER_SCHOOL,
-      "Foreign Student",
-      `foreign-student@${EMAIL_DOMAIN}`,
-    );
+    seedStudent(otherStudentId, OTHER_SCHOOL, "Foreign Student", `foreign-student@${EMAIL_DOMAIN}`);
     seedCourse(otherCourseId, OTHER_SCHOOL, "Foreign Course", `FOR-${RUN_ID}`);
 
     foreignEnrollmentId = uuidv4();
@@ -113,13 +95,7 @@ describe("admin enrollment APIs", () => {
       `INSERT INTO enrollments (
         id, student_id, course_id, enrollment_date, status, school_id
       ) VALUES (?, ?, ?, ?, 'active', ?)`,
-    ).run(
-      foreignEnrollmentId,
-      otherStudentId,
-      otherCourseId,
-      "2026-01-01",
-      OTHER_SCHOOL,
-    );
+    ).run(foreignEnrollmentId, otherStudentId, otherCourseId, "2026-01-01", OTHER_SCHOOL);
   });
 
   afterAll(() => {
@@ -229,24 +205,13 @@ describe("admin enrollment APIs", () => {
   });
 
   it("denies enrollment access to non-admin roles and schoolless admins", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       const [listRes, createRes] = await Promise.all([
-        request(app)
-          .get("/api/enrollment")
-          .set("Authorization", `Bearer ${token}`),
-        request(app)
-          .post("/api/enrollment")
-          .set("Authorization", `Bearer ${token}`)
-          .send({
-            student_id: studentId,
-            course_id: courseId,
-          }),
+        request(app).get("/api/enrollment").set("Authorization", `Bearer ${token}`),
+        request(app).post("/api/enrollment").set("Authorization", `Bearer ${token}`).send({
+          student_id: studentId,
+          course_id: courseId,
+        }),
       ]);
 
       expect(listRes.status).toBe(403);
@@ -258,27 +223,18 @@ describe("admin enrollment APIs", () => {
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped enrollment access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped enrollment access required");
   });
 
   it("rejects invalid enrollment params, queries, bodies, duplicates, and cross-school records", async () => {
-    const [unknownQueryRes, invalidStatusRes, invalidPageRes, invalidIdRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/enrollment?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/enrollment?status=pending")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/enrollment?page=0")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/enrollment/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [unknownQueryRes, invalidStatusRes, invalidPageRes, invalidIdRes] = await Promise.all([
+      request(app).get("/api/enrollment?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/enrollment?status=pending")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/enrollment?page=0").set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/enrollment/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidStatusRes.status).toBe(400);
@@ -335,19 +291,18 @@ describe("admin enrollment APIs", () => {
 
     expect(duplicateRes.status).toBe(409);
 
-    const [foreignReadRes, foreignStatusRes, foreignDeleteRes] =
-      await Promise.all([
-        request(app)
-          .get(`/api/enrollment/${foreignEnrollmentId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .patch(`/api/enrollment/${foreignEnrollmentId}/status`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({ status: "dropped" }),
-        request(app)
-          .delete(`/api/enrollment/${foreignEnrollmentId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [foreignReadRes, foreignStatusRes, foreignDeleteRes] = await Promise.all([
+      request(app)
+        .get(`/api/enrollment/${foreignEnrollmentId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .patch(`/api/enrollment/${foreignEnrollmentId}/status`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ status: "dropped" }),
+      request(app)
+        .delete(`/api/enrollment/${foreignEnrollmentId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(foreignReadRes.status).toBe(404);
     expect(foreignStatusRes.status).toBe(404);

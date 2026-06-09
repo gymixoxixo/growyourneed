@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin assignments wires", () => {
   it("uses shared assignment contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-assignments.ts");
-    const srcTypes = read("src/types/index.ts");
-    const hook = read("src/hooks/admin-school/useAssignments.ts");
+    const srcTypes = read("apps/web/src/types/index.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useAssignments.ts");
 
     expect(shared).toContain("AdminAssignmentRecord");
     expect(shared).toContain("AdminAssignmentCreatePayload");
@@ -33,11 +33,9 @@ describe("admin assignments wires", () => {
   });
 
   it("wires the admin assignments UI to status-filtered hooks, course selectors, and real edit/delete widgets", () => {
-    const page = read(
-      "src/pages/admin-school/TeacherCockpit/Assignments/index.tsx",
-    );
+    const page = read("apps/web/src/pages/admin-school/TeacherCockpit/Assignments/index.tsx");
     const modal = read(
-      "src/pages/admin-school/TeacherCockpit/Assignments/CreateAssignmentModal.tsx",
+      "apps/web/src/pages/admin-school/TeacherCockpit/Assignments/CreateAssignmentModal.tsx",
     );
 
     expect(page).toContain('useAssignments({ status: "active" })');
@@ -51,7 +49,7 @@ describe("admin assignments wires", () => {
     expect(page).not.toContain("editingId");
     expect(page).not.toContain("filter((a");
     expect(page).not.toContain("Course: {assignment.course_id.slice");
-    expect(page).not.toContain("â€”");
+    expect(page).not.toContain("Ã¢â‚¬â€");
 
     expect(modal).toContain("useCourses");
     expect(modal).toContain("useUpdateAssignment");
@@ -80,7 +78,7 @@ describe("admin assignments wires", () => {
     expect(route).toContain("data: { id: existing.id }");
     expect(route).not.toContain('restrictTo("admin", "teacher")');
     expect(route).not.toContain("results:");
-    expect(route).not.toContain("message: \"Assignment deleted\"");
+    expect(route).not.toContain('message: "Assignment deleted"');
 
     expect(validations).toContain("export const assignmentListSchema");
     expect(validations).toContain("export const assignmentCreateSchema");

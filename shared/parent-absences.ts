@@ -9,11 +9,7 @@ export const parentAbsenceReasons = [
 
 export type ParentAbsenceReason = (typeof parentAbsenceReasons)[number];
 
-export const parentAbsenceStatuses = [
-  "pending",
-  "confirmed",
-  "rejected",
-] as const;
+export const parentAbsenceStatuses = ["pending", "confirmed", "rejected"] as const;
 
 export type ParentAbsenceStatus = (typeof parentAbsenceStatuses)[number];
 

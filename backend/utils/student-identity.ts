@@ -19,9 +19,7 @@ export function requireStudentSchoolId(req: AuthRequest): string {
   return req.user.school_id;
 }
 
-export function getActiveStudentIdentity(
-  req: AuthRequest,
-): ActiveStudentIdentity | null {
+export function getActiveStudentIdentity(req: AuthRequest): ActiveStudentIdentity | null {
   const schoolId = requireStudentSchoolId(req);
   const student = db
     .prepare(

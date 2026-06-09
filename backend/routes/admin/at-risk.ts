@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminAtRiskAttendanceStat,
@@ -11,7 +11,7 @@ import type {
   AdminAtRiskStatus,
 } from "../../../shared/admin-student-support";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import {
@@ -55,7 +55,7 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function normalizeNullableText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -93,9 +93,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const status =
-      typeof req.query.status === "string"
-        ? (req.query.status as AdminAtRiskStatus)
-        : undefined;
+      typeof req.query.status === "string" ? (req.query.status as AdminAtRiskStatus) : undefined;
     const riskLevel =
       typeof req.query.risk_level === "string"
         ? (req.query.risk_level as AdminAtRiskLevel)
@@ -216,8 +214,7 @@ router.post(
   validate(atRiskCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const { student_id, risk_level, factors, notes } =
-      req.body as AdminAtRiskFlagCreatePayload;
+    const { student_id, risk_level, factors, notes } = req.body as AdminAtRiskFlagCreatePayload;
 
     assertStudentBelongsToSchool(student_id, schoolId);
 
@@ -258,15 +255,10 @@ router.patch(
       .get(req.params.id, schoolId) as AdminAtRiskFlagBase | undefined;
     if (!existing) throw new AppError("Flag not found", 404);
 
-    const { status, notes, risk_level } = req.body as Omit<
-      AdminAtRiskFlagUpdatePayload,
-      "id"
-    >;
+    const { status, notes, risk_level } = req.body as Omit<AdminAtRiskFlagUpdatePayload, "id">;
     const nextStatus = status ?? existing.status;
     const resolvedAt =
-      nextStatus === "resolved"
-        ? existing.resolved_at ?? new Date().toISOString()
-        : null;
+      nextStatus === "resolved" ? (existing.resolved_at ?? new Date().toISOString()) : null;
 
     db.prepare(
       `UPDATE at_risk_flags SET

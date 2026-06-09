@@ -1,23 +1,9 @@
-export const teacherSlaPolicyResponseTimes = [
-  "1h",
-  "2h",
-  "4h",
-  "8h",
-  "24h",
-  "48h",
-] as const;
+export const teacherSlaPolicyResponseTimes = ["1h", "2h", "4h", "8h", "24h", "48h"] as const;
 
-export const teacherSlaPolicyPriorities = [
-  "low",
-  "normal",
-  "high",
-  "critical",
-] as const;
+export const teacherSlaPolicyPriorities = ["low", "normal", "high", "critical"] as const;
 
-export type TeacherSlaPolicyResponseTime =
-  (typeof teacherSlaPolicyResponseTimes)[number];
-export type TeacherSlaPolicyPriority =
-  (typeof teacherSlaPolicyPriorities)[number];
+export type TeacherSlaPolicyResponseTime = (typeof teacherSlaPolicyResponseTimes)[number];
+export type TeacherSlaPolicyPriority = (typeof teacherSlaPolicyPriorities)[number];
 
 export const teacherSlaPolicyIdMaxLength = 80;
 export const teacherSlaPolicyNameMaxLength = 80;
@@ -60,11 +46,10 @@ export const teacherSlaEscalationRuleDefaults: TeacherSlaEscalationRules = {
   autoAssignUrgent: true,
 };
 
-export const teacherSlaPoliciesPreferenceDefaults: TeacherSlaPoliciesPreference =
-  {
-    policies: teacherSlaPolicyDefaults.map((policy) => ({ ...policy })),
-    escalationRules: { ...teacherSlaEscalationRuleDefaults },
-  };
+export const teacherSlaPoliciesPreferenceDefaults: TeacherSlaPoliciesPreference = {
+  policies: teacherSlaPolicyDefaults.map((policy) => ({ ...policy })),
+  escalationRules: { ...teacherSlaEscalationRuleDefaults },
+};
 
 export const teacherCommentBankCategories = [
   "positive",
@@ -73,8 +58,7 @@ export const teacherCommentBankCategories = [
   "concern",
 ] as const;
 
-export type TeacherCommentBankCategory =
-  (typeof teacherCommentBankCategories)[number];
+export type TeacherCommentBankCategory = (typeof teacherCommentBankCategories)[number];
 
 export const teacherCommentBankIdMaxLength = 80;
 export const teacherCommentBankTextMaxLength = 500;
@@ -118,10 +102,9 @@ export const teacherCommentBankDefaults: TeacherCommentBankEntry[] = [
   },
 ] as const satisfies TeacherCommentBankEntry[];
 
-export const teacherCommentBankPreferenceDefaults: TeacherCommentBankPreference =
-  {
-    comments: teacherCommentBankDefaults.map((comment) => ({ ...comment })),
-  };
+export const teacherCommentBankPreferenceDefaults: TeacherCommentBankPreference = {
+  comments: teacherCommentBankDefaults.map((comment) => ({ ...comment })),
+};
 
 export const teacherEmailTemplateIdMaxLength = 80;
 export const teacherEmailTemplateNameMaxLength = 120;
@@ -170,12 +153,11 @@ export const teacherEmailTemplateVariables: TeacherEmailTemplateVariable[] = [
   { variable: "{{teacher_name}}", description: "Your name" },
 ] as const satisfies TeacherEmailTemplateVariable[];
 
-export const teacherEmailTemplatesPreferenceDefaults: TeacherEmailTemplatesPreference =
-  {
-    templates: teacherEmailTemplateDefaults.map((template) => ({
-      ...template,
-    })),
-  };
+export const teacherEmailTemplatesPreferenceDefaults: TeacherEmailTemplatesPreference = {
+  templates: teacherEmailTemplateDefaults.map((template) => ({
+    ...template,
+  })),
+};
 
 export const teacherLegalTemplateCategories = [
   "general",
@@ -185,8 +167,7 @@ export const teacherLegalTemplateCategories = [
   "compliance",
 ] as const;
 
-export type TeacherLegalTemplateCategory =
-  (typeof teacherLegalTemplateCategories)[number];
+export type TeacherLegalTemplateCategory = (typeof teacherLegalTemplateCategories)[number];
 
 export const teacherLegalTemplateIdMaxLength = 80;
 export const teacherLegalTemplateNameMaxLength = 120;
@@ -225,12 +206,11 @@ export const teacherLegalTemplateDefaults: TeacherLegalTemplate[] = [
   },
 ] as const satisfies TeacherLegalTemplate[];
 
-export const teacherLegalTemplatesPreferenceDefaults: TeacherLegalTemplatesPreference =
-  {
-    templates: teacherLegalTemplateDefaults.map((template) => ({
-      ...template,
-    })),
-  };
+export const teacherLegalTemplatesPreferenceDefaults: TeacherLegalTemplatesPreference = {
+  templates: teacherLegalTemplateDefaults.map((template) => ({
+    ...template,
+  })),
+};
 
 export interface TeacherMessageNotificationChannels {
   email: boolean;
@@ -277,11 +257,7 @@ export const teacherMessageNotificationsPreferenceDefaults: TeacherMessageNotifi
     },
   };
 
-export const teacherMessageDefaultReplyDelays = [
-  "immediately",
-  "1h",
-  "24h",
-] as const;
+export const teacherMessageDefaultReplyDelays = ["immediately", "1h", "24h"] as const;
 
 export const teacherMessageDefaultTimezones = [
   "UTC",
@@ -291,10 +267,8 @@ export const teacherMessageDefaultTimezones = [
   "Europe/London",
 ] as const;
 
-export type TeacherMessageReplyDelay =
-  (typeof teacherMessageDefaultReplyDelays)[number];
-export type TeacherMessageDefaultTimezone =
-  (typeof teacherMessageDefaultTimezones)[number];
+export type TeacherMessageReplyDelay = (typeof teacherMessageDefaultReplyDelays)[number];
+export type TeacherMessageDefaultTimezone = (typeof teacherMessageDefaultTimezones)[number];
 
 export const teacherMessageDefaultSubjectMaxLength = 160;
 export const teacherMessageDefaultSignatureMaxLength = 1000;
@@ -321,51 +295,32 @@ export interface TeacherMessageDefaultsPreference {
   scheduling: TeacherMessageDefaultSchedulingPrefs;
 }
 
-export const teacherMessageDefaultsPreferenceDefaults: TeacherMessageDefaultsPreference =
-  {
-    general: {
-      signature: "",
-      defaultSubject: "",
-      autoReply: false,
-    },
-    reply: {
-      replyDelay: "immediately",
-      includeOriginal: true,
-    },
-    scheduling: {
-      sendAt: "09:00",
-      timezone: "UTC",
-    },
-  };
+export const teacherMessageDefaultsPreferenceDefaults: TeacherMessageDefaultsPreference = {
+  general: {
+    signature: "",
+    defaultSubject: "",
+    autoReply: false,
+  },
+  reply: {
+    replyDelay: "immediately",
+    includeOriginal: true,
+  },
+  scheduling: {
+    sendAt: "09:00",
+    timezone: "UTC",
+  },
+};
 
-export const teacherMessagesAppearanceFontSizes = [
-  "small",
-  "medium",
-  "large",
-] as const;
+export const teacherMessagesAppearanceFontSizes = ["small", "medium", "large"] as const;
 
-export const teacherMessagesAppearanceDensities = [
-  "compact",
-  "comfortable",
-  "spacious",
-] as const;
+export const teacherMessagesAppearanceDensities = ["compact", "comfortable", "spacious"] as const;
 
-export const teacherMessagesAppearancePreviewModes = [
-  "split",
-  "full",
-  "hidden",
-] as const;
+export const teacherMessagesAppearancePreviewModes = ["split", "full", "hidden"] as const;
 
-export const teacherMessagesAppearanceSortOrders = [
-  "newest",
-  "oldest",
-  "unread",
-] as const;
+export const teacherMessagesAppearanceSortOrders = ["newest", "oldest", "unread"] as const;
 
-export type TeacherMessagesAppearanceFontSize =
-  (typeof teacherMessagesAppearanceFontSizes)[number];
-export type TeacherMessagesAppearanceDensity =
-  (typeof teacherMessagesAppearanceDensities)[number];
+export type TeacherMessagesAppearanceFontSize = (typeof teacherMessagesAppearanceFontSizes)[number];
+export type TeacherMessagesAppearanceDensity = (typeof teacherMessagesAppearanceDensities)[number];
 export type TeacherMessagesAppearancePreviewMode =
   (typeof teacherMessagesAppearancePreviewModes)[number];
 export type TeacherMessagesAppearanceSortOrder =
@@ -396,19 +351,18 @@ export interface TeacherMessagesAppearancePreference {
   signature: TeacherMessagesAppearanceSignaturePrefs;
 }
 
-export const teacherMessagesAppearancePreferenceDefaults: TeacherMessagesAppearancePreference =
-  {
-    theme: {
-      accentColor: "#4F46E5",
-      fontSize: "medium",
-      density: "comfortable",
-    },
-    layout: {
-      preview: "split",
-      sortBy: "newest",
-    },
-    signature: {
-      text: "",
-      showAvatar: true,
-    },
-  };
+export const teacherMessagesAppearancePreferenceDefaults: TeacherMessagesAppearancePreference = {
+  theme: {
+    accentColor: "#4F46E5",
+    fontSize: "medium",
+    density: "comfortable",
+  },
+  layout: {
+    preview: "split",
+    sortBy: "newest",
+  },
+  signature: {
+    text: "",
+    showAvatar: true,
+  },
+};

@@ -1,19 +1,10 @@
-export const parentPermissionFormStatuses = [
-  "active",
-  "closed",
-  "archived",
-] as const;
+export const parentPermissionFormStatuses = ["active", "closed", "archived"] as const;
 
-export type ParentPermissionFormStatus =
-  (typeof parentPermissionFormStatuses)[number];
+export type ParentPermissionFormStatus = (typeof parentPermissionFormStatuses)[number];
 
-export const parentPermissionResponseValues = [
-  "approved",
-  "declined",
-] as const;
+export const parentPermissionResponseValues = ["approved", "declined"] as const;
 
-export type ParentPermissionResponseValue =
-  (typeof parentPermissionResponseValues)[number];
+export type ParentPermissionResponseValue = (typeof parentPermissionResponseValues)[number];
 
 export const parentPermissionSignatureMaxLength = 100;
 export const parentPermissionSignatureMinLength = 2;

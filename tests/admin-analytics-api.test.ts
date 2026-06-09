@@ -64,13 +64,7 @@ function seedAnalyticsRows() {
   insertStudent(studentTwoId, SCHOOL, "Analytics Student Two", "11");
   insertStudent(foreignStudentId, OTHER_SCHOOL, "Foreign Student", "12");
 
-  insertCourse(
-    courseId,
-    SCHOOL,
-    teacherId,
-    "Analytics Algebra",
-    `ANA-${RUN_ID}`,
-  );
+  insertCourse(courseId, SCHOOL, teacherId, "Analytics Algebra", `ANA-${RUN_ID}`);
   insertCourse(
     foreignCourseId,
     OTHER_SCHOOL,
@@ -361,9 +355,7 @@ describe("admin analytics API", () => {
       expect.objectContaining({ total: 5000, count: 1 }),
     );
 
-    const academic = await request(app)
-      .get("/api/analytics/academic")
-      .set(authHeader(adminToken));
+    const academic = await request(app).get("/api/analytics/academic").set(authHeader(adminToken));
 
     expect(academic.status).toBe(200);
     expect(academic.body.data.pass_rates).toContainEqual({
@@ -394,9 +386,7 @@ describe("admin analytics API", () => {
       providerToken,
       individualToken,
     ]) {
-      const res = await request(app)
-        .get("/api/analytics")
-        .set(authHeader(token));
+      const res = await request(app).get("/api/analytics").set(authHeader(token));
 
       expect(res.status).toBe(403);
     }
@@ -406,9 +396,7 @@ describe("admin analytics API", () => {
       .set(authHeader(schoollessAdminToken));
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toBe(
-      "School-scoped analytics access required",
-    );
+    expect(schoollessRes.body.message).toBe("School-scoped analytics access required");
   });
 
   it("rejects invalid analytics read queries", async () => {

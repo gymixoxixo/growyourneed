@@ -1,4 +1,4 @@
-import { protect, restrictToSuperAdmin, type AuthRequest } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictToSuperAdmin } from "../../middleware/auth";
 import { createFooterAppsRouter } from "../footer-apps/create-router";
 
 export default createFooterAppsRouter({

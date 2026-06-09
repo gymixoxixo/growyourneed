@@ -1,5 +1,7 @@
+import crypto from "node:crypto";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
+import db from "../backend/db";
 import authRouter from "../backend/routes/auth";
 import type {
   AccountProfileResponse,
@@ -155,6 +157,48 @@ describe("admin account profile API", () => {
         .send({ name: "Valid Admin Name" });
       expect(badPatchQueryRes.status).toBe(400);
     } finally {
+      cleanupUser(admin.id);
+    }
+  });
+
+  it("computes school profile stats from real assignment counts", async () => {
+    const schoolId = "admin-profile-school-stats";
+    const admin = createTestUser({
+      role: "admin",
+      school_id: schoolId,
+    });
+    const courseId = crypto.randomUUID();
+    const closedAssignmentId = crypto.randomUUID();
+    const activeAssignmentId = crypto.randomUUID();
+    const createdAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
+
+    db.prepare("UPDATE users SET created_at = ? WHERE id = ?").run(createdAt, admin.id);
+    db.prepare(
+      `INSERT INTO courses (id, name, code, teacher_id, description, credits, status, school_id)
+       VALUES (?, 'Profile Stats Course', ?, NULL, NULL, 1, 'active', ?)`,
+    ).run(courseId, `PROFILE-${courseId.slice(0, 8)}`, schoolId);
+    db.prepare(
+      `INSERT INTO assignments (id, course_id, title, description, due_date, max_score, status, school_id)
+       VALUES (?, ?, 'Closed Profile Assignment', NULL, NULL, 100, 'closed', ?)`,
+    ).run(closedAssignmentId, courseId, schoolId);
+    db.prepare(
+      `INSERT INTO assignments (id, course_id, title, description, due_date, max_score, status, school_id)
+       VALUES (?, ?, 'Active Profile Assignment', NULL, NULL, 100, 'active', ?)`,
+    ).run(activeAssignmentId, courseId, schoolId);
+
+    try {
+      const statsRes = await request(app)
+        .get("/api/auth/me/stats")
+        .set("Authorization", `Bearer ${admin.token}`);
+
+      expect(statsRes.status).toBe(200);
+      const statsBody = statsRes.body as AccountProfileStatsResponse;
+      expect(statsBody.status).toBe("success");
+      expect(statsBody.data.completion_rate).toBe(50);
+      expect(statsBody.data.days_active).toBeGreaterThanOrEqual(2);
+    } finally {
+      db.prepare("DELETE FROM assignments WHERE school_id = ?").run(schoolId);
+      db.prepare("DELETE FROM courses WHERE school_id = ?").run(schoolId);
       cleanupUser(admin.id);
     }
   });

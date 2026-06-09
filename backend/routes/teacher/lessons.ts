@@ -1,7 +1,7 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface LessonPlanRow {
@@ -59,9 +59,7 @@ router.get(
       .prepare(
         "SELECT id, title, subject, class_id, teacher_id, content, objectives, resources, status, lesson_date, school_id, created_at, updated_at FROM lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?",
       )
-      .get(req.params.id, req.user.id, req.user.school_id) as
-      | LessonPlanRow
-      | undefined;
+      .get(req.params.id, req.user.id, req.user.school_id) as LessonPlanRow | undefined;
 
     if (!plan) throw new AppError("Lesson plan not found", 404);
     res.json({ status: "success", data: plan });
@@ -132,34 +130,22 @@ router.put(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const existing = db
-      .prepare(
-        "SELECT id FROM lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?",
-      )
-      .get(req.params.id, req.user.id, req.user.school_id) as
-      | { id: string }
-      | undefined;
+      .prepare("SELECT id FROM lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?")
+      .get(req.params.id, req.user.id, req.user.school_id) as { id: string } | undefined;
 
     if (!existing) throw new AppError("Lesson plan not found", 404);
 
-    const {
-      title,
-      subject,
-      class_id,
-      content,
-      objectives,
-      resources,
-      status,
-      lesson_date,
-    } = req.body as Partial<{
-      title: string;
-      subject: string;
-      class_id: string;
-      content: string;
-      objectives: string;
-      resources: string;
-      status: string;
-      lesson_date: string;
-    }>;
+    const { title, subject, class_id, content, objectives, resources, status, lesson_date } =
+      req.body as Partial<{
+        title: string;
+        subject: string;
+        class_id: string;
+        content: string;
+        objectives: string;
+        resources: string;
+        status: string;
+        lesson_date: string;
+      }>;
 
     const now = new Date().toISOString();
 
@@ -204,12 +190,8 @@ router.delete(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const existing = db
-      .prepare(
-        "SELECT id FROM lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?",
-      )
-      .get(req.params.id, req.user.id, req.user.school_id) as
-      | { id: string }
-      | undefined;
+      .prepare("SELECT id FROM lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?")
+      .get(req.params.id, req.user.id, req.user.school_id) as { id: string } | undefined;
 
     if (!existing) throw new AppError("Lesson plan not found", 404);
 

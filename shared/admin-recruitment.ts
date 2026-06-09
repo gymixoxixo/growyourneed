@@ -7,15 +7,9 @@ export interface AdminRecruitmentDeleteResult {
   id: string;
 }
 
-export const adminRecruitmentStatuses = [
-  "open",
-  "closed",
-  "on-hold",
-  "filled",
-] as const;
+export const adminRecruitmentStatuses = ["open", "closed", "on-hold", "filled"] as const;
 
-export type AdminRecruitmentStatus =
-  (typeof adminRecruitmentStatuses)[number];
+export type AdminRecruitmentStatus = (typeof adminRecruitmentStatuses)[number];
 
 export const adminRecruitmentTextMaxLength = 5000;
 export const adminRecruitmentTitleMaxLength = 160;
@@ -53,16 +47,15 @@ export interface AdminRecruitmentCreatePayload {
   deadline?: string;
 }
 
-export interface AdminRecruitmentUpdatePayload
-  extends Partial<AdminRecruitmentCreatePayload> {
+export interface AdminRecruitmentUpdatePayload extends Partial<AdminRecruitmentCreatePayload> {
   id: string;
 }
 
-export type AdminRecruitmentListResponse =
-  AdminRecruitmentSuccessResponse<AdminRecruitmentPosting[]>;
+export type AdminRecruitmentListResponse = AdminRecruitmentSuccessResponse<
+  AdminRecruitmentPosting[]
+>;
 
-export type AdminRecruitmentResponse =
-  AdminRecruitmentSuccessResponse<AdminRecruitmentPosting>;
+export type AdminRecruitmentResponse = AdminRecruitmentSuccessResponse<AdminRecruitmentPosting>;
 
 export type AdminRecruitmentDeleteResponse =
   AdminRecruitmentSuccessResponse<AdminRecruitmentDeleteResult>;

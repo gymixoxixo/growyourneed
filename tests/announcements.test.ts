@@ -202,9 +202,7 @@ describe("Announcements API", () => {
     expect(secondPublishRes.body.data.status).toBe("published");
 
     const notificationCount = db
-      .prepare(
-        "SELECT COUNT(*) AS count FROM notifications WHERE school_id = ? AND title = ?",
-      )
+      .prepare("SELECT COUNT(*) AS count FROM notifications WHERE school_id = ? AND title = ?")
       .get(SCHOOL, "Teacher Defaults") as CountRow;
 
     expect(notificationCount.count).toBe(1);

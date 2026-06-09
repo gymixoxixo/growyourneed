@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, expectTypeOf, it } from "vitest";
-import type { StoredAuthUser } from "../src/lib/auth-routing";
 import {
   buildParentProfileAuthUserPatch,
-  syncParentProfileAuthSession,
   type ParentUser,
-} from "../src/hooks/parent/useParentProfile";
+  syncParentProfileAuthSession,
+} from "../apps/web/src/hooks/parent/useParentProfile";
+import type { StoredAuthUser } from "../apps/web/src/lib/auth-routing";
 
 class MemoryStorage implements Storage {
   private readonly rows = new Map<string, string>();
@@ -46,12 +46,9 @@ const profile: ParentUser = {
   updated_at: "2026-06-02T00:00:00.000Z",
 };
 
-const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, "window");
+const hadWindow = Object.hasOwn(globalThis, "window");
 const originalWindow = globalThis.window;
-const hadCustomEvent = Object.prototype.hasOwnProperty.call(
-  globalThis,
-  "CustomEvent",
-);
+const hadCustomEvent = Object.hasOwn(globalThis, "CustomEvent");
 const originalCustomEvent = globalThis.CustomEvent;
 
 describe("parent profile auth-session contract", () => {
@@ -119,12 +116,11 @@ describe("parent profile auth-session contract", () => {
     });
     Object.defineProperty(globalThis, "CustomEvent", {
       configurable: true,
-      value:
-        class TestCustomEvent extends Event {
-          constructor(type: string) {
-            super(type);
-          }
-        },
+      value: class TestCustomEvent extends Event {
+        constructor(type: string) {
+          super(type);
+        }
+      },
     });
 
     syncParentProfileAuthSession(profile);

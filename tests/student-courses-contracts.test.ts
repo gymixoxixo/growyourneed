@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { studentCourseListQuerySchema } from "../backend/validations";
 import {
   STUDENT_COURSES_QUERY_KEY,
   type StudentCourseListResponse,
-} from "../src/hooks/student/useStudentCourses";
-import {
-  studentCourseEnrollmentStatuses,
-  studentCourseStatuses,
-} from "../shared/student-courses";
+} from "../apps/web/src/hooks/student/useStudentCourses";
+import { studentCourseListQuerySchema } from "../backend/validations";
+import { studentCourseEnrollmentStatuses, studentCourseStatuses } from "../shared/student-courses";
 
 describe("student course contracts", () => {
   it("uses the student-specific courses query key", () => {

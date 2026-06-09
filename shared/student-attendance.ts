@@ -1,9 +1,4 @@
-export const studentAttendanceStatuses = [
-  "present",
-  "absent",
-  "late",
-  "excused",
-] as const;
+export const studentAttendanceStatuses = ["present", "absent", "late", "excused"] as const;
 
 export type StudentAttendanceStatus = (typeof studentAttendanceStatuses)[number];
 

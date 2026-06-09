@@ -1,19 +1,19 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
-import { parentCanAccessStudent } from "../../services/guardian-access";
 import {
-  parentAbsenceNotesMaxLength,
-  parentAbsenceReasons,
   type ParentAbsenceReport,
   type ParentAbsenceReportCreatePayload,
   type ParentAbsenceReportEmptyResponse,
   type ParentAbsenceReportResponse,
   type ParentAbsenceReportsResponse,
+  parentAbsenceNotesMaxLength,
+  parentAbsenceReasons,
 } from "../../../shared/parent-absences";
+import { qAll, qGet, qRun } from "../../db-query";
+import { type AuthRequest, protect } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { parentCanAccessStudent } from "../../services/guardian-access";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 const router = Router();
@@ -65,14 +65,16 @@ const parentAbsenceReportColumns = `
   ar.updated_at
 `;
 
-function getParentAbsenceReport(
+type ParentAbsenceReportRow = ParentAbsenceReport;
+type ParentAbsenceIdRow = { id: string };
+
+async function getParentAbsenceReport(
   reportId: string,
   parentId: string,
   schoolId: string,
-): ParentAbsenceReport {
-  const report = db
-    .prepare(
-      `SELECT ${parentAbsenceReportColumns}
+): Promise<ParentAbsenceReport> {
+  const report = await qGet<ParentAbsenceReportRow>(
+    `SELECT ${parentAbsenceReportColumns}
        FROM parent_absence_reports ar
        LEFT JOIN students s
          ON s.id = ar.student_id
@@ -80,8 +82,8 @@ function getParentAbsenceReport(
        WHERE ar.id = ?
          AND ar.parent_id = ?
          AND ar.school_id = ?`,
-    )
-    .get(reportId, parentId, schoolId) as ParentAbsenceReport | undefined;
+    [reportId, parentId, schoolId],
+  );
 
   if (!report) {
     throw new AppError("Report not found", 404);
@@ -89,6 +91,16 @@ function getParentAbsenceReport(
 
   return report;
 }
+
+const readExistingAbsenceReport = (studentId: string, absenceDate: string, schoolId: string) =>
+  qGet<ParentAbsenceIdRow>(
+    `SELECT id
+       FROM parent_absence_reports
+       WHERE student_id = ?
+         AND absence_date = ?
+         AND school_id = ?`,
+    [studentId, absenceDate, schoolId],
+  );
 
 function normalizeNotes(notes: string | undefined): string | null {
   const trimmed = notes?.trim();
@@ -99,9 +111,8 @@ router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response<ParentAbsenceReportsResponse>) => {
     const { parentId, schoolId } = getParentScope(req);
-    const rows = db
-      .prepare(
-        `SELECT ${parentAbsenceReportColumns}
+    const rows = await qAll<ParentAbsenceReportRow>(
+      `SELECT ${parentAbsenceReportColumns}
          FROM parent_absence_reports ar
          LEFT JOIN students s
            ON s.id = ar.student_id
@@ -109,8 +120,8 @@ router.get(
          WHERE ar.parent_id = ?
            AND ar.school_id = ?
          ORDER BY ar.absence_date DESC, ar.created_at DESC`,
-      )
-      .all(parentId, schoolId) as ParentAbsenceReport[];
+      [parentId, schoolId],
+    );
 
     res.json({ status: "success", data: rows });
   }),
@@ -121,31 +132,24 @@ router.post(
   validate(createAbsenceSchema),
   catchAsync(async (req: AuthRequest, res: Response<ParentAbsenceReportResponse>) => {
     const { parentId, schoolId } = getParentScope(req);
-    const payload: ParentAbsenceReportCreatePayload =
-      createAbsenceBodySchema.parse(req.body);
+    const payload: ParentAbsenceReportCreatePayload = createAbsenceBodySchema.parse(req.body);
 
-    if (!parentCanAccessStudent(req.user, payload.student_id, "absences")) {
+    if (!(await parentCanAccessStudent(req.user, payload.student_id, "absences"))) {
       throw new AppError("Student not found or not your child", 403);
     }
 
-    const existing = db
-      .prepare(
-        `SELECT id
-         FROM parent_absence_reports
-         WHERE student_id = ?
-           AND absence_date = ?
-           AND school_id = ?`,
-      )
-      .get(payload.student_id, payload.absence_date, schoolId) as
-      | { id: string }
-      | undefined;
+    const existing = await readExistingAbsenceReport(
+      payload.student_id,
+      payload.absence_date,
+      schoolId,
+    );
 
     if (existing) {
       throw new AppError("Absence already reported for this date", 409);
     }
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO parent_absence_reports (
          id,
          student_id,
@@ -157,17 +161,18 @@ router.post(
          school_id
        )
        VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
-    ).run(
-      id,
-      payload.student_id,
-      parentId,
-      payload.absence_date,
-      payload.reason,
-      normalizeNotes(payload.notes),
-      schoolId,
+      [
+        id,
+        payload.student_id,
+        parentId,
+        payload.absence_date,
+        payload.reason,
+        normalizeNotes(payload.notes),
+        schoolId,
+      ],
     );
 
-    const report = getParentAbsenceReport(id, parentId, schoolId);
+    const report = await getParentAbsenceReport(id, parentId, schoolId);
     res.status(201).json({ status: "success", data: report });
   }),
 );
@@ -175,29 +180,25 @@ router.post(
 router.delete(
   "/:id",
   validate(parentAbsenceParamSchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<ParentAbsenceReportEmptyResponse>,
-    ) => {
-      const { parentId, schoolId } = getParentScope(req);
-      const { id } = parentAbsenceParamSchema.shape.params.parse(req.params);
-      const report = getParentAbsenceReport(id, parentId, schoolId);
+  catchAsync(async (req: AuthRequest, res: Response<ParentAbsenceReportEmptyResponse>) => {
+    const { parentId, schoolId } = getParentScope(req);
+    const { id } = parentAbsenceParamSchema.shape.params.parse(req.params);
+    const report = await getParentAbsenceReport(id, parentId, schoolId);
 
-      if (report.status !== "pending") {
-        throw new AppError("Only pending reports can be cancelled", 400);
-      }
+    if (report.status !== "pending") {
+      throw new AppError("Only pending reports can be cancelled", 400);
+    }
 
-      db.prepare(
-        `DELETE FROM parent_absence_reports
+    await qRun(
+      `DELETE FROM parent_absence_reports
          WHERE id = ?
            AND parent_id = ?
            AND school_id = ?`,
-      ).run(id, parentId, schoolId);
+      [id, parentId, schoolId],
+    );
 
-      res.json({ status: "success", data: null });
-    },
-  ),
+    res.json({ status: "success", data: null });
+  }),
 );
 
 export default router;

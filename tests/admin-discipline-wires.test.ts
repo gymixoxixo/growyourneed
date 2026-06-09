@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin discipline wires", () => {
   it("uses shared discipline contracts in hooks and selector-backed page wiring", () => {
     const shared = read("shared/admin-discipline.ts");
-    const hook = read("src/hooks/admin-school/useDiscipline.ts");
-    const page = read("src/pages/admin-school/SchoolLife/Discipline.tsx");
+    const hook = read("apps/web/src/hooks/admin-school/useDiscipline.ts");
+    const page = read("apps/web/src/pages/admin-school/SchoolLife/Discipline.tsx");
 
     expect(shared).toContain("AdminDisciplineSuccessResponse");
     expect(shared).toContain("AdminDisciplineRecord");
@@ -64,7 +64,7 @@ describe("admin discipline wires", () => {
     expect(page).not.toContain("description: formData.description || undefined");
     expect(page).not.toContain("action_taken: formData.action_taken || undefined");
     expect(page).not.toContain("date: formData.date || undefined");
-    expect(page).not.toContain("title=\"View details\"");
+    expect(page).not.toContain('title="View details"');
     expect(page).not.toContain("slice(0, 8)");
   });
 

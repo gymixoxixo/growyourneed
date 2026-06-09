@@ -14,7 +14,6 @@ let app: ReturnType<typeof buildApp>;
 let adminToken: string;
 let adminNoSchoolToken: string;
 let teacherToken: string;
-let otherTeacherToken: string;
 let staffToken: string;
 let studentToken: string;
 let parentToken: string;
@@ -27,13 +26,7 @@ let otherCourseId: string;
 let foreignCourseId: string;
 let foreignSlotId: string;
 
-function seedCourse(
-  id: string,
-  schoolId: string,
-  teacherId: string,
-  name: string,
-  code: string,
-) {
+function seedCourse(id: string, schoolId: string, teacherId: string, name: string, code: string) {
   db.prepare(
     `INSERT INTO courses (
       id, name, code, teacher_id, description, credits, status, school_id
@@ -70,7 +63,6 @@ describe("admin timetable APIs", () => {
       name: "Other Teacher",
     });
     otherTeacherId = otherTeacher.id;
-    otherTeacherToken = otherTeacher.token;
     const foreignTeacher = createTestUser({
       role: "teacher",
       school_id: OTHER_SCHOOL,
@@ -104,20 +96,8 @@ describe("admin timetable APIs", () => {
     otherCourseId = uuidv4();
     foreignCourseId = uuidv4();
     seedCourse(courseId, SCHOOL, teacherId, "Admin Algebra", `ALG-${RUN_ID}`);
-    seedCourse(
-      otherCourseId,
-      SCHOOL,
-      otherTeacherId,
-      "Admin Biology",
-      `BIO-${RUN_ID}`,
-    );
-    seedCourse(
-      foreignCourseId,
-      OTHER_SCHOOL,
-      foreignTeacherId,
-      "Foreign Course",
-      `FOR-${RUN_ID}`,
-    );
+    seedCourse(otherCourseId, SCHOOL, otherTeacherId, "Admin Biology", `BIO-${RUN_ID}`);
+    seedCourse(foreignCourseId, OTHER_SCHOOL, foreignTeacherId, "Foreign Course", `FOR-${RUN_ID}`);
 
     foreignSlotId = uuidv4();
     db.prepare(
@@ -274,24 +254,21 @@ describe("admin timetable APIs", () => {
       .get("/api/timetable/grid/view")
       .set("Authorization", `Bearer ${teacherToken}`);
     expect(gridRes.status).toBe(200);
-    expect(gridRes.body.data.tuesday).toEqual([
-      expect.objectContaining({ id: ownSlotId }),
-    ]);
+    expect(gridRes.body.data.tuesday).toEqual([expect.objectContaining({ id: ownSlotId })]);
     expect(gridRes.body.data.wednesday).toEqual([]);
 
-    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] =
-      await Promise.all([
-        request(app)
-          .get(`/api/timetable/${otherSlotId}`)
-          .set("Authorization", `Bearer ${teacherToken}`),
-        request(app)
-          .put(`/api/timetable/${otherSlotId}`)
-          .set("Authorization", `Bearer ${teacherToken}`)
-          .send({ room: "Nope" }),
-        request(app)
-          .delete(`/api/timetable/${otherSlotId}`)
-          .set("Authorization", `Bearer ${teacherToken}`),
-      ]);
+    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] = await Promise.all([
+      request(app)
+        .get(`/api/timetable/${otherSlotId}`)
+        .set("Authorization", `Bearer ${teacherToken}`),
+      request(app)
+        .put(`/api/timetable/${otherSlotId}`)
+        .set("Authorization", `Bearer ${teacherToken}`)
+        .send({ room: "Nope" }),
+      request(app)
+        .delete(`/api/timetable/${otherSlotId}`)
+        .set("Authorization", `Bearer ${teacherToken}`),
+    ]);
     expect(foreignReadRes.status).toBe(404);
     expect(foreignUpdateRes.status).toBe(404);
     expect(foreignDeleteRes.status).toBe(404);
@@ -299,9 +276,7 @@ describe("admin timetable APIs", () => {
 
   it("denies timetable routes to non-admin, non-teacher, and schoolless users", async () => {
     for (const token of [staffToken, studentToken, parentToken, providerToken]) {
-      const res = await request(app)
-        .get("/api/timetable")
-        .set("Authorization", `Bearer ${token}`);
+      const res = await request(app).get("/api/timetable").set("Authorization", `Bearer ${token}`);
       expect(res.status).toBe(403);
     }
 
@@ -313,22 +288,17 @@ describe("admin timetable APIs", () => {
   });
 
   it("rejects invalid timetable params, queries, bodies, and cross-school references", async () => {
-    const [unknownQueryRes, invalidDayRes, invalidIdRes, emptyUpdateRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/timetable?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/timetable?day_of_week=funday")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/timetable/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/timetable/${uuidv4()}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({}),
-      ]);
+    const [unknownQueryRes, invalidDayRes, invalidIdRes, emptyUpdateRes] = await Promise.all([
+      request(app).get("/api/timetable?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/timetable?day_of_week=funday")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/timetable/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/timetable/${uuidv4()}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({}),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidDayRes.status).toBe(400);
@@ -377,19 +347,18 @@ describe("admin timetable APIs", () => {
       });
     expect(crossSchoolTeacherRes.status).toBe(404);
 
-    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] =
-      await Promise.all([
-        request(app)
-          .get(`/api/timetable/${foreignSlotId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/timetable/${foreignSlotId}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({ room: "Nope" }),
-        request(app)
-          .delete(`/api/timetable/${foreignSlotId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] = await Promise.all([
+      request(app)
+        .get(`/api/timetable/${foreignSlotId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/timetable/${foreignSlotId}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ room: "Nope" }),
+      request(app)
+        .delete(`/api/timetable/${foreignSlotId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
     expect(foreignReadRes.status).toBe(404);
     expect(foreignUpdateRes.status).toBe(404);
     expect(foreignDeleteRes.status).toBe(404);

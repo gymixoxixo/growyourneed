@@ -1,5 +1,5 @@
 import request from "supertest";
-import { describe, expect, it, afterEach } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import userPreferencesRouter from "../backend/routes/user-preferences";
 import type {
@@ -25,9 +25,7 @@ function cleanStudentPreferenceTables() {
     db.prepare("DELETE FROM user_preferences WHERE school_id = ?").run(schoolId);
     db.prepare("DELETE FROM users WHERE school_id = ?").run(schoolId);
   }
-  db.prepare(
-    "DELETE FROM users WHERE email LIKE 'student-notification-%@test.edu'",
-  ).run();
+  db.prepare("DELETE FROM users WHERE email LIKE 'student-notification-%@test.edu'").run();
 }
 
 afterEach(() => {
@@ -92,9 +90,7 @@ describe("student notification preference wires", () => {
       .get("/api/user-preferences/student_notifications")
       .set("Authorization", `Bearer ${otherSchoolStudent.token}`);
     expect(otherSchoolRes.status).toBe(200);
-    expect(otherSchoolRes.body.data).toEqual(
-      studentNotificationPreferenceDefaults,
-    );
+    expect(otherSchoolRes.body.data).toEqual(studentNotificationPreferenceDefaults);
   });
 
   it("strictly validates student notification and profile preference categories", async () => {

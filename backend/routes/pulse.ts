@@ -1,6 +1,6 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import db from "../db";
-import { AuthRequest, protect } from "../middleware/auth";
+import { type AuthRequest, protect } from "../middleware/auth";
 import type { AvgRow, CountCRow, CountRow, SumTRow } from "../types/db-rows";
 import { catchAsync } from "../utils/error-handler";
 
@@ -24,9 +24,7 @@ interface PulseResponse {
   computed_at: string;
 }
 
-function gradeFromScore(
-  score: number,
-): "A+" | "A" | "B+" | "B" | "C" | "D" | "F" {
+function gradeFromScore(score: number): "A+" | "A" | "B+" | "B" | "C" | "D" | "F" {
   if (score >= 95) return "A+";
   if (score >= 85) return "A";
   if (score >= 75) return "B+";
@@ -57,16 +55,12 @@ router.get(
         .get(sid) as CountRow
     ).count;
     const attendanceRate =
-      totalAttendance > 0
-        ? Math.round((presentAttendance / totalAttendance) * 100)
-        : 0;
+      totalAttendance > 0 ? Math.round((presentAttendance / totalAttendance) * 100) : 0;
 
     // 2. Fee collection rate (paid / total invoiced) — weight 20
     const totalInvoiced = (
       db
-        .prepare(
-          "SELECT COALESCE(SUM(amount), 0) as t FROM invoices WHERE school_id = ?",
-        )
+        .prepare("SELECT COALESCE(SUM(amount), 0) as t FROM invoices WHERE school_id = ?")
         .get(sid) as SumTRow
     ).t;
     const paidAmount = (
@@ -76,8 +70,7 @@ router.get(
         )
         .get(sid) as SumTRow
     ).t;
-    const feeRate =
-      totalInvoiced > 0 ? Math.round((paidAmount / totalInvoiced) * 100) : 0;
+    const feeRate = totalInvoiced > 0 ? Math.round((paidAmount / totalInvoiced) * 100) : 0;
 
     // 3. Average grade score — weight 20
     const avgGrade = (
@@ -87,33 +80,24 @@ router.get(
         )
         .get(sid) as AvgRow
     ).avg;
-    const gradeScore =
-      avgGrade !== null ? Math.min(Math.round(avgGrade), 100) : 0;
+    const gradeScore = avgGrade !== null ? Math.min(Math.round(avgGrade), 100) : 0;
 
     // 4. Active enrollment ratio (active students / total students) — weight 15
     const totalStudents = (
-      db
-        .prepare("SELECT COUNT(*) as count FROM students WHERE school_id = ?")
-        .get(sid) as CountRow
+      db.prepare("SELECT COUNT(*) as count FROM students WHERE school_id = ?").get(sid) as CountRow
     ).count;
     const activeStudents = (
       db
-        .prepare(
-          "SELECT COUNT(*) as count FROM students WHERE school_id = ? AND status = 'active'",
-        )
+        .prepare("SELECT COUNT(*) as count FROM students WHERE school_id = ? AND status = 'active'")
         .get(sid) as CountRow
     ).count;
     const enrollmentRate =
-      totalStudents > 0
-        ? Math.round((activeStudents / totalStudents) * 100)
-        : 0;
+      totalStudents > 0 ? Math.round((activeStudents / totalStudents) * 100) : 0;
 
     // 5. Assignment completion (non-pending / total) — weight 10
     const totalAssignments = (
       db
-        .prepare(
-          "SELECT COUNT(*) as count FROM assignments WHERE school_id = ?",
-        )
+        .prepare("SELECT COUNT(*) as count FROM assignments WHERE school_id = ?")
         .get(sid) as CountRow
     ).count;
     const completedAssignments = (
@@ -124,9 +108,7 @@ router.get(
         .get(sid) as CountRow
     ).count;
     const assignmentRate =
-      totalAssignments > 0
-        ? Math.round((completedAssignments / totalAssignments) * 100)
-        : 0;
+      totalAssignments > 0 ? Math.round((completedAssignments / totalAssignments) * 100) : 0;
 
     // 6. Staff coverage (users with teacher/staff role / total courses) — weight 10
     const staffCount = (
@@ -137,9 +119,7 @@ router.get(
         .get(sid) as CountRow
     ).count;
     const courseCount = (
-      db
-        .prepare("SELECT COUNT(*) as count FROM courses WHERE school_id = ?")
-        .get(sid) as CountRow
+      db.prepare("SELECT COUNT(*) as count FROM courses WHERE school_id = ?").get(sid) as CountRow
     ).count;
     const staffScore =
       courseCount > 0

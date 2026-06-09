@@ -1,11 +1,11 @@
-import { Worker } from "bullmq";
 import * as Sentry from "@sentry/node";
-import redisClient, { redisAvailable } from "../redis";
+import { Worker } from "bullmq";
+import { v4 as uuidv4 } from "uuid";
 import db from "../db";
+import redisClient, { redisAvailable } from "../redis";
 import { _sendEmailNow } from "../utils/email";
 import { getErrorMessage } from "../utils/error-details";
 import logger from "../utils/logger";
-import { v4 as uuidv4 } from "uuid";
 
 type CsvValue = string | number | null;
 type CsvRow = Record<string, CsvValue>;
@@ -61,9 +61,7 @@ export const exportWorker = redisAvailable
       async (job) => {
         switch (job.name) {
           case "weekly-export": {
-            logger.info(
-              `[Worker] Starting weekly export for all schools (Job ${job.id})`,
-            );
+            logger.info(`[Worker] Starting weekly export for all schools (Job ${job.id})`);
 
             // 1. Get all distinct schools that have an admin user
             const schools = db
@@ -90,9 +88,7 @@ export const exportWorker = redisAvailable
 
               // 3. Find admins for this school to email
               const admins = db
-                .prepare(
-                  "SELECT email FROM users WHERE school_id = ? AND role = 'admin'",
-                )
+                .prepare("SELECT email FROM users WHERE school_id = ? AND role = 'admin'")
                 .all(school_id) as AdminEmailRow[];
 
               for (const admin of admins) {
@@ -109,10 +105,9 @@ export const exportWorker = redisAvailable
                     ],
                   });
                 } catch (emailErr: unknown) {
-                  logger.error(
-                    `[Worker] Failed to send export email to ${admin.email}`,
-                    { error: getErrorMessage(emailErr) },
-                  );
+                  logger.error(`[Worker] Failed to send export email to ${admin.email}`, {
+                    error: getErrorMessage(emailErr),
+                  });
                 }
               }
 

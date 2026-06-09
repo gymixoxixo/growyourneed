@@ -7,8 +7,7 @@ export const studentCourseEnrollmentStatuses = [
 ] as const;
 
 export type StudentCourseStatus = (typeof studentCourseStatuses)[number];
-export type StudentCourseEnrollmentStatus =
-  (typeof studentCourseEnrollmentStatuses)[number];
+export type StudentCourseEnrollmentStatus = (typeof studentCourseEnrollmentStatuses)[number];
 
 export interface StudentCourse {
   id: string;

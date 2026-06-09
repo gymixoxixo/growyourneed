@@ -1,11 +1,6 @@
 export const studentMessageSubjectMaxLength = 200;
 
-export const studentMessageAllowedRecipientRoles = [
-  "admin",
-  "teacher",
-  "staff",
-  "parent",
-] as const;
+export const studentMessageAllowedRecipientRoles = ["admin", "teacher", "staff", "parent"] as const;
 
 export type StudentMessageAllowedRecipientRole =
   (typeof studentMessageAllowedRecipientRoles)[number];

@@ -11,9 +11,9 @@ function read(relativePath: string) {
 describe("admin credential wires", () => {
   it("uses shared credential contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-credentials.ts");
-    const badgesHook = read("src/hooks/admin-school/useBadges.ts");
-    const certificatesHook = read("src/hooks/admin-school/useCertificates.ts");
-    const verificationHook = read("src/hooks/admin-school/useVerification.ts");
+    const badgesHook = read("apps/web/src/hooks/admin-school/useBadges.ts");
+    const certificatesHook = read("apps/web/src/hooks/admin-school/useCertificates.ts");
+    const verificationHook = read("apps/web/src/hooks/admin-school/useVerification.ts");
 
     expect(shared).toContain("AdminCertificate");
     expect(shared).toContain("AdminBadge");
@@ -29,8 +29,8 @@ describe("admin credential wires", () => {
     expect(badgesHook).toContain("useUpdateBadge");
     expect(badgesHook).toContain("useBadgeAwards");
     expect(badgesHook).toContain("useDeleteBadgeAward");
-    expect(badgesHook).toContain('`/badges/${badgeId}/awards`');
-    expect(badgesHook).toContain('`/badges/awards/${awardId}`');
+    expect(badgesHook).toContain("`/badges/${badgeId}/awards`");
+    expect(badgesHook).toContain("`/badges/awards/${awardId}`");
     expect(badgesHook).toContain('"badge-awards"');
     expect(badgesHook).toContain("return data.data");
     expect(badgesHook).not.toContain("as Badge");
@@ -57,23 +57,19 @@ describe("admin credential wires", () => {
 
   it("wires credential pages to real selectors and truthful certificate statuses", () => {
     const issueModal = read(
-      "src/pages/admin-school/Credentials/Certificates/IssueCertificateModal.tsx",
+      "apps/web/src/pages/admin-school/Credentials/Certificates/IssueCertificateModal.tsx",
     );
     const certificatesPage = read(
-      "src/pages/admin-school/Credentials/Certificates/index.tsx",
+      "apps/web/src/pages/admin-school/Credentials/Certificates/index.tsx",
     );
     const verificationPage = read(
-      "src/pages/admin-school/Credentials/Verification/index.tsx",
+      "apps/web/src/pages/admin-school/Credentials/Verification/index.tsx",
     );
     const createBadgeModal = read(
-      "src/pages/admin-school/Credentials/Badges/CreateBadgeModal.tsx",
+      "apps/web/src/pages/admin-school/Credentials/Badges/CreateBadgeModal.tsx",
     );
-    const badgesPage = read(
-      "src/pages/admin-school/Credentials/Badges/index.tsx",
-    );
-    const badgeIcons = read(
-      "src/pages/admin-school/Credentials/Badges/badge-icons.tsx",
-    );
+    const badgesPage = read("apps/web/src/pages/admin-school/Credentials/Badges/index.tsx");
+    const badgeIcons = read("apps/web/src/pages/admin-school/Credentials/Badges/badge-icons.tsx");
 
     expect(issueModal).toContain("useStudents");
     expect(issueModal).toContain("useUpdateCertificate");
@@ -113,7 +109,7 @@ describe("admin credential wires", () => {
     expect(verificationPage).not.toContain('c.status === "pending"');
     expect(verificationPage).not.toContain('c.status === "issued"');
 
-    expect(createBadgeModal).toContain("type=\"submit\"");
+    expect(createBadgeModal).toContain('type="submit"');
     expect(createBadgeModal).toContain("useUpdateBadge");
     expect(createBadgeModal).toContain("badge?: Badge | null");
     expect(createBadgeModal).toContain("UpdateBadgePayload");
@@ -167,7 +163,7 @@ describe("admin credential wires", () => {
     expect(badgesRoute).toContain("validate(badgeAwardSchema)");
     expect(badgesRoute).not.toContain("SELECT *");
     expect(badgesRoute).not.toContain("results:");
-    expect(badgesRoute).not.toContain("message: \"Badge deleted\"");
+    expect(badgesRoute).not.toContain('message: "Badge deleted"');
 
     expect(certificatesRoute).toContain('router.use(restrictTo("admin"))');
     expect(certificatesRoute).toContain("School-scoped credential access required");
@@ -175,12 +171,10 @@ describe("admin credential wires", () => {
     expect(certificatesRoute).toContain("selectCertificate");
     expect(certificatesRoute).toContain("validate(certificateListSchema)");
     expect(certificatesRoute).toContain("validate(certificateUpdateSchema)");
-    expect(certificatesRoute).toContain(
-      "validate(certificateTemplateUpdateSchema)",
-    );
+    expect(certificatesRoute).toContain("validate(certificateTemplateUpdateSchema)");
     expect(certificatesRoute).not.toContain("SELECT *");
     expect(certificatesRoute).not.toContain("results:");
-    expect(certificatesRoute).not.toContain("message: \"Certificate deleted\"");
+    expect(certificatesRoute).not.toContain('message: "Certificate deleted"');
 
     expect(verificationRoute).toContain('router.use(restrictTo("admin"))');
     expect(verificationRoute).toContain("validate(certificateVerificationListSchema)");

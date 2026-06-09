@@ -5,10 +5,7 @@ import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import studentContentRouter from "../backend/routes/student/content";
-import type {
-  StudentContentType,
-  StudentCourseContent,
-} from "../shared/student-content";
+import type { StudentContentType, StudentCourseContent } from "../shared/student-content";
 import { buildApp, createTestUser } from "./helpers";
 
 const SCHOOL = "test-student-content-wires";
@@ -186,9 +183,7 @@ describe("student content wires", () => {
   });
 
   it("lists only content from the signed-in student's active enrolled courses", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `content-list-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`content-list-${uuidv4()}@example.com`);
     const teacher = createSchoolUser("teacher");
     const otherTeacher = createSchoolUser("teacher", OTHER_SCHOOL);
     const activeCourseId = seedCourse({
@@ -280,9 +275,7 @@ describe("student content wires", () => {
 
     expect(courseFilter.status).toBe(200);
     expect(
-      ((courseFilter.body as { data: StudentCourseContent[] }).data).map(
-        (item) => item.id,
-      ),
+      (courseFilter.body as { data: StudentCourseContent[] }).data.map((item) => item.id),
     ).toEqual([pdfId, videoId]);
 
     const typeFilter = await request(app)
@@ -291,9 +284,7 @@ describe("student content wires", () => {
 
     expect(typeFilter.status).toBe(200);
     expect(
-      ((typeFilter.body as { data: StudentCourseContent[] }).data).map(
-        (item) => item.id,
-      ),
+      (typeFilter.body as { data: StudentCourseContent[] }).data.map((item) => item.id),
     ).toEqual([videoId]);
 
     const invalidType = await request(app)
@@ -316,9 +307,7 @@ describe("student content wires", () => {
   });
 
   it("returns recent and detail content only from accessible enrolled courses", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `content-detail-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`content-detail-${uuidv4()}@example.com`);
     const teacher = createSchoolUser("teacher");
     const activeCourseId = seedCourse({ teacherId: teacher.id });
     const privateCourseId = seedCourse({
@@ -354,11 +343,10 @@ describe("student content wires", () => {
       .set("Authorization", `Bearer ${user.token}`);
 
     expect(recent.status).toBe(200);
-    expect(
-      ((recent.body as { data: StudentCourseContent[] }).data).map(
-        (item) => item.id,
-      ),
-    ).toEqual([newerId, olderId]);
+    expect((recent.body as { data: StudentCourseContent[] }).data.map((item) => item.id)).toEqual([
+      newerId,
+      olderId,
+    ]);
 
     const recentWithQuery = await request(app)
       .get("/api/student/content/recent?limit=10")
@@ -407,9 +395,7 @@ describe("student content wires", () => {
   });
 
   it("sanitizes unsafe material URLs from the student content API", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `content-safe-url-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`content-safe-url-${uuidv4()}@example.com`);
     const teacher = createSchoolUser("teacher");
     const activeCourseId = seedCourse({ teacherId: teacher.id });
     seedEnrollment({ studentId, courseId: activeCourseId });
@@ -453,28 +439,19 @@ describe("student content wires", () => {
 
     expect(list.status).toBe(200);
     const itemsById = new Map(
-      ((list.body as { data: StudentCourseContent[] }).data).map((item) => [
-        item.id,
-        item,
-      ]),
+      (list.body as { data: StudentCourseContent[] }).data.map((item) => [item.id, item]),
     );
     expect(itemsById.get(unsafeId)?.file_url).toBeNull();
     expect(itemsById.get(protocolRelativeId)?.file_url).toBeNull();
-    expect(itemsById.get(internalId)?.file_url).toBe(
-      "/uploads/content/internal.pdf",
-    );
-    expect(itemsById.get(externalId)?.file_url).toBe(
-      "https://content.example.test/external.pdf",
-    );
+    expect(itemsById.get(internalId)?.file_url).toBe("/uploads/content/internal.pdf");
+    expect(itemsById.get(externalId)?.file_url).toBe("https://content.example.test/external.pdf");
 
     const detail = await request(app)
       .get(`/api/student/content/${unsafeId}`)
       .set("Authorization", `Bearer ${user.token}`);
 
     expect(detail.status).toBe(200);
-    expect(
-      (detail.body as { data: StudentCourseContent }).data.file_url,
-    ).toBeNull();
+    expect((detail.body as { data: StudentCourseContent }).data.file_url).toBeNull();
   });
 
   it("enforces student-only access and handles missing active student identity truthfully", async () => {
@@ -517,8 +494,8 @@ describe("student content wires", () => {
   it("uses safe content URLs before rendering material links", () => {
     const shared = read("shared/student-content.ts");
     const route = read("backend/routes/student/content.ts");
-    const page = read("src/pages/student/Content/index.tsx");
-    const myCoursesPage = read("src/pages/student/MyCourses/index.tsx");
+    const page = read("apps/web/src/pages/student/Content/index.tsx");
+    const myCoursesPage = read("apps/web/src/pages/student/MyCourses/index.tsx");
 
     expect(shared).toContain("getSafeStudentContentUrl");
     expect(route).toContain("getSafeStudentContentUrl");
@@ -526,9 +503,7 @@ describe("student content wires", () => {
     expect(myCoursesPage).toContain("getSafeStudentContentUrl");
     expect(page).toContain('data-testid="student-content-card-material-link"');
     expect(page).toContain('data-testid="student-content-detail-material-link"');
-    expect(myCoursesPage).toContain(
-      'data-testid="student-course-resource-material-link"',
-    );
+    expect(myCoursesPage).toContain('data-testid="student-course-resource-material-link"');
     expect(page).not.toContain("href={item.file_url}");
     expect(myCoursesPage).not.toContain("href={item.file_url}");
   });

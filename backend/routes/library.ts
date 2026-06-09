@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminLibraryBook,
@@ -10,7 +10,7 @@ import type {
   AdminLibraryTransaction,
 } from "../../shared/admin-library";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import type { CountRow, LibraryTransactionRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -73,7 +73,7 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function normalizeOptionalText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -87,33 +87,25 @@ function nextRequiredText(value: string | undefined, fallback: string) {
   return value === undefined ? fallback : value.trim();
 }
 
-function nextNullableRequiredText(
-  value: string | undefined,
-  fallback: string | null,
-) {
+function nextNullableRequiredText(value: string | undefined, fallback: string | null) {
   return value === undefined ? fallback : value.trim();
 }
 
-function deriveBookStatus(
-  totalCopies: number,
-  availableCopies: number,
-): AdminLibraryBookStatus {
+function deriveBookStatus(totalCopies: number, availableCopies: number): AdminLibraryBookStatus {
   if (availableCopies <= 0) return "unavailable";
   return availableCopies < totalCopies ? "low-stock" : "available";
 }
 
 function getBook(id: string, schoolId: string) {
   return db
-    .prepare(
-      `SELECT ${BOOK_COLUMNS} FROM library_books WHERE id = ? AND school_id = ?`,
-    )
+    .prepare(`SELECT ${BOOK_COLUMNS} FROM library_books WHERE id = ? AND school_id = ?`)
     .get(id, schoolId) as AdminLibraryBook | undefined;
 }
 
 function getTransaction(id: string, schoolId: string) {
-  return db
-    .prepare(`${TRANSACTION_SELECT} WHERE t.id = ? AND t.school_id = ?`)
-    .get(id, schoolId) as AdminLibraryTransaction | undefined;
+  return db.prepare(`${TRANSACTION_SELECT} WHERE t.id = ? AND t.school_id = ?`).get(id, schoolId) as
+    | AdminLibraryTransaction
+    | undefined;
 }
 
 function ensureBorrower(
@@ -132,9 +124,7 @@ function ensureBorrower(
   }
 
   const user = db
-    .prepare(
-      "SELECT name FROM users WHERE id = ? AND school_id = ? AND role = ?",
-    )
+    .prepare("SELECT name FROM users WHERE id = ? AND school_id = ? AND role = ?")
     .get(borrowerId, schoolId, borrowerType) as BorrowerRow | undefined;
   if (!user) {
     throw new AppError("Library borrower not found for this school", 404);
@@ -152,11 +142,9 @@ router.get(
   validate(libraryBookListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const category =
-      typeof req.query.category === "string" ? req.query.category.trim() : "";
+    const category = typeof req.query.category === "string" ? req.query.category.trim() : "";
     const status = typeof req.query.status === "string" ? req.query.status : "";
-    const search =
-      typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
 
     let query = `SELECT ${BOOK_COLUMNS} FROM library_books WHERE school_id = ?`;
     const params: string[] = [schoolId];
@@ -170,8 +158,7 @@ router.get(
       params.push(status);
     }
     if (search) {
-      query +=
-        " AND (title LIKE ? OR COALESCE(author, '') LIKE ? OR COALESCE(isbn, '') LIKE ?)";
+      query += " AND (title LIKE ? OR COALESCE(author, '') LIKE ? OR COALESCE(isbn, '') LIKE ?)";
       const pattern = `%${search}%`;
       params.push(pattern, pattern, pattern);
     }
@@ -218,8 +205,7 @@ router.post(
     if (nextAvailableCopies > nextTotalCopies) {
       throw new AppError("Available copies cannot exceed total copies", 400);
     }
-    const nextStatus =
-      status ?? deriveBookStatus(nextTotalCopies, nextAvailableCopies);
+    const nextStatus = status ?? deriveBookStatus(nextTotalCopies, nextAvailableCopies);
 
     db.prepare(
       `INSERT INTO library_books (
@@ -270,18 +256,14 @@ router.put(
     } = req.body as Omit<AdminLibraryBookUpdatePayload, "id">;
 
     const nextTotalCopies = total_copies ?? existing.total_copies;
-    const nextAvailableCopies =
-      available_copies ?? existing.available_copies;
+    const nextAvailableCopies = available_copies ?? existing.available_copies;
     if (nextAvailableCopies > nextTotalCopies) {
       throw new AppError("Available copies cannot exceed total copies", 400);
     }
-    const stockChanged =
-      total_copies !== undefined || available_copies !== undefined;
+    const stockChanged = total_copies !== undefined || available_copies !== undefined;
     const nextStatus =
       status ??
-      (stockChanged
-        ? deriveBookStatus(nextTotalCopies, nextAvailableCopies)
-        : existing.status);
+      (stockChanged ? deriveBookStatus(nextTotalCopies, nextAvailableCopies) : existing.status);
 
     db.prepare(
       `UPDATE library_books SET
@@ -351,14 +333,9 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const status = typeof req.query.status === "string" ? req.query.status : "";
-    const borrowerId =
-      typeof req.query.borrower_id === "string" ? req.query.borrower_id : "";
-    const borrowerType =
-      typeof req.query.borrower_type === "string"
-        ? req.query.borrower_type
-        : "";
-    const search =
-      typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const borrowerId = typeof req.query.borrower_id === "string" ? req.query.borrower_id : "";
+    const borrowerType = typeof req.query.borrower_type === "string" ? req.query.borrower_type : "";
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
 
     let query = `${TRANSACTION_SELECT} WHERE t.school_id = ?`;
     const params: string[] = [schoolId];
@@ -418,16 +395,7 @@ router.post(
            id, book_id, borrower_id, borrower_type, issue_date, due_date,
            status, school_id
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        id,
-        book_id,
-        borrower_id,
-        borrower_type,
-        issueDate,
-        nextDueDate,
-        "issued",
-        schoolId,
-      );
+      ).run(id, book_id, borrower_id, borrower_type, issueDate, nextDueDate, "issued", schoolId);
       db.prepare(
         `UPDATE library_books SET
            available_copies = available_copies - 1,
@@ -471,9 +439,7 @@ router.put(
     const today = new Date(returnDate);
     let fine = 0;
     if (today > dueDate) {
-      const daysLate = Math.ceil(
-        (today.getTime() - dueDate.getTime()) / 86400000,
-      );
+      const daysLate = Math.ceil((today.getTime() - dueDate.getTime()) / 86400000);
       fine = daysLate;
     }
 

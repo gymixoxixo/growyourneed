@@ -1,12 +1,6 @@
-export const studentVirtualSessionStatuses = [
-  "upcoming",
-  "live",
-  "ended",
-  "cancelled",
-] as const;
+export const studentVirtualSessionStatuses = ["upcoming", "live", "ended", "cancelled"] as const;
 
-export type StudentVirtualSessionStatus =
-  (typeof studentVirtualSessionStatuses)[number];
+export type StudentVirtualSessionStatus = (typeof studentVirtualSessionStatuses)[number];
 
 export interface StudentVirtualSession {
   id: string;
@@ -42,19 +36,14 @@ export function groupStudentVirtualSessionsForView(
 ): StudentVirtualSessionViewGroups {
   return {
     live: activeSessions.filter((session) => session.status === "live"),
-    upcoming: activeSessions.filter(
-      (session) => session.status === "upcoming",
-    ),
+    upcoming: activeSessions.filter((session) => session.status === "upcoming"),
     past: allSessions.filter(
-      (session) =>
-        session.status === "ended" || session.status === "cancelled",
+      (session) => session.status === "ended" || session.status === "cancelled",
     ),
   };
 }
 
-export function getSafeStudentVirtualSessionUrl(
-  url: string | null | undefined,
-): string | null {
+export function getSafeStudentVirtualSessionUrl(url: string | null | undefined): string | null {
   const trimmed = url?.trim();
   if (!trimmed) {
     return null;

@@ -1,10 +1,4 @@
-export const studentContentTypes = [
-  "video",
-  "pdf",
-  "slides",
-  "link",
-  "document",
-] as const;
+export const studentContentTypes = ["video", "pdf", "slides", "link", "document"] as const;
 
 export type StudentContentType = (typeof studentContentTypes)[number];
 
@@ -34,9 +28,7 @@ export interface StudentCourseContentResponse {
   data: StudentCourseContent;
 }
 
-export function getSafeStudentContentUrl(
-  url: string | null | undefined,
-): string | null {
+export function getSafeStudentContentUrl(url: string | null | undefined): string | null {
   const trimmed = url?.trim();
   if (!trimmed) {
     return null;

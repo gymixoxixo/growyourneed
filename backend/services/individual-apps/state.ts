@@ -1,5 +1,4 @@
 import { v4 as uuidv4 } from "uuid";
-import db from "../../db";
 import type {
   IndividualFooterAppId,
   IndividualFooterAppPreference,
@@ -9,13 +8,18 @@ import type {
   IndividualFooterSavedItemInput,
   IndividualFooterVisualCard,
 } from "../../../shared/individual-footer-apps";
+import { qAll, qGet, qRun } from "../../db-query";
 
 interface SavedItemRow extends IndividualFooterSavedItem {}
 
 interface PreferenceRow extends IndividualFooterAppPreference {}
 
+interface IdRow {
+  id: string;
+}
+
 const normalizeJsonText = (value: string | null | undefined) => {
-  if (!value || !value.trim()) {
+  if (!value?.trim()) {
     return "{}";
   }
 
@@ -27,13 +31,9 @@ const normalizeJsonText = (value: string | null | undefined) => {
   }
 };
 
-export const getFooterAppPreference = (
-  accountId: string,
-  appId: IndividualFooterAppId,
-) => {
-  return db
-    .prepare(
-      `SELECT
+export const getFooterAppPreference = async (accountId: string, appId: IndividualFooterAppId) => {
+  return qGet<PreferenceRow>(
+    `SELECT
          app_id,
          last_tab_id,
          preferences_json,
@@ -41,33 +41,32 @@ export const getFooterAppPreference = (
        FROM individual_footer_app_preferences
        WHERE individual_account_id = ? AND app_id = ?
        LIMIT 1`,
-    )
-    .get(accountId, appId) as PreferenceRow | undefined;
+    [accountId, appId],
+  );
 };
 
-export const upsertFooterAppPreference = (
+export const upsertFooterAppPreference = async (
   accountId: string,
   appId: IndividualFooterAppId,
   input: IndividualFooterAppPreferenceInput,
 ) => {
-  const existing = getFooterAppPreference(accountId, appId);
+  const existing = await getFooterAppPreference(accountId, appId);
   const lastTabId =
-    input.last_tab_id !== undefined
-      ? input.last_tab_id
-      : existing?.last_tab_id ?? null;
+    input.last_tab_id !== undefined ? input.last_tab_id : (existing?.last_tab_id ?? null);
   const preferencesJson =
     input.preferences_json !== undefined
       ? normalizeJsonText(input.preferences_json)
-      : existing?.preferences_json ?? "{}";
+      : (existing?.preferences_json ?? "{}");
 
   if (existing) {
-    db.prepare(
+    await qRun(
       `UPDATE individual_footer_app_preferences
        SET last_tab_id = ?, preferences_json = ?, updated_at = CURRENT_TIMESTAMP
        WHERE individual_account_id = ? AND app_id = ?`,
-    ).run(lastTabId, preferencesJson, accountId, appId);
+      [lastTabId, preferencesJson, accountId, appId],
+    );
   } else {
-    db.prepare(
+    await qRun(
       `INSERT INTO individual_footer_app_preferences (
          id,
          individual_account_id,
@@ -77,19 +76,16 @@ export const upsertFooterAppPreference = (
          created_at,
          updated_at
        ) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-    ).run(uuidv4(), accountId, appId, lastTabId, preferencesJson);
+      [uuidv4(), accountId, appId, lastTabId, preferencesJson],
+    );
   }
 
-  return getFooterAppPreference(accountId, appId) ?? null;
+  return (await getFooterAppPreference(accountId, appId)) ?? null;
 };
 
-export const listFooterAppSavedItems = (
-  accountId: string,
-  appId: IndividualFooterAppId,
-) => {
-  return db
-    .prepare(
-      `SELECT
+export const listFooterAppSavedItems = async (accountId: string, appId: IndividualFooterAppId) => {
+  return qAll<SavedItemRow>(
+    `SELECT
          id,
          app_id,
          tab_id,
@@ -103,28 +99,27 @@ export const listFooterAppSavedItems = (
        FROM individual_footer_saved_items
        WHERE individual_account_id = ? AND app_id = ?
        ORDER BY updated_at DESC`,
-    )
-    .all(accountId, appId) as SavedItemRow[];
+    [accountId, appId],
+  );
 };
 
-export const upsertFooterAppSavedItem = (
+export const upsertFooterAppSavedItem = async (
   accountId: string,
   appId: IndividualFooterAppId,
   input: IndividualFooterSavedItemInput,
 ) => {
-  const existing = db
-    .prepare(
-      `SELECT id
+  const existing = await qGet<IdRow>(
+    `SELECT id
        FROM individual_footer_saved_items
        WHERE individual_account_id = ? AND app_id = ? AND external_id = ?
        LIMIT 1`,
-    )
-    .get(accountId, appId, input.external_id) as { id: string } | undefined;
+    [accountId, appId, input.external_id],
+  );
 
   const metadataJson = normalizeJsonText(input.metadata_json ?? "{}");
 
   if (existing) {
-    db.prepare(
+    await qRun(
       `UPDATE individual_footer_saved_items
        SET tab_id = ?,
            title = ?,
@@ -133,16 +128,17 @@ export const upsertFooterAppSavedItem = (
            metadata_json = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-    ).run(
-      input.tab_id,
-      input.title,
-      input.subtitle ?? null,
-      input.image_url ?? null,
-      metadataJson,
-      existing.id,
+      [
+        input.tab_id,
+        input.title,
+        input.subtitle ?? null,
+        input.image_url ?? null,
+        metadataJson,
+        existing.id,
+      ],
     );
   } else {
-    db.prepare(
+    await qRun(
       `INSERT INTO individual_footer_saved_items (
          id,
          individual_account_id,
@@ -156,31 +152,33 @@ export const upsertFooterAppSavedItem = (
          created_at,
          updated_at
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-    ).run(
-      uuidv4(),
-      accountId,
-      appId,
-      input.tab_id,
-      input.external_id,
-      input.title,
-      input.subtitle ?? null,
-      input.image_url ?? null,
-      metadataJson,
+      [
+        uuidv4(),
+        accountId,
+        appId,
+        input.tab_id,
+        input.external_id,
+        input.title,
+        input.subtitle ?? null,
+        input.image_url ?? null,
+        metadataJson,
+      ],
     );
   }
 
   return listFooterAppSavedItems(accountId, appId);
 };
 
-export const removeFooterAppSavedItem = (
+export const removeFooterAppSavedItem = async (
   accountId: string,
   appId: IndividualFooterAppId,
   externalId: string,
 ) => {
-  db.prepare(
+  await qRun(
     `DELETE FROM individual_footer_saved_items
      WHERE individual_account_id = ? AND app_id = ? AND external_id = ?`,
-  ).run(accountId, appId, externalId);
+    [accountId, appId, externalId],
+  );
 
   return listFooterAppSavedItems(accountId, appId);
 };

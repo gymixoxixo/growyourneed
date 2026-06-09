@@ -5,15 +5,15 @@
  */
 
 import {
-  Browser,
-  BrowserContext,
+  type Browser,
+  type BrowserContext,
+  type ConsoleMessage,
   chromium,
-  ConsoleMessage,
-  Page,
-  Request as PlaywrightRequest,
-  Response as PlaywrightResponse,
+  type Page,
+  type Request as PlaywrightRequest,
+  type Response as PlaywrightResponse,
 } from "playwright";
-import { footerAppIds, footerAppTabIds } from "../src/types/footer-apps";
+import { footerAppIds, footerAppTabIds } from "../apps/web/src/types/footer-apps";
 import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture";
 
 const AUDIT_BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
@@ -28,6 +28,12 @@ interface RouteResult {
   networkErrors: string[];
   apiCalls: { url: string; status: number; ok: boolean }[];
   screenshot?: string;
+}
+
+interface RoutePageHandlers {
+  consoleHandler: (msg: ConsoleMessage) => void;
+  requestHandler: (request: PlaywrightRequest) => void;
+  responseHandler: (response: PlaywrightResponse) => void;
 }
 
 interface SectionConfig {
@@ -46,6 +52,76 @@ interface TeacherAuditSession {
   token: string;
   refreshToken: string | null;
   user: TeacherAuditUser | null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function getStringValue(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+}
+
+function readTeacherAuditUser(value: unknown): TeacherAuditUser | null {
+  if (!isRecord(value)) return null;
+
+  const user: TeacherAuditUser = {};
+  const id = getStringValue(value.id);
+  const email = getStringValue(value.email);
+  const name = getStringValue(value.name);
+  const role = getStringValue(value.role);
+
+  if (id) user.id = id;
+  if (email) user.email = email;
+  if (name) user.name = name;
+  if (role) user.role = role;
+
+  return Object.keys(user).length > 0 ? user : null;
+}
+
+function readTeacherAuditSession(payload: unknown): TeacherAuditSession | null {
+  if (!isRecord(payload)) return null;
+
+  const nested = isRecord(payload.data) ? payload.data : undefined;
+  const token = getStringValue(payload.token) ?? getStringValue(nested?.token);
+  if (!token) return null;
+
+  return {
+    token,
+    refreshToken:
+      getStringValue(payload.refreshToken) ?? getStringValue(nested?.refreshToken) ?? null,
+    user: readTeacherAuditUser(payload.user) ?? readTeacherAuditUser(nested?.user),
+  };
+}
+
+function auditLog(...parts: readonly unknown[]): void {
+  writeAuditMessage(process.stdout, parts);
+}
+
+function auditError(...parts: readonly unknown[]): void {
+  writeAuditMessage(process.stderr, parts);
+}
+
+function auditWarn(...parts: readonly unknown[]): void {
+  writeAuditMessage(process.stderr, parts);
+}
+
+function writeAuditMessage(
+  stream: { write: (message: string) => boolean },
+  parts: readonly unknown[],
+): void {
+  stream.write(`${parts.map(formatAuditPart).join(" ")}\n`);
+}
+
+function formatAuditPart(part: unknown): string {
+  if (typeof part === "string") return part;
+  if (part instanceof Error) return part.stack ?? part.message;
+
+  try {
+    return JSON.stringify(part) ?? String(part);
+  } catch {
+    return String(part);
+  }
 }
 
 const teacherFooterAppRoutes = footerAppIds.flatMap((appId) =>
@@ -269,7 +345,6 @@ class TeacherAudit {
   private page: Page | null = null;
   private results: RouteResult[] = [];
   private authToken: string = "";
-  private authSession: TeacherAuditSession | null = null;
   private baseUrl = AUDIT_BASE_URL;
 
   async init(): Promise<void> {
@@ -281,38 +356,49 @@ class TeacherAudit {
   }
 
   async login(): Promise<boolean> {
-    if (!this.page) return false;
+    const page = this.page;
+    const context = this.context;
+    if (!(page && context)) return false;
 
-    console.log("🔐 Logging in as teacher...");
+    auditLog("Logging in as teacher...");
 
-    // First try API login to get token
-    const response = await this.page.request.post(
-      `${this.baseUrl}/api/auth/login`,
-      {
-        data: getDemoLoginCredentials("teacher"),
-      },
-    );
+    const session = await this.requestTeacherSession(page);
+    if (!session) return false;
+
+    this.authToken = session.token;
+
+    await this.installAuthSession(context, page, session);
+    if (!(await this.openTeacherDashboard(page))) return false;
+
+    auditLog("Logged in as teacher successfully");
+    return this.verifyStoredTeacherRole(page);
+  }
+
+  private async requestTeacherSession(page: Page): Promise<TeacherAuditSession | null> {
+    const response = await page.request.post(`${this.baseUrl}/api/auth/login`, {
+      data: getDemoLoginCredentials("teacher"),
+    });
 
     if (!response.ok()) {
-      console.error("❌ API Login failed:", response.status());
-      return false;
+      auditError("API Login failed:", response.status());
+      return null;
     }
 
-    const data = await response.json();
-    this.authToken = data.token || data.data?.token;
-
-    if (!this.authToken) {
-      console.error("❌ No token received from login");
-      return false;
+    const session = readTeacherAuditSession(await response.json());
+    if (!session) {
+      auditError("No token received from login");
+      return null;
     }
 
-    this.authSession = {
-      token: this.authToken,
-      refreshToken: data.refreshToken ?? null,
-      user: data.user ?? null,
-    };
+    return session;
+  }
 
-    await this.context?.addInitScript((session: TeacherAuditSession) => {
+  private async installAuthSession(
+    context: BrowserContext,
+    page: Page,
+    session: TeacherAuditSession,
+  ): Promise<void> {
+    await context.addInitScript((session: TeacherAuditSession) => {
       localStorage.setItem("auth_token", session.token);
       if (session.refreshToken) {
         localStorage.setItem("refresh_token", session.refreshToken);
@@ -320,36 +406,35 @@ class TeacherAudit {
       if (session.user) {
         localStorage.setItem("user", JSON.stringify(session.user));
       }
-    }, this.authSession);
+    }, session);
 
-    // Navigate to app and seed the same session keys the real login flow writes
-    await this.page.goto(this.baseUrl);
-    await this.page.evaluate(
-      (session: TeacherAuditSession) => {
-        localStorage.setItem("auth_token", session.token);
-        if (session.refreshToken) {
-          localStorage.setItem("refresh_token", session.refreshToken);
-        }
-        if (session.user) {
-          localStorage.setItem("user", JSON.stringify(session.user));
-        }
-      },
-      this.authSession,
-    );
+    await page.goto(this.baseUrl);
+    await page.evaluate((session: TeacherAuditSession) => {
+      localStorage.setItem("auth_token", session.token);
+      if (session.refreshToken) {
+        localStorage.setItem("refresh_token", session.refreshToken);
+      }
+      if (session.user) {
+        localStorage.setItem("user", JSON.stringify(session.user));
+      }
+    }, session);
+  }
 
-    // Navigate to teacher dashboard
-    await this.page.goto(`${this.baseUrl}/t/today`);
-    await this.page.waitForTimeout(2000);
+  private async openTeacherDashboard(page: Page): Promise<boolean> {
+    await page.goto(`${this.baseUrl}/t/today`);
+    await page.waitForTimeout(2000);
 
-    // Verify we're logged in as teacher
-    const url = this.page.url();
+    const url = page.url();
     if (url.includes("/login") || url.includes("/auth")) {
-      console.error("❌ Redirected to login - auth failed");
+      auditError("Redirected to login - auth failed");
       return false;
     }
 
-    console.log("✅ Logged in as teacher successfully");
-    const storedRole = await this.page.evaluate(() => {
+    return true;
+  }
+
+  private async verifyStoredTeacherRole(page: Page): Promise<boolean> {
+    const storedRole = await page.evaluate(() => {
       try {
         const storedUser = JSON.parse(localStorage.getItem("user") || "{}") as {
           role?: string;
@@ -359,164 +444,171 @@ class TeacherAudit {
         return null;
       }
     });
+
     if (storedRole !== TEACHER_DEMO.role) {
-      console.error("Teacher session role mismatch:", storedRole);
+      auditError("Teacher session role mismatch:", storedRole);
       return false;
     }
 
     return true;
   }
-
-  async testRoute(
-    section: string,
-    button: { key: string; path: string },
-  ): Promise<RouteResult> {
+  async testRoute(section: string, button: { key: string; path: string }): Promise<RouteResult> {
     if (!this.context) {
       throw new Error("Page not initialized");
     }
 
     const routePage = await this.context.newPage();
+    const result = this.createRouteResult(section, button.path);
+    const handlers = this.attachRouteObservers(routePage, result);
 
-    const result: RouteResult = {
-      route: button.path,
+    auditLog(`\nTesting: ${section} -> ${button.key} (${button.path})`);
+
+    try {
+      await this.navigateAndAssessRoute(routePage, button.path, result);
+    } catch (error) {
+      result.status = "fail";
+      result.consoleErrors.push(`Navigation error: ${String(error)}`);
+    }
+
+    await this.closeRoutePage(routePage, handlers);
+    this.logRouteResult(result);
+    this.results.push(result);
+    return result;
+  }
+
+  private createRouteResult(section: string, route: string): RouteResult {
+    return {
+      route,
       section,
       status: "pass",
       consoleErrors: [],
       networkErrors: [],
       apiCalls: [],
     };
+  }
 
-    console.log(`\n📍 Testing: ${section} → ${button.key} (${button.path})`);
-
-    // Collect console errors
+  private attachRouteObservers(routePage: Page, result: RouteResult): RoutePageHandlers {
     const consoleHandler = (msg: ConsoleMessage) => {
-      if (msg.type() === "error") {
-        result.consoleErrors.push(msg.text());
-      }
+      if (msg.type() === "error") result.consoleErrors.push(msg.text());
     };
-    routePage.on("console", consoleHandler);
-
-    // Track API calls
-    const requestHandler = async (request: PlaywrightRequest) => {
+    const requestHandler = (request: PlaywrightRequest) => {
       if (request.url().includes("/api/")) {
-        console.log(`   📡 API: ${request.method()} ${request.url()}`);
+        auditLog(`   API: ${request.method()} ${request.url()}`);
       }
     };
-    routePage.on("request", requestHandler);
+    const responseHandler = (response: PlaywrightResponse) => {
+      this.recordRouteApiResponse(response, result);
+    };
 
-    const responseHandler = async (response: PlaywrightResponse) => {
-      if (response.url().includes("/api/")) {
-        result.apiCalls.push({
-          url: response.url(),
-          status: response.status(),
-          ok: response.ok(),
-        });
-        if (!response.ok()) {
-          result.networkErrors.push(`${response.status()} ${response.url()}`);
-        }
-      }
-    };
+    routePage.on("console", consoleHandler);
+    routePage.on("request", requestHandler);
     routePage.on("response", responseHandler);
 
-    try {
-      // Navigate to route
-      await routePage.goto(`${this.baseUrl}${button.path}`, {
-        waitUntil: "networkidle",
-        timeout: 15000,
-      });
+    return { consoleHandler, requestHandler, responseHandler };
+  }
 
-      // Wait for page to stabilize
-      await routePage.waitForTimeout(1500);
+  private recordRouteApiResponse(response: PlaywrightResponse, result: RouteResult): void {
+    if (!response.url().includes("/api/")) return;
 
-      // Check for React error boundaries
-      const errorBoundary = await routePage.$("text=Something went wrong");
-      if (errorBoundary) {
-        result.status = "fail";
-        result.consoleErrors.push("React Error Boundary triggered");
-      }
+    result.apiCalls.push({
+      url: response.url(),
+      status: response.status(),
+      ok: response.ok(),
+    });
 
-      // Check for 404 page
-      const notFound = await routePage.$("text=Page not found");
-      if (notFound) {
-        result.status = "fail";
-        result.consoleErrors.push("404 - Page not found");
-      }
-
-      // Check for blank page (no content)
-      const bodyText = await routePage.textContent("body");
-      if (!bodyText || bodyText.trim().length < 50) {
-        result.status = "fail";
-        result.consoleErrors.push("Page appears blank or has minimal content");
-      }
-
-      // Check whether API calls failed
-      const failedApis = result.apiCalls.filter((a) => !a.ok);
-      if (failedApis.length > 0) {
-        result.status = "fail";
-      }
-
-      // Check console errors
-      if (result.consoleErrors.length > 0) {
-        result.status = "fail";
-      }
-    } catch (error) {
-      result.status = "fail";
-      result.consoleErrors.push(`Navigation error: ${error}`);
+    if (!response.ok()) {
+      result.networkErrors.push(`${response.status()} ${response.url()}`);
     }
+  }
 
-    // Cleanup listeners
-    routePage.off("console", consoleHandler);
-    routePage.off("request", requestHandler);
-    routePage.off("response", responseHandler);
+  private async navigateAndAssessRoute(
+    routePage: Page,
+    path: string,
+    result: RouteResult,
+  ): Promise<void> {
+    await routePage.goto(`${this.baseUrl}${path}`, {
+      waitUntil: "networkidle",
+      timeout: 15000,
+    });
+    await routePage.waitForTimeout(1500);
+
+    await this.checkRoutePageContent(routePage, result);
+    this.updateRouteStatusFromFailures(result);
+  }
+
+  private async checkRoutePageContent(routePage: Page, result: RouteResult): Promise<void> {
+    const errorBoundary = await routePage.$("text=Something went wrong");
+    if (errorBoundary) result.consoleErrors.push("React Error Boundary triggered");
+
+    const notFound = await routePage.$("text=Page not found");
+    if (notFound) result.consoleErrors.push("404 - Page not found");
+
+    const bodyText = await routePage.textContent("body");
+    if (!bodyText || bodyText.trim().length < 50) {
+      result.consoleErrors.push("Page appears blank or has minimal content");
+    }
+  }
+
+  private updateRouteStatusFromFailures(result: RouteResult): void {
+    if (result.apiCalls.some((apiCall) => !apiCall.ok) || result.consoleErrors.length > 0) {
+      result.status = "fail";
+    }
+  }
+
+  private async closeRoutePage(routePage: Page, handlers: RoutePageHandlers): Promise<void> {
+    routePage.off("console", handlers.consoleHandler);
+    routePage.off("request", handlers.requestHandler);
+    routePage.off("response", handlers.responseHandler);
+
     await routePage.close().catch((error: unknown) => {
-      console.warn(
+      auditWarn(
         `Failed to close teacher audit page: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
     });
+  }
 
-    // Log result
+  private logRouteResult(result: RouteResult): void {
     if (result.status === "pass") {
-      console.log(`   ✅ PASS`);
-    } else {
-      console.log(`   ❌ FAIL`);
-      if (result.consoleErrors.length > 0) {
-        console.log(`   Console errors: ${result.consoleErrors.join(", ")}`);
-      }
-      if (result.networkErrors.length > 0) {
-        console.log(`   Network errors: ${result.networkErrors.join(", ")}`);
-      }
+      auditLog("   PASS");
+      return;
     }
 
-    this.results.push(result);
-    return result;
+    auditLog("   FAIL");
+    if (result.consoleErrors.length > 0) {
+      auditLog(`   Console errors: ${result.consoleErrors.join(", ")}`);
+    }
+    if (result.networkErrors.length > 0) {
+      auditLog(`   Network errors: ${result.networkErrors.join(", ")}`);
+    }
   }
 
   async testApiEndpoints(): Promise<void> {
-    console.log("\n\n🔌 Testing Teacher API Endpoints directly...\n");
+    if (!this.page) {
+      throw new Error("Page not initialized");
+    }
+
+    auditLog("\n\nðŸ”Œ Testing Teacher API Endpoints directly...\n");
 
     for (const endpoint of teacherApiEndpoints) {
-      console.log(`   Testing: GET ${endpoint}`);
+      auditLog(`   Testing: GET ${endpoint}`);
 
       try {
-        const response = await this.page!.request.get(
-          `${this.baseUrl}${endpoint}`,
-          {
-            headers: {
-              Authorization: `Bearer ${this.authToken}`,
-            },
+        const response = await this.page.request.get(`${this.baseUrl}${endpoint}`, {
+          headers: {
+            Authorization: `Bearer ${this.authToken}`,
           },
-        );
+        });
 
         const status = response.status();
         const ok = response.ok();
 
         if (ok) {
-          console.log(`   ✅ ${status} OK`);
+          auditLog(`   âœ… ${status} OK`);
         } else {
           const body = await response.text();
-          console.log(`   ❌ ${status} FAIL - ${body.substring(0, 200)}`);
+          auditLog(`   âŒ ${status} FAIL - ${body.substring(0, 200)}`);
           this.results.push({
             route: endpoint,
             section: "API Direct Test",
@@ -527,7 +619,7 @@ class TeacherAudit {
           });
         }
       } catch (error) {
-        console.log(`   ❌ ERROR - ${error}`);
+        auditLog(`   âŒ ERROR - ${error}`);
         this.results.push({
           route: endpoint,
           section: "API Direct Test",
@@ -541,10 +633,12 @@ class TeacherAudit {
   }
 
   async runFullAudit(): Promise<void> {
-    console.log("═══════════════════════════════════════════════════════════");
-    console.log("   TEACHER HEADER BUTTONS & CONTENT DEEP AUDIT");
-    console.log(
-      "═══════════════════════════════════════════════════════════\n",
+    auditLog(
+      "â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•",
+    );
+    auditLog("   TEACHER HEADER BUTTONS & CONTENT DEEP AUDIT");
+    auditLog(
+      "â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•\n",
     );
 
     // Count total routes
@@ -552,16 +646,16 @@ class TeacherAudit {
     for (const section of Object.values(teacherSections)) {
       totalRoutes += section.headerButtons.length;
     }
-    console.log(`Total routes to test: ${totalRoutes}\n`);
+    auditLog(`Total routes to test: ${totalRoutes}\n`);
 
     // Test each section
     for (const [sectionName, config] of Object.entries(teacherSections)) {
-      console.log(
-        `\n╔══════════════════════════════════════════════════════════╗`,
+      auditLog(
+        `\nâ•”â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•—`,
       );
-      console.log(`║ SECTION: ${sectionName.padEnd(48)} ║`);
-      console.log(
-        `╚══════════════════════════════════════════════════════════╝`,
+      auditLog(`â•‘ SECTION: ${sectionName.padEnd(48)} â•‘`);
+      auditLog(
+        `â•šâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•`,
       );
 
       for (const button of config.headerButtons) {
@@ -577,36 +671,34 @@ class TeacherAudit {
   }
 
   printSummary(): void {
-    console.log(
-      "\n\n═══════════════════════════════════════════════════════════",
+    auditLog(
+      "\n\nâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•",
     );
-    console.log("                      AUDIT SUMMARY");
-    console.log(
-      "═══════════════════════════════════════════════════════════\n",
+    auditLog("                      AUDIT SUMMARY");
+    auditLog(
+      "â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•\n",
     );
 
     const passed = this.results.filter((r) => r.status === "pass");
     const failed = this.results.filter((r) => r.status === "fail");
 
-    console.log(`Total Tests: ${this.results.length}`);
-    console.log(`✅ Passed: ${passed.length}`);
-    console.log(`❌ Failed: ${failed.length}`);
-    console.log(
-      `Pass Rate: ${((passed.length / this.results.length) * 100).toFixed(1)}%\n`,
-    );
+    auditLog(`Total Tests: ${this.results.length}`);
+    auditLog(`âœ… Passed: ${passed.length}`);
+    auditLog(`âŒ Failed: ${failed.length}`);
+    auditLog(`Pass Rate: ${((passed.length / this.results.length) * 100).toFixed(1)}%\n`);
 
     if (failed.length > 0) {
-      console.log("FAILED ROUTES:");
-      console.log(
-        "─────────────────────────────────────────────────────────────",
+      auditLog("FAILED ROUTES:");
+      auditLog(
+        "â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€",
       );
       for (const r of failed) {
-        console.log(`\n❌ ${r.section} → ${r.route}`);
+        auditLog(`\nâŒ ${r.section} â†’ ${r.route}`);
         if (r.consoleErrors.length > 0) {
-          console.log(`   Console: ${r.consoleErrors.join("; ")}`);
+          auditLog(`   Console: ${r.consoleErrors.join("; ")}`);
         }
         if (r.networkErrors.length > 0) {
-          console.log(`   Network: ${r.networkErrors.join("; ")}`);
+          auditLog(`   Network: ${r.networkErrors.join("; ")}`);
         }
       }
     }
@@ -618,16 +710,16 @@ class TeacherAudit {
     );
 
     if (apiFailed.length > 0) {
-      console.log("\n\n📡 API FAILURES (need backend fixes):");
+      auditLog("\n\nðŸ“¡ API FAILURES (need backend fixes):");
       for (const r of apiFailed) {
-        console.log(`   - ${r.route}: ${r.networkErrors.join(", ")}`);
+        auditLog(`   - ${r.route}: ${r.networkErrors.join(", ")}`);
       }
     }
 
     if (uiFailed.length > 0) {
-      console.log("\n\n🖥️ UI FAILURES (need frontend fixes):");
+      auditLog("\n\nðŸ–¥ï¸ UI FAILURES (need frontend fixes):");
       for (const r of uiFailed) {
-        console.log(`   - ${r.route}: ${r.consoleErrors.join(", ")}`);
+        auditLog(`   - ${r.route}: ${r.consoleErrors.join(", ")}`);
       }
     }
   }
@@ -652,13 +744,13 @@ async function main() {
     const loggedIn = await audit.login();
 
     if (!loggedIn) {
-      console.error("Failed to login. Aborting audit.");
+      auditError("Failed to login. Aborting audit.");
       process.exit(1);
     }
 
     await audit.runFullAudit();
   } catch (error) {
-    console.error("Audit failed with error:", error);
+    auditError("Audit failed with error:", error);
     process.exit(1);
   } finally {
     await audit.cleanup();

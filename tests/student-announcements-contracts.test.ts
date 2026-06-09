@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { STUDENT_ANNOUNCEMENTS_QUERY_KEY } from "../apps/web/src/hooks/student/useStudentAnnouncements";
+import { studentAnnouncementListQuerySchema } from "../backend/validations";
 import {
+  type StudentAnnouncement,
+  type StudentAnnouncementListResponse,
   studentAnnouncementAudiences,
   studentAnnouncementPriorities,
   studentAnnouncementSearchMaxLength,
-  type StudentAnnouncement,
-  type StudentAnnouncementListResponse,
 } from "../shared/student-announcements";
-import { STUDENT_ANNOUNCEMENTS_QUERY_KEY } from "../src/hooks/student/useStudentAnnouncements";
-import { studentAnnouncementListQuerySchema } from "../backend/validations";
 
 const announcementId = "11111111-1111-4111-8111-111111111111";
 
@@ -30,19 +30,9 @@ function buildAnnouncement(): StudentAnnouncement {
 
 describe("student announcement contracts", () => {
   it("keeps announcement unions, query key, and response envelope shared", () => {
-    expect(STUDENT_ANNOUNCEMENTS_QUERY_KEY).toEqual([
-      "student-announcements",
-    ]);
-    expect(Array.from(studentAnnouncementAudiences)).toEqual([
-      "all",
-      "students",
-    ]);
-    expect(Array.from(studentAnnouncementPriorities)).toEqual([
-      "low",
-      "normal",
-      "high",
-      "urgent",
-    ]);
+    expect(STUDENT_ANNOUNCEMENTS_QUERY_KEY).toEqual(["student-announcements"]);
+    expect(Array.from(studentAnnouncementAudiences)).toEqual(["all", "students"]);
+    expect(Array.from(studentAnnouncementPriorities)).toEqual(["low", "normal", "high", "urgent"]);
 
     const announcement = buildAnnouncement();
     const response = {

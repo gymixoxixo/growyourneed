@@ -19,14 +19,9 @@ export type WebhookEvent = (typeof webhookEvents)[number];
 
 export const webhookSubscriptionEvents = [...webhookEvents, "*"] as const;
 
-export type WebhookSubscriptionEvent =
-  (typeof webhookSubscriptionEvents)[number];
+export type WebhookSubscriptionEvent = (typeof webhookSubscriptionEvents)[number];
 
-export const webhookDeliveryStatuses = [
-  "success",
-  "failed",
-  "pending",
-] as const;
+export const webhookDeliveryStatuses = ["success", "failed", "pending"] as const;
 
 export type WebhookDeliveryStatus = (typeof webhookDeliveryStatuses)[number];
 
@@ -93,10 +88,9 @@ export type WebhookListResponse = WebhookSuccessResponse<Webhook[]>;
 export type WebhookResponse = WebhookSuccessResponse<Webhook>;
 export type WebhookDeleteResponse = WebhookSuccessResponse<WebhookDeleteResult>;
 export type WebhookPingResponse = WebhookSuccessResponse<WebhookPingResult>;
-export type WebhookDeliveriesApiResponse =
-  WebhookSuccessResponse<WebhookDelivery[]> & {
-    meta: WebhookPaginationMeta;
-  };
+export type WebhookDeliveriesApiResponse = WebhookSuccessResponse<WebhookDelivery[]> & {
+  meta: WebhookPaginationMeta;
+};
 
 export interface CreateWebhookPayload {
   name: string;
@@ -125,17 +119,11 @@ export function isWebhookEvent(value: string): value is WebhookEvent {
   return (webhookEvents as readonly string[]).includes(value);
 }
 
-export function isWebhookSubscriptionEvent(
-  value: string,
-): value is WebhookSubscriptionEvent {
+export function isWebhookSubscriptionEvent(value: string): value is WebhookSubscriptionEvent {
   return (webhookSubscriptionEvents as readonly string[]).includes(value);
 }
 
-export function resolveWebhookPingEvent(
-  events: readonly WebhookSubscriptionEvent[],
-): WebhookEvent {
-  const firstConcreteEvent = events.find(
-    (event): event is WebhookEvent => event !== "*",
-  );
+export function resolveWebhookPingEvent(events: readonly WebhookSubscriptionEvent[]): WebhookEvent {
+  const firstConcreteEvent = events.find((event): event is WebhookEvent => event !== "*");
   return firstConcreteEvent ?? "student.created";
 }

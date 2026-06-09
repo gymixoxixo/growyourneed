@@ -3,11 +3,9 @@ import {
   individualHelpArticleQueryMaxLength,
 } from "./individual";
 
-export const teacherHelpArticleQueryMaxLength =
-  individualHelpArticleQueryMaxLength;
+export const teacherHelpArticleQueryMaxLength = individualHelpArticleQueryMaxLength;
 
-export const teacherHelpArticleCategoryMaxLength =
-  individualHelpArticleCategoryMaxLength;
+export const teacherHelpArticleCategoryMaxLength = individualHelpArticleCategoryMaxLength;
 
 export interface TeacherHelpArticle {
   id: string;

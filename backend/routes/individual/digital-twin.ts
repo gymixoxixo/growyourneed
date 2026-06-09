@@ -1,8 +1,4 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import { AuthRequest } from "../../middleware/auth";
-import { AppError, catchAsync } from "../../utils/error-handler";
-import { getIndividualAccountById } from "../../utils/ownership";
+import { type Response, Router } from "express";
 import type {
   IndividualDigitalTwinData,
   IndividualTwinPrediction,
@@ -13,13 +9,18 @@ import type {
   IndividualTwinTimelineItem,
   IndividualTwinTodayItem,
 } from "../../../shared/individual-digital-twin";
+import { qAll, qGet } from "../../db-query";
+import type { AuthRequest } from "../../middleware/auth";
+import { AppError, catchAsync } from "../../utils/error-handler";
+import { getIndividualAccountById } from "../../utils/ownership";
+import { parseDatabaseTimestampMs } from "../../utils/timestamps";
 
 interface CountRow {
-  count: number;
+  count: number | string;
 }
 
 interface SumRow {
-  total: number | null;
+  total: number | string | null;
 }
 
 interface HourCountRow {
@@ -31,22 +32,53 @@ interface IndividualAccountExistsRow {
   id: string;
 }
 
+interface TimestampRow {
+  created_at: string | null;
+}
+
 const router = Router();
 
 type SqlParam = string | number | null;
 
-const clampScore = (value: number) =>
-  Math.max(0, Math.min(100, Math.round(value)));
+const daysAgoIso = (days: number) => {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString();
+};
 
-const getCount = (sql: string, params: SqlParam[]) =>
-  (
-    db.prepare(sql).get(...params) as CountRow | undefined
-  )?.count ?? 0;
+const toFiniteNumber = (value: number | string | null | undefined) => {
+  if (value == null) {
+    return 0;
+  }
 
-const getSum = (sql: string, params: SqlParam[]) =>
-  (
-    db.prepare(sql).get(...params) as SumRow | undefined
-  )?.total ?? 0;
+  const numeric = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(numeric) ? numeric : 0;
+};
+
+const clampScore = (value: number) => Math.max(0, Math.min(100, Math.round(value)));
+
+const getCount = async (sql: string, params: SqlParam[]) => {
+  const row = await qGet<CountRow>(sql, params);
+  return toFiniteNumber(row?.count);
+};
+
+const getSum = async (sql: string, params: SqlParam[]) => {
+  const row = await qGet<SumRow>(sql, params);
+  return toFiniteNumber(row?.total);
+};
+
+const countDistinctUtcDays = (rows: TimestampRow[]) => {
+  const days = new Set<string>();
+
+  for (const row of rows) {
+    const timestampMs = parseDatabaseTimestampMs(row.created_at);
+    if (timestampMs !== null) {
+      days.add(new Date(timestampMs).toISOString().slice(0, 10));
+    }
+  }
+
+  return days.size;
+};
 
 const scoreFromCount = (count: number, target: number) =>
   target <= 0 ? 0 : clampScore((count / target) * 100);
@@ -185,7 +217,8 @@ const buildScores = (signals: IndividualTwinSignals): IndividualTwinScore[] => {
       label: "Engagement Score",
       value: engagement,
       status: getScoreStatus(engagement),
-      description: "Overall product engagement across AI, knowledge, finance, and workspace events.",
+      description:
+        "Overall product engagement across AI, knowledge, finance, and workspace events.",
       drivers: [
         `${signals.analytics_events_30d} analytics events`,
         `${signals.chat_messages_7d} recent AI messages`,
@@ -265,9 +298,7 @@ const buildPredictions = (
   ];
 };
 
-const buildRecommendations = (
-  signals: IndividualTwinSignals,
-): IndividualTwinRecommendation[] => {
+const buildRecommendations = (signals: IndividualTwinSignals): IndividualTwinRecommendation[] => {
   const recommendations: IndividualTwinRecommendation[] = [];
 
   if (signals.open_support_tickets > 0) {
@@ -355,7 +386,8 @@ const buildRecommendations = (
     recommendations.push({
       id: "maintain-momentum",
       title: "Maintain current momentum",
-      description: "Your core workspace signals are healthy. Add one new document or training source to keep improving AI context.",
+      description:
+        "Your core workspace signals are healthy. Add one new document or training source to keep improving AI context.",
       priority: "low",
       category: "engagement",
       route: "/i/documents/uploads",
@@ -367,9 +399,7 @@ const buildRecommendations = (
   return recommendations.slice(0, 6);
 };
 
-const buildTodayItems = (
-  signals: IndividualTwinSignals,
-): IndividualTwinTodayItem[] => {
+const buildTodayItems = (signals: IndividualTwinSignals): IndividualTwinTodayItem[] => {
   const items: IndividualTwinTodayItem[] = [];
 
   if (signals.unread_notifications > 0) {
@@ -447,196 +477,309 @@ const buildTodayItems = (
   return items.slice(0, 5);
 };
 
-const readSignals = (accountId: string, userId: string): IndividualTwinSignals => ({
-  active_days_7d: getCount(
-    `SELECT COUNT(*) AS count
-     FROM (
-       SELECT DATE(created_at) AS active_day
-       FROM audit_logs
-       WHERE individual_account_id = ?
-         AND created_at >= datetime('now', '-6 days')
-       GROUP BY DATE(created_at)
-     )`,
-    [accountId],
-  ),
-  audit_events_7d: getCount(
-    `SELECT COUNT(*) AS count
-     FROM audit_logs
-     WHERE individual_account_id = ?
-       AND created_at >= datetime('now', '-7 days')`,
-    [accountId],
-  ),
-  audit_events_30d: getCount(
-    `SELECT COUNT(*) AS count
-     FROM audit_logs
-     WHERE individual_account_id = ?
-       AND created_at >= datetime('now', '-30 days')`,
-    [accountId],
-  ),
-  analytics_events_30d: getCount(
-    `SELECT COUNT(*) AS count
-     FROM analytics_events
-     WHERE individual_account_id = ?
-       AND created_at >= datetime('now', '-30 days')`,
-    [accountId],
-  ),
-  documents_total: getCount(
-    `SELECT COUNT(*) AS count
-     FROM documents
-     WHERE individual_account_id = ?`,
-    [accountId],
-  ),
-  documents_updated_7d: getCount(
-    `SELECT COUNT(*) AS count
-     FROM documents
-     WHERE individual_account_id = ?
-       AND updated_at >= datetime('now', '-7 days')`,
-    [accountId],
-  ),
-  conversations_total: getCount(
-    `SELECT COUNT(*) AS count
-     FROM conversations
-     WHERE individual_account_id = ?
-       AND user_id = ?`,
-    [accountId, userId],
-  ),
-  conversations_updated_7d: getCount(
-    `SELECT COUNT(*) AS count
-     FROM conversations
-     WHERE individual_account_id = ?
-       AND user_id = ?
-       AND updated_at >= datetime('now', '-7 days')`,
-    [accountId, userId],
-  ),
-  chat_messages_7d: getCount(
-    `SELECT COUNT(*) AS count
-     FROM chat_messages
-     WHERE individual_account_id = ?
-       AND created_at >= datetime('now', '-7 days')`,
-    [accountId],
-  ),
-  training_sources_total: getCount(
-    `SELECT COUNT(*) AS count
-     FROM training_sources
-     WHERE individual_account_id = ?
-       AND status = 'active'`,
-    [accountId],
-  ),
-  training_jobs_total: getCount(
-    `SELECT COUNT(*) AS count
-     FROM training_jobs
-     WHERE individual_account_id = ?`,
-    [accountId],
-  ),
-  training_jobs_completed: getCount(
-    `SELECT COUNT(*) AS count
-     FROM training_jobs
-     WHERE individual_account_id = ?
-       AND status = 'completed'`,
-    [accountId],
-  ),
-  open_support_tickets: getCount(
-    `SELECT COUNT(*) AS count
-     FROM support_tickets
-     WHERE individual_account_id = ?
-       AND status IN ('open', 'in-progress')`,
-    [accountId],
-  ),
-  resolved_support_tickets_30d: getCount(
-    `SELECT COUNT(*) AS count
-     FROM support_tickets
-     WHERE individual_account_id = ?
-       AND status IN ('resolved', 'closed')
-       AND updated_at >= datetime('now', '-30 days')`,
-    [accountId],
-  ),
-  unread_notifications: getCount(
-    `SELECT COUNT(*) AS count
-     FROM notifications
-     WHERE individual_account_id = ?
-       AND (user_id = ? OR user_id IS NULL)
-       AND read = 0`,
-    [accountId, userId],
-  ),
-  finance_invoices_total: getCount(
-    `SELECT COUNT(*) AS count
-     FROM finance_invoices
-     WHERE individual_account_id = ?`,
-    [accountId],
-  ),
-  finance_invoices_paid_30d: getCount(
-    `SELECT COUNT(*) AS count
-     FROM finance_invoices
-     WHERE individual_account_id = ?
-       AND status = 'paid'
-       AND updated_at >= datetime('now', '-30 days')`,
-    [accountId],
-  ),
-  finance_outstanding_total: getSum(
-    `SELECT COALESCE(
-       SUM(
-         CASE
-           WHEN balances.balance_due > 0 THEN balances.balance_due
-           ELSE 0
-         END
-       ),
-       0
-     ) AS total
-     FROM (
-       SELECT
-         COALESCE(i.total_amount, 0) -
-           COALESCE(
-             SUM(
-               CASE
-                 WHEN p.entry_type = 'refund' THEN -p.amount
-                 ELSE p.amount
-               END
-             ),
-             0
-           ) AS balance_due
-       FROM finance_invoices i
-       LEFT JOIN finance_invoice_payments p
-         ON p.invoice_id = i.id
-        AND p.individual_account_id = i.individual_account_id
-       WHERE i.individual_account_id = ?
-         AND i.status NOT IN ('paid', 'cancelled')
-       GROUP BY i.id, i.total_amount
-     ) balances`,
-    [accountId],
-  ),
+interface SignalWindows {
+  activeWindowStart: string;
+  sevenDaysAgo: string;
+  thirtyDaysAgo: string;
+}
+
+type ActivitySignals = Pick<
+  IndividualTwinSignals,
+  "active_days_7d" | "audit_events_7d" | "audit_events_30d" | "analytics_events_30d"
+>;
+
+type KnowledgeSignals = Pick<
+  IndividualTwinSignals,
+  | "documents_total"
+  | "documents_updated_7d"
+  | "training_sources_total"
+  | "training_jobs_total"
+  | "training_jobs_completed"
+>;
+
+type ConversationSignals = Pick<
+  IndividualTwinSignals,
+  "conversations_total" | "conversations_updated_7d" | "chat_messages_7d"
+>;
+
+type SupportSignals = Pick<
+  IndividualTwinSignals,
+  "open_support_tickets" | "resolved_support_tickets_30d" | "unread_notifications"
+>;
+
+type FinanceSignals = Pick<
+  IndividualTwinSignals,
+  "finance_invoices_total" | "finance_invoices_paid_30d" | "finance_outstanding_total"
+>;
+
+const buildSignalWindows = (): SignalWindows => ({
+  activeWindowStart: daysAgoIso(6),
+  sevenDaysAgo: daysAgoIso(7),
+  thirtyDaysAgo: daysAgoIso(30),
 });
 
-const readBestHour = (accountId: string) =>
-  db
-    .prepare(
-      `SELECT
-         strftime('%H', created_at) AS hour,
-         COUNT(*) AS count
-       FROM audit_logs
-       WHERE individual_account_id = ?
-         AND created_at >= datetime('now', '-30 days')
-       GROUP BY strftime('%H', created_at)
-       ORDER BY count DESC, hour ASC
-       LIMIT 1`,
-    )
-    .get(accountId) as HourCountRow | undefined;
+const readActivitySignals = async (
+  accountId: string,
+  windows: SignalWindows,
+): Promise<ActivitySignals> => {
+  const [activeAuditRows, auditEvents7d, auditEvents30d, analyticsEvents30d] = await Promise.all([
+    qAll<TimestampRow>(
+      `SELECT created_at
+         FROM audit_logs
+         WHERE individual_account_id = ?
+           AND created_at >= ?`,
+      [accountId, windows.activeWindowStart],
+    ),
+    getCount(
+      `SELECT COUNT(*) AS count
+         FROM audit_logs
+         WHERE individual_account_id = ?
+           AND created_at >= ?`,
+      [accountId, windows.sevenDaysAgo],
+    ),
+    getCount(
+      `SELECT COUNT(*) AS count
+         FROM audit_logs
+         WHERE individual_account_id = ?
+           AND created_at >= ?`,
+      [accountId, windows.thirtyDaysAgo],
+    ),
+    getCount(
+      `SELECT COUNT(*) AS count
+         FROM analytics_events
+         WHERE individual_account_id = ?
+           AND created_at >= ?`,
+      [accountId, windows.thirtyDaysAgo],
+    ),
+  ]);
 
-const readTimeline = (accountId: string): IndividualTwinTimelineItem[] =>
-  db
-    .prepare(
-      `SELECT
-         id,
-         action,
-         entity_type,
-         entity_id,
-         details,
-         created_at
-       FROM audit_logs
+  return {
+    active_days_7d: countDistinctUtcDays(activeAuditRows),
+    audit_events_7d: auditEvents7d,
+    audit_events_30d: auditEvents30d,
+    analytics_events_30d: analyticsEvents30d,
+  };
+};
+
+const readKnowledgeSignals = async (
+  accountId: string,
+  windows: SignalWindows,
+): Promise<KnowledgeSignals> => {
+  const [documentsTotal, documentsUpdated7d, trainingSourcesTotal, trainingJobsTotal, completed] =
+    await Promise.all([
+      getCount("SELECT COUNT(*) AS count FROM documents WHERE individual_account_id = ?", [
+        accountId,
+      ]),
+      getCount(
+        `SELECT COUNT(*) AS count
+         FROM documents
+         WHERE individual_account_id = ?
+           AND updated_at >= ?`,
+        [accountId, windows.sevenDaysAgo],
+      ),
+      getCount(
+        `SELECT COUNT(*) AS count
+         FROM training_sources
+         WHERE individual_account_id = ?
+           AND status = 'active'`,
+        [accountId],
+      ),
+      getCount("SELECT COUNT(*) AS count FROM training_jobs WHERE individual_account_id = ?", [
+        accountId,
+      ]),
+      getCount(
+        `SELECT COUNT(*) AS count
+         FROM training_jobs
+         WHERE individual_account_id = ?
+           AND status = 'completed'`,
+        [accountId],
+      ),
+    ]);
+
+  return {
+    documents_total: documentsTotal,
+    documents_updated_7d: documentsUpdated7d,
+    training_sources_total: trainingSourcesTotal,
+    training_jobs_total: trainingJobsTotal,
+    training_jobs_completed: completed,
+  };
+};
+
+const readConversationSignals = async (
+  accountId: string,
+  userId: string,
+  windows: SignalWindows,
+): Promise<ConversationSignals> => {
+  const [conversationsTotal, conversationsUpdated7d, chatMessages7d] = await Promise.all([
+    getCount(
+      `SELECT COUNT(*) AS count
+       FROM conversations
        WHERE individual_account_id = ?
-       ORDER BY created_at DESC
-       LIMIT 16`,
-    )
-    .all(accountId) as IndividualTwinTimelineItem[];
+         AND user_id = ?`,
+      [accountId, userId],
+    ),
+    getCount(
+      `SELECT COUNT(*) AS count
+       FROM conversations
+       WHERE individual_account_id = ?
+         AND user_id = ?
+         AND updated_at >= ?`,
+      [accountId, userId, windows.sevenDaysAgo],
+    ),
+    getCount(
+      `SELECT COUNT(*) AS count
+       FROM chat_messages
+       WHERE individual_account_id = ?
+         AND created_at >= ?`,
+      [accountId, windows.sevenDaysAgo],
+    ),
+  ]);
+
+  return {
+    conversations_total: conversationsTotal,
+    conversations_updated_7d: conversationsUpdated7d,
+    chat_messages_7d: chatMessages7d,
+  };
+};
+
+const readSupportSignals = async (
+  accountId: string,
+  userId: string,
+  windows: SignalWindows,
+): Promise<SupportSignals> => {
+  const [openSupportTickets, resolvedSupportTickets30d, unreadNotifications] = await Promise.all([
+    getCount(
+      `SELECT COUNT(*) AS count
+       FROM support_tickets
+       WHERE individual_account_id = ?
+         AND status IN ('open', 'in-progress')`,
+      [accountId],
+    ),
+    getCount(
+      `SELECT COUNT(*) AS count
+       FROM support_tickets
+       WHERE individual_account_id = ?
+         AND status IN ('resolved', 'closed')
+         AND updated_at >= ?`,
+      [accountId, windows.thirtyDaysAgo],
+    ),
+    getCount(
+      `SELECT COUNT(*) AS count
+       FROM notifications
+       WHERE individual_account_id = ?
+         AND (user_id = ? OR user_id IS NULL)
+         AND read = 0`,
+      [accountId, userId],
+    ),
+  ]);
+
+  return {
+    open_support_tickets: openSupportTickets,
+    resolved_support_tickets_30d: resolvedSupportTickets30d,
+    unread_notifications: unreadNotifications,
+  };
+};
+
+const readFinanceSignals = async (
+  accountId: string,
+  windows: SignalWindows,
+): Promise<FinanceSignals> => {
+  const [financeInvoicesTotal, financeInvoicesPaid30d, financeOutstandingTotal] = await Promise.all(
+    [
+      getCount("SELECT COUNT(*) AS count FROM finance_invoices WHERE individual_account_id = ?", [
+        accountId,
+      ]),
+      getCount(
+        `SELECT COUNT(*) AS count
+         FROM finance_invoices
+         WHERE individual_account_id = ?
+           AND status = 'paid'
+           AND updated_at >= ?`,
+        [accountId, windows.thirtyDaysAgo],
+      ),
+      getSum(
+        `SELECT COALESCE(
+           SUM(CASE WHEN balances.balance_due > 0 THEN balances.balance_due ELSE 0 END),
+           0
+         ) AS total
+         FROM (
+           SELECT
+             COALESCE(i.total_amount, 0) -
+               COALESCE(
+                 SUM(CASE WHEN p.entry_type = 'refund' THEN -p.amount ELSE p.amount END),
+                 0
+               ) AS balance_due
+           FROM finance_invoices i
+           LEFT JOIN finance_invoice_payments p
+             ON p.invoice_id = i.id
+            AND p.individual_account_id = i.individual_account_id
+           WHERE i.individual_account_id = ?
+             AND i.status NOT IN ('paid', 'cancelled')
+           GROUP BY i.id, i.total_amount
+         ) balances`,
+        [accountId],
+      ),
+    ],
+  );
+
+  return {
+    finance_invoices_total: financeInvoicesTotal,
+    finance_invoices_paid_30d: financeInvoicesPaid30d,
+    finance_outstanding_total: financeOutstandingTotal,
+  };
+};
+
+const readSignals = async (accountId: string, userId: string): Promise<IndividualTwinSignals> => {
+  const windows = buildSignalWindows();
+  const [activity, knowledge, conversation, support, finance] = await Promise.all([
+    readActivitySignals(accountId, windows),
+    readKnowledgeSignals(accountId, windows),
+    readConversationSignals(accountId, userId, windows),
+    readSupportSignals(accountId, userId, windows),
+    readFinanceSignals(accountId, windows),
+  ]);
+
+  return { ...activity, ...knowledge, ...conversation, ...support, ...finance };
+};
+
+const readBestHour = async (accountId: string) => {
+  const rows = await qAll<TimestampRow>(
+    `SELECT created_at
+     FROM audit_logs
+     WHERE individual_account_id = ?
+       AND created_at >= ?`,
+    [accountId, daysAgoIso(30)],
+  );
+  const hourCounts = new Map<string, number>();
+
+  for (const row of rows) {
+    const timestampMs = parseDatabaseTimestampMs(row.created_at);
+    if (timestampMs !== null) {
+      const hour = String(new Date(timestampMs).getUTCHours()).padStart(2, "0");
+      hourCounts.set(hour, (hourCounts.get(hour) ?? 0) + 1);
+    }
+  }
+
+  return Array.from(hourCounts.entries())
+    .map(([hour, count]): HourCountRow => ({ hour, count }))
+    .sort((left, right) => right.count - left.count || left.hour.localeCompare(right.hour))[0];
+};
+
+const readTimeline = async (accountId: string) =>
+  qAll<IndividualTwinTimelineItem>(
+    `SELECT
+       id,
+       action,
+       entity_type,
+       entity_id,
+       details,
+       created_at
+     FROM audit_logs
+     WHERE individual_account_id = ?
+     ORDER BY created_at DESC
+     LIMIT 16`,
+    [accountId],
+  );
 
 router.get(
   "/digital-twin",
@@ -646,25 +789,28 @@ router.get(
       throw new AppError("Individual account not found.", 404);
     }
 
-    const account = getIndividualAccountById(accountId) as
+    const account = (await getIndividualAccountById(accountId)) as
       | IndividualAccountExistsRow
       | undefined;
     if (!account) {
       throw new AppError("Individual account not found.", 404);
     }
 
-    const signals = readSignals(accountId, req.user.id);
+    const [signals, bestHour, timeline] = await Promise.all([
+      readSignals(accountId, req.user.id),
+      readBestHour(accountId),
+      readTimeline(accountId),
+    ]);
     const scores = buildScores(signals);
-    const bestHour = readBestHour(accountId) ?? null;
     const data: IndividualDigitalTwinData = {
       generated_at: new Date().toISOString(),
       window_days: 30,
       signals,
       scores,
-      predictions: buildPredictions(signals, scores, bestHour),
+      predictions: buildPredictions(signals, scores, bestHour ?? null),
       recommendations: buildRecommendations(signals),
       today: buildTodayItems(signals),
-      timeline: readTimeline(accountId),
+      timeline,
     };
 
     res.json({

@@ -110,12 +110,7 @@ function tryParseTimeToMinutes(value: string): number | null {
   return Number(match[1]) * 60 + Number(match[2]);
 }
 
-function rangesOverlap(
-  startA: number,
-  endA: number,
-  startB: number,
-  endB: number,
-): boolean {
+function rangesOverlap(startA: number, endA: number, startB: number, endB: number): boolean {
   return startA < endB && endA > startB;
 }
 
@@ -139,9 +134,7 @@ export function normalizeTimetableSlotPayload(
   }
 
   const period =
-    payload.period === undefined || payload.period === null
-      ? null
-      : Number(payload.period);
+    payload.period === undefined || payload.period === null ? null : Number(payload.period);
   if (options.requirePeriod && (!Number.isInteger(period) || period < 1)) {
     throw new AppError("Period is required", 400);
   }
@@ -163,10 +156,7 @@ export function normalizeTimetableSlotPayload(
   };
 }
 
-export function assertTimetableReferences(
-  user: AuthUser,
-  slot: NormalizedTimetableSlotPayload,
-) {
+export function assertTimetableReferences(user: AuthUser, slot: NormalizedTimetableSlotPayload) {
   const schoolId = requireTimetableSchoolId(user);
   let course: CourseRow | undefined;
 
@@ -181,9 +171,7 @@ export function assertTimetableReferences(
 
   if (slot.teacher_id) {
     const teacher = db
-      .prepare(
-        "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
-      )
+      .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'")
       .get(slot.teacher_id, schoolId) as { id: string } | undefined;
     if (!teacher) {
       throw new AppError("Teacher not found", 404);
@@ -239,36 +227,22 @@ export function assertNoTimetableConflicts(
           ${excludeId ? "AND id != ?" : ""}`,
     )
     .all(
-      ...(excludeId
-        ? [schoolId, next.day_of_week, excludeId]
-        : [schoolId, next.day_of_week]),
+      ...(excludeId ? [schoolId, next.day_of_week, excludeId] : [schoolId, next.day_of_week]),
     ) as ExistingSlotRow[];
 
   for (const row of rows) {
     if (!samePeriodOrTimeOverlap(row, next)) continue;
 
     if (next.teacher_id && row.teacher_id === next.teacher_id) {
-      throw new AppError(
-        "Teacher already has a class in this period or time range",
-        409,
-      );
+      throw new AppError("Teacher already has a class in this period or time range", 409);
     }
 
     if (next.course_id && row.course_id === next.course_id) {
-      throw new AppError(
-        "Course already has a class in this period or time range",
-        409,
-      );
+      throw new AppError("Course already has a class in this period or time range", 409);
     }
 
-    if (
-      next.normalized_room &&
-      normalizeRoomKey(row.room) === next.normalized_room
-    ) {
-      throw new AppError(
-        "Room already booked in this period or time range",
-        409,
-      );
+    if (next.normalized_room && normalizeRoomKey(row.room) === next.normalized_room) {
+      throw new AppError("Room already booked in this period or time range", 409);
     }
   }
 }

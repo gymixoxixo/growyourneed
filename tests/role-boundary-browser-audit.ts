@@ -1,4 +1,4 @@
-import { chromium, type BrowserContext, type Page } from "playwright";
+import { type BrowserContext, chromium, type Page } from "playwright";
 import { getDemoLoginCredentials } from "./demo-auth-fixture";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
@@ -45,10 +45,9 @@ async function loginViaUi(
   await loginForm.locator('input[name="password"]').fill(credentials.password);
 
   await Promise.all([
-    page.waitForURL(
-      (url) => normalizePath(url.pathname) === normalizePath(expectedRoute),
-      { timeout: 30000 },
-    ),
+    page.waitForURL((url) => normalizePath(url.pathname) === normalizePath(expectedRoute), {
+      timeout: 30000,
+    }),
     loginForm.locator('button[type="submit"]').click(),
   ]);
 
@@ -66,21 +65,17 @@ async function gotoAuditRoute(page: Page, routePath: string) {
         waitUntil: "networkidle",
         timeout: 30000,
       });
-      await page.waitForURL(
-        (url) => normalizePath(url.pathname) === normalizedTarget,
-        { timeout: 10000 },
-      );
+      await page.waitForURL((url) => normalizePath(url.pathname) === normalizedTarget, {
+        timeout: 10000,
+      });
       return;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const canRetry =
-        attempt < 3 && message.includes("interrupted by another navigation");
+      const canRetry = attempt < 3 && message.includes("interrupted by another navigation");
       if (!canRetry) {
         throw error;
       }
-      await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(
-        () => {},
-      );
+      await page.waitForLoadState("domcontentloaded", { timeout: 5000 }).catch(() => {});
       await page.waitForTimeout(250);
     }
   }
@@ -98,10 +93,8 @@ async function assertProviderBoundary(page: Page) {
     .isVisible()
     .catch(() => false);
 
-  if (!createSchoolVisible || !schoolAdminCopyVisible) {
-    throw new Error(
-      "Provider schools page did not show the first school-admin provisioning copy",
-    );
+  if (!(createSchoolVisible && schoolAdminCopyVisible)) {
+    throw new Error("Provider schools page did not show the first school-admin provisioning copy");
   }
 
   console.log(
@@ -123,9 +116,7 @@ async function assertSchoolAdminBoundary(page: Page) {
     .map((value) => value.trim())
     .filter(Boolean);
   const expected = ["Teacher", "Parent", "Student"];
-  const forbidden = ["Admin", "Provider", "Individual"].filter((value) =>
-    options.includes(value),
-  );
+  const forbidden = ["Admin", "Provider", "Individual"].filter((value) => options.includes(value));
 
   if (JSON.stringify(options) !== JSON.stringify(expected)) {
     throw new Error(
@@ -134,14 +125,10 @@ async function assertSchoolAdminBoundary(page: Page) {
   }
 
   if (forbidden.length > 0) {
-    throw new Error(
-      `School-admin Add User modal exposed forbidden roles: ${forbidden.join(", ")}`,
-    );
+    throw new Error(`School-admin Add User modal exposed forbidden roles: ${forbidden.join(", ")}`);
   }
 
-  console.log(
-    `PASS school-admin Add User modal only exposes ${options.join(", ")}`,
-  );
+  console.log(`PASS school-admin Add User modal only exposes ${options.join(", ")}`);
 }
 
 async function main() {
@@ -161,31 +148,13 @@ async function main() {
     }
     console.log(`PASS login page exposes two auth forms (${formCount})`);
 
-    await loginViaUi(
-      page,
-      context,
-      PROVIDER_DEMO,
-      "/pv/overview/dashboard",
-      "provider",
-    );
+    await loginViaUi(page, context, PROVIDER_DEMO, "/pv/overview/dashboard", "provider");
     await assertProviderBoundary(page);
 
-    await loginViaUi(
-      page,
-      context,
-      SCHOOL_ADMIN_DEMO,
-      "/dashboard/overview",
-      "school-admin",
-    );
+    await loginViaUi(page, context, SCHOOL_ADMIN_DEMO, "/dashboard/overview", "school-admin");
     await assertSchoolAdminBoundary(page);
 
-    await loginViaUi(
-      page,
-      context,
-      INDIVIDUAL_DEMO,
-      "/i/home/overview",
-      "individual",
-    );
+    await loginViaUi(page, context, INDIVIDUAL_DEMO, "/i/home/overview", "individual");
 
     console.log("PASS canonical role boundary browser audit completed");
   } finally {

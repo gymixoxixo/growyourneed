@@ -11,11 +11,9 @@ function read(relativePath: string) {
 describe("admin users and invitations wiring", () => {
   it("defines shared managed-role contracts and exports admin-specific type aliases", () => {
     const shared = read("shared/admin-users.ts");
-    const srcTypes = read("src/types/index.ts");
+    const srcTypes = read("apps/web/src/types/index.ts");
 
-    expect(shared).toContain(
-      'adminSchoolUserRoles = ["teacher", "parent", "student"] as const',
-    );
+    expect(shared).toContain('adminSchoolUserRoles = ["teacher", "parent", "student"] as const');
     expect(shared).toContain("adminSchoolDirectoryRoles");
     expect(shared).toContain("AdminSchoolUser");
     expect(shared).toContain("AdminInvitation");
@@ -25,17 +23,15 @@ describe("admin users and invitations wiring", () => {
     expect(shared).toContain("adminSchoolRolePermissions");
     expect(shared).toContain("AdminSchoolRolePermissionsResponse");
     expect(srcTypes).toContain("../../shared/admin-users");
-    expect(srcTypes).toContain(
-      "AdminSchoolUserCreatePayload as CreateUserPayload",
-    );
+    expect(srcTypes).toContain("AdminSchoolUserCreatePayload as CreateUserPayload");
     expect(srcTypes).toContain("AdminInvitation as Invitation");
     expect(srcTypes).not.toContain("role: string;");
     expect(srcTypes).not.toContain("role?: UserRole;");
   });
 
   it("types admin user and invitation hooks through shared envelopes", () => {
-    const usersHook = read("src/hooks/admin-school/useUsers.ts");
-    const invitationsHook = read("src/hooks/admin-school/useInvitations.ts");
+    const usersHook = read("apps/web/src/hooks/admin-school/useUsers.ts");
+    const invitationsHook = read("apps/web/src/hooks/admin-school/useInvitations.ts");
 
     expect(usersHook).toContain("../../../shared/admin-users");
     expect(usersHook).toContain("AdminSchoolUserListResponse");
@@ -46,7 +42,7 @@ describe("admin users and invitations wiring", () => {
     expect(usersHook).toContain("AdminSchoolUserPasswordResetResponse");
     expect(usersHook).toContain("return data.data.id");
     expect(usersHook).not.toContain("useMutation<void");
-    expect(usersHook).not.toContain("apiClient.get(\"/users\"");
+    expect(usersHook).not.toContain('apiClient.get("/users"');
 
     expect(invitationsHook).toContain("../../../shared/admin-users");
     expect(invitationsHook).toContain("AdminInvitationListResponse");
@@ -71,13 +67,15 @@ describe("admin users and invitations wiring", () => {
     expect(usersRoute).toContain("getManagedSchoolUser");
     expect(usersRoute).toContain('res.json({ status: "success", data: { id: req.params.id } })');
     expect(usersRoute).not.toContain("COALESCE(?, email)");
-    expect(usersRoute).not.toContain("message: \"User deleted\"");
+    expect(usersRoute).not.toContain('message: "User deleted"');
 
     expect(invitationsRoute).toContain('router.use(restrictTo("admin"))');
     expect(invitationsRoute).toContain("School-scoped admin access required");
     expect(invitationsRoute).toContain("invitationListSchema");
     expect(invitationsRoute).toContain("invitationIdSchema");
-    expect(invitationsRoute).toContain('res.json({ status: "success", data: { id: req.params.id } })');
+    expect(invitationsRoute).toContain(
+      'res.json({ status: "success", data: { id: req.params.id } })',
+    );
     expect(invitationsRoute).not.toContain("data: null");
 
     expect(validations).toContain("adminSchoolUserRoles");
@@ -86,21 +84,15 @@ describe("admin users and invitations wiring", () => {
     expect(validations).toContain("invitationListSchema");
     expect(validations).toContain("invitationIdSchema");
     expect(validations).toContain("At least one user field is required");
-    expect(validations).not.toContain(
-      'z.enum(["admin", "teacher", "parent", "student", "staff"])',
-    );
+    expect(validations).not.toContain('z.enum(["admin", "teacher", "parent", "student", "staff"])');
   });
 
   it("wires admin-school users UI to managed roles and a permissions viewer", () => {
-    const page = read("src/pages/admin-school/AdminOps/Users/index.tsx");
-    const addModal = read(
-      "src/pages/admin-school/AdminOps/Users/AddUserModal.tsx",
-    );
-    const editModal = read(
-      "src/pages/admin-school/AdminOps/Users/EditUserModal.tsx",
-    );
+    const page = read("apps/web/src/pages/admin-school/AdminOps/Users/index.tsx");
+    const addModal = read("apps/web/src/pages/admin-school/AdminOps/Users/AddUserModal.tsx");
+    const editModal = read("apps/web/src/pages/admin-school/AdminOps/Users/EditUserModal.tsx");
     const permissionsModal = read(
-      "src/pages/admin-school/AdminOps/Users/RolePermissionsModal.tsx",
+      "apps/web/src/pages/admin-school/AdminOps/Users/RolePermissionsModal.tsx",
     );
 
     expect(page).toContain("adminSchoolUserRoles");
@@ -120,7 +112,7 @@ describe("admin users and invitations wiring", () => {
 
     expect(editModal).toContain("user: ManagedAdminUser");
     expect(editModal).toContain("role: user.role");
-    expect(editModal).not.toContain(": \"teacher\"");
+    expect(editModal).not.toContain(': "teacher"');
     expect(editModal).not.toContain('from "../../../../types"');
     expect(editModal).not.toContain("type { UserRole");
 

@@ -1,8 +1,8 @@
-import type { Application } from "express";
-import type { Server as HttpServer } from "http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { Application } from "express";
+import type { Server as HttpServer } from "http";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -93,10 +93,7 @@ describe("Production configuration guard", () => {
   });
 
   it("does not seed demo identities during production database bootstrap by default", async () => {
-    const tempDbPath = path.join(
-      os.tmpdir(),
-      `growyourneed-production-seed-${Date.now()}.db`,
-    );
+    const tempDbPath = path.join(os.tmpdir(), `growyourneed-production-seed-${Date.now()}.db`);
     process.env.NODE_ENV = "production";
     process.env.DB_PATH = tempDbPath;
     process.env.SEED_DEMO_ACCOUNTS = "false";

@@ -52,11 +52,7 @@ async function login(): Promise<string> {
   return json.token;
 }
 
-async function testEndpoint(
-  token: string,
-  method: string,
-  path: string,
-): Promise<TestResult> {
+async function testEndpoint(token: string, method: string, path: string): Promise<TestResult> {
   const url = `${BASE}${path}`;
   const res = await fetch(url, {
     method,

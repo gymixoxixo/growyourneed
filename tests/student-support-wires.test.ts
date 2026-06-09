@@ -1,5 +1,5 @@
-import request from "supertest";
 import { readFileSync } from "fs";
+import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
@@ -112,12 +112,8 @@ describe("student support wires", () => {
   });
 
   it("lists only the signed-in active student's own school-scoped support tickets", async () => {
-    const { user } = createStudentWorkspace(
-      `support-list-${uuidv4()}@example.com`,
-    );
-    const otherStudent = createStudentWorkspace(
-      `support-other-${uuidv4()}@example.com`,
-    );
+    const { user } = createStudentWorkspace(`support-list-${uuidv4()}@example.com`);
+    const otherStudent = createStudentWorkspace(`support-other-${uuidv4()}@example.com`);
     const ownedOpenId = seedTicket({
       userId: user.id,
       schoolId: SCHOOL,
@@ -212,9 +208,7 @@ describe("student support wires", () => {
   });
 
   it("creates support tickets with strict validation and student-only access", async () => {
-    const { user } = createStudentWorkspace(
-      `support-create-${uuidv4()}@example.com`,
-    );
+    const { user } = createStudentWorkspace(`support-create-${uuidv4()}@example.com`);
     const admin = createTestUser({
       role: "admin",
       school_id: SCHOOL,
@@ -340,12 +334,8 @@ describe("student support wires", () => {
   });
 
   it("gets and updates only owned student support tickets", async () => {
-    const { user } = createStudentWorkspace(
-      `support-update-${uuidv4()}@example.com`,
-    );
-    const otherStudent = createStudentWorkspace(
-      `support-update-other-${uuidv4()}@example.com`,
-    );
+    const { user } = createStudentWorkspace(`support-update-${uuidv4()}@example.com`);
+    const otherStudent = createStudentWorkspace(`support-update-other-${uuidv4()}@example.com`);
     const ownedId = seedTicket({
       userId: user.id,
       schoolId: SCHOOL,
@@ -440,19 +430,13 @@ describe("student support wires", () => {
          FROM support_tickets
          WHERE id = ? AND school_id = ?`,
       )
-      .get(ownedId, SCHOOL) as
-      | { priority: string; status: string }
-      | undefined;
+      .get(ownedId, SCHOOL) as { priority: string; status: string } | undefined;
     expect(stored).toEqual({ priority: "Urgent", status: "resolved" });
   });
 
   it("deletes only owned tickets", async () => {
-    const { user } = createStudentWorkspace(
-      `support-delete-${uuidv4()}@example.com`,
-    );
-    const otherStudent = createStudentWorkspace(
-      `support-delete-other-${uuidv4()}@example.com`,
-    );
+    const { user } = createStudentWorkspace(`support-delete-${uuidv4()}@example.com`);
+    const otherStudent = createStudentWorkspace(`support-delete-other-${uuidv4()}@example.com`);
     const ownedId = seedTicket({ userId: user.id, schoolId: SCHOOL });
     const foreignId = seedTicket({
       userId: otherStudent.user.id,
@@ -485,19 +469,15 @@ describe("student support wires", () => {
     expect(ownedDelete.status).toBe(200);
     expect(ownedDelete.body).toEqual({ status: "success", data: null });
 
-    const deleted = db
-      .prepare("SELECT id FROM support_tickets WHERE id = ?")
-      .get(ownedId);
-    const foreign = db
-      .prepare("SELECT id FROM support_tickets WHERE id = ?")
-      .get(foreignId);
+    const deleted = db.prepare("SELECT id FROM support_tickets WHERE id = ?").get(ownedId);
+    const foreign = db.prepare("SELECT id FROM support_tickets WHERE id = ?").get(foreignId);
 
     expect(deleted).toBeUndefined();
     expect(foreign).toEqual({ id: foreignId });
   });
 
   it("wires support ticket filters and pagination through the student page", () => {
-    const page = readFileSync("src/pages/student/Support/index.tsx", "utf8");
+    const page = readFileSync("apps/web/src/pages/student/Support/index.tsx", "utf8");
 
     expect(page).toContain("const [ticketPage, setTicketPage]");
     expect(page).toContain("const [statusFilter, setStatusFilter]");

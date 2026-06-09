@@ -75,14 +75,7 @@ const options: swaggerJsdoc.Options = {
             },
             role: {
               type: "string",
-              enum: [
-                "admin",
-                "teacher",
-                "student",
-                "parent",
-                "staff",
-                "individual",
-              ],
+              enum: ["admin", "teacher", "student", "parent", "staff", "individual"],
             },
             school_id: { type: "string", format: "uuid" },
             avatar: { type: "string", nullable: true },
@@ -233,8 +226,7 @@ const options: swaggerJsdoc.Options = {
     tags: [
       {
         name: "Auth",
-        description:
-          "Authentication — login, logout, token refresh, password reset",
+        description: "Authentication — login, logout, token refresh, password reset",
       },
       { name: "Users", description: "User account management" },
       { name: "Students", description: "Student records and profiles" },

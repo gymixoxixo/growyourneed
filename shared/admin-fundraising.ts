@@ -5,8 +5,7 @@ export const adminFundraisingCampaignStatuses = [
   "cancelled",
 ] as const;
 
-export type AdminFundraisingCampaignStatus =
-  (typeof adminFundraisingCampaignStatuses)[number];
+export type AdminFundraisingCampaignStatus = (typeof adminFundraisingCampaignStatuses)[number];
 
 export const adminFundraisingTitleMaxLength = 160;
 export const adminFundraisingDescriptionMaxLength = 1000;
@@ -54,8 +53,7 @@ export interface AdminFundraisingCampaignCreatePayload {
   status?: AdminFundraisingCampaignStatus;
 }
 
-export type AdminFundraisingCampaignUpdatePayload =
-  Partial<AdminFundraisingCampaignCreatePayload>;
+export type AdminFundraisingCampaignUpdatePayload = Partial<AdminFundraisingCampaignCreatePayload>;
 
 export interface AdminFundraisingDonationCreatePayload {
   campaign_id: string;
@@ -75,12 +73,14 @@ export interface AdminFundraisingSuccessResponse<T> {
   data: T;
 }
 
-export type AdminFundraisingCampaignListResponse =
-  AdminFundraisingSuccessResponse<AdminFundraisingCampaign[]>;
+export type AdminFundraisingCampaignListResponse = AdminFundraisingSuccessResponse<
+  AdminFundraisingCampaign[]
+>;
 export type AdminFundraisingCampaignResponse =
   AdminFundraisingSuccessResponse<AdminFundraisingCampaign>;
-export type AdminFundraisingDonationListResponse =
-  AdminFundraisingSuccessResponse<AdminFundraisingDonation[]>;
+export type AdminFundraisingDonationListResponse = AdminFundraisingSuccessResponse<
+  AdminFundraisingDonation[]
+>;
 export type AdminFundraisingDonationResponse =
   AdminFundraisingSuccessResponse<AdminFundraisingDonation>;
 export type AdminFundraisingDeleteResponse =

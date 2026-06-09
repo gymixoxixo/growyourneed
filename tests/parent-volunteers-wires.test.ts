@@ -3,23 +3,23 @@ import path from "path";
 import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  PARENT_VOLUNTEER_OPPORTUNITIES_QUERY_KEY,
+  PARENT_VOLUNTEER_SIGNUPS_QUERY_KEY,
+} from "../apps/web/src/hooks/parent/useParentVolunteers";
 import db from "../backend/db";
 import parentVolunteersRouter from "../backend/routes/parent/volunteers";
 import {
-  parentVolunteerOpportunityStatuses,
-  parentVolunteerSignupNotesMaxLength,
-  parentVolunteerSignupStatuses,
   type ParentVolunteerOpportunitiesResponse,
   type ParentVolunteerOpportunity,
   type ParentVolunteerSignup,
   type ParentVolunteerSignupEmptyResponse,
   type ParentVolunteerSignupResponse,
   type ParentVolunteerSignupsResponse,
+  parentVolunteerOpportunityStatuses,
+  parentVolunteerSignupNotesMaxLength,
+  parentVolunteerSignupStatuses,
 } from "../shared/parent-volunteers";
-import {
-  PARENT_VOLUNTEER_OPPORTUNITIES_QUERY_KEY,
-  PARENT_VOLUNTEER_SIGNUPS_QUERY_KEY,
-} from "../src/hooks/parent/useParentVolunteers";
 import { buildApp, createTestUser } from "./helpers";
 
 const RUN_ID = uuidv4().slice(0, 8);
@@ -126,17 +126,12 @@ function buildSignup(): ParentVolunteerSignup {
 }
 
 function cleanVolunteerTables() {
-  db.prepare("DELETE FROM volunteer_signups WHERE school_id IN (?, ?)").run(
+  db.prepare("DELETE FROM volunteer_signups WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM volunteer_opportunities WHERE school_id IN (?, ?)").run(
     SCHOOL,
     OTHER_SCHOOL,
   );
-  db.prepare(
-    "DELETE FROM volunteer_opportunities WHERE school_id IN (?, ?)",
-  ).run(SCHOOL, OTHER_SCHOOL);
-  db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
+  db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
 }
 
 describe("parent volunteer wires", () => {
@@ -156,10 +151,7 @@ describe("parent volunteer wires", () => {
       "parent-volunteers",
       "opportunities",
     ]);
-    expect(PARENT_VOLUNTEER_SIGNUPS_QUERY_KEY).toEqual([
-      "parent-volunteers",
-      "signups",
-    ]);
+    expect(PARENT_VOLUNTEER_SIGNUPS_QUERY_KEY).toEqual(["parent-volunteers", "signups"]);
     expect(Array.from(parentVolunteerOpportunityStatuses)).toEqual([
       "open",
       "full",
@@ -336,9 +328,7 @@ describe("parent volunteer wires", () => {
          FROM volunteer_opportunities
          WHERE id = ? AND school_id = ?`,
       )
-      .get(openOpportunityId, SCHOOL) as
-      | { signed_up: number; status: string }
-      | undefined;
+      .get(openOpportunityId, SCHOOL) as { signed_up: number; status: string } | undefined;
     expect(updatedOpportunity).toEqual({ signed_up: 1, status: "full" });
 
     const duplicateRes = await request(app)
@@ -356,18 +346,14 @@ describe("parent volunteer wires", () => {
         opportunity_id: fullOpportunityId,
       });
     expect(waitlistRes.status).toBe(201);
-    expect((waitlistRes.body.data as ParentVolunteerSignup).status).toBe(
-      "waitlisted",
-    );
+    expect((waitlistRes.body.data as ParentVolunteerSignup).status).toBe("waitlisted");
     const fullOpportunity = db
       .prepare(
         `SELECT signed_up, status
          FROM volunteer_opportunities
          WHERE id = ? AND school_id = ?`,
       )
-      .get(fullOpportunityId, SCHOOL) as
-      | { signed_up: number; status: string }
-      | undefined;
+      .get(fullOpportunityId, SCHOOL) as { signed_up: number; status: string } | undefined;
     expect(fullOpportunity).toEqual({ signed_up: 1, status: "full" });
 
     const otherCancel = await request(app)
@@ -399,9 +385,7 @@ describe("parent volunteer wires", () => {
          FROM volunteer_opportunities
          WHERE id = ? AND school_id = ?`,
       )
-      .get(openOpportunityId, SCHOOL) as
-      | { signed_up: number; status: string }
-      | undefined;
+      .get(openOpportunityId, SCHOOL) as { signed_up: number; status: string } | undefined;
     expect(cancelledSignup?.status).toBe("cancelled");
     expect(releasedOpportunity).toEqual({ signed_up: 0, status: "open" });
 
@@ -461,9 +445,7 @@ describe("parent volunteer wires", () => {
       .set("Authorization", `Bearer ${parent.token}`);
 
     expect(res.status).toBe(200);
-    const ids = (res.body.data as ParentVolunteerSignup[]).map(
-      (signup) => signup.id,
-    );
+    const ids = (res.body.data as ParentVolunteerSignup[]).map((signup) => signup.id);
     expect(ids).toEqual([parentSignup]);
     expect(ids).not.toContain(otherSignup);
     expect(ids).not.toContain(crossSignup);
@@ -471,15 +453,15 @@ describe("parent volunteer wires", () => {
 
   it("keeps parent volunteer frontend on typed hooks and real modal flows", () => {
     const page = fs.readFileSync(
-      path.join(process.cwd(), "src/pages/parent/Volunteers/index.tsx"),
+      path.join(process.cwd(), "apps/web/src/pages/parent/Volunteers/index.tsx"),
       "utf8",
     );
     const hook = fs.readFileSync(
-      path.join(process.cwd(), "src/hooks/parent/useParentVolunteers.ts"),
+      path.join(process.cwd(), "apps/web/src/hooks/parent/useParentVolunteers.ts"),
       "utf8",
     );
     const barrel = fs.readFileSync(
-      path.join(process.cwd(), "src/hooks/parent/index.ts"),
+      path.join(process.cwd(), "apps/web/src/hooks/parent/index.ts"),
       "utf8",
     );
     const route = fs.readFileSync(
@@ -503,7 +485,7 @@ describe("parent volunteer wires", () => {
     expect(barrel).toContain('export * from "./useParentVolunteers"');
     expect(route).toContain("Parent access required");
     expect(route).toContain("status != 'cancelled'");
-    expect(route).toContain("db.transaction");
+    expect(route).toContain("knex.transaction");
     expect(route).toContain("ParentVolunteerSignupResponse");
   });
 });

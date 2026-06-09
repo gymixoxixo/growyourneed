@@ -1,4 +1,4 @@
-import { NextFunction, Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import logger from "./logger";
 
 export class AppError extends Error {
@@ -54,9 +54,7 @@ type AsyncRouteHandler<Req extends Request = Request> = (
   next: NextFunction,
 ) => Promise<void | Response>;
 
-export const catchAsync = <Req extends Request = Request>(
-  fn: AsyncRouteHandler<Req>,
-) => {
+export const catchAsync = <Req extends Request = Request>(fn: AsyncRouteHandler<Req>) => {
   return (req: Request, res: Response, next: NextFunction) => {
     fn(req as Req, res, next).catch(next);
   };

@@ -111,10 +111,9 @@ describe("admin report card PDF API", () => {
     expect(res.headers["content-type"]).toContain("application/pdf");
     expect(res.headers["content-disposition"]).toContain("report-card-PDF_Student-Term_1.pdf");
     expect(puppeteerMocks.launch).toHaveBeenCalledTimes(1);
-    expect(puppeteerMocks.setContent).toHaveBeenCalledWith(
-      expect.stringContaining("PDF Student"),
-      { waitUntil: "load" },
-    );
+    expect(puppeteerMocks.setContent).toHaveBeenCalledWith(expect.stringContaining("PDF Student"), {
+      waitUntil: "load",
+    });
     expect(puppeteerMocks.pdf).toHaveBeenCalledWith(
       expect.objectContaining({ format: "A4", printBackground: true }),
     );

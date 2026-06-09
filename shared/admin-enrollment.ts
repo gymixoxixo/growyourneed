@@ -1,9 +1,4 @@
-export const adminEnrollmentStatuses = [
-  "active",
-  "completed",
-  "dropped",
-  "suspended",
-] as const;
+export const adminEnrollmentStatuses = ["active", "completed", "dropped", "suspended"] as const;
 export type AdminEnrollmentStatus = (typeof adminEnrollmentStatuses)[number];
 
 export const adminEnrollmentPageMin = 1;
@@ -64,7 +59,6 @@ export interface AdminEnrollmentDeleteResult {
   id: string;
 }
 
-export type AdminEnrollmentResponse =
-  AdminEnrollmentSuccessResponse<AdminEnrollment>;
+export type AdminEnrollmentResponse = AdminEnrollmentSuccessResponse<AdminEnrollment>;
 export type AdminEnrollmentDeleteResponse =
   AdminEnrollmentSuccessResponse<AdminEnrollmentDeleteResult>;

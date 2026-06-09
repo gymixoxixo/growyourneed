@@ -1,20 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  studentDiscussionBodyMaxLength,
-  studentDiscussionReplyBodyMaxLength,
-  studentDiscussionTitleMaxLength,
-  type StudentDiscussionEmptyResponse,
-  type StudentDiscussionMutationResponse,
-  type StudentDiscussionPost,
-  type StudentDiscussionPostListResponse,
-  type StudentDiscussionPostResponse,
-  type StudentDiscussionPostUpdatePayload,
-} from "../shared/student-discussions";
-import {
   STUDENT_DISCUSSION_MY_POSTS_QUERY_KEY,
   STUDENT_DISCUSSION_REPLIES_QUERY_KEY,
   STUDENT_DISCUSSIONS_QUERY_KEY,
-} from "../src/hooks/student/useStudentDiscussions";
+} from "../apps/web/src/hooks/student/useStudentDiscussions";
 import {
   studentDiscussionEmptyQuerySchema,
   studentDiscussionListQuerySchema,
@@ -23,6 +12,17 @@ import {
   studentDiscussionPostUpdateSchema,
   studentDiscussionReplyCreateSchema,
 } from "../backend/validations";
+import {
+  type StudentDiscussionEmptyResponse,
+  type StudentDiscussionMutationResponse,
+  type StudentDiscussionPost,
+  type StudentDiscussionPostListResponse,
+  type StudentDiscussionPostResponse,
+  type StudentDiscussionPostUpdatePayload,
+  studentDiscussionBodyMaxLength,
+  studentDiscussionReplyBodyMaxLength,
+  studentDiscussionTitleMaxLength,
+} from "../shared/student-discussions";
 
 const postId = "11111111-1111-4111-8111-111111111111";
 const courseId = "22222222-2222-4222-8222-222222222222";
@@ -48,12 +48,8 @@ function buildPost(): StudentDiscussionPost {
 describe("student discussion contracts", () => {
   it("keeps discussion query keys and response envelopes shared", () => {
     expect(STUDENT_DISCUSSIONS_QUERY_KEY).toEqual(["student-discussions"]);
-    expect(STUDENT_DISCUSSION_REPLIES_QUERY_KEY).toEqual([
-      "student-discussion-replies",
-    ]);
-    expect(STUDENT_DISCUSSION_MY_POSTS_QUERY_KEY).toEqual([
-      "student-discussions-mine",
-    ]);
+    expect(STUDENT_DISCUSSION_REPLIES_QUERY_KEY).toEqual(["student-discussion-replies"]);
+    expect(STUDENT_DISCUSSION_MY_POSTS_QUERY_KEY).toEqual(["student-discussions-mine"]);
 
     const post = buildPost();
     const listResponse = {

@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin visitor wires", () => {
   it("uses shared visitor contracts in hooks and fully wired page actions", () => {
     const shared = read("shared/admin-visitors.ts");
-    const hook = read("src/hooks/admin-school/useVisitors.ts");
-    const page = read("src/pages/admin-school/SchoolLife/Visitors.tsx");
+    const hook = read("apps/web/src/hooks/admin-school/useVisitors.ts");
+    const page = read("apps/web/src/pages/admin-school/SchoolLife/Visitors.tsx");
 
     expect(shared).toContain("AdminVisitorSuccessResponse");
     expect(shared).toContain("AdminVisitor");
@@ -74,8 +74,8 @@ describe("admin visitor wires", () => {
     expect(page).not.toContain("? err.message");
     expect(page).not.toContain("err instanceof Error");
     expect(page).not.toContain("|| undefined");
-    expect(page).not.toContain("â€“");
-    expect(page).not.toContain("Ã¢");
+    expect(page).not.toContain("Ã¢â‚¬â€œ");
+    expect(page).not.toContain("ÃƒÂ¢");
   });
 
   it("hardens visitor routes and validation for admin school scope", () => {
@@ -112,9 +112,7 @@ describe("admin visitor wires", () => {
     expect(validations).toContain("Date.UTC(year, month - 1, day)");
     expect(validations).toContain("const visitorUpdateBody");
     expect(validations).toContain("email: visitorEmail.nullable().optional()");
-    expect(validations).toContain(
-      "id_type: z.enum(adminVisitorIdTypes).nullable().optional()",
-    );
+    expect(validations).toContain("id_type: z.enum(adminVisitorIdTypes).nullable().optional()");
     expect(validations).toContain("At least one visitor field is required");
   });
 });

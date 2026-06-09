@@ -250,9 +250,7 @@ describe("admin substitute request APIs", () => {
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
 
     expect(noSchoolRes.status).toBe(403);
-    expect(noSchoolRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(noSchoolRes.body.message).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid queries, params, create bodies, cross-school teachers/classes, and bad substitutes", async () => {

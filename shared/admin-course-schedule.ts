@@ -60,8 +60,7 @@ export interface AdminCourseCreatePayload {
   status?: AdminCourseStatus;
 }
 
-export interface AdminCourseUpdatePayload
-  extends Partial<AdminCourseCreatePayload> {
+export interface AdminCourseUpdatePayload extends Partial<AdminCourseCreatePayload> {
   id: string;
 }
 
@@ -96,21 +95,16 @@ export interface AdminScheduleCreatePayload {
   end_time: string;
 }
 
-export interface AdminScheduleUpdatePayload
-  extends Partial<AdminScheduleCreatePayload> {
+export interface AdminScheduleUpdatePayload extends Partial<AdminScheduleCreatePayload> {
   id: string;
 }
 
-export type AdminCourseListResponse =
-  AdminCourseScheduleSuccessResponse<AdminCourse[]>;
-export type AdminCourseResponse =
-  AdminCourseScheduleSuccessResponse<AdminCourse>;
+export type AdminCourseListResponse = AdminCourseScheduleSuccessResponse<AdminCourse[]>;
+export type AdminCourseResponse = AdminCourseScheduleSuccessResponse<AdminCourse>;
 export type AdminCourseDeleteResponse =
   AdminCourseScheduleSuccessResponse<AdminCourseScheduleDeleteResult>;
 
-export type AdminScheduleListResponse =
-  AdminCourseScheduleSuccessResponse<AdminScheduleEntry[]>;
-export type AdminScheduleResponse =
-  AdminCourseScheduleSuccessResponse<AdminScheduleEntry>;
+export type AdminScheduleListResponse = AdminCourseScheduleSuccessResponse<AdminScheduleEntry[]>;
+export type AdminScheduleResponse = AdminCourseScheduleSuccessResponse<AdminScheduleEntry>;
 export type AdminScheduleDeleteResponse =
   AdminCourseScheduleSuccessResponse<AdminCourseScheduleDeleteResult>;

@@ -1,5 +1,5 @@
-import request from "supertest";
 import { readFileSync } from "fs";
+import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
@@ -148,9 +148,7 @@ describe("student discussion wires", () => {
 
   afterEach(() => {
     for (const schoolId of [SCHOOL, OTHER_SCHOOL]) {
-      db.prepare("DELETE FROM discussion_posts WHERE school_id = ?").run(
-        schoolId,
-      );
+      db.prepare("DELETE FROM discussion_posts WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM enrollments WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM courses WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM students WHERE school_id = ?").run(schoolId);
@@ -161,9 +159,7 @@ describe("student discussion wires", () => {
 
   it("lists only top-level posts from the signed-in student's active courses", async () => {
     const learner = createStudentWorkspace(`disc-list-${uuidv4()}@example.com`);
-    const classmate = createStudentWorkspace(
-      `disc-classmate-${uuidv4()}@example.com`,
-    );
+    const classmate = createStudentWorkspace(`disc-classmate-${uuidv4()}@example.com`);
     const otherSchoolLearner = createStudentWorkspace(
       `disc-foreign-${uuidv4()}@example.com`,
       OTHER_SCHOOL,
@@ -171,18 +167,11 @@ describe("student discussion wires", () => {
     const enrolledCourseId = seedCourse("Discussion Algebra");
     const unEnrolledCourseId = seedCourse("Discussion Literature");
     const droppedCourseId = seedCourse("Discussion History");
-    const otherSchoolCourseId = seedCourse(
-      "Discussion Other School",
-      OTHER_SCHOOL,
-    );
+    const otherSchoolCourseId = seedCourse("Discussion Other School", OTHER_SCHOOL);
     enrollStudent(learner.studentId, enrolledCourseId);
     enrollStudent(classmate.studentId, enrolledCourseId);
     enrollStudent(learner.studentId, droppedCourseId, SCHOOL, "dropped");
-    enrollStudent(
-      otherSchoolLearner.studentId,
-      otherSchoolCourseId,
-      OTHER_SCHOOL,
-    );
+    enrollStudent(otherSchoolLearner.studentId, otherSchoolCourseId, OTHER_SCHOOL);
 
     const visiblePostId = seedDiscussionPost({
       courseId: enrolledCourseId,
@@ -238,9 +227,7 @@ describe("student discussion wires", () => {
       .set("Authorization", `Bearer ${learner.user.token}`);
 
     expect(filteredRes.status).toBe(200);
-    expect(filteredRes.body.data.map((post: { id: string }) => post.id)).toEqual(
-      [visiblePostId],
-    );
+    expect(filteredRes.body.data.map((post: { id: string }) => post.id)).toEqual([visiblePostId]);
 
     const inaccessibleCourseRes = await request(app)
       .get("/api/student/discussions")
@@ -272,16 +259,10 @@ describe("student discussion wires", () => {
   });
 
   it("creates posts only for active enrolled courses and validates bodies strictly", async () => {
-    const learner = createStudentWorkspace(
-      `disc-create-${uuidv4()}@example.com`,
-    );
+    const learner = createStudentWorkspace(`disc-create-${uuidv4()}@example.com`);
     const activeCourseId = seedCourse("Discussion Biology");
     const droppedCourseId = seedCourse("Discussion Dropped");
-    const inactiveCourseId = seedCourse(
-      "Discussion Inactive",
-      SCHOOL,
-      "inactive",
-    );
+    const inactiveCourseId = seedCourse("Discussion Inactive", SCHOOL, "inactive");
     enrollStudent(learner.studentId, activeCourseId);
     enrollStudent(learner.studentId, droppedCourseId, SCHOOL, "dropped");
     enrollStudent(learner.studentId, inactiveCourseId);
@@ -375,9 +356,7 @@ describe("student discussion wires", () => {
 
   it("creates and lists replies only for accessible top-level posts", async () => {
     const learner = createStudentWorkspace(`disc-reply-${uuidv4()}@example.com`);
-    const classmate = createStudentWorkspace(
-      `disc-reply-peer-${uuidv4()}@example.com`,
-    );
+    const classmate = createStudentWorkspace(`disc-reply-peer-${uuidv4()}@example.com`);
     const activeCourseId = seedCourse("Discussion Chemistry");
     const unEnrolledCourseId = seedCourse("Discussion Geometry");
     enrollStudent(learner.studentId, activeCourseId);
@@ -468,9 +447,7 @@ describe("student discussion wires", () => {
 
   it("lists my posts and deletes only owned discussion rows", async () => {
     const learner = createStudentWorkspace(`disc-own-${uuidv4()}@example.com`);
-    const classmate = createStudentWorkspace(
-      `disc-own-peer-${uuidv4()}@example.com`,
-    );
+    const classmate = createStudentWorkspace(`disc-own-peer-${uuidv4()}@example.com`);
     const activeCourseId = seedCourse("Discussion Writing");
     enrollStudent(learner.studentId, activeCourseId);
     enrollStudent(classmate.studentId, activeCourseId);
@@ -507,9 +484,9 @@ describe("student discussion wires", () => {
       .set("Authorization", `Bearer ${learner.user.token}`);
 
     expect(myPostsRes.status).toBe(200);
-    expect(
-      myPostsRes.body.data.map((post: { id: string }) => post.id).sort(),
-    ).toEqual([ownPostId, ownReplyId].sort());
+    expect(myPostsRes.body.data.map((post: { id: string }) => post.id).sort()).toEqual(
+      [ownPostId, ownReplyId].sort(),
+    );
 
     const unsupportedMyPostsQueryRes = await request(app)
       .get("/api/student/discussions/my-posts?course_id=all")
@@ -556,12 +533,8 @@ describe("student discussion wires", () => {
   });
 
   it("updates only owned discussion posts and restricts reply title edits", async () => {
-    const learner = createStudentWorkspace(
-      `disc-update-${uuidv4()}@example.com`,
-    );
-    const classmate = createStudentWorkspace(
-      `disc-update-peer-${uuidv4()}@example.com`,
-    );
+    const learner = createStudentWorkspace(`disc-update-${uuidv4()}@example.com`);
+    const classmate = createStudentWorkspace(`disc-update-peer-${uuidv4()}@example.com`);
     const activeCourseId = seedCourse("Discussion Editing");
     enrollStudent(learner.studentId, activeCourseId);
     enrollStudent(classmate.studentId, activeCourseId);
@@ -717,19 +690,10 @@ describe("student discussion wires", () => {
   });
 
   it("wires discussion editing through the student hook and My Posts UI", () => {
-    const route = readFileSync(
-      "backend/routes/student/discussions.ts",
-      "utf8",
-    );
+    const route = readFileSync("backend/routes/student/discussions.ts", "utf8");
     const shared = readFileSync("shared/student-discussions.ts", "utf8");
-    const hook = readFileSync(
-      "src/hooks/student/useStudentDiscussions.ts",
-      "utf8",
-    );
-    const page = readFileSync(
-      "src/pages/student/Discussions/index.tsx",
-      "utf8",
-    );
+    const hook = readFileSync("apps/web/src/hooks/student/useStudentDiscussions.ts", "utf8");
+    const page = readFileSync("apps/web/src/pages/student/Discussions/index.tsx", "utf8");
     const validations = readFileSync("backend/validations/index.ts", "utf8");
 
     expect(shared).not.toContain("StudentDiscussionMutationResult");
@@ -738,12 +702,8 @@ describe("student discussion wires", () => {
     expect(route).toContain("studentDiscussionPostUpdateSchema");
     expect(route).toContain("router.put");
     expect(route).toContain("StudentDiscussionPostResponse");
-    expect(route).toContain(
-      "const createdPost = getDiscussionPostById(id, schoolId)",
-    );
-    expect(route).toContain(
-      "const createdReply = getDiscussionPostById(id, schoolId)",
-    );
+    expect(route).toContain("const createdPost = getDiscussionPostById(id, schoolId)");
+    expect(route).toContain("const createdReply = getDiscussionPostById(id, schoolId)");
     expect(hook).toContain("useUpdateStudentDiscussionPost");
     expect(hook).toContain("upsertStudentDiscussionPost");
     expect(hook).toContain("upsertStudentDiscussionReply");

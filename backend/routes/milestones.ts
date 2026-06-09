@@ -1,4 +1,4 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminMilestone,
@@ -7,7 +7,7 @@ import type {
   AdminMilestoneUpdatePayload,
 } from "../../shared/admin-strategic-goals";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -40,13 +40,10 @@ function textOrNull(value: string | undefined) {
 }
 
 function hasField<T extends object, K extends keyof T>(value: T, key: K) {
-  return Object.prototype.hasOwnProperty.call(value, key);
+  return Object.hasOwn(value, key);
 }
 
-function assertObjectiveInSchool(
-  objectiveId: string | null | undefined,
-  schoolId: string,
-) {
+function assertObjectiveInSchool(objectiveId: string | null | undefined, schoolId: string) {
   if (!objectiveId) return;
   const objective = db
     .prepare("SELECT id FROM objectives WHERE id = ? AND school_id = ?")
@@ -62,13 +59,9 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const status =
-      typeof req.query.status === "string"
-        ? (req.query.status as AdminMilestoneStatus)
-        : undefined;
+      typeof req.query.status === "string" ? (req.query.status as AdminMilestoneStatus) : undefined;
     const objective_id =
-      typeof req.query.objective_id === "string"
-        ? req.query.objective_id
-        : undefined;
+      typeof req.query.objective_id === "string" ? req.query.objective_id : undefined;
     assertObjectiveInSchool(objective_id, schoolId);
     let query = `SELECT ${COLS} FROM milestones WHERE school_id = ?`;
     const params: string[] = [schoolId];
@@ -147,16 +140,10 @@ router.put(
        WHERE id = ? AND school_id = ?`,
     ).run(
       payload.title !== undefined ? payload.title.trim() : existing.title,
-      hasField(payload, "description")
-        ? textOrNull(payload.description)
-        : existing.description,
-      hasField(payload, "due_date")
-        ? textOrNull(payload.due_date)
-        : existing.due_date,
+      hasField(payload, "description") ? textOrNull(payload.description) : existing.description,
+      hasField(payload, "due_date") ? textOrNull(payload.due_date) : existing.due_date,
       payload.status ?? existing.status,
-      hasField(payload, "objective_id")
-        ? (payload.objective_id ?? null)
-        : existing.objective_id,
+      hasField(payload, "objective_id") ? (payload.objective_id ?? null) : existing.objective_id,
       req.params.id,
       schoolId,
     );

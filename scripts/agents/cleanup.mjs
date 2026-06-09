@@ -17,8 +17,8 @@
 
 import fs from "fs";
 import path from "path";
-import { fileURLToPath } from "url";
 import readline from "readline";
+import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "../..");
@@ -34,7 +34,6 @@ const C = {
   bold: "\x1b[1m",
 };
 const color = (c, t) => `${c}${t}${C.reset}`;
-const stamp = () => color(C.gray, `[${new Date().toLocaleTimeString()}]`);
 
 const FIX_BAK = process.argv.includes("--fix-bak");
 
@@ -57,13 +56,7 @@ function rel(p) {
 }
 
 // ── 1. Stale duplicate directories ───────────────────────────────────────────
-const STALE_DIR_PATTERNS = [
-  / copy$/i,
-  / - copy$/i,
-  /\.bak$/i,
-  /\.old$/i,
-  /\(copy\)/i,
-];
+const STALE_DIR_PATTERNS = [/ copy$/i, / - copy$/i, /\.bak$/i, /\.old$/i, /\(copy\)/i];
 
 function findStaleDirs() {
   const found = [];
@@ -175,7 +168,9 @@ if (staleDirs.length === 0) {
   console.log(`  ${color(C.green, "✔")} None found`);
 } else {
   for (const d of staleDirs) {
-    console.log(`  ${color(C.red, "✖")} ${color(C.yellow, d)}  ${color(C.gray, "→ review and remove")}`);
+    console.log(
+      `  ${color(C.red, "✖")} ${color(C.yellow, d)}  ${color(C.gray, "→ review and remove")}`,
+    );
   }
 }
 
@@ -212,7 +207,9 @@ if (leaks.length === 0) {
   console.log(`  ${color(C.green, "✔")} None found`);
 } else {
   for (const l of leaks.slice(0, 20)) {
-    console.log(`  ${color(C.yellow, "⚠")} ${color(C.gray, `${l.file}:${l.line}`)}  ${color(C.gray, l.text.slice(0, 80))}`);
+    console.log(
+      `  ${color(C.yellow, "⚠")} ${color(C.gray, `${l.file}:${l.line}`)}  ${color(C.gray, l.text.slice(0, 80))}`,
+    );
   }
   if (leaks.length > 20) console.log(`  ${color(C.gray, `… and ${leaks.length - 20} more`)}`);
 }
@@ -224,7 +221,9 @@ if (empties.length === 0) {
   console.log(`  ${color(C.green, "✔")} None found`);
 } else {
   for (const e of empties.slice(0, 15)) {
-    console.log(`  ${color(C.yellow, "⚠")} ${color(C.gray, `${e.file}:${e.line}`)}  ${color(C.gray, e.text.slice(0, 80))}`);
+    console.log(
+      `  ${color(C.yellow, "⚠")} ${color(C.gray, `${e.file}:${e.line}`)}  ${color(C.gray, e.text.slice(0, 80))}`,
+    );
   }
   if (empties.length > 15) console.log(`  ${color(C.gray, `… and ${empties.length - 15} more`)}`);
 }
@@ -236,7 +235,9 @@ if (todos.length === 0) {
   console.log(`  ${color(C.green, "✔")} None found`);
 } else {
   for (const t of todos.slice(0, 20)) {
-    console.log(`  ${color(C.blue, "ℹ")} ${color(C.gray, `${t.file}:${t.line}`)}  ${t.text.slice(0, 80)}`);
+    console.log(
+      `  ${color(C.blue, "ℹ")} ${color(C.gray, `${t.file}:${t.line}`)}  ${t.text.slice(0, 80)}`,
+    );
   }
   if (todos.length > 20) console.log(`  ${color(C.gray, `… and ${todos.length - 20} more`)}`);
 }

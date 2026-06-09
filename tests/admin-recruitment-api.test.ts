@@ -116,9 +116,7 @@ describe("admin recruitment APIs", () => {
   });
 
   it("allows school admins to manage recruitment postings with exact envelopes", async () => {
-    const emptyListRes = await request(app)
-      .get("/api/recruitment")
-      .set(authHeader(adminToken));
+    const emptyListRes = await request(app).get("/api/recruitment").set(authHeader(adminToken));
 
     expect(emptyListRes.status).toBe(200);
     expect(emptyListRes.body).toEqual({ status: "success", data: [] });
@@ -192,22 +190,11 @@ describe("admin recruitment APIs", () => {
   });
 
   it("denies all recruitment routes to non-admin roles and schoolless admins", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
       const [listRes, createRes, deleteRes] = await Promise.all([
         request(app).get("/api/recruitment").set(authHeader(token)),
-        request(app)
-          .post("/api/recruitment")
-          .set(authHeader(token))
-          .send(recruitmentPayload()),
-        request(app)
-          .delete(`/api/recruitment/${uuidv4()}`)
-          .set(authHeader(token)),
+        request(app).post("/api/recruitment").set(authHeader(token)).send(recruitmentPayload()),
+        request(app).delete(`/api/recruitment/${uuidv4()}`).set(authHeader(token)),
       ]);
 
       expect(listRes.status).toBe(403);
@@ -220,28 +207,16 @@ describe("admin recruitment APIs", () => {
       .set(authHeader(schoollessAdminToken));
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid query, UUID, body, status, and empty update payloads", async () => {
-    const [unknownQueryRes, invalidStatusRes, invalidIdRes, emptyUpdateRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/recruitment?unexpected=1")
-          .set(authHeader(adminToken)),
-        request(app)
-          .get("/api/recruitment?status=draft")
-          .set(authHeader(adminToken)),
-        request(app)
-          .get("/api/recruitment/not-a-uuid")
-          .set(authHeader(adminToken)),
-        request(app)
-          .put(`/api/recruitment/${uuidv4()}`)
-          .set(authHeader(adminToken))
-          .send({}),
-      ]);
+    const [unknownQueryRes, invalidStatusRes, invalidIdRes, emptyUpdateRes] = await Promise.all([
+      request(app).get("/api/recruitment?unexpected=1").set(authHeader(adminToken)),
+      request(app).get("/api/recruitment?status=draft").set(authHeader(adminToken)),
+      request(app).get("/api/recruitment/not-a-uuid").set(authHeader(adminToken)),
+      request(app).put(`/api/recruitment/${uuidv4()}`).set(authHeader(adminToken)).send({}),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidStatusRes.status).toBe(400);
@@ -294,16 +269,12 @@ describe("admin recruitment APIs", () => {
 
   it("keeps recruitment reads, updates, and deletes school-scoped", async () => {
     const [readRes, updateRes, deleteRes] = await Promise.all([
-      request(app)
-        .get(`/api/recruitment/${foreignPostingId}`)
-        .set(authHeader(adminToken)),
+      request(app).get(`/api/recruitment/${foreignPostingId}`).set(authHeader(adminToken)),
       request(app)
         .put(`/api/recruitment/${foreignPostingId}`)
         .set(authHeader(adminToken))
         .send({ status: "closed" }),
-      request(app)
-        .delete(`/api/recruitment/${foreignPostingId}`)
-        .set(authHeader(adminToken)),
+      request(app).delete(`/api/recruitment/${foreignPostingId}`).set(authHeader(adminToken)),
     ]);
 
     expect(readRes.status).toBe(404);

@@ -1,12 +1,17 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type {
+  AdminAttendanceBulkCreatePayload,
+  AdminAttendanceCreatePayload,
+  AdminAttendanceRecord,
+} from "../../shared/admin-attendance";
 import { knex, qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
-  AttendanceQueryFilters,
-  AttendanceStatus,
-  AttendanceReportRecord,
+  type AttendanceQueryFilters,
+  type AttendanceReportRecord,
+  type AttendanceStatus,
   buildAttendanceQueryFilter,
   buildAttendanceRecordAccessFilter,
   buildAttendanceStatusCounts,
@@ -19,12 +24,8 @@ import {
 import { emitAttendanceUpdate } from "../socket";
 import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
+import logger from "../utils/logger";
 import { absenceSms, lateSms, sendSms } from "../utils/sms";
-import type {
-  AdminAttendanceBulkCreatePayload,
-  AdminAttendanceCreatePayload,
-  AdminAttendanceRecord,
-} from "../../shared/admin-attendance";
 import {
   attendanceBulkSchema,
   attendanceDeleteSchema,
@@ -57,15 +58,10 @@ router.use(restrictTo("admin", "teacher"));
 
 function getAttendanceFilters(req: AuthRequest): AttendanceQueryFilters {
   return {
-    student_id:
-      typeof req.query.student_id === "string"
-        ? req.query.student_id
-        : undefined,
+    student_id: typeof req.query.student_id === "string" ? req.query.student_id : undefined,
     date: typeof req.query.date === "string" ? req.query.date : undefined,
-    date_from:
-      typeof req.query.date_from === "string" ? req.query.date_from : undefined,
-    date_to:
-      typeof req.query.date_to === "string" ? req.query.date_to : undefined,
+    date_from: typeof req.query.date_from === "string" ? req.query.date_from : undefined,
+    date_to: typeof req.query.date_to === "string" ? req.query.date_to : undefined,
     status: parseAttendanceStatusFilter(
       typeof req.query.status === "string" ? req.query.status : undefined,
     ),
@@ -99,7 +95,7 @@ async function requireManageableStudent(
 
 function logAsyncFailure(context: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
-  console.warn(`${context}: ${message}`);
+  logger.warn(context, { error: message });
 }
 
 async function getAccessibleAttendanceRecord(
@@ -398,9 +394,7 @@ router.post(
     if (status === "absent" || status === "late") {
       if (student?.parent_phone) {
         const msg =
-          status === "absent"
-            ? absenceSms(student.name, date)
-            : lateSms(student.name, date);
+          status === "absent" ? absenceSms(student.name, date) : lateSms(student.name, date);
         sendSms(student.parent_phone, msg).catch((error: unknown) =>
           logAsyncFailure("Attendance SMS delivery failed", error),
         );
@@ -418,20 +412,12 @@ router.put(
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireAttendanceSchoolId(req.user);
     const existing = await getAccessibleAttendanceRecord(req, req.params.id);
-    if (!existing)
-      return next(new AppError("Attendance record not found", 404));
+    if (!existing) return next(new AppError("Attendance record not found", 404));
     const { student_id, date, status, notes } = req.body;
     await requireManageableStudent(req, student_id);
     await qRun(
       "UPDATE attendance SET student_id = ?, date = ?, status = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-      [
-        student_id,
-        date,
-        status,
-        notes ?? null,
-        req.params.id,
-        schoolId,
-      ],
+      [student_id, date, status, notes ?? null, req.params.id, schoolId],
     );
     const data = await qGet<AdminAttendanceRecord>(
       `SELECT ${JOIN_COLS}
@@ -461,12 +447,8 @@ router.delete(
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireAttendanceSchoolId(req.user);
     const existing = await getAccessibleAttendanceRecord(req, req.params.id);
-    if (!existing)
-      return next(new AppError("Attendance record not found", 404));
-    await qRun("DELETE FROM attendance WHERE id = ? AND school_id = ?", [
-      req.params.id,
-      schoolId,
-    ]);
+    if (!existing) return next(new AppError("Attendance record not found", 404));
+    await qRun("DELETE FROM attendance WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
     emitAttendanceUpdate(schoolId, {
       id: existing.id,
       student_id: existing.student_id,

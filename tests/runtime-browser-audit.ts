@@ -109,7 +109,7 @@ async function captureDiagnostics<T>(
   };
   const onResponse = (response: import("playwright").Response) => {
     const url = response.url();
-    if (!isSameOrigin(url) || !url.includes("/api/")) return;
+    if (!(isSameOrigin(url) && url.includes("/api/"))) return;
     if (response.status() >= 400) {
       diagnostics.apiFailures.push(`${response.status()} ${url}`);
     }
@@ -172,12 +172,9 @@ async function assertStableDuringIdle(
   errors: string[],
   label: string,
 ) {
-  const { documentLoadUrls } = await captureDocumentLoads(
-    page,
-    async () => {
-      await page.waitForTimeout(idleMs);
-    },
-  );
+  const { documentLoadUrls } = await captureDocumentLoads(page, async () => {
+    await page.waitForTimeout(idleMs);
+  });
 
   const matchingLoads = documentLoadUrls.filter(
     (url) => normalizeUrlPath(url) === normalizePath(expectedPath),
@@ -190,29 +187,21 @@ async function assertStableDuringIdle(
   }
 }
 
-async function readRuntimeSnapshot(
-  page: import("playwright").Page,
-): Promise<RuntimeSnapshot> {
+async function readRuntimeSnapshot(page: import("playwright").Page): Promise<RuntimeSnapshot> {
   return page.evaluate(async () => {
     const registrations =
-      "serviceWorker" in navigator
-        ? await navigator.serviceWorker.getRegistrations()
-        : [];
+      "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistrations() : [];
     const cacheKeys = "caches" in window ? await caches.keys() : [];
 
     return {
       serviceWorkerCount: registrations.length,
-      hasController:
-        "serviceWorker" in navigator && Boolean(navigator.serviceWorker.controller),
+      hasController: "serviceWorker" in navigator && Boolean(navigator.serviceWorker.controller),
       cacheKeys,
     };
   });
 }
 
-async function assertHealthyShell(
-  page: import("playwright").Page,
-  errors: string[],
-) {
+async function assertHealthyShell(page: import("playwright").Page, errors: string[]) {
   const hasErrorBoundary = await page
     .locator("text=Something went wrong")
     .first()
@@ -256,10 +245,7 @@ async function seedLegacyRuntimeState(page: import("playwright").Page) {
   });
 }
 
-async function waitForSingleServiceWorker(
-  page: import("playwright").Page,
-  errors: string[],
-) {
+async function waitForSingleServiceWorker(page: import("playwright").Page, errors: string[]) {
   try {
     await page.waitForFunction(
       async () =>
@@ -351,14 +337,7 @@ async function runDevRuntimeAudit(browser: import("playwright").Browser) {
     );
   }
 
-  await assertStableDuringIdle(
-    page,
-    "/login",
-    3000,
-    0,
-    errors,
-    "Login page after cleanup",
-  );
+  await assertStableDuringIdle(page, "/login", 3000, 0, errors, "Login page after cleanup");
 
   const finalSnapshot = await readRuntimeSnapshot(page);
   await assertHealthyShell(page, errors);
@@ -372,9 +351,7 @@ async function runDevRuntimeAudit(browser: import("playwright").Browser) {
     errors.push("Dev runtime still has an active service worker controller");
   }
   if (finalSnapshot.cacheKeys.some((name) => name.startsWith("eduflow-"))) {
-    errors.push(
-      `Dev runtime kept EduFlow caches: ${finalSnapshot.cacheKeys.join(", ")}`,
-    );
+    errors.push(`Dev runtime kept EduFlow caches: ${finalSnapshot.cacheKeys.join(", ")}`);
   }
 
   const diagnostics = {
@@ -382,14 +359,8 @@ async function runDevRuntimeAudit(browser: import("playwright").Browser) {
       ...initialLoad.diagnostics.consoleErrors,
       ...cleanupLoad.diagnostics.consoleErrors,
     ],
-    pageErrors: [
-      ...initialLoad.diagnostics.pageErrors,
-      ...cleanupLoad.diagnostics.pageErrors,
-    ],
-    apiFailures: [
-      ...initialLoad.diagnostics.apiFailures,
-      ...cleanupLoad.diagnostics.apiFailures,
-    ],
+    pageErrors: [...initialLoad.diagnostics.pageErrors, ...cleanupLoad.diagnostics.pageErrors],
+    apiFailures: [...initialLoad.diagnostics.apiFailures, ...cleanupLoad.diagnostics.apiFailures],
     requestFailures: [
       ...initialLoad.diagnostics.requestFailures,
       ...cleanupLoad.diagnostics.requestFailures,
@@ -426,8 +397,7 @@ async function loginAndReload(
 
     await Promise.all([
       page.waitForURL(
-        (url) =>
-          normalizePath(url.pathname) === normalizePath(fixture.expectedRoute),
+        (url) => normalizePath(url.pathname) === normalizePath(fixture.expectedRoute),
         { timeout: 30000 },
       ),
       submitButton.click(),
@@ -442,9 +412,7 @@ async function loginAndReload(
 
   const finalPath = normalizePath(new URL(page.url()).pathname);
   if (finalPath !== normalizePath(fixture.expectedRoute)) {
-    errors.push(
-      `Expected ${fixture.expectedRoute} after reload but landed on ${finalPath}`,
-    );
+    errors.push(`Expected ${fixture.expectedRoute} after reload but landed on ${finalPath}`);
   }
 
   await assertHealthyShell(page, errors);
@@ -456,9 +424,7 @@ async function loginAndReload(
     );
   }
   if (!snapshot.hasController) {
-    errors.push(
-      "Production runtime did not keep an active service worker controller",
-    );
+    errors.push("Production runtime did not keep an active service worker controller");
   }
   if (snapshot.cacheKeys.includes("eduflow-v1")) {
     errors.push("Production runtime kept the legacy eduflow-v1 cache");
@@ -568,9 +534,7 @@ async function main() {
         ...roleResult.diagnostics.requestFailures.map(
           (error) => `${roleResult.fixture.role}: ${error}`,
         ),
-        ...roleResult.diagnostics.pageErrors.map(
-          (error) => `${roleResult.fixture.role}: ${error}`,
-        ),
+        ...roleResult.diagnostics.pageErrors.map((error) => `${roleResult.fixture.role}: ${error}`),
         ...roleResult.diagnostics.consoleErrors.map(
           (error) => `${roleResult.fixture.role}: ${error}`,
         ),

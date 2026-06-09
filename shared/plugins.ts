@@ -28,8 +28,7 @@ export interface PluginSuccessResponse<T> {
 }
 
 export type PluginListResponse = PluginSuccessResponse<PluginListItem[]>;
-export type PluginToggleApiResponse =
-  PluginSuccessResponse<PluginToggleResponse>;
+export type PluginToggleApiResponse = PluginSuccessResponse<PluginToggleResponse>;
 
 export interface ToggleAdminPluginPayload extends PluginToggleRequest {
   id: string;

@@ -7,11 +7,7 @@ export const adminApprovalTypes = ["leave", "application"] as const;
 
 export type AdminApprovalType = (typeof adminApprovalTypes)[number];
 
-export const adminApprovalStatuses = [
-  "pending",
-  "approved",
-  "rejected",
-] as const;
+export const adminApprovalStatuses = ["pending", "approved", "rejected"] as const;
 
 export type AdminApprovalStatus = (typeof adminApprovalStatuses)[number];
 
@@ -65,7 +61,6 @@ export type AdminApprovalActionPayload = {
   reason?: string;
 };
 
-export type AdminApprovalListResponse =
-  AdminApprovalSuccessResponse<AdminApproval[]>;
+export type AdminApprovalListResponse = AdminApprovalSuccessResponse<AdminApproval[]>;
 
 export type AdminApprovalResponse = AdminApprovalSuccessResponse<AdminApproval>;

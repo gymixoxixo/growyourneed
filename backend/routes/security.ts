@@ -1,8 +1,5 @@
-import { Response, Router } from "express";
-import type {
-  PlatformSuccessResponse,
-  SessionRegistryEntry,
-} from "../../shared/platform";
+import { type Response, Router } from "express";
+import type { PlatformSuccessResponse, SessionRegistryEntry } from "../../shared/platform";
 import type {
   SchoolLoginHistoryEntry,
   SchoolLoginHistoryResponse,
@@ -10,13 +7,11 @@ import type {
   SchoolSecuritySettingsResponse,
   SchoolSettingsStatusResponse,
 } from "../../shared/school-settings";
-import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { qAll } from "../db-query";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import {
-  getSecurityPolicy,
-  normalizeSecurityPolicy,
-} from "../services/security-policy";
+import { type SchoolSettingInput, upsertSchoolSettings } from "../services/school-settings";
+import { getSecurityPolicyForSchool, normalizeSecurityPolicy } from "../services/security-policy";
 import { listScopeSessions, revokeScopeSession } from "../services/sessions";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -41,66 +36,55 @@ router.get(
   "/",
   restrictTo("admin"),
   validate(securitySettingsReadSchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<SchoolSecuritySettingsResponse>) => {
-      const schoolId = requireSchoolId(req);
-      res.json({ status: "success", data: getSecurityPolicy(schoolId) });
-    },
-  ),
+  catchAsync(async (req: AuthRequest, res: Response<SchoolSecuritySettingsResponse>) => {
+    const schoolId = requireSchoolId(req);
+    const policy = await getSecurityPolicyForSchool(schoolId);
+    res.json({ status: "success", data: policy });
+  }),
 );
 
 router.post(
   "/",
   restrictTo("admin"),
   validate(securitySettingsSchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<SchoolSettingsStatusResponse>) => {
-      const schoolId = requireSchoolId(req);
-      const settings = normalizeSecurityPolicy(
-        req.body as Partial<SchoolSecuritySettings>,
-      );
-      const stmt = db.prepare(
-        "INSERT OR REPLACE INTO settings (key, value, school_id) VALUES (?, ?, ?)",
-      );
+  catchAsync(async (req: AuthRequest, res: Response<SchoolSettingsStatusResponse>) => {
+    const schoolId = requireSchoolId(req);
+    const settings = normalizeSecurityPolicy(req.body as Partial<SchoolSecuritySettings>);
+    const rows: SchoolSettingInput[] = [];
 
-      Object.entries(settings).forEach(([key, value]) => {
-        stmt.run(`security_${key}`, String(value), schoolId);
-      });
+    for (const [key, value] of Object.entries(settings)) {
+      rows.push({ key: `security_${key}`, value: String(value) });
+    }
 
-      res.json({ status: "success" });
-    },
-  ),
+    await upsertSchoolSettings(schoolId, rows);
+
+    res.json({ status: "success" });
+  }),
 );
 
 router.get(
   "/login-history",
   restrictTo("admin"),
   validate(securityLoginHistoryReadSchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<SchoolLoginHistoryResponse>) => {
-      const schoolId = requireSchoolId(req);
-      const logs = db
-        .prepare(
-          `SELECT id, user_id, action, details, ip_address, created_at
-           FROM audit_logs
-           WHERE school_id = ? AND action IN ('LOGIN', 'LOGIN_FAILED', 'LOGOUT')
-           ORDER BY created_at DESC LIMIT 50`,
-        )
-        .all(schoolId) as SchoolLoginHistoryEntry[];
-      res.json({ status: "success", data: logs });
-    },
-  ),
+  catchAsync(async (req: AuthRequest, res: Response<SchoolLoginHistoryResponse>) => {
+    const schoolId = requireSchoolId(req);
+    const logs = await qAll<SchoolLoginHistoryEntry>(
+      `SELECT id, user_id, action, details, ip_address, created_at
+         FROM audit_logs
+         WHERE school_id = ? AND action IN ('LOGIN', 'LOGIN_FAILED', 'LOGOUT')
+         ORDER BY created_at DESC LIMIT 50`,
+      [schoolId],
+    );
+    res.json({ status: "success", data: logs });
+  }),
 );
 
 router.get(
   "/sessions",
   validate(securitySessionListSchema),
   catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<PlatformSuccessResponse<SessionRegistryEntry[]>>,
-    ) => {
-      const sessions = listScopeSessions(req.user, req.sessionId);
+    async (req: AuthRequest, res: Response<PlatformSuccessResponse<SessionRegistryEntry[]>>) => {
+      const sessions = await listScopeSessions(req.user, req.sessionId);
       res.json({ status: "success", data: sessions });
     },
   ),
@@ -112,15 +96,11 @@ router.delete(
   catchAsync(
     async (
       req: AuthRequest,
-      res: Response<
-        SchoolSettingsStatusResponse | { status: "error"; message: string }
-      >,
+      res: Response<SchoolSettingsStatusResponse | { status: "error"; message: string }>,
     ) => {
-      const revoked = revokeScopeSession(req.user, req.params.id);
+      const revoked = await revokeScopeSession(req.user, req.params.id);
       if (!revoked) {
-        return res
-          .status(404)
-          .json({ status: "error", message: "Session not found" });
+        return res.status(404).json({ status: "error", message: "Session not found" });
       }
 
       res.json({ status: "success" });

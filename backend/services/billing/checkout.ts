@@ -23,10 +23,7 @@ interface StripeCheckoutSessionResponse {
 
 const STRIPE_API_BASE = "https://api.stripe.com/v1";
 
-async function stripeFormRequest<T>(
-  path: string,
-  params: URLSearchParams,
-): Promise<T> {
+async function stripeFormRequest<T>(path: string, params: URLSearchParams): Promise<T> {
   if (!config.stripeSecretKey) {
     throw new Error("Stripe is not configured for this environment.");
   }
@@ -40,23 +37,18 @@ async function stripeFormRequest<T>(
     body: params.toString(),
   });
 
-  const payload = (await response.json()) as
-    | T
-    | { error?: { message?: string } };
+  const payload = (await response.json()) as T | { error?: { message?: string } };
 
   if (!response.ok) {
     throw new Error(
-      (payload as { error?: { message?: string } }).error?.message ||
-        "Stripe request failed.",
+      (payload as { error?: { message?: string } }).error?.message || "Stripe request failed.",
     );
   }
 
   return payload as T;
 }
 
-export async function createHostedCheckoutSession(
-  input: StripeCheckoutSessionInput,
-) {
+export async function createHostedCheckoutSession(input: StripeCheckoutSessionInput) {
   const params = new URLSearchParams();
   params.set("mode", "subscription");
   params.set("line_items[0][price]", input.stripePriceId);

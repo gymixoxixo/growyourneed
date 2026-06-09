@@ -1,5 +1,6 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import { getSafeHttpUrl } from "../../../shared/platform";
 import type {
   CreateTeacherMeetingPayload,
   SaveTeacherOfficeHourSlotPayload,
@@ -12,10 +13,9 @@ import type {
   UpdateTeacherMeetingPayload,
 } from "../../../shared/teacher-meetings";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
-import { getSafeHttpUrl } from "../../../shared/platform";
 import {
   teacherMeetingCreateSchema,
   teacherMeetingIdParamSchema,
@@ -65,7 +65,7 @@ function toOfficeHour(row: OfficeHourRow): TeacherOfficeHourSlot {
 
 function trimOptionalText(value: string | undefined): string | null | undefined {
   if (value === undefined) {
-    return undefined;
+    return;
   }
 
   const trimmed = value.trim();
@@ -74,7 +74,7 @@ function trimOptionalText(value: string | undefined): string | null | undefined 
 
 function parseOptionalVideoLink(value: unknown): string | null | undefined {
   if (value === undefined) {
-    return undefined;
+    return;
   }
   if (value === null || value === "") {
     return null;
@@ -98,11 +98,8 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTeacherSchoolId(req);
     const status =
-      typeof req.query.status === "string"
-        ? (req.query.status as TeacherMeetingStatus)
-        : undefined;
-    const upcoming =
-      typeof req.query.upcoming === "string" ? req.query.upcoming : undefined;
+      typeof req.query.status === "string" ? (req.query.status as TeacherMeetingStatus) : undefined;
+    const upcoming = typeof req.query.upcoming === "string" ? req.query.upcoming : undefined;
 
     let sql = `SELECT id, title, with_name, meeting_type, meeting_date, start_time, duration_minutes, location, video_link, notes, teacher_id, status, school_id, created_at, updated_at FROM meetings WHERE teacher_id = ? AND school_id = ?`;
     const params: (string | number)[] = [req.user.id, schoolId];
@@ -139,9 +136,7 @@ router.get(
       WHERE teacher_id = ? AND school_id = ? AND meeting_date >= date('now') AND status = 'scheduled'
       ORDER BY meeting_date ASC, start_time ASC`;
 
-    const meetings = db
-      .prepare(sql)
-      .all(req.user.id, schoolId) as TeacherMeeting[];
+    const meetings = db.prepare(sql).all(req.user.id, schoolId) as TeacherMeeting[];
     const response: TeacherMeetingListResponse = {
       status: "success",
       data: meetings.map(toMeeting),
@@ -183,9 +178,10 @@ router.put(
     const { slots } = req.body as { slots: SaveTeacherOfficeHourSlotPayload[] };
 
     const saveAll = db.transaction(() => {
-      db.prepare(
-        "DELETE FROM office_hours WHERE teacher_id = ? AND school_id = ?",
-      ).run(req.user.id, schoolId);
+      db.prepare("DELETE FROM office_hours WHERE teacher_id = ? AND school_id = ?").run(
+        req.user.id,
+        schoolId,
+      );
 
       const insert = db.prepare(
         `INSERT INTO office_hours (id, teacher_id, day_of_week, start_time, end_time, location, enabled, school_id)
@@ -237,9 +233,7 @@ router.get(
       .prepare(
         "SELECT id, title, with_name, meeting_type, meeting_date, start_time, duration_minutes, location, video_link, notes, teacher_id, status, school_id, created_at, updated_at FROM meetings WHERE id = ? AND teacher_id = ? AND school_id = ?",
       )
-      .get(req.params.id, req.user.id, schoolId) as
-      | TeacherMeeting
-      | undefined;
+      .get(req.params.id, req.user.id, schoolId) as TeacherMeeting | undefined;
 
     if (!meeting) throw new AppError("Meeting not found", 404);
     const response: TeacherMeetingResponse = {
@@ -303,12 +297,8 @@ router.put(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTeacherSchoolId(req);
     const existing = db
-      .prepare(
-        "SELECT id FROM meetings WHERE id = ? AND teacher_id = ? AND school_id = ?",
-      )
-      .get(req.params.id, req.user.id, schoolId) as
-      | { id: string }
-      | undefined;
+      .prepare("SELECT id FROM meetings WHERE id = ? AND teacher_id = ? AND school_id = ?")
+      .get(req.params.id, req.user.id, schoolId) as { id: string } | undefined;
 
     if (!existing) throw new AppError("Meeting not found", 404);
 
@@ -385,19 +375,12 @@ router.delete(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTeacherSchoolId(req);
     const existing = db
-      .prepare(
-        "SELECT id FROM meetings WHERE id = ? AND teacher_id = ? AND school_id = ?",
-      )
-      .get(req.params.id, req.user.id, schoolId) as
-      | { id: string }
-      | undefined;
+      .prepare("SELECT id FROM meetings WHERE id = ? AND teacher_id = ? AND school_id = ?")
+      .get(req.params.id, req.user.id, schoolId) as { id: string } | undefined;
 
     if (!existing) throw new AppError("Meeting not found", 404);
 
-    db.prepare("DELETE FROM meetings WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM meetings WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
 
     res.json({ status: "success", data: null });
   }),

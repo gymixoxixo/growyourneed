@@ -1,7 +1,8 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type { AdminTimetableGrid, AdminTimetableSlot } from "../../shared/admin-timetable";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
   assertCanManageTimetableSlot,
@@ -13,10 +14,6 @@ import {
   requireTimetableSchoolId,
 } from "../services/timetable-conflicts";
 import { emitToSchool } from "../socket";
-import type {
-  AdminTimetableGrid,
-  AdminTimetableSlot,
-} from "../../shared/admin-timetable";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
   timetableCreateSchema,
@@ -88,12 +85,8 @@ router.get(
       typeof req.query.day_of_week === "string"
         ? normalizeDayOfWeek(req.query.day_of_week)
         : undefined;
-    const teacher_id =
-      typeof req.query.teacher_id === "string"
-        ? req.query.teacher_id
-        : undefined;
-    const room =
-      typeof req.query.room === "string" ? normalizeRoom(req.query.room) : undefined;
+    const teacher_id = typeof req.query.teacher_id === "string" ? req.query.teacher_id : undefined;
+    const room = typeof req.query.room === "string" ? normalizeRoom(req.query.room) : undefined;
     let query = `SELECT ${SLOT_SELECT} ${SLOT_JOINS} WHERE ts.school_id = ?`;
     const params: (string | number)[] = [schoolId];
     if (req.user.role === "teacher") {
@@ -204,22 +197,22 @@ router.put(
   validate(timetableUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireTimetableSchoolId(req.user);
-    const existing = assertCanManageTimetableSlot(
+    const existing = assertCanManageTimetableSlot(req.user, "timetable_slots", req.params.id);
+    const slot = normalizeTimetableSlotPayload(
       req.user,
-      "timetable_slots",
-      req.params.id,
+      {
+        course_id: req.body.course_id ?? existing.course_id,
+        teacher_id: req.body.teacher_id ?? existing.teacher_id,
+        room: req.body.room ?? existing.room,
+        day_of_week: req.body.day_of_week ?? existing.day_of_week,
+        period: req.body.period ?? existing.period,
+        start_time: req.body.start_time ?? existing.start_time,
+        end_time: req.body.end_time ?? existing.end_time,
+      },
+      {
+        requirePeriod: true,
+      },
     );
-    const slot = normalizeTimetableSlotPayload(req.user, {
-      course_id: req.body.course_id ?? existing.course_id,
-      teacher_id: req.body.teacher_id ?? existing.teacher_id,
-      room: req.body.room ?? existing.room,
-      day_of_week: req.body.day_of_week ?? existing.day_of_week,
-      period: req.body.period ?? existing.period,
-      start_time: req.body.start_time ?? existing.start_time,
-      end_time: req.body.end_time ?? existing.end_time,
-    }, {
-      requirePeriod: true,
-    });
     assertTimetableReferences(req.user, slot);
     assertNoTimetableConflicts("timetable_slots", schoolId, slot, req.params.id);
 
@@ -259,9 +252,10 @@ router.delete(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
     assertCanManageTimetableSlot(req.user, "timetable_slots", req.params.id);
-    db.prepare(
-      "DELETE FROM timetable_slots WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, schoolId);
+    db.prepare("DELETE FROM timetable_slots WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      schoolId,
+    );
     emitToSchool(schoolId, "timetable:updated", {
       id: req.params.id,
       action: "deleted",

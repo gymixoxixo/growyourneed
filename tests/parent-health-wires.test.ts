@@ -1,11 +1,11 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { parentHealthListSchema } from "../backend/validations";
 import {
   PARENT_HEALTH_QUERY_KEY,
-  useParentHealth,
   type ParentHealthListResponse,
-} from "../src/hooks/parent";
+  useParentHealth,
+} from "../apps/web/src/hooks/parent";
+import { parentHealthListSchema } from "../backend/validations";
 
 describe("parent health contract wires", () => {
   it("models parent-visible child medical records as a shared success envelope", () => {
@@ -65,16 +65,13 @@ describe("parent health contract wires", () => {
   it("keeps route, hook, barrel, dashboard, and server wired to the shared contract", () => {
     const sharedContract = readFileSync("shared/parent-health.ts", "utf8");
     const route = readFileSync("backend/routes/parent/health.ts", "utf8");
-    const hook = readFileSync("src/hooks/parent/useParentHealth.ts", "utf8");
-    const barrel = readFileSync("src/hooks/parent/index.ts", "utf8");
-    const dashboard = readFileSync(
-      "src/pages/parent/Dashboard/index.tsx",
-      "utf8",
-    );
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentHealth.ts", "utf8");
+    const barrel = readFileSync("apps/web/src/hooks/parent/index.ts", "utf8");
+    const dashboard = readFileSync("apps/web/src/pages/parent/Dashboard/index.tsx", "utf8");
     const server = readFileSync("backend/server.ts", "utf8");
 
     expect(sharedContract).toContain("interface ParentHealthRecord");
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentHealthListSchema)");
     expect(route).toContain("ParentHealthListResponse");
     expect(route).not.toContain("export interface ParentHealthRow");

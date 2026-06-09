@@ -50,8 +50,7 @@ export interface AdminTimetableCreatePayload {
   end_time: string;
 }
 
-export interface AdminTimetableUpdatePayload
-  extends Partial<AdminTimetableCreatePayload> {
+export interface AdminTimetableUpdatePayload extends Partial<AdminTimetableCreatePayload> {
   id: string;
 }
 
@@ -59,19 +58,13 @@ export interface AdminTimetableDeleteResult {
   id: string;
 }
 
-export type AdminTimetableGrid = Record<
-  AdminTimetableDay,
-  AdminTimetableSlot[]
->;
+export type AdminTimetableGrid = Record<AdminTimetableDay, AdminTimetableSlot[]>;
 
-export type AdminTimetableListResponse =
-  AdminTimetableSuccessResponse<AdminTimetableSlot[]>;
+export type AdminTimetableListResponse = AdminTimetableSuccessResponse<AdminTimetableSlot[]>;
 
-export type AdminTimetableSlotResponse =
-  AdminTimetableSuccessResponse<AdminTimetableSlot>;
+export type AdminTimetableSlotResponse = AdminTimetableSuccessResponse<AdminTimetableSlot>;
 
-export type AdminTimetableGridResponse =
-  AdminTimetableSuccessResponse<AdminTimetableGrid>;
+export type AdminTimetableGridResponse = AdminTimetableSuccessResponse<AdminTimetableGrid>;
 
 export type AdminTimetableDeleteResponse =
   AdminTimetableSuccessResponse<AdminTimetableDeleteResult>;

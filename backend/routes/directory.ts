@@ -1,6 +1,6 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import db from "../db";
-import { AuthRequest, protect } from "../middleware/auth";
+import { type AuthRequest, protect } from "../middleware/auth";
 import { catchAsync } from "../utils/error-handler";
 
 const router = Router();
@@ -9,12 +9,9 @@ router.use(protect);
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const role =
-      typeof req.query.role === "string" ? req.query.role : undefined;
-    const search =
-      typeof req.query.search === "string" ? req.query.search : undefined;
-    let query =
-      "SELECT id, name, email, role, phone FROM users WHERE school_id = ?";
+    const role = typeof req.query.role === "string" ? req.query.role : undefined;
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
+    let query = "SELECT id, name, email, role, phone FROM users WHERE school_id = ?";
     const params: (string | number)[] = [req.user.school_id];
     if (role) {
       query += " AND role = ?";

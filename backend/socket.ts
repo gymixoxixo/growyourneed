@@ -1,25 +1,25 @@
-import { Server as HttpServer } from "http";
-import jwt from "jsonwebtoken";
-import { Server, Socket } from "socket.io";
-import { v4 as uuidv4 } from "uuid";
 import { createAdapter } from "@socket.io/redis-adapter";
-import config from "./config";
-import db from "./db";
-import redisClient, { redisAvailable } from "./redis";
-import { buildCorsOriginValidator } from "./utils/cors-origins";
+import type { Server as HttpServer } from "http";
+import jwt from "jsonwebtoken";
+import { Server, type Socket } from "socket.io";
+import { v4 as uuidv4 } from "uuid";
 import type {
   SocketAnnouncementUpdatedEvent,
   SocketBroadcastProgressEvent,
   SocketCallEndedEvent,
   SocketCallInvitedEvent,
+  SocketMedicalRecordUpdatedEvent,
   SocketMessageCreatedEvent,
   SocketMessageReadEvent,
-  SocketMedicalRecordUpdatedEvent,
   SocketNotificationCreatedEvent,
   SocketProviderActivityUpdatedEvent,
   SocketThreadTypingEvent,
   SocketTransportLocationUpdatedEvent,
 } from "../shared/platform";
+import config from "./config";
+import db from "./db";
+import redisClient, { redisAvailable } from "./redis";
+import { buildCorsOriginValidator } from "./utils/cors-origins";
 
 interface JwtPayload {
   id: string;
@@ -83,12 +83,12 @@ export function initSocketIO(httpServer: HttpServer) {
   const pubClient = redisAvailable ? redisClient.duplicate() : null;
   const subClient = redisAvailable ? redisClient.duplicate() : null;
   if (pubClient && subClient) {
-    pubClient.on('error', (e) => console.warn('[Socket Redis pub]', e.message));
-    subClient.on('error', (e) => console.warn('[Socket Redis sub]', e.message));
+    pubClient.on("error", (e) => console.warn("[Socket Redis pub]", e.message));
+    subClient.on("error", (e) => console.warn("[Socket Redis sub]", e.message));
     io.adapter(createAdapter(pubClient, subClient));
-    console.info('[Socket.io] Redis adapter active.');
+    console.info("[Socket.io] Redis adapter active.");
   } else {
-    console.info('[Socket.io] Using in-memory adapter (Redis unavailable).');
+    console.info("[Socket.io] Using in-memory adapter (Redis unavailable).");
   }
 
   // JWT authentication middleware for socket connections
@@ -138,13 +138,9 @@ export function initSocketIO(httpServer: HttpServer) {
              )
            LIMIT 1`,
         )
-        .get(
-          threadId,
-          user.id,
-          user.school_id,
-          user.school_id,
-          user.school_id,
-        ) as { id: string } | undefined;
+        .get(threadId, user.id, user.school_id, user.school_id, user.school_id) as
+        | { id: string }
+        | undefined;
 
       if (!membership) {
         return;
@@ -159,15 +155,13 @@ export function initSocketIO(httpServer: HttpServer) {
       socket.leave(`thread:${threadId}`);
     });
 
-    socket.on(
-      "thread:typing",
-      (payload: { threadId?: string; isTyping?: boolean }) => {
-        const threadId = payload.threadId?.trim();
-        if (!threadId) return;
+    socket.on("thread:typing", (payload: { threadId?: string; isTyping?: boolean }) => {
+      const threadId = payload.threadId?.trim();
+      if (!threadId) return;
 
-        const membership = db
-          .prepare(
-            `SELECT mt.id
+      const membership = db
+        .prepare(
+          `SELECT mt.id
              FROM message_threads mt
              JOIN message_thread_participants mtp ON mtp.thread_id = mt.id
              WHERE mt.id = ?
@@ -177,29 +171,24 @@ export function initSocketIO(httpServer: HttpServer) {
                  OR (? IS NULL AND mt.individual_account_id IS NULL)
                )
              LIMIT 1`,
-          )
-          .get(
-            threadId,
-            user.id,
-            user.school_id,
-            user.school_id,
-            user.school_id,
-          ) as { id: string } | undefined;
+        )
+        .get(threadId, user.id, user.school_id, user.school_id, user.school_id) as
+        | { id: string }
+        | undefined;
 
-        if (!membership) {
-          return;
-        }
+      if (!membership) {
+        return;
+      }
 
-        const typingPayload: SocketThreadTypingEvent = {
-          thread_id: threadId,
-          user_id: user.id,
-          user_name: user.name,
-          is_typing: Boolean(payload.isTyping),
-        };
+      const typingPayload: SocketThreadTypingEvent = {
+        thread_id: threadId,
+        user_id: user.id,
+        user_name: user.name,
+        is_typing: Boolean(payload.isTyping),
+      };
 
-        socket.to(`thread:${threadId}`).emit("thread.typing", typingPayload);
-      },
-    );
+      socket.to(`thread:${threadId}`).emit("thread.typing", typingPayload);
+    });
 
     socket.on("disconnect", () => {
       // cleanup if needed
@@ -318,10 +307,7 @@ export function emitNewMessage(
   }
 }
 
-export function emitMessageCreated(
-  receiverId: string,
-  payload: SocketMessageCreatedEvent,
-) {
+export function emitMessageCreated(receiverId: string, payload: SocketMessageCreatedEvent) {
   if (io) {
     io.to(`user:${receiverId}`).emit("message.created", payload);
     io.to(`user:${receiverId}`).emit("message:new", {
@@ -334,55 +320,38 @@ export function emitMessageCreated(
   }
 }
 
-export function emitMessageRead(
-  receiverId: string,
-  payload: SocketMessageReadEvent,
-) {
+export function emitMessageRead(receiverId: string, payload: SocketMessageReadEvent) {
   if (io) {
     io.to(`user:${receiverId}`).emit("message.read", payload);
   }
 }
 
-export function emitThreadTyping(
-  receiverId: string,
-  payload: SocketThreadTypingEvent,
-) {
+export function emitThreadTyping(receiverId: string, payload: SocketThreadTypingEvent) {
   if (io) {
     io.to(`user:${receiverId}`).emit("thread.typing", payload);
   }
 }
 
-export function emitCallInvited(
-  receiverId: string,
-  payload: SocketCallInvitedEvent,
-) {
+export function emitCallInvited(receiverId: string, payload: SocketCallInvitedEvent) {
   if (io) {
     io.to(`user:${receiverId}`).emit("call.invited", payload);
   }
 }
 
-export function emitCallEnded(
-  threadId: string,
-  payload: SocketCallEndedEvent,
-) {
+export function emitCallEnded(threadId: string, payload: SocketCallEndedEvent) {
   if (io) {
     io.to(`thread:${threadId}`).emit("call.ended", payload);
     io.emit(`thread:${threadId}:call.ended`, payload);
   }
 }
 
-export function emitProviderActivityUpdated(
-  payload: SocketProviderActivityUpdatedEvent,
-) {
+export function emitProviderActivityUpdated(payload: SocketProviderActivityUpdatedEvent) {
   if (io) {
     io.to("role:provider").emit("provider.activity.updated", payload);
   }
 }
 
-export function emitAnnouncementUpdated(
-  schoolId: string,
-  payload: SocketAnnouncementUpdatedEvent,
-) {
+export function emitAnnouncementUpdated(schoolId: string, payload: SocketAnnouncementUpdatedEvent) {
   if (io) {
     io.to(`school:${schoolId}`).emit("announcement.updated", payload);
   }
@@ -408,10 +377,7 @@ export function emitTransportLocationUpdated(
   }
 }
 
-export function emitBroadcastProgress(
-  schoolId: string,
-  payload: SocketBroadcastProgressEvent,
-) {
+export function emitBroadcastProgress(schoolId: string, payload: SocketBroadcastProgressEvent) {
   if (io) {
     io.to("role:provider").emit("broadcast.progress", payload);
     if (schoolId && schoolId !== "platform") {

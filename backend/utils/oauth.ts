@@ -1,9 +1,9 @@
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import passport from "passport";
-import { Strategy as GoogleStrategy, Profile } from "passport-google-oauth20";
+import { Strategy as GoogleStrategy, type Profile } from "passport-google-oauth20";
 import config from "../config";
-import db from "../db";
+import { qGet, qRun } from "../db-query";
 import { provisionIndividualWorkspace } from "./individual-workspace";
 
 interface OAuthUserRow {
@@ -21,12 +21,12 @@ passport.serializeUser((user, done) => {
 });
 
 passport.deserializeUser((id: string, done) => {
-  const user = db
-    .prepare(
-      "SELECT id, email, name, role, school_id, individual_account_id FROM users WHERE id = ?",
-    )
-    .get(id) as OAuthUserRow | undefined;
-  done(null, user ?? false);
+  qGet<OAuthUserRow>(
+    "SELECT id, email, name, role, school_id, individual_account_id FROM users WHERE id = ?",
+    [id],
+  )
+    .then((user) => done(null, user ?? false))
+    .catch((err: unknown) => done(err instanceof Error ? err : new Error(String(err))));
 });
 
 /**
@@ -37,25 +37,19 @@ export async function findOrCreateOAuthUser(
   email: string,
   displayName: string,
 ): Promise<OAuthUserRow> {
-  const existing = db
-    .prepare(
-      "SELECT id, email, name, role, school_id, individual_account_id FROM users WHERE email = ?",
-    )
-    .get(email) as OAuthUserRow | undefined;
+  const existing = await qGet<OAuthUserRow>(
+    "SELECT id, email, name, role, school_id, individual_account_id FROM users WHERE email = ?",
+    [email],
+  );
   if (existing) {
     if (existing.role === "individual" && existing.school_id !== null) {
-      db.prepare("UPDATE users SET school_id = NULL WHERE id = ?").run(
-        existing.id,
-      );
+      await qRun("UPDATE users SET school_id = NULL WHERE id = ?", [existing.id]);
       return { ...existing, school_id: null };
     }
     return existing;
   }
 
-  const passwordHash = await bcrypt.hash(
-    crypto.randomBytes(32).toString("hex"),
-    12,
-  );
+  const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 12);
 
   return await provisionIndividualWorkspace({
     email,
@@ -88,9 +82,7 @@ if (config.googleClientId && config.googleClientSecret) {
           }
           findOrCreateOAuthUser(email, profile.displayName || email)
             .then((user) => done(null, user))
-            .catch((err) =>
-              done(err instanceof Error ? err : new Error(String(err))),
-            );
+            .catch((err) => done(err instanceof Error ? err : new Error(String(err))));
         } catch (err) {
           done(err instanceof Error ? err : new Error(String(err)));
         }

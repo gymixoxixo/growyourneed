@@ -1,24 +1,3 @@
-import db from "../../db";
-import { listBillingPlans } from "../billing/catalog";
-import {
-  getBillingCustomerByIndividualAccountId,
-  getBillingInvoicesForIndividual,
-  getCurrentBillingSubscriptionForIndividual,
-  getDefaultPaymentMethodForIndividual,
-} from "../billing/projection";
-import { getIndividualAccountById } from "../../utils/ownership";
-import {
-  fetchFinanceReportData,
-  fetchInvoiceListPage,
-} from "../../routes/individual/finance-lib";
-import { AppError } from "../../utils/error-handler";
-import { fetchExternalAppPayload } from "./external";
-import {
-  getFooterAppPreference,
-  listFooterAppSavedItems,
-  markSavedChannels,
-  markSavedVisualCards,
-} from "./state";
 import type {
   IndividualBookingAppData,
   IndividualFoodAppData,
@@ -36,11 +15,44 @@ import type {
   IndividualStudioAppData,
   IndividualWalletAppData,
 } from "../../../shared/individual-footer-apps";
+import { qAll } from "../../db-query";
+import { fetchFinanceReportData } from "../../routes/individual/finance-lib";
+import { AppError } from "../../utils/error-handler";
+import { getIndividualAccountById } from "../../utils/ownership";
+import { listBillingPlans } from "../billing/catalog";
+import {
+  getBillingCustomerByIndividualAccountId,
+  getBillingInvoicesForIndividual,
+  getCurrentBillingSubscriptionForIndividual,
+  getDefaultPaymentMethodForIndividual,
+} from "../billing/projection";
+import { fetchExternalAppPayload } from "./external";
+import {
+  getFooterAppPreference,
+  listFooterAppSavedItems,
+  markSavedChannels,
+  markSavedVisualCards,
+} from "./state";
 
-type ExternalPayload<T> = Omit<
-  T,
-  "provider_status" | "saved_items" | "preference"
->;
+type ExternalPayload<T> = Omit<T, "provider_status" | "saved_items" | "preference">;
+
+interface BillingEventHistoryRow {
+  id: string;
+  event_type: string;
+  notes: string;
+  amount: number | string | null;
+  currency: string | null;
+  created_at: string;
+}
+
+interface FinancePaymentHistoryRow {
+  id: string;
+  entry_type: string;
+  label: string | null;
+  amount: number | string;
+  currency: string | null;
+  created_at: string;
+}
 
 const formatMajorCurrency = (amount: number, currency = "USD") =>
   new Intl.NumberFormat("en-US", {
@@ -51,6 +63,23 @@ const formatMajorCurrency = (amount: number, currency = "USD") =>
 
 const formatMinorCurrency = (amount: number, currency = "USD") =>
   formatMajorCurrency(amount / 100, currency);
+
+const toCurrencyAmount = (value: number | string | null | undefined) => {
+  if (value == null) {
+    return null;
+  }
+
+  const amount = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(amount) ? amount : null;
+};
+
+const formatOptionalMajorCurrency = (
+  value: number | string | null | undefined,
+  currency = "USD",
+) => {
+  const amount = toCurrencyAmount(value);
+  return amount == null ? null : formatMajorCurrency(amount, currency);
+};
 
 const buildReadyProviderStatus = (
   provider: string,
@@ -223,7 +252,12 @@ const buildUnavailableReligionData = (
   metrics: [
     countMetric("Provider", "Unavailable", "External religion source not configured", "amber"),
     countMetric("Saved", String(savedItems.length), "Saved religion cards stay local", "emerald"),
-    countMetric("Utility", "0", "Prayer and qibla utilities appear after provider connection", "sky"),
+    countMetric(
+      "Utility",
+      "0",
+      "Prayer and qibla utilities appear after provider connection",
+      "sky",
+    ),
   ],
   featured: null,
   prayer: [],
@@ -246,7 +280,12 @@ const buildUnavailableSportData = (
   metrics: [
     countMetric("Provider", "Unavailable", "External sport source not configured", "amber"),
     countMetric("Saved", String(savedItems.length), "Saved sport cards stay local", "rose"),
-    countMetric("Scores", "0", "Live scores and fixtures appear after provider connection", "emerald"),
+    countMetric(
+      "Scores",
+      "0",
+      "Live scores and fixtures appear after provider connection",
+      "emerald",
+    ),
   ],
   featured: null,
   live: [],
@@ -259,8 +298,8 @@ const buildUnavailableSportData = (
 });
 
 export const getMediaAppData = async (accountId: string) => {
-  const savedItems = listFooterAppSavedItems(accountId, "media");
-  const preference = getFooterAppPreference(accountId, "media") ?? null;
+  const savedItems = await listFooterAppSavedItems(accountId, "media");
+  const preference = (await getFooterAppPreference(accountId, "media")) ?? null;
   const payload = await fetchExternalAppPayload<ExternalPayload<IndividualMediaAppData>>(
     "media",
     accountId,
@@ -288,13 +327,12 @@ export const getMediaAppData = async (accountId: string) => {
 };
 
 export const getStudioAppData = async (accountId: string) => {
-  const savedItems = listFooterAppSavedItems(accountId, "studio");
-  const preference = getFooterAppPreference(accountId, "studio") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<IndividualStudioAppData>>(
-      "studio",
-      accountId,
-    );
+  const savedItems = await listFooterAppSavedItems(accountId, "studio");
+  const preference = (await getFooterAppPreference(accountId, "studio")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<IndividualStudioAppData>>(
+    "studio",
+    accountId,
+  );
 
   if (!payload) {
     return buildUnavailableStudioData(savedItems, preference);
@@ -318,13 +356,12 @@ export const getStudioAppData = async (accountId: string) => {
 };
 
 export const getMarketAppData = async (accountId: string) => {
-  const savedItems = listFooterAppSavedItems(accountId, "market");
-  const preference = getFooterAppPreference(accountId, "market") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<IndividualMarketAppData>>(
-      "market",
-      accountId,
-    );
+  const savedItems = await listFooterAppSavedItems(accountId, "market");
+  const preference = (await getFooterAppPreference(accountId, "market")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<IndividualMarketAppData>>(
+    "market",
+    accountId,
+  );
 
   if (!payload) {
     return buildUnavailableMarketData(savedItems, preference);
@@ -346,13 +383,12 @@ export const getMarketAppData = async (accountId: string) => {
 };
 
 export const getFoodAppData = async (accountId: string) => {
-  const savedItems = listFooterAppSavedItems(accountId, "food");
-  const preference = getFooterAppPreference(accountId, "food") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<IndividualFoodAppData>>(
-      "food",
-      accountId,
-    );
+  const savedItems = await listFooterAppSavedItems(accountId, "food");
+  const preference = (await getFooterAppPreference(accountId, "food")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<IndividualFoodAppData>>(
+    "food",
+    accountId,
+  );
 
   if (!payload) {
     return buildUnavailableFoodData(savedItems, preference);
@@ -375,13 +411,12 @@ export const getFoodAppData = async (accountId: string) => {
 };
 
 export const getBookingAppData = async (accountId: string) => {
-  const savedItems = listFooterAppSavedItems(accountId, "booking");
-  const preference = getFooterAppPreference(accountId, "booking") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<IndividualBookingAppData>>(
-      "booking",
-      accountId,
-    );
+  const savedItems = await listFooterAppSavedItems(accountId, "booking");
+  const preference = (await getFooterAppPreference(accountId, "booking")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<IndividualBookingAppData>>(
+    "booking",
+    accountId,
+  );
 
   if (!payload) {
     return buildUnavailableBookingData(savedItems, preference);
@@ -404,13 +439,12 @@ export const getBookingAppData = async (accountId: string) => {
 };
 
 export const getReligionAppData = async (accountId: string) => {
-  const savedItems = listFooterAppSavedItems(accountId, "religion");
-  const preference = getFooterAppPreference(accountId, "religion") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<IndividualReligionAppData>>(
-      "religion",
-      accountId,
-    );
+  const savedItems = await listFooterAppSavedItems(accountId, "religion");
+  const preference = (await getFooterAppPreference(accountId, "religion")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<IndividualReligionAppData>>(
+    "religion",
+    accountId,
+  );
 
   if (!payload) {
     return buildUnavailableReligionData(savedItems, preference);
@@ -433,13 +467,12 @@ export const getReligionAppData = async (accountId: string) => {
 };
 
 export const getSportAppData = async (accountId: string) => {
-  const savedItems = listFooterAppSavedItems(accountId, "sport");
-  const preference = getFooterAppPreference(accountId, "sport") ?? null;
-  const payload =
-    await fetchExternalAppPayload<ExternalPayload<IndividualSportAppData>>(
-      "sport",
-      accountId,
-    );
+  const savedItems = await listFooterAppSavedItems(accountId, "sport");
+  const preference = (await getFooterAppPreference(accountId, "sport")) ?? null;
+  const payload = await fetchExternalAppPayload<ExternalPayload<IndividualSportAppData>>(
+    "sport",
+    accountId,
+  );
 
   if (!payload) {
     return buildUnavailableSportData(savedItems, preference);
@@ -460,13 +493,12 @@ export const getSportAppData = async (accountId: string) => {
   } satisfies IndividualSportAppData;
 };
 
-const buildWalletHistory = (
+const buildWalletHistory = async (
   accountId: string,
   financeCurrency: string,
-): IndividualFooterStatusRow[] => {
-  const billingEvents = db
-    .prepare(
-      `SELECT
+): Promise<IndividualFooterStatusRow[]> => {
+  const billingEvents = await qAll<BillingEventHistoryRow>(
+    `SELECT
          id,
          event_type,
          COALESCE(notes, '') AS notes,
@@ -477,19 +509,11 @@ const buildWalletHistory = (
        WHERE individual_account_id = ?
        ORDER BY created_at DESC
        LIMIT 8`,
-    )
-    .all(accountId) as Array<{
-      id: string;
-      event_type: string;
-      notes: string;
-      amount: number | null;
-      currency: string;
-      created_at: string;
-    }>;
+    [accountId],
+  );
 
-  const financeEntries = db
-    .prepare(
-      `SELECT
+  const financeEntries = await qAll<FinancePaymentHistoryRow>(
+    `SELECT
          payments.id AS id,
          payments.entry_type AS entry_type,
          COALESCE(clients.name, invoices.invoice_number) AS label,
@@ -502,15 +526,8 @@ const buildWalletHistory = (
        WHERE payments.individual_account_id = ?
        ORDER BY payments.payment_date DESC
        LIMIT 8`,
-    )
-    .all(accountId) as Array<{
-      id: string;
-      entry_type: string;
-      label: string;
-      amount: number;
-      currency: string;
-      created_at: string;
-    }>;
+    [accountId],
+  );
 
   const combined = [
     ...billingEvents.map(
@@ -520,234 +537,282 @@ const buildWalletHistory = (
         subtitle: null,
         status: "Billing",
         detail: event.notes || "Billing event recorded for this account.",
-        amount_label:
-          event.amount != null
-            ? formatMajorCurrency(event.amount, event.currency || "USD")
-            : null,
+        amount_label: formatOptionalMajorCurrency(event.amount, event.currency || "USD"),
         timestamp: event.created_at,
       }),
     ),
     ...financeEntries.map(
       (entry): IndividualFooterStatusRow => ({
         id: `finance-${entry.id}`,
-        title:
-          entry.entry_type === "refund" ? "Refund recorded" : "Payment recorded",
+        title: entry.entry_type === "refund" ? "Refund recorded" : "Payment recorded",
         subtitle: entry.label,
         status: entry.entry_type === "refund" ? "Refund" : "Payment",
         detail: `Finance ledger entry in ${entry.currency || financeCurrency}.`,
-        amount_label: formatMajorCurrency(entry.amount, entry.currency || financeCurrency),
+        amount_label: formatOptionalMajorCurrency(entry.amount, entry.currency || financeCurrency),
         timestamp: entry.created_at,
       }),
     ),
   ];
 
   return combined
-    .sort((left, right) =>
-      (right.timestamp ?? "").localeCompare(left.timestamp ?? ""),
-    )
+    .sort((left, right) => (right.timestamp ?? "").localeCompare(left.timestamp ?? ""))
     .slice(0, 10);
 };
 
-export const getWalletAppData = async (
-  accountId: string,
-): Promise<IndividualWalletAppData> => {
-  const account = getIndividualAccountById(accountId);
+type IndividualAccount = NonNullable<Awaited<ReturnType<typeof getIndividualAccountById>>>;
+type BillingCustomer = ReturnType<typeof getBillingCustomerByIndividualAccountId>;
+type BillingSubscription = ReturnType<typeof getCurrentBillingSubscriptionForIndividual>;
+type BillingPaymentMethod = ReturnType<typeof getDefaultPaymentMethodForIndividual>;
+type BillingInvoice = ReturnType<typeof getBillingInvoicesForIndividual>[number];
+type FinanceReport = Awaited<ReturnType<typeof fetchFinanceReportData>>;
+type BillingPlan = ReturnType<typeof listBillingPlans>[number];
+
+interface WalletAppContext {
+  account: IndividualAccount;
+  billingCurrency: string;
+  billingInvoices: BillingInvoice[];
+  customer: BillingCustomer;
+  financeReport: FinanceReport;
+  paymentMethod: BillingPaymentMethod;
+  planCatalog: BillingPlan[];
+  selectedPlan: BillingPlan | undefined;
+  subscription: BillingSubscription;
+}
+
+const buildWalletProviderStatus = (): IndividualFooterAppProviderStatus => ({
+  provider: "internal",
+  configured: true,
+  state: "ready",
+  message: "Wallet is powered by the existing individual billing and finance modules.",
+});
+
+const buildWalletMetrics = ({
+  account,
+  billingInvoices,
+  financeReport,
+  subscription,
+}: WalletAppContext): IndividualFooterAppMetric[] => [
+  countMetric(
+    "Outstanding",
+    formatMajorCurrency(financeReport.summary.outstanding_total, "USD"),
+    "Balance still open across individual finance invoices",
+    "emerald",
+  ),
+  countMetric(
+    "Collected",
+    formatMajorCurrency(financeReport.summary.total_collected, "USD"),
+    "Revenue already settled inside finance",
+    "indigo",
+  ),
+  countMetric(
+    "Billing invoices",
+    String(billingInvoices.length),
+    "Hosted billing invoices available in this account",
+    "amber",
+  ),
+  countMetric(
+    "Subscription",
+    subscription?.status || account.status,
+    "Current plan lifecycle state",
+    "sky",
+  ),
+];
+
+const buildWalletFeaturedCard = ({
+  account,
+  billingCurrency,
+  paymentMethod,
+  selectedPlan,
+  subscription,
+}: WalletAppContext): IndividualFooterVisualCard => ({
+  id: `wallet-${account.id}`,
+  title: selectedPlan?.name || account.plan,
+  subtitle: account.display_name,
+  description: subscription?.current_period_end
+    ? `Renews ${subscription.current_period_end.slice(0, 10)}`
+    : "Billing cadence will appear after the next subscription update.",
+  image_url: null,
+  badge: subscription?.status || account.status,
+  meta_primary:
+    subscription?.unit_amount != null
+      ? formatMinorCurrency(subscription.unit_amount, billingCurrency)
+      : account.billing_email,
+  meta_secondary: paymentMethod
+    ? `${paymentMethod.brand || "Card"} ending in ${paymentMethod.last4 || "----"}`
+    : "No default payment method",
+  saved: false,
+});
+
+const buildWalletOverviewCards = ({
+  account,
+  customer,
+  financeReport,
+  subscription,
+}: WalletAppContext): IndividualFooterVisualCard[] => [
+  {
+    id: "wallet-overview-billing",
+    title: "Billing center",
+    subtitle: customer?.email || account.billing_email,
+    description: "Stripe-backed subscription status, invoices, and customer identity.",
+    image_url: null,
+    badge: account.plan,
+    meta_primary: subscription?.current_period_end?.slice(0, 10) || "No renewal date",
+    meta_secondary: subscription?.status || account.status,
+    saved: false,
+  },
+  {
+    id: "wallet-overview-finance",
+    title: "Finance operations",
+    subtitle: `${financeReport.summary.invoice_count} invoices`,
+    description: "Individual-only invoice reporting, deliveries, and settlements.",
+    image_url: null,
+    badge: "Finance",
+    meta_primary: formatMajorCurrency(financeReport.summary.total_invoiced, "USD"),
+    meta_secondary: `${financeReport.summary.paid_invoice_count} paid`,
+    saved: false,
+  },
+  {
+    id: "wallet-overview-support",
+    title: "Account billing contact",
+    subtitle: account.billing_email,
+    description: "Primary address used for subscription and hosted invoice communication.",
+    image_url: null,
+    badge: "Contact",
+    meta_primary: account.slug,
+    meta_secondary: account.timezone,
+    saved: false,
+  },
+];
+
+const buildWalletCards = ({
+  account,
+  customer,
+  paymentMethod,
+  selectedPlan,
+  subscription,
+}: WalletAppContext): IndividualFooterVisualCard[] => [
+  {
+    id: "wallet-card-payment-method",
+    title: paymentMethod
+      ? `${paymentMethod.brand || "Card"} ending in ${paymentMethod.last4 || "----"}`
+      : "No default payment method",
+    subtitle: customer?.name || account.display_name,
+    description: paymentMethod
+      ? `Expires ${paymentMethod.exp_month}/${paymentMethod.exp_year}`
+      : "Attach a payment method through billing checkout or the customer portal.",
+    image_url: null,
+    badge: paymentMethod ? "Default" : "Pending",
+    meta_primary: paymentMethod?.funding || "Card",
+    meta_secondary: paymentMethod?.country || "Country unavailable",
+    saved: false,
+  },
+  {
+    id: "wallet-card-customer",
+    title: customer?.provider_customer_id || "Customer profile pending",
+    subtitle: customer?.email || account.billing_email,
+    description: customer?.provider_customer_id
+      ? "Stripe customer record already exists for this individual account."
+      : "A hosted checkout will create the Stripe customer profile the first time billing is activated.",
+    image_url: null,
+    badge: customer ? "Customer" : "Provisioning",
+    meta_primary: selectedPlan?.name || account.plan,
+    meta_secondary: subscription?.status || account.status,
+    saved: false,
+  },
+];
+
+const buildWalletBills = ({
+  billingCurrency,
+  billingInvoices,
+}: WalletAppContext): IndividualFooterStatusRow[] =>
+  billingInvoices.map((invoice) => ({
+    id: invoice.id,
+    title: invoice.provider_invoice_id,
+    subtitle: invoice.billing_reason,
+    status: invoice.status,
+    detail: invoice.hosted_invoice_url || "Hosted invoice URL unavailable for this record.",
+    amount_label:
+      invoice.amount_due != null
+        ? formatMinorCurrency(invoice.amount_due, invoice.currency || billingCurrency)
+        : null,
+    timestamp: invoice.created_at,
+  }));
+
+const buildWalletSubscriptions = ({
+  account,
+  billingCurrency,
+  planCatalog,
+  selectedPlan,
+  subscription,
+}: WalletAppContext): IndividualFooterStatusRow[] => [
+  {
+    id: "wallet-subscription-current",
+    title: selectedPlan?.name || account.plan,
+    subtitle: subscription?.provider_subscription_id || "No provider subscription id",
+    status: subscription?.status || account.status,
+    detail: subscription?.current_period_end
+      ? `Current period ends ${subscription.current_period_end.slice(0, 10)}`
+      : "No active billing period is recorded yet.",
+    amount_label:
+      subscription?.unit_amount != null
+        ? formatMinorCurrency(subscription.unit_amount, billingCurrency)
+        : null,
+    timestamp: subscription?.current_period_start || account.updated_at,
+  },
+  ...planCatalog.map((plan) => ({
+    id: `wallet-plan-${plan.id}`,
+    title: plan.name,
+    subtitle: plan.tagline || null,
+    status: plan.id === account.plan ? "Current plan" : "Catalog",
+    detail: plan.description || "Plan details are available in the billing catalog.",
+    amount_label: plan.prices[0]
+      ? formatMinorCurrency(plan.prices[0].amount, plan.prices[0].currency)
+      : null,
+    timestamp: account.updated_at,
+  })),
+];
+
+export const getWalletAppData = async (accountId: string): Promise<IndividualWalletAppData> => {
+  const account = await getIndividualAccountById(accountId);
   if (!account) {
     throw new AppError("Individual account not found.", 404);
   }
 
-  const preference = getFooterAppPreference(accountId, "wallet") ?? null;
-  const customer = getBillingCustomerByIndividualAccountId(accountId);
-  const subscription = getCurrentBillingSubscriptionForIndividual(accountId);
-  const paymentMethod = getDefaultPaymentMethodForIndividual(accountId);
+  const preference = (await getFooterAppPreference(accountId, "wallet")) ?? null;
   const billingInvoices = getBillingInvoicesForIndividual(accountId, 8);
-  const financeReport = fetchFinanceReportData(accountId);
-  const financeInvoices = fetchInvoiceListPage(accountId, {
-    limit: 6,
-    sortBy: "updated_at",
-    sortDir: "desc",
-  });
+  const subscription = getCurrentBillingSubscriptionForIndividual(accountId);
+  const billingCurrency = subscription?.currency || billingInvoices[0]?.currency || "USD";
   const planCatalog = listBillingPlans();
-  const selectedPlan = planCatalog.find((plan) => plan.id === account.plan);
-  const billingCurrency =
-    subscription?.currency ||
-    billingInvoices[0]?.currency ||
-    "USD";
+  const context: WalletAppContext = {
+    account,
+    billingCurrency,
+    billingInvoices,
+    customer: getBillingCustomerByIndividualAccountId(accountId),
+    financeReport: await fetchFinanceReportData(accountId),
+    paymentMethod: getDefaultPaymentMethodForIndividual(accountId),
+    planCatalog,
+    selectedPlan: planCatalog.find((plan) => plan.id === account.plan),
+    subscription,
+  };
 
   return {
-    provider_status: {
-      provider: "internal",
-      configured: true,
-      state: "ready",
-      message:
-        "Wallet is powered by the existing individual billing and finance modules.",
-    },
-    metrics: [
-      countMetric(
-        "Outstanding",
-        formatMajorCurrency(financeReport.summary.outstanding_total, "USD"),
-        "Balance still open across individual finance invoices",
-        "emerald",
-      ),
-      countMetric(
-        "Collected",
-        formatMajorCurrency(financeReport.summary.total_collected, "USD"),
-        "Revenue already settled inside finance",
-        "indigo",
-      ),
-      countMetric(
-        "Billing invoices",
-        String(billingInvoices.length),
-        "Hosted billing invoices available in this account",
-        "amber",
-      ),
-      countMetric(
-        "Subscription",
-        subscription?.status || account.status,
-        "Current plan lifecycle state",
-        "sky",
-      ),
-    ],
-    featured: {
-      id: `wallet-${account.id}`,
-      title: selectedPlan?.name || account.plan,
-      subtitle: account.display_name,
-      description:
-        subscription?.current_period_end
-          ? `Renews ${subscription.current_period_end.slice(0, 10)}`
-          : "Billing cadence will appear after the next subscription update.",
-      image_url: null,
-      badge: subscription?.status || account.status,
-      meta_primary:
-        subscription?.unit_amount != null
-          ? formatMinorCurrency(subscription.unit_amount, billingCurrency)
-          : account.billing_email,
-      meta_secondary: paymentMethod
-        ? `${paymentMethod.brand || "Card"} •••• ${paymentMethod.last4 || "----"}`
-        : "No default payment method",
-      saved: false,
-    },
-    overview: [
-      {
-        id: "wallet-overview-billing",
-        title: "Billing center",
-        subtitle: customer?.email || account.billing_email,
-        description: "Stripe-backed subscription status, invoices, and customer identity.",
-        image_url: null,
-        badge: account.plan,
-        meta_primary:
-          subscription?.current_period_end?.slice(0, 10) || "No renewal date",
-        meta_secondary:
-          subscription?.status || account.status,
-        saved: false,
-      },
-      {
-        id: "wallet-overview-finance",
-        title: "Finance operations",
-        subtitle: `${financeReport.summary.invoice_count} invoices`,
-        description: "Individual-only invoice reporting, deliveries, and settlements.",
-        image_url: null,
-        badge: "Finance",
-        meta_primary: formatMajorCurrency(
-          financeReport.summary.total_invoiced,
-          "USD",
-        ),
-        meta_secondary: `${financeReport.summary.paid_invoice_count} paid`,
-        saved: false,
-      },
-      {
-        id: "wallet-overview-support",
-        title: "Account billing contact",
-        subtitle: account.billing_email,
-        description: "Primary address used for subscription and hosted invoice communication.",
-        image_url: null,
-        badge: "Contact",
-        meta_primary: account.slug,
-        meta_secondary: account.timezone,
-        saved: false,
-      },
-    ],
-    cards: [
-      {
-        id: "wallet-card-payment-method",
-        title: paymentMethod
-          ? `${paymentMethod.brand || "Card"} ending in ${paymentMethod.last4 || "----"}`
-          : "No default payment method",
-        subtitle: customer?.name || account.display_name,
-        description: paymentMethod
-          ? `Expires ${paymentMethod.exp_month}/${paymentMethod.exp_year}`
-          : "Attach a payment method through billing checkout or the customer portal.",
-        image_url: null,
-        badge: paymentMethod ? "Default" : "Pending",
-        meta_primary: paymentMethod?.funding || "Card",
-        meta_secondary: paymentMethod?.country || "Country unavailable",
-        saved: false,
-      },
-      {
-        id: "wallet-card-customer",
-        title: customer?.provider_customer_id || "Customer profile pending",
-        subtitle: customer?.email || account.billing_email,
-        description:
-          customer?.provider_customer_id
-            ? "Stripe customer record already exists for this individual account."
-            : "A hosted checkout will create the Stripe customer profile the first time billing is activated.",
-        image_url: null,
-        badge: customer ? "Customer" : "Provisioning",
-        meta_primary: selectedPlan?.name || account.plan,
-        meta_secondary: subscription?.status || account.status,
-        saved: false,
-      },
-    ],
-    bills: billingInvoices.map((invoice) => ({
-      id: invoice.id,
-      title: invoice.provider_invoice_id,
-      subtitle: invoice.billing_reason,
-      status: invoice.status,
-      detail:
-        invoice.hosted_invoice_url || "Hosted invoice URL unavailable for this record.",
-      amount_label:
-        invoice.amount_due != null
-          ? formatMinorCurrency(invoice.amount_due, invoice.currency || billingCurrency)
-          : null,
-      timestamp: invoice.created_at,
-    })),
-    subscriptions: [
-      {
-        id: "wallet-subscription-current",
-        title: selectedPlan?.name || account.plan,
-        subtitle: subscription?.provider_subscription_id || "No provider subscription id",
-        status: subscription?.status || account.status,
-        detail:
-          subscription?.current_period_end
-            ? `Current period ends ${subscription.current_period_end.slice(0, 10)}`
-            : "No active billing period is recorded yet.",
-        amount_label:
-          subscription?.unit_amount != null
-            ? formatMinorCurrency(subscription.unit_amount, billingCurrency)
-            : null,
-        timestamp: subscription?.current_period_start || account.updated_at,
-      },
-      ...planCatalog.map((plan) => ({
-        id: `wallet-plan-${plan.id}`,
-        title: plan.name,
-        subtitle: plan.tagline || null,
-        status: plan.id === account.plan ? "Current plan" : "Catalog",
-        detail:
-          plan.description || "Plan details are available in the billing catalog.",
-        amount_label: plan.prices[0]
-          ? formatMinorCurrency(plan.prices[0].amount, plan.prices[0].currency)
-          : null,
-        timestamp: account.updated_at,
-      })),
-    ],
-    history: buildWalletHistory(accountId, billingCurrency),
+    provider_status: buildWalletProviderStatus(),
+    metrics: buildWalletMetrics(context),
+    featured: buildWalletFeaturedCard(context),
+    overview: buildWalletOverviewCards(context),
+    cards: buildWalletCards(context),
+    bills: buildWalletBills(context),
+    subscriptions: buildWalletSubscriptions(context),
+    history: await buildWalletHistory(accountId, billingCurrency),
     preference,
   };
 };
 
 export const appDataLoaders: Record<
   IndividualFooterAppId,
-  (accountId: string) => Promise<
+  (
+    accountId: string,
+  ) => Promise<
     | IndividualMediaAppData
     | IndividualStudioAppData
     | IndividualMarketAppData

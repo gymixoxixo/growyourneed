@@ -1,8 +1,8 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../db";
 import { qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect, restrictToSuperAdmin } from "../middleware/auth";
+import { type AuthRequest, protect, restrictToSuperAdmin } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -240,11 +240,9 @@ router.put(
     const updates: string[] = [];
     const values: (string | number | null)[] = [];
     for (const field of allowed) {
-      if (Object.prototype.hasOwnProperty.call(req.body, field)) {
+      if (Object.hasOwn(req.body, field)) {
         updates.push(`${field} = ?`);
-        values.push(
-          (req.body as Record<string, string | number | null>)[field],
-        );
+        values.push((req.body as Record<string, string | number | null>)[field]);
       }
     }
 
@@ -528,15 +526,7 @@ router.post(
       `INSERT INTO school_billing_events
          (id, school_id, event_type, old_value, new_value, notes, created_by, created_at)
        VALUES (?, ?, 'plan_change', ?, ?, ?, ?, ?)`,
-      [
-        uuidv4(),
-        req.params.id,
-        school.plan,
-        body.plan,
-        body.notes ?? null,
-        req.user.id,
-        now,
-      ],
+      [uuidv4(), req.params.id, school.plan, body.plan, body.notes ?? null, req.user.id, now],
     );
 
     const updated = await qGet<SchoolRow>(
@@ -568,10 +558,9 @@ router.post(
       id: string;
       status: string;
       trial_ends_at: string | null;
-    }>(
-      "SELECT id, status, trial_ends_at FROM schools WHERE id = ? AND tenant_type = 'school'",
-      [req.params.id],
-    );
+    }>("SELECT id, status, trial_ends_at FROM schools WHERE id = ? AND tenant_type = 'school'", [
+      req.params.id,
+    ]);
     if (!school) throw new AppError("School not found.", 404);
 
     const now = new Date().toISOString();

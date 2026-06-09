@@ -1,7 +1,7 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface SeatingChartRow {
@@ -115,9 +115,7 @@ router.put(
   "/:id/seats",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const chart = db
-      .prepare(
-        `SELECT id FROM seating_charts WHERE id = ? AND teacher_id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT id FROM seating_charts WHERE id = ? AND teacher_id = ? AND school_id = ?`)
       .get(req.params.id, req.user.id, req.user.school_id);
     if (!chart) throw new AppError("Seating chart not found", 404);
 
@@ -128,13 +126,10 @@ router.put(
         student_id: string | null;
       }>;
     };
-    if (!Array.isArray(seats))
-      throw new AppError("seats array is required", 400);
+    if (!Array.isArray(seats)) throw new AppError("seats array is required", 400);
 
     // Replace all seats for this chart
-    db.prepare(`DELETE FROM seating_seats WHERE chart_id = ?`).run(
-      req.params.id,
-    );
+    db.prepare(`DELETE FROM seating_seats WHERE chart_id = ?`).run(req.params.id);
     const insertSeat = db.prepare(
       `INSERT INTO seating_seats (id, chart_id, student_id, row_index, col_index, school_id) VALUES (?, ?, ?, ?, ?, ?)`,
     );
@@ -148,9 +143,9 @@ router.put(
         req.user.school_id,
       );
     }
-    db.prepare(
-      `UPDATE seating_charts SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-    ).run(req.params.id);
+    db.prepare(`UPDATE seating_charts SET updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(
+      req.params.id,
+    );
     res.json({ status: "success", data: null });
   }),
 );
@@ -160,9 +155,7 @@ router.delete(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const chart = db
-      .prepare(
-        `SELECT id FROM seating_charts WHERE id = ? AND teacher_id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT id FROM seating_charts WHERE id = ? AND teacher_id = ? AND school_id = ?`)
       .get(req.params.id, req.user.id, req.user.school_id);
     if (!chart) throw new AppError("Seating chart not found", 404);
     db.prepare(`DELETE FROM seating_charts WHERE id = ?`).run(req.params.id);

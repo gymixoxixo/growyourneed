@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { studentStandardsListQuerySchema } from "../backend/validations";
 import {
   STUDENT_STANDARDS_QUERY_KEY,
   type StudentStandardsListResponse,
-} from "../src/hooks/student/useStudentStandards";
+} from "../apps/web/src/hooks/student/useStudentStandards";
+import { studentStandardsListQuerySchema } from "../backend/validations";
 import { studentStandardMasteryLevels } from "../shared/student-standards";
 
 describe("student standards contracts", () => {

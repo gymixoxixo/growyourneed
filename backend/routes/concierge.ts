@@ -1,13 +1,12 @@
-import { GoogleGenAI } from "@google/genai";
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import fs from "fs";
 import { v4 as uuidv4 } from "uuid";
-import config from "../config";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { uploadDocument } from "../middleware/upload";
-import * as conciergeProvider from "../services/concierge-provider";
 import { validate } from "../middleware/validate";
+import * as conciergeProvider from "../services/concierge-provider";
+import { generateConciergeResponse, streamConciergeResponse } from "../services/concierge-runtime";
 import type { AvgRow, ConversationRow, CountCRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import logger from "../utils/logger";
@@ -66,9 +65,7 @@ const assertConversationBelongsToScope = (
        FROM conversations
        WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
     )
-    .get(conversationId, req.user.id, scope.scopeId) as
-    | { id: string }
-    | undefined;
+    .get(conversationId, req.user.id, scope.scopeId) as { id: string } | undefined;
 
   if (!conversation) {
     throw new AppError("Conversation not found", 404);
@@ -93,129 +90,6 @@ function buildPrompt(
   parts.push(`Question: ${message}\n\nAnswer (brief):`);
 
   return parts.join("\n\n");
-}
-
-async function generateWithGemini(prompt: string): Promise<string> {
-  const genAI = new GoogleGenAI({ apiKey: config.geminiApiKey });
-  const result = await genAI.models.generateContent({
-    model: "gemini-1.5-flash",
-    contents: prompt,
-  });
-  return result.text ?? "";
-}
-
-async function* streamWithGemini(prompt: string): AsyncGenerator<string> {
-  const genAI = new GoogleGenAI({ apiKey: config.geminiApiKey });
-  const result = await genAI.models.generateContentStream({
-    model: "gemini-1.5-flash",
-    contents: prompt,
-  });
-  for await (const chunk of result) {
-    const text = chunk.text;
-    if (text) yield text;
-  }
-}
-
-async function generateWithOllama(prompt: string): Promise<string> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45_000);
-  try {
-    const res = await fetch(`${config.ollamaBaseUrl}/api/generate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: config.ollamaModel,
-        prompt,
-        stream: false,
-        options: {
-          num_predict: 256,
-          temperature: 0.4,
-          top_p: 0.9,
-          num_ctx: 1536,
-        },
-        keep_alive: "10m",
-      }),
-      signal: controller.signal,
-    });
-    if (!res.ok)
-      throw new Error(`Ollama error: ${res.status} ${res.statusText}`);
-    const json = await res.json();
-    return json.response;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function* streamWithOllama(
-  prompt: string,
-  signal?: AbortSignal,
-): AsyncGenerator<string> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 120_000);
-  // Chain external abort signal
-  if (signal) {
-    signal.addEventListener("abort", () => controller.abort(), { once: true });
-  }
-  try {
-    const res = await fetch(`${config.ollamaBaseUrl}/api/generate`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: config.ollamaModel,
-        prompt,
-        stream: true,
-        options: {
-          num_predict: 256,
-          temperature: 0.4,
-          top_p: 0.9,
-          num_ctx: 1536,
-        },
-        keep_alive: "10m",
-      }),
-      signal: controller.signal,
-    });
-    if (!res.ok)
-      throw new Error(`Ollama error: ${res.status} ${res.statusText}`);
-    if (!res.body) throw new Error("Ollama returned no body");
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        const json = JSON.parse(line);
-        if (json.response) yield json.response;
-      }
-    }
-    if (buffer.trim()) {
-      const json = JSON.parse(buffer);
-      if (json.response) yield json.response;
-    }
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** Generate a complete response using the configured AI provider */
-async function aiGenerate(prompt: string): Promise<string> {
-  if (config.aiProvider === "gemini") return generateWithGemini(prompt);
-  return generateWithOllama(prompt);
-}
-
-/** Stream a response token-by-token using the configured AI provider */
-function aiStream(
-  prompt: string,
-  signal?: AbortSignal,
-): AsyncGenerator<string> {
-  if (config.aiProvider === "gemini") return streamWithGemini(prompt);
-  return streamWithOllama(prompt, signal);
 }
 
 // ── Conversations ───────────────────────────────────
@@ -253,10 +127,7 @@ router.get(
          WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
       )
       .get(req.params.id, req.user.id, scope.scopeId);
-    if (!conv)
-      return res
-        .status(404)
-        .json({ status: "error", message: "Conversation not found" });
+    if (!conv) return res.status(404).json({ status: "error", message: "Conversation not found" });
     const messages = db
       .prepare(
         `SELECT id, role, content, confidence_json, citations_json, search_method, attachment_json, created_at
@@ -279,13 +150,7 @@ router.post(
     const id = uuidv4();
     db.prepare(
       "INSERT INTO conversations (id, user_id, title, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?)",
-    ).run(
-      id,
-      req.user.id,
-      req.body.title || "New Chat",
-      scope.schoolId,
-      scope.individualAccountId,
-    );
+    ).run(id, req.user.id, req.body.title || "New Chat", scope.schoolId, scope.individualAccountId);
     const conv = db
       .prepare(
         "SELECT id, user_id, title, school_id, individual_account_id, created_at, updated_at FROM conversations WHERE id = ?",
@@ -330,10 +195,7 @@ router.put(
         `SELECT id FROM conversations WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
       )
       .get(req.params.id, req.user.id, scope.scopeId);
-    if (!conv)
-      return res
-        .status(404)
-        .json({ status: "error", message: "Conversation not found" });
+    if (!conv) return res.status(404).json({ status: "error", message: "Conversation not found" });
     db.prepare(
       `UPDATE conversations
        SET title = ?, updated_at = CURRENT_TIMESTAMP
@@ -363,13 +225,8 @@ router.get(
          FROM conversations
          WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
       )
-      .get(req.params.id, req.user.id, scope.scopeId) as
-      | ConversationRow
-      | undefined;
-    if (!conv)
-      return res
-        .status(404)
-        .json({ status: "error", message: "Conversation not found" });
+      .get(req.params.id, req.user.id, scope.scopeId) as ConversationRow | undefined;
+    if (!conv) return res.status(404).json({ status: "error", message: "Conversation not found" });
     const messages = db
       .prepare(
         `SELECT role, content, created_at
@@ -392,9 +249,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const docs = db
-      .prepare(
-        `SELECT id, title, type, created_at FROM documents WHERE ${scope.scopeColumn} = ?`,
-      )
+      .prepare(`SELECT id, title, type, created_at FROM documents WHERE ${scope.scopeColumn} = ?`)
       .all(scope.scopeId);
     res.json({ status: "success", data: docs });
   }),
@@ -429,14 +284,7 @@ router.post(
 
     db.prepare(
       "INSERT INTO documents (id, title, content, type, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(
-      id,
-      title,
-      content,
-      type || "general",
-      scope.schoolId,
-      scope.individualAccountId,
-    );
+    ).run(id, title, content, type || "general", scope.schoolId, scope.individualAccountId);
 
     // Chunk and embed the document
     const result = await ingestDocument(id, content, scope.scopeId);
@@ -479,10 +327,7 @@ router.post(
 
     if (!extraction.text || extraction.text.length < 10) {
       fs.unlinkSync(file.path);
-      throw new AppError(
-        "Could not extract meaningful text from the uploaded file.",
-        400,
-      );
+      throw new AppError("Could not extract meaningful text from the uploaded file.", 400);
     }
 
     const title = req.body.title || originalName.replace(/\.[^.]+$/, "");
@@ -491,14 +336,7 @@ router.post(
 
     db.prepare(
       "INSERT INTO documents (id, title, content, type, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(
-      id,
-      title,
-      extraction.text,
-      type,
-      scope.schoolId,
-      scope.individualAccountId,
-    );
+    ).run(id, title, extraction.text, type, scope.schoolId, scope.individualAccountId);
 
     const result = await ingestDocument(id, extraction.text, scope.scopeId);
 
@@ -560,26 +398,15 @@ router.get(
 // ── Chat with RAG ───────────────────────────────────
 
 /** Shared: prepare a conversation, save user message, build RAG prompt with hybrid vector search */
-async function prepareChatContext(
-  req: AuthRequest,
-  message: string,
-  conversationId?: string,
-) {
+async function prepareChatContext(req: AuthRequest, message: string, conversationId?: string) {
   const scope = getConciergeScope(req);
   let convId = conversationId;
   if (!convId) {
     convId = uuidv4();
-    const title =
-      message.length > 50 ? message.substring(0, 50) + "..." : message;
+    const title = message.length > 50 ? message.substring(0, 50) + "..." : message;
     db.prepare(
       "INSERT INTO conversations (id, user_id, title, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?)",
-    ).run(
-      convId,
-      req.user.id,
-      title,
-      scope.schoolId,
-      scope.individualAccountId,
-    );
+    ).run(convId, req.user.id, title, scope.schoolId, scope.individualAccountId);
   } else {
     assertConversationBelongsToScope(convId, req, scope);
   }
@@ -587,14 +414,7 @@ async function prepareChatContext(
   const userMsgId = uuidv4();
   db.prepare(
     "INSERT INTO chat_messages (id, conversation_id, role, content, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
-  ).run(
-    userMsgId,
-    convId,
-    "user",
-    message,
-    scope.schoolId,
-    scope.individualAccountId,
-  );
+  ).run(userMsgId, convId, "user", message, scope.schoolId, scope.individualAccountId);
 
   const history = db
     .prepare(
@@ -637,9 +457,7 @@ async function prepareChatContext(
 
   const context =
     searchResults.length > 0
-      ? searchResults
-          .map((r, i) => `[${i + 1}] ${r.content.substring(0, 500)}`)
-          .join("\n\n")
+      ? searchResults.map((r, i) => `[${i + 1}] ${r.content.substring(0, 500)}`).join("\n\n")
       : "";
 
   const prompt = buildPrompt(
@@ -674,7 +492,7 @@ router.post(
 
     let reply: string;
     try {
-      reply = await aiGenerate(prompt);
+      reply = await generateConciergeResponse(prompt);
     } catch (error) {
       logger.error("AI Error:", {
         error: error instanceof Error ? error.message : String(error),
@@ -688,8 +506,7 @@ router.post(
       } else {
         return res.status(503).json({
           status: "error",
-          message:
-            "AI service is temporarily unavailable. Please try again later.",
+          message: "AI service is temporarily unavailable. Please try again later.",
         });
       }
     }
@@ -734,8 +551,11 @@ router.post(
     await conciergeProvider.assertConciergeChatReady();
     const scope = getConciergeScope(req);
     const { message, conversationId } = req.body;
-    const { convId, prompt, searchResults, citations, confidence } =
-      await prepareChatContext(req, message, conversationId);
+    const { convId, prompt, searchResults, citations, confidence } = await prepareChatContext(
+      req,
+      message,
+      conversationId,
+    );
 
     // Abort controller for client disconnect
     const abortController = new AbortController();
@@ -767,14 +587,12 @@ router.post(
     let fullReply = "";
 
     try {
-      for await (const text of aiStream(prompt, abortController.signal)) {
+      for await (const text of streamConciergeResponse(prompt, abortController.signal)) {
         if (clientDisconnected) break;
         fullReply += text;
-        const ok = res.write(
-          `data: ${JSON.stringify({ type: "chunk", text })}\n\n`,
-        );
+        const ok = res.write(`data: ${JSON.stringify({ type: "chunk", text })}\n\n`);
         // Backpressure: if buffer is full, wait for drain
-        if (!ok && !clientDisconnected) {
+        if (!(ok || clientDisconnected)) {
           await new Promise<void>((resolve) => res.once("drain", resolve));
         }
       }
@@ -785,11 +603,8 @@ router.post(
         logger.error("AI Streaming Error:", {
           error: error instanceof Error ? error.message : String(error),
         });
-        fullReply =
-          "I'm currently having trouble reaching my AI core. Please try again later.";
-        res.write(
-          `data: ${JSON.stringify({ type: "chunk", text: fullReply })}\n\n`,
-        );
+        fullReply = "I'm currently having trouble reaching my AI core. Please try again later.";
+        res.write(`data: ${JSON.stringify({ type: "chunk", text: fullReply })}\n\n`);
       }
     }
 
@@ -815,9 +630,7 @@ router.post(
     }
 
     if (!clientDisconnected) {
-      res.write(
-        `data: ${JSON.stringify({ type: "done", messageId: assistMsgId })}\n\n`,
-      );
+      res.write(`data: ${JSON.stringify({ type: "done", messageId: assistMsgId })}\n\n`);
       res.end();
     }
   }),
@@ -931,13 +744,11 @@ router.post(
     let fullReply = "";
 
     try {
-      for await (const text of aiStream(prompt, abortController.signal)) {
+      for await (const text of streamConciergeResponse(prompt, abortController.signal)) {
         if (clientDisconnected) break;
         fullReply += text;
-        const ok = res.write(
-          `data: ${JSON.stringify({ type: "chunk", text })}\n\n`,
-        );
-        if (!ok && !clientDisconnected) {
+        const ok = res.write(`data: ${JSON.stringify({ type: "chunk", text })}\n\n`);
+        if (!(ok || clientDisconnected)) {
           await new Promise<void>((resolve) => res.once("drain", resolve));
         }
       }
@@ -948,11 +759,8 @@ router.post(
         logger.error("AI Streaming Error (with file):", {
           error: error instanceof Error ? error.message : String(error),
         });
-        fullReply =
-          "I'm currently having trouble reaching my AI core. Please try again later.";
-        res.write(
-          `data: ${JSON.stringify({ type: "chunk", text: fullReply })}\n\n`,
-        );
+        fullReply = "I'm currently having trouble reaching my AI core. Please try again later.";
+        res.write(`data: ${JSON.stringify({ type: "chunk", text: fullReply })}\n\n`);
       }
     }
 
@@ -977,9 +785,7 @@ router.post(
     }
 
     if (!clientDisconnected) {
-      res.write(
-        `data: ${JSON.stringify({ type: "done", messageId: assistMsgId })}\n\n`,
-      );
+      res.write(`data: ${JSON.stringify({ type: "done", messageId: assistMsgId })}\n\n`);
       res.end();
     }
   }),
@@ -1144,9 +950,7 @@ router.get(
       )?.avg || 0;
     const totalSearches = (
       db
-        .prepare(
-          `SELECT COUNT(*) as c FROM search_analytics WHERE ${scope.scopeColumn} = ?`,
-        )
+        .prepare(`SELECT COUNT(*) as c FROM search_analytics WHERE ${scope.scopeColumn} = ?`)
         .get(scope.scopeId) as CountCRow
     ).c;
 

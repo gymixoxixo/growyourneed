@@ -11,11 +11,11 @@ function read(relativePath: string) {
 describe("admin budget wires", () => {
   it("uses shared budget contracts across types, hooks, and UI", () => {
     const shared = read("shared/admin-budget.ts");
-    const srcTypes = read("src/types/index.ts");
-    const hooks = read("src/hooks/admin-school/useFinance.ts");
-    const page = read("src/pages/admin-school/Finance/Budget/index.tsx");
+    const srcTypes = read("apps/web/src/types/index.ts");
+    const hooks = read("apps/web/src/hooks/admin-school/useFinance.ts");
+    const page = read("apps/web/src/pages/admin-school/Finance/Budget/index.tsx");
     const modal = read(
-      "src/pages/admin-school/Finance/Budget/CreateBudgetRequestModal.tsx",
+      "apps/web/src/pages/admin-school/Finance/Budget/CreateBudgetRequestModal.tsx",
     );
 
     expect(shared).toContain("AdminBudgetSuccessResponse");
@@ -35,10 +35,11 @@ describe("admin budget wires", () => {
     expect(hooks).not.toContain("data.data as");
 
     expect(page).toContain("AdminBudgetRecord");
-    expect(page).toContain("openEdit");
+    expect(page).toContain("setEditTarget(budget)");
     expect(page).toContain("budget={editTarget}");
     expect(page).toContain("<Edit2");
-    expect(page).toContain("loading={deleteBudget.isPending}");
+    expect(page).toContain("isDeleting={deleteBudget.isPending}");
+    expect(page).toContain("loading={isDeleting}");
 
     expect(modal).toContain("useCreateBudget");
     expect(modal).toContain("useUpdateBudget");

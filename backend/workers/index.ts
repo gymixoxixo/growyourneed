@@ -1,5 +1,5 @@
-import { Worker } from "bullmq";
 import * as Sentry from "@sentry/node";
+import { Worker } from "bullmq";
 import redisClient, { redisAvailable } from "../redis";
 import { _sendEmailNow } from "../utils/email";
 import logger from "../utils/logger";
@@ -22,7 +22,7 @@ export const emailWorker = redisAvailable
       {
         connection: redisClient,
         concurrency: 5,
-      }
+      },
     )
   : null;
 
@@ -38,5 +38,7 @@ if (emailWorker) {
 
   logger.info("[Worker] Background email worker initialized (Redis active).");
 } else {
-  logger.warn("[Worker] Redis unavailable — email worker skipped. Emails will be sent synchronously.");
+  logger.warn(
+    "[Worker] Redis unavailable — email worker skipped. Emails will be sent synchronously.",
+  );
 }

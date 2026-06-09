@@ -5,17 +5,12 @@ export const parentAssignmentSubmissionStatuses = [
   "returned",
   "late",
 ] as const;
+export const parentVisibleAssignmentStatuses = ["active", "closed"] as const;
 
 export type ParentAssignmentStatus = (typeof parentAssignmentStatuses)[number];
-export type ParentVisibleAssignmentStatus = Exclude<
-  ParentAssignmentStatus,
-  "draft"
->;
-export type ParentAssignmentSubmissionStatus =
-  (typeof parentAssignmentSubmissionStatuses)[number];
-export type ParentAssignmentTaskStatus =
-  | "pending"
-  | ParentAssignmentSubmissionStatus;
+export type ParentVisibleAssignmentStatus = (typeof parentVisibleAssignmentStatuses)[number];
+export type ParentAssignmentSubmissionStatus = (typeof parentAssignmentSubmissionStatuses)[number];
+export type ParentAssignmentTaskStatus = "pending" | ParentAssignmentSubmissionStatus;
 
 export interface ParentChildAssignment {
   id: string;
@@ -51,9 +46,7 @@ export function getParentAssignmentTaskStatus(
   return assignment.submission_status ?? "pending";
 }
 
-export function isParentAssignmentCompleted(
-  assignment: ParentChildAssignment,
-): boolean {
+export function isParentAssignmentCompleted(assignment: ParentChildAssignment): boolean {
   return assignment.submission_status !== null;
 }
 

@@ -11,7 +11,7 @@ function read(relativePath: string) {
 describe("admin academic-year wires", () => {
   it("uses shared academic-year contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-academic-years.ts");
-    const hook = read("src/hooks/admin-school/useAcademicYears.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useAcademicYears.ts");
 
     expect(shared).toContain("AdminAcademicYear");
     expect(shared).toContain("AdminAcademicYearRolloverLog");
@@ -36,23 +36,24 @@ describe("admin academic-year wires", () => {
   });
 
   it("wires pages to shared statuses, rollover action, and truthful states", () => {
-    const years = read("src/pages/admin-school/AcademicYears/Years.tsx");
-    const rollover = read("src/pages/admin-school/AcademicYears/Rollover.tsx");
+    const years = read("apps/web/src/pages/admin-school/AcademicYears/Years.tsx");
+    const rollover = read("apps/web/src/pages/admin-school/AcademicYears/Rollover.tsx");
 
     expect(years).toContain("adminAcademicYearStatuses");
     expect(years).toContain("AdminAcademicYearStatus");
     expect(years).toContain("statusLabel(year.status)");
     expect(years).toContain("ErrorState onRetry");
     expect(years).toContain("disabled={Boolean(year.is_current)}");
-    expect(years).toContain("loading={remove.isPending}");
-    expect(years).not.toContain("â€“");
+    expect(years).toContain("isDeleting: remove.isPending");
+    expect(years).toContain("loading={model.actions.isDeleting}");
+    expect(years).not.toContain("Ã¢â‚¬â€œ");
     expect(years).not.toContain('z.enum(["planning"');
 
     expect(rollover).toContain("adminAcademicYearRolloverActions");
     expect(rollover).toContain("AdminAcademicYearRolloverAction");
     expect(rollover).toContain("isRolloverAction");
-    expect(rollover).toContain("actionLabel(l.action)");
-    expect(rollover).toContain("statusLabel(l.status)");
+    expect(rollover).toContain("actionLabel(log.action)");
+    expect(rollover).toContain("statusLabel(log.status)");
     expect(rollover).toContain("logsError");
     expect(rollover).not.toContain("as AdminAcademicYearRolloverAction");
   });

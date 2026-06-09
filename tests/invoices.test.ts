@@ -69,14 +69,7 @@ describe("admin invoices API", () => {
 
     db.prepare(
       "INSERT INTO students (id, name, email, grade, status, school_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(
-      studentId,
-      "Invoice Student",
-      `student@${EMAIL_DOMAIN}`,
-      "10",
-      "active",
-      SCHOOL,
-    );
+    ).run(studentId, "Invoice Student", `student@${EMAIL_DOMAIN}`, "10", "active", SCHOOL);
     db.prepare(
       "INSERT INTO students (id, name, email, grade, status, school_id) VALUES (?, ?, ?, ?, ?, ?)",
     ).run(
@@ -216,16 +209,8 @@ describe("admin invoices API", () => {
   });
 
   it("denies invoices to non-admin, schoolless admin, and unauthenticated users", async () => {
-    for (const token of [
-      teacherToken,
-      staffToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
-      const res = await request(app)
-        .get("/api/invoices")
-        .set("Authorization", `Bearer ${token}`);
+    for (const token of [teacherToken, staffToken, studentToken, parentToken, providerToken]) {
+      const res = await request(app).get("/api/invoices").set("Authorization", `Bearer ${token}`);
       expect(res.status).toBe(403);
     }
 
@@ -233,9 +218,7 @@ describe("admin invoices API", () => {
       .get("/api/invoices")
       .set("Authorization", `Bearer ${schoollessAdminToken}`);
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
 
     const anonymousRes = await request(app).get("/api/invoices");
     expect(anonymousRes.status).toBe(401);
@@ -243,49 +226,31 @@ describe("admin invoices API", () => {
 
   it("rejects invalid params, queries, bodies, and cross-school students", async () => {
     const cases = [
-      request(app)
-        .get("/api/invoices?unexpected=1")
-        .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .get("/api/invoices?status=draft")
-        .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .get("/api/invoices/not-a-uuid")
-        .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .post("/api/invoices")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          type: "sent",
-          amount: 500,
-          due_date: "2026-06-30",
-        }),
-      request(app)
-        .post("/api/invoices")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          type: "received",
-          amount: 500,
-          due_date: "2026-06-30",
-        }),
-      request(app)
-        .post("/api/invoices")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          type: "sent",
-          student_id: otherStudentId,
-          amount: 500,
-          due_date: "2026-06-30",
-        }),
-      request(app)
-        .post("/api/invoices")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          type: "sent",
-          student_id: studentId,
-          amount: 500,
-          due_date: "2026-02-31",
-        }),
+      request(app).get("/api/invoices?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/invoices?status=draft").set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/invoices/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
+      request(app).post("/api/invoices").set("Authorization", `Bearer ${adminToken}`).send({
+        type: "sent",
+        amount: 500,
+        due_date: "2026-06-30",
+      }),
+      request(app).post("/api/invoices").set("Authorization", `Bearer ${adminToken}`).send({
+        type: "received",
+        amount: 500,
+        due_date: "2026-06-30",
+      }),
+      request(app).post("/api/invoices").set("Authorization", `Bearer ${adminToken}`).send({
+        type: "sent",
+        student_id: otherStudentId,
+        amount: 500,
+        due_date: "2026-06-30",
+      }),
+      request(app).post("/api/invoices").set("Authorization", `Bearer ${adminToken}`).send({
+        type: "sent",
+        student_id: studentId,
+        amount: 500,
+        due_date: "2026-02-31",
+      }),
       request(app)
         .put(`/api/invoices/${uuidv4()}`)
         .set("Authorization", `Bearer ${adminToken}`)
@@ -300,15 +265,7 @@ describe("admin invoices API", () => {
 
     const responses = await Promise.all(cases);
     expect(responses.map((res) => res.status)).toEqual([
-      400,
-      400,
-      400,
-      400,
-      400,
-      404,
-      400,
-      400,
-      400,
+      400, 400, 400, 400, 400, 404, 400, 400, 400,
     ]);
   });
 

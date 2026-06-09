@@ -16,8 +16,7 @@ export const adminEnrollmentLeadStages = [
   "lost",
 ] as const;
 
-export type AdminEnrollmentLeadStage =
-  (typeof adminEnrollmentLeadStages)[number];
+export type AdminEnrollmentLeadStage = (typeof adminEnrollmentLeadStages)[number];
 
 export const adminEnrollmentLeadSources = [
   "website",
@@ -27,8 +26,7 @@ export const adminEnrollmentLeadSources = [
   "other",
 ] as const;
 
-export type AdminEnrollmentLeadSource =
-  (typeof adminEnrollmentLeadSources)[number];
+export type AdminEnrollmentLeadSource = (typeof adminEnrollmentLeadSources)[number];
 
 export const adminEnrollmentLeadNameMaxLength = 160;
 export const adminEnrollmentLeadTextMaxLength = 500;
@@ -80,10 +78,7 @@ export interface AdminEnrollmentStageSourceCount {
   count: number;
 }
 
-export type AdminEnrollmentStageCounts = Record<
-  AdminEnrollmentLeadStage,
-  number
->;
+export type AdminEnrollmentStageCounts = Record<AdminEnrollmentLeadStage, number>;
 
 export interface AdminEnrollmentFunnelStats {
   by_stage: AdminEnrollmentStageCounts;
@@ -92,11 +87,11 @@ export interface AdminEnrollmentFunnelStats {
   conversion_rate: number;
 }
 
-export type AdminEnrollmentLeadListResponse =
-  AdminEnrollmentFunnelSuccessResponse<AdminEnrollmentLead[]>;
+export type AdminEnrollmentLeadListResponse = AdminEnrollmentFunnelSuccessResponse<
+  AdminEnrollmentLead[]
+>;
 
-export type AdminEnrollmentLeadResponse =
-  AdminEnrollmentFunnelSuccessResponse<AdminEnrollmentLead>;
+export type AdminEnrollmentLeadResponse = AdminEnrollmentFunnelSuccessResponse<AdminEnrollmentLead>;
 
 export type AdminEnrollmentLeadDeleteResponse =
   AdminEnrollmentFunnelSuccessResponse<AdminEnrollmentFunnelMutationResult>;

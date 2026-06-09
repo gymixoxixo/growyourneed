@@ -35,14 +35,7 @@ function seedWebhook(schoolId: string, name: string, url: string): string {
     `INSERT INTO webhooks (
        id, name, url, secret, events, is_active, school_id
      ) VALUES (?, ?, ?, ?, ?, 1, ?)`,
-  ).run(
-    id,
-    name,
-    url,
-    "test-secret",
-    JSON.stringify(["student.created"]),
-    schoolId,
-  );
+  ).run(id, name, url, "test-secret", JSON.stringify(["student.created"]), schoolId);
   return id;
 }
 
@@ -132,9 +125,7 @@ describe("admin webhooks API hardening", () => {
 
     const id = String(createRes.body.data.id);
 
-    const listRes = await request(app)
-      .get("/api/webhooks")
-      .set(authHeader(adminToken));
+    const listRes = await request(app).get("/api/webhooks").set(authHeader(adminToken));
 
     expect(listRes.status).toBe(200);
     expect(listRes.body).toEqual({
@@ -146,9 +137,7 @@ describe("admin webhooks API hardening", () => {
         }),
       ],
     });
-    expect(listRes.body.data).not.toContainEqual(
-      expect.objectContaining({ id: foreignWebhookId }),
-    );
+    expect(listRes.body.data).not.toContainEqual(expect.objectContaining({ id: foreignWebhookId }));
 
     const updateRes = await request(app)
       .put(`/api/webhooks/${id}`)
@@ -173,9 +162,7 @@ describe("admin webhooks API hardening", () => {
        ) VALUES (?, ?, 'invoice.paid', '{}', 'success', ?)`,
     ).run(uuidv4(), id, SCHOOL);
 
-    const deleteRes = await request(app)
-      .delete(`/api/webhooks/${id}`)
-      .set(authHeader(adminToken));
+    const deleteRes = await request(app).delete(`/api/webhooks/${id}`).set(authHeader(adminToken));
 
     expect(deleteRes.status).toBe(200);
     expect(deleteRes.body).toEqual({ status: "success", data: { id } });
@@ -197,9 +184,7 @@ describe("admin webhooks API hardening", () => {
       providerToken,
       individualToken,
     ]) {
-      const res = await request(app)
-        .get("/api/webhooks")
-        .set(authHeader(token));
+      const res = await request(app).get("/api/webhooks").set(authHeader(token));
 
       expect(res.status).toBe(403);
     }
@@ -209,28 +194,16 @@ describe("admin webhooks API hardening", () => {
       .set(authHeader(schoollessAdminToken));
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toBe(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toBe("School-scoped admin access required");
   });
 
   it("rejects invalid queries, params, bodies, empty updates, and cross-school records", async () => {
-    const [unknownQueryRes, invalidIdRes, emptyUpdateRes, crossSchoolRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/webhooks?preview=true")
-          .set(authHeader(adminToken)),
-        request(app)
-          .get("/api/webhooks/not-a-uuid")
-          .set(authHeader(adminToken)),
-        request(app)
-          .put(`/api/webhooks/${uuidv4()}`)
-          .set(authHeader(adminToken))
-          .send({}),
-        request(app)
-          .get(`/api/webhooks/${foreignWebhookId}`)
-          .set(authHeader(adminToken)),
-      ]);
+    const [unknownQueryRes, invalidIdRes, emptyUpdateRes, crossSchoolRes] = await Promise.all([
+      request(app).get("/api/webhooks?preview=true").set(authHeader(adminToken)),
+      request(app).get("/api/webhooks/not-a-uuid").set(authHeader(adminToken)),
+      request(app).put(`/api/webhooks/${uuidv4()}`).set(authHeader(adminToken)).send({}),
+      request(app).get(`/api/webhooks/${foreignWebhookId}`).set(authHeader(adminToken)),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidIdRes.status).toBe(400);

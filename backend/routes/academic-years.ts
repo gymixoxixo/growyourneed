@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminAcademicYear,
@@ -9,7 +9,7 @@ import type {
   AdminAcademicYearUpdatePayload,
 } from "../../shared/admin-academic-years";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -46,10 +46,7 @@ function isCurrent(value: boolean | number | undefined): boolean {
   return value === true || value === 1;
 }
 
-function selectAcademicYearById(
-  id: string,
-  schoolId: string,
-): AdminAcademicYear | undefined {
+function selectAcademicYearById(id: string, schoolId: string): AdminAcademicYear | undefined {
   return db
     .prepare(
       `SELECT ${ACADEMIC_YEAR_COLS}
@@ -59,10 +56,7 @@ function selectAcademicYearById(
     .get(id, schoolId) as AdminAcademicYear | undefined;
 }
 
-function getAcademicYearOrThrow(
-  id: string,
-  schoolId: string,
-): AdminAcademicYear {
+function getAcademicYearOrThrow(id: string, schoolId: string): AdminAcademicYear {
   const year = selectAcademicYearById(id, schoolId);
   if (!year) {
     throw new AppError("Academic year not found", 404);
@@ -190,9 +184,7 @@ router.put(
     const existing = getAcademicYearOrThrow(req.params.id, schoolId);
     const body = req.body as AdminAcademicYearUpdatePayload;
     const current =
-      body.is_current === undefined
-        ? Boolean(existing.is_current)
-        : isCurrent(body.is_current);
+      body.is_current === undefined ? Boolean(existing.is_current) : isCurrent(body.is_current);
 
     if (
       body.start_date !== undefined &&
@@ -326,10 +318,7 @@ router.post(
       action,
       status: "completed",
     });
-    emitAcademicYearUpdated(
-      schoolId,
-      getAcademicYearOrThrow(toYear.id, schoolId),
-    );
+    emitAcademicYearUpdated(schoolId, getAcademicYearOrThrow(toYear.id, schoolId));
 
     res.json({
       status: "success",

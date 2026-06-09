@@ -1,9 +1,9 @@
-import { access } from "node:fs/promises";
-import { once } from "node:events";
 import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { access } from "node:fs/promises";
 import path from "node:path";
 
-const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
+const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
 const baseUrl = process.env.PRODUCTION_AUDIT_BASE_URL || "http://localhost:5100";
 const playwrightHeadless = process.env.PLAYWRIGHT_HEADLESS || "1";
 const healthUrl = `${baseUrl}/api/health/ready`;
@@ -60,9 +60,9 @@ function hasEnterpriseProductionEnv() {
 
 async function runBuildIfNeeded() {
   try {
-    await access(path.join(process.cwd(), "dist", "index.html"));
+    await access(path.join(process.cwd(), "apps", "web", "dist", "index.html"));
   } catch {
-    const child = spawn(npmCommand, ["run", "build"], {
+    const child = spawn(pnpmCommand, ["run", "build"], {
       cwd: process.cwd(),
       stdio: "inherit",
       shell: process.platform === "win32",
@@ -70,9 +70,7 @@ async function runBuildIfNeeded() {
 
     const [code, signal] = await once(child, "exit");
     if (code !== 0) {
-      throw new Error(
-        `build failed with ${signal ? `signal ${signal}` : `exit code ${code}`}`,
-      );
+      throw new Error(`build failed with ${signal ? `signal ${signal}` : `exit code ${code}`}`);
     }
   }
 }
@@ -98,7 +96,7 @@ async function verifyFailFastWithoutProductionDependencies(port) {
   );
 
   const output = [];
-  const serverProcess = spawn(npmCommand, ["run", "start"], {
+  const serverProcess = spawn(pnpmCommand, ["run", "start"], {
     cwd: process.cwd(),
     shell: process.platform === "win32",
     env: {
@@ -106,8 +104,7 @@ async function verifyFailFastWithoutProductionDependencies(port) {
       NODE_ENV: "production",
       PORT: port,
       JWT_SECRET: process.env.JWT_SECRET || "runtime-audit-production-secret",
-      SESSION_SECRET:
-        process.env.SESSION_SECRET || "runtime-audit-session-secret",
+      SESSION_SECRET: process.env.SESSION_SECRET || "runtime-audit-session-secret",
       SEED_DEMO_ACCOUNTS: "false",
     },
   });
@@ -158,7 +155,7 @@ async function main() {
     console.log(`Reusing existing production audit server at ${baseUrl}`);
   } else {
     console.log(`Starting production audit server at ${baseUrl}`);
-    serverProcess = spawn(npmCommand, ["run", "start"], {
+    serverProcess = spawn(pnpmCommand, ["run", "start"], {
       cwd: process.cwd(),
       stdio: "inherit",
       shell: process.platform === "win32",
@@ -167,8 +164,7 @@ async function main() {
         NODE_ENV: "production",
         PORT: port,
         JWT_SECRET: process.env.JWT_SECRET || "runtime-audit-production-secret",
-        SESSION_SECRET:
-          process.env.SESSION_SECRET || "runtime-audit-session-secret",
+        SESSION_SECRET: process.env.SESSION_SECRET || "runtime-audit-session-secret",
         SEED_DEMO_ACCOUNTS: "true",
       },
       detached: process.platform !== "win32",
@@ -178,7 +174,7 @@ async function main() {
   }
 
   try {
-    const child = spawn(npmCommand, ["run", "audit:runtime-browser"], {
+    const child = spawn(pnpmCommand, ["run", "audit:runtime-browser"], {
       cwd: process.cwd(),
       stdio: "inherit",
       shell: process.platform === "win32",

@@ -268,17 +268,9 @@ describe("admin custom reports APIs", () => {
   });
 
   it("denies custom reports to non-admin roles, schoolless admins, and anonymous users", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
       const [listRes, createRes] = await Promise.all([
-        request(app)
-          .get("/api/custom-reports")
-          .set("Authorization", `Bearer ${token}`),
+        request(app).get("/api/custom-reports").set("Authorization", `Bearer ${token}`),
         request(app)
           .post("/api/custom-reports")
           .set("Authorization", `Bearer ${token}`)
@@ -300,27 +292,24 @@ describe("admin custom reports APIs", () => {
       .set("Authorization", `Bearer ${schoollessAdminToken}`);
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
 
     const anonymousRes = await request(app).get("/api/custom-reports");
     expect(anonymousRes.status).toBe(401);
   });
 
   it("rejects invalid params, queries, and report configs", async () => {
-    const [unknownQueryRes, invalidIdRes, invalidRunQueryRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/custom-reports?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/custom-reports/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .post(`/api/custom-reports/${uuidv4()}/run?unexpected=1`)
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [unknownQueryRes, invalidIdRes, invalidRunQueryRes] = await Promise.all([
+      request(app)
+        .get("/api/custom-reports?unexpected=1")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/custom-reports/not-a-uuid")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .post(`/api/custom-reports/${uuidv4()}/run?unexpected=1`)
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidIdRes.status).toBe(400);
@@ -375,31 +364,30 @@ describe("admin custom reports APIs", () => {
   });
 
   it("keeps custom reports school-scoped for reads, writes, runs, and exports", async () => {
-    const [detailRes, updateRes, runRes, exportRes, deleteRes] =
-      await Promise.all([
-        request(app)
-          .get(`/api/custom-reports/${foreignReportId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/custom-reports/${foreignReportId}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            name: "Cross School Update",
-            config_json: {
-              dataset: "students",
-              columns: ["name"],
-            },
-          }),
-        request(app)
-          .post(`/api/custom-reports/${foreignReportId}/run`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get(`/api/custom-reports/${foreignReportId}/export`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .delete(`/api/custom-reports/${foreignReportId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [detailRes, updateRes, runRes, exportRes, deleteRes] = await Promise.all([
+      request(app)
+        .get(`/api/custom-reports/${foreignReportId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/custom-reports/${foreignReportId}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({
+          name: "Cross School Update",
+          config_json: {
+            dataset: "students",
+            columns: ["name"],
+          },
+        }),
+      request(app)
+        .post(`/api/custom-reports/${foreignReportId}/run`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get(`/api/custom-reports/${foreignReportId}/export`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .delete(`/api/custom-reports/${foreignReportId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(detailRes.status).toBe(404);
     expect(updateRes.status).toBe(404);

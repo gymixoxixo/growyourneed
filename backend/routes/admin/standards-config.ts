@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminGradingStandardsConfig,
@@ -6,7 +6,7 @@ import type {
   AdminGradingStandardsConfigUpdatePayload,
 } from "../../../shared/admin-standards-config";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import {
@@ -31,23 +31,17 @@ function requireSchoolId(req: AuthRequest): string {
 }
 
 function normalizeOptionalText(value: string | undefined): string | null | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function nextOptionalText(
-  value: string | undefined,
-  fallback: string | null,
-): string | null {
+function nextOptionalText(value: string | undefined, fallback: string | null): string | null {
   const normalized = normalizeOptionalText(value);
   return normalized === undefined ? fallback : normalized;
 }
 
-function getConfig(
-  id: string,
-  schoolId: string,
-): AdminGradingStandardsConfig | undefined {
+function getConfig(id: string, schoolId: string): AdminGradingStandardsConfig | undefined {
   return db
     .prepare(
       `SELECT ${CONFIG_COLUMNS}
@@ -57,10 +51,7 @@ function getConfig(
     .get(id, schoolId) as AdminGradingStandardsConfig | undefined;
 }
 
-function fetchConfig(
-  id: string,
-  schoolId: string,
-): AdminGradingStandardsConfig {
+function fetchConfig(id: string, schoolId: string): AdminGradingStandardsConfig {
   const config = getConfig(id, schoolId);
   if (!config) {
     throw new AppError("Config not found", 404);
@@ -77,9 +68,7 @@ function clearDefaultConfig(schoolId: string) {
   ).run(schoolId);
 }
 
-function normalizeLevels(
-  levels: AdminGradingStandardsConfigCreatePayload["levels"],
-) {
+function normalizeLevels(levels: AdminGradingStandardsConfigCreatePayload["levels"]) {
   return levels.map((level) => {
     const color = normalizeOptionalText(level.color);
     return {
@@ -154,8 +143,10 @@ router.put(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const existing = fetchConfig(req.params.id, schoolId);
-    const { name, levels, description, is_default } =
-      req.body as Omit<AdminGradingStandardsConfigUpdatePayload, "id">;
+    const { name, levels, description, is_default } = req.body as Omit<
+      AdminGradingStandardsConfigUpdatePayload,
+      "id"
+    >;
 
     const updateConfig = db.transaction(() => {
       if (is_default) {
@@ -171,15 +162,9 @@ router.put(
          WHERE id = ? AND school_id = ?`,
       ).run(
         name === undefined ? existing.name : name.trim(),
-        levels === undefined
-          ? existing.levels_json
-          : JSON.stringify(normalizeLevels(levels)),
+        levels === undefined ? existing.levels_json : JSON.stringify(normalizeLevels(levels)),
         nextOptionalText(description, existing.description),
-        is_default === undefined
-          ? existing.is_default
-          : is_default
-            ? 1
-            : 0,
+        is_default === undefined ? existing.is_default : is_default ? 1 : 0,
         existing.id,
         schoolId,
       );

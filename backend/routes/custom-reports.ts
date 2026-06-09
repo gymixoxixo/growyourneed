@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminCustomReport,
@@ -12,8 +12,8 @@ import {
   adminCustomReportMaxLimit,
   adminCustomReportQueryTypes,
 } from "../../shared/admin-custom-reports";
-import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { qAll, qGet, qRun } from "../db-query";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -78,15 +78,11 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isReportQueryType(
-  value: string | null,
-): value is AdminCustomReportQueryType {
+function isReportQueryType(value: string | null): value is AdminCustomReportQueryType {
   return value !== null && (adminCustomReportQueryTypes as readonly string[]).includes(value);
 }
 
-function normalizeReportQueryType(
-  value: string | null,
-): AdminCustomReportQueryType {
+function normalizeReportQueryType(value: string | null): AdminCustomReportQueryType {
   if (value === null || value.trim() === "") {
     return "tabular";
   }
@@ -155,9 +151,7 @@ function normalizeOptionalText(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function normalizeIncomingConfig(
-  config: AdminCustomReportConfig,
-): AdminCustomReportConfig {
+function normalizeIncomingConfig(config: AdminCustomReportConfig): AdminCustomReportConfig {
   return customReportConfigSchema.parse(config);
 }
 
@@ -189,10 +183,7 @@ function buildReportQuery(
 
   for (const [key, value] of Object.entries(config.filters ?? {})) {
     if (!(dataset.filterColumns as readonly string[]).includes(key)) {
-      throw new AppError(
-        `Filter key '${key}' not allowed on dataset '${config.dataset}'`,
-        400,
-      );
+      throw new AppError(`Filter key '${key}' not allowed on dataset '${config.dataset}'`, 400);
     }
     const column = getColumn(dataset, key, "Filter key");
     whereParts.push(`${column.sql} = ?`);
@@ -232,17 +223,18 @@ function parseCachedRows(cacheJson: string): ReportRow[] {
     throw new AppError("Report cache is corrupt - run the report without cache", 422);
   }
 
-  if (!Array.isArray(parsed) || !parsed.every(isPlainRecord)) {
+  if (!(Array.isArray(parsed) && parsed.every(isPlainRecord))) {
     throw new AppError("Report cache is invalid - run the report without cache", 422);
   }
 
   return parsed;
 }
 
-function readReport(id: string, schoolId: string): CustomReportRow | undefined {
-  return db
-    .prepare(`SELECT ${REPORT_COLUMNS} FROM custom_reports WHERE id = ? AND school_id = ?`)
-    .get(id, schoolId) as CustomReportRow | undefined;
+async function readReport(id: string, schoolId: string): Promise<CustomReportRow | undefined> {
+  return qGet<CustomReportRow>(
+    `SELECT ${REPORT_COLUMNS} FROM custom_reports WHERE id = ? AND school_id = ?`,
+    [id, schoolId],
+  );
 }
 
 router.get(
@@ -250,11 +242,10 @@ router.get(
   validate(customReportListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const rows = db
-      .prepare(
-        `SELECT ${REPORT_COLUMNS} FROM custom_reports WHERE school_id = ? ORDER BY created_at DESC`,
-      )
-      .all(schoolId) as CustomReportRow[];
+    const rows = await qAll<CustomReportRow>(
+      `SELECT ${REPORT_COLUMNS} FROM custom_reports WHERE school_id = ? ORDER BY created_at DESC`,
+      [schoolId],
+    );
 
     return res.json({
       status: "success",
@@ -278,21 +269,22 @@ router.post(
     const config = normalizeIncomingConfig(body.config_json);
     const author = req.user.name || req.user.email;
 
-    db.prepare(
+    await qRun(
       `INSERT INTO custom_reports (
          id, name, description, query_type, config_json, author, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      body.name.trim(),
-      normalizeOptionalText(body.description),
-      body.query_type ?? "tabular",
-      JSON.stringify(config),
-      author,
-      schoolId,
+      [
+        id,
+        body.name.trim(),
+        normalizeOptionalText(body.description),
+        body.query_type ?? "tabular",
+        JSON.stringify(config),
+        author,
+        schoolId,
+      ],
     );
 
-    const row = readReport(id, schoolId);
+    const row = await readReport(id, schoolId);
     if (!row) {
       throw new AppError("Report was not created", 500);
     }
@@ -309,7 +301,7 @@ router.get(
   validate(customReportIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const row = readReport(req.params.id, schoolId);
+    const row = await readReport(req.params.id, schoolId);
     if (!row) {
       throw new AppError("Report not found", 404);
     }
@@ -333,10 +325,13 @@ router.put(
       config_json: AdminCustomReportConfig;
     };
     const config = normalizeIncomingConfig(body.config_json);
+    const existing = await readReport(req.params.id, schoolId);
+    if (!existing) {
+      throw new AppError("Report not found", 404);
+    }
 
-    const result = db
-      .prepare(
-        `UPDATE custom_reports
+    await qRun(
+      `UPDATE custom_reports
          SET name = ?,
              description = ?,
              query_type = ?,
@@ -344,21 +339,17 @@ router.put(
              result_cache_json = NULL,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      )
-      .run(
+      [
         body.name.trim(),
         normalizeOptionalText(body.description),
         body.query_type ?? "tabular",
         JSON.stringify(config),
         req.params.id,
         schoolId,
-      );
+      ],
+    );
 
-    if (result.changes === 0) {
-      throw new AppError("Report not found", 404);
-    }
-
-    const row = readReport(req.params.id, schoolId);
+    const row = await readReport(req.params.id, schoolId);
     if (!row) {
       throw new AppError("Report not found", 404);
     }
@@ -375,13 +366,14 @@ router.delete(
   validate(customReportIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const result = db
-      .prepare("DELETE FROM custom_reports WHERE id = ? AND school_id = ?")
-      .run(req.params.id, schoolId);
-
-    if (result.changes === 0) {
+    const existing = await readReport(req.params.id, schoolId);
+    if (!existing) {
       throw new AppError("Report not found", 404);
     }
+    await qRun("DELETE FROM custom_reports WHERE id = ? AND school_id = ?", [
+      req.params.id,
+      schoolId,
+    ]);
 
     return res.json({
       status: "success",
@@ -395,11 +387,10 @@ router.post(
   validate(runReportSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const row = db
-      .prepare(
-        `SELECT ${REPORT_COLUMNS}, result_cache_json FROM custom_reports WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, schoolId) as CustomReportRunRow | undefined;
+    const row = await qGet<CustomReportRunRow>(
+      `SELECT ${REPORT_COLUMNS}, result_cache_json FROM custom_reports WHERE id = ? AND school_id = ?`,
+      [req.params.id, schoolId],
+    );
 
     if (!row) {
       throw new AppError("Report not found", 404);
@@ -420,21 +411,21 @@ router.post(
     }
 
     const storedConfig = parseStoredConfig(row.config_json);
-    const limitOverride =
-      req.query.limit === undefined ? undefined : Number(req.query.limit);
+    const limitOverride = req.query.limit === undefined ? undefined : Number(req.query.limit);
     const config = {
       ...storedConfig,
       limit: limitOverride ?? storedConfig.limit,
     };
     const { sql, params } = buildReportQuery(config, schoolId);
-    const rows = db.prepare(sql).all(...params) as ReportRow[];
+    const rows = await qAll<ReportRow>(sql, params);
     const runAt = new Date().toISOString();
 
-    db.prepare(
+    await qRun(
       `UPDATE custom_reports
        SET last_run_at = ?, result_cache_json = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(runAt, JSON.stringify(rows), row.id, schoolId);
+      [runAt, JSON.stringify(rows), row.id, schoolId],
+    );
 
     return res.json({
       status: "success",
@@ -453,14 +444,14 @@ router.get(
   validate(customReportExportSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const row = readReport(req.params.id, schoolId);
+    const row = await readReport(req.params.id, schoolId);
     if (!row) {
       throw new AppError("Report not found", 404);
     }
 
     const config = parseStoredConfig(row.config_json);
     const { sql, params } = buildReportQuery(config, schoolId);
-    const rows = db.prepare(sql).all(...params) as ReportRow[];
+    const rows = await qAll<ReportRow>(sql, params);
     const headers = rows.length > 0 ? Object.keys(rows[0]) : config.columns;
     const csvCell = (value: unknown): string => {
       if (value === null || value === undefined) {

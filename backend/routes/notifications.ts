@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   NotificationItem,
@@ -6,15 +6,11 @@ import type {
   NotificationType,
 } from "../../shared/notifications";
 import { qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import logger from "../utils/logger";
-import {
-  getOwnershipScope,
-  isIndividualRole,
-  type OwnershipScope,
-} from "../utils/ownership";
+import { getOwnershipScope, isIndividualRole, type OwnershipScope } from "../utils/ownership";
 import {
   createNotificationSchema,
   notificationCreateBodySchema,
@@ -91,10 +87,7 @@ const getVisibleNotification = async (
     [notificationId, scope.scopeId, userId],
   );
 
-const getScopedNotificationRecipient = async (
-  scope: NotificationScope,
-  userId: string,
-) =>
+const getScopedNotificationRecipient = async (scope: NotificationScope, userId: string) =>
   qGet<NotificationIdentityRow>(
     `SELECT id
      FROM users
@@ -125,11 +118,7 @@ router.patch(
   validate(notificationIdParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getNotificationScope(req);
-    const notification = await getVisibleNotification(
-      scope,
-      req.user.id,
-      req.params.id,
-    );
+    const notification = await getVisibleNotification(scope, req.user.id, req.params.id);
 
     if (!notification) {
       throw new AppError("Notification not found.", 404);
@@ -258,11 +247,7 @@ router.delete(
   validate(notificationIdParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getNotificationScope(req);
-    const notification = await getVisibleNotification(
-      scope,
-      req.user.id,
-      req.params.id,
-    );
+    const notification = await getVisibleNotification(scope, req.user.id, req.params.id);
 
     if (!notification) {
       throw new AppError("Notification not found.", 404);

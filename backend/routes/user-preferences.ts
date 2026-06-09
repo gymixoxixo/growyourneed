@@ -1,36 +1,29 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import type {
-  JsonPreferenceRecord,
-  UserPreferenceCategory,
-} from "../../shared/user-preferences";
 import {
-  userPreferenceCategories,
-  userPreferenceCategoryRoles,
-} from "../../shared/user-preferences";
-import {
-  studentNotificationPreferenceDefaults,
-  studentProfilePreferenceDefaults,
-  type StudentNotificationPreferences,
-  type StudentProfilePreferences,
-} from "../../shared/student-profile";
-import {
-  teacherNotificationPreferenceDefaults,
-  teacherProfilePreferenceDefaults,
-  type TeacherNotificationPreferences,
-  type TeacherProfilePreferences,
-} from "../../shared/teacher-profile";
-import {
-  parentNotificationPreferenceDefaults,
-  parentPreferenceDefaults,
   type ParentNotificationPreferences,
   type ParentPreferences,
+  parentNotificationPreferenceDefaults,
+  parentPreferenceDefaults,
 } from "../../shared/parent-preferences";
 import {
-  teacherAiPreferenceDefaults,
+  type StudentNotificationPreferences,
+  type StudentProfilePreferences,
+  studentNotificationPreferenceDefaults,
+  studentProfilePreferenceDefaults,
+} from "../../shared/student-profile";
+import {
   type TeacherAiPreferences,
+  teacherAiPreferenceDefaults,
 } from "../../shared/teacher-ai-preferences";
 import {
+  type TeacherCommentBankPreference,
+  type TeacherEmailTemplatesPreference,
+  type TeacherLegalTemplatesPreference,
+  type TeacherMessageDefaultsPreference,
+  type TeacherMessageNotificationsPreference,
+  type TeacherMessagesAppearancePreference,
+  type TeacherSlaPoliciesPreference,
   teacherCommentBankPreferenceDefaults,
   teacherEmailTemplatesPreferenceDefaults,
   teacherLegalTemplatesPreferenceDefaults,
@@ -39,16 +32,20 @@ import {
   teacherMessagesAppearancePreferenceDefaults,
   teacherSlaEscalationRuleDefaults,
   teacherSlaPoliciesPreferenceDefaults,
-  type TeacherCommentBankPreference,
-  type TeacherEmailTemplatesPreference,
-  type TeacherLegalTemplatesPreference,
-  type TeacherMessageDefaultsPreference,
-  type TeacherMessageNotificationsPreference,
-  type TeacherMessagesAppearancePreference,
-  type TeacherSlaPoliciesPreference,
 } from "../../shared/teacher-message-preferences";
+import {
+  type TeacherNotificationPreferences,
+  type TeacherProfilePreferences,
+  teacherNotificationPreferenceDefaults,
+  teacherProfilePreferenceDefaults,
+} from "../../shared/teacher-profile";
+import type { JsonPreferenceRecord, UserPreferenceCategory } from "../../shared/user-preferences";
+import {
+  userPreferenceCategories,
+  userPreferenceCategoryRoles,
+} from "../../shared/user-preferences";
 import db from "../db";
-import { AuthRequest, protect } from "../middleware/auth";
+import { type AuthRequest, protect } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -189,14 +186,10 @@ function normalizeTeacherNotificationPreferences(
     return { ...teacherNotificationPreferenceDefaults };
   }
 
-  const parsed =
-    teacherNotificationPreferencesStoredSchema.safeParse(preferences);
+  const parsed = teacherNotificationPreferencesStoredSchema.safeParse(preferences);
 
   if (!parsed.success) {
-    throw new AppError(
-      "Stored teacher notification preferences are malformed",
-      500,
-    );
+    throw new AppError("Stored teacher notification preferences are malformed", 500);
   }
 
   return {
@@ -205,9 +198,7 @@ function normalizeTeacherNotificationPreferences(
   };
 }
 
-function normalizeParentPreferences(
-  preferences: JsonPreferenceRecord | null,
-): ParentPreferences {
+function normalizeParentPreferences(preferences: JsonPreferenceRecord | null): ParentPreferences {
   if (!preferences) {
     return { ...parentPreferenceDefaults };
   }
@@ -231,14 +222,10 @@ function normalizeParentNotificationPreferences(
     return { ...parentNotificationPreferenceDefaults };
   }
 
-  const parsed =
-    parentNotificationPreferencesStoredSchema.safeParse(preferences);
+  const parsed = parentNotificationPreferencesStoredSchema.safeParse(preferences);
 
   if (!parsed.success) {
-    throw new AppError(
-      "Stored parent notification preferences are malformed",
-      500,
-    );
+    throw new AppError("Stored parent notification preferences are malformed", 500);
   }
 
   return {
@@ -273,14 +260,10 @@ function normalizeStudentNotificationPreferences(
     return { ...studentNotificationPreferenceDefaults };
   }
 
-  const parsed =
-    studentNotificationPreferencesStoredSchema.safeParse(preferences);
+  const parsed = studentNotificationPreferencesStoredSchema.safeParse(preferences);
 
   if (!parsed.success) {
-    throw new AppError(
-      "Stored student notification preferences are malformed",
-      500,
-    );
+    throw new AppError("Stored student notification preferences are malformed", 500);
   }
 
   return {
@@ -344,11 +327,9 @@ function normalizeTeacherCommentBank(
 ): TeacherCommentBankPreference {
   if (!preferences) {
     return {
-      comments: teacherCommentBankPreferenceDefaults.comments.map(
-        (comment) => ({
-          ...comment,
-        }),
-      ),
+      comments: teacherCommentBankPreferenceDefaults.comments.map((comment) => ({
+        ...comment,
+      })),
     };
   }
 
@@ -372,11 +353,9 @@ function normalizeTeacherEmailTemplates(
 ): TeacherEmailTemplatesPreference {
   if (!preferences) {
     return {
-      templates: teacherEmailTemplatesPreferenceDefaults.templates.map(
-        (template) => ({
-          ...template,
-        }),
-      ),
+      templates: teacherEmailTemplatesPreferenceDefaults.templates.map((template) => ({
+        ...template,
+      })),
     };
   }
 
@@ -400,11 +379,9 @@ function normalizeTeacherLegalTemplates(
 ): TeacherLegalTemplatesPreference {
   if (!preferences) {
     return {
-      templates: teacherLegalTemplatesPreferenceDefaults.templates.map(
-        (template) => ({
-          ...template,
-        }),
-      ),
+      templates: teacherLegalTemplatesPreferenceDefaults.templates.map((template) => ({
+        ...template,
+      })),
     };
   }
 
@@ -434,14 +411,10 @@ function normalizeTeacherMessageNotifications(
     };
   }
 
-  const parsed =
-    teacherMessageNotificationsStoredSchema.safeParse(preferences);
+  const parsed = teacherMessageNotificationsStoredSchema.safeParse(preferences);
 
   if (!parsed.success) {
-    throw new AppError(
-      "Stored teacher message notification preferences are malformed",
-      500,
-    );
+    throw new AppError("Stored teacher message notification preferences are malformed", 500);
   }
 
   return {
@@ -474,10 +447,7 @@ function normalizeTeacherMessageDefaults(
   const parsed = teacherMessageDefaultsStoredSchema.safeParse(preferences);
 
   if (!parsed.success) {
-    throw new AppError(
-      "Stored teacher message defaults are malformed",
-      500,
-    );
+    throw new AppError("Stored teacher message defaults are malformed", 500);
   }
 
   return {
@@ -510,10 +480,7 @@ function normalizeTeacherMessagesAppearance(
   const parsed = teacherMessagesAppearanceStoredSchema.safeParse(preferences);
 
   if (!parsed.success) {
-    throw new AppError(
-      "Stored teacher message appearance preferences are malformed",
-      500,
-    );
+    throw new AppError("Stored teacher message appearance preferences are malformed", 500);
   }
 
   return {
@@ -605,24 +572,17 @@ function normalizeIncomingPreferences(
     const parsed = teacherProfilePreferencesDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
   }
 
   if (category === "teacher_notifications") {
-    const parsed =
-      teacherNotificationPreferencesDataSchema.safeParse(preferences);
+    const parsed = teacherNotificationPreferencesDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
@@ -632,24 +592,17 @@ function normalizeIncomingPreferences(
     const parsed = parentPreferencesDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
   }
 
   if (category === "parent_notifications") {
-    const parsed =
-      parentNotificationPreferencesDataSchema.safeParse(preferences);
+    const parsed = parentNotificationPreferencesDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
@@ -659,24 +612,17 @@ function normalizeIncomingPreferences(
     const parsed = studentProfilePreferencesDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
   }
 
   if (category === "student_notifications") {
-    const parsed =
-      studentNotificationPreferencesDataSchema.safeParse(preferences);
+    const parsed = studentNotificationPreferencesDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
@@ -686,10 +632,7 @@ function normalizeIncomingPreferences(
     const parsed = teacherAiPreferencesDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
@@ -699,10 +642,7 @@ function normalizeIncomingPreferences(
     const parsed = teacherSlaPoliciesDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
@@ -712,10 +652,7 @@ function normalizeIncomingPreferences(
     const parsed = teacherCommentBankDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
@@ -725,10 +662,7 @@ function normalizeIncomingPreferences(
     const parsed = teacherEmailTemplatesDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
@@ -738,24 +672,17 @@ function normalizeIncomingPreferences(
     const parsed = teacherLegalTemplatesDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
   }
 
   if (category === "teacher_message_notifications") {
-    const parsed =
-      teacherMessageNotificationsDataSchema.safeParse(preferences);
+    const parsed = teacherMessageNotificationsDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
@@ -765,10 +692,7 @@ function normalizeIncomingPreferences(
     const parsed = teacherMessageDefaultsDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
@@ -778,10 +702,7 @@ function normalizeIncomingPreferences(
     const parsed = teacherMessagesAppearanceDataSchema.safeParse(preferences);
 
     if (!parsed.success) {
-      throw new AppError(
-        parsed.error.errors.map((error) => error.message).join(", "),
-        400,
-      );
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
     }
 
     return parsed.data;
@@ -817,10 +738,7 @@ router.put(
     const category = getCategory(req.params.category);
     const schoolId = requireCategoryAccess(req, category);
     const body = req.body as UserPreferenceUpdateBody;
-    const preferences = normalizeIncomingPreferences(
-      category,
-      body.preferences,
-    );
+    const preferences = normalizeIncomingPreferences(category, body.preferences);
 
     const prefsJson = JSON.stringify(preferences);
     const existing = db

@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminTeacherReview,
@@ -6,7 +6,7 @@ import type {
   AdminTeacherReviewUpdatePayload,
 } from "../../../shared/admin-hr-performance";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import {
@@ -35,7 +35,7 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function normalizeOptionalText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -51,9 +51,7 @@ function nextRequiredText(value: string | undefined, fallback: string) {
 
 function assertTeacherBelongsToSchool(teacherId: string, schoolId: string) {
   const teacher = db
-    .prepare(
-      "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
-    )
+    .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'")
     .get(teacherId, schoolId) as { id: string } | undefined;
   if (!teacher) {
     throw new AppError("Teacher not found", 404);
@@ -81,8 +79,7 @@ router.get(
   validate(teacherReviewListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const teacherId =
-      typeof req.query.teacher_id === "string" ? req.query.teacher_id : "";
+    const teacherId = typeof req.query.teacher_id === "string" ? req.query.teacher_id : "";
     const status = typeof req.query.status === "string" ? req.query.status : "";
     const period = typeof req.query.period === "string" ? req.query.period.trim() : "";
 
@@ -169,15 +166,8 @@ router.put(
     const existing = getTeacherReview(req.params.id, schoolId);
     if (!existing) throw new AppError("Review not found", 404);
 
-    const {
-      review_period,
-      categories,
-      overall_score,
-      strengths,
-      areas_for_growth,
-      goals,
-      status,
-    } = req.body as Omit<AdminTeacherReviewUpdatePayload, "id">;
+    const { review_period, categories, overall_score, strengths, areas_for_growth, goals, status } =
+      req.body as Omit<AdminTeacherReviewUpdatePayload, "id">;
 
     db.prepare(
       `UPDATE teacher_reviews SET
@@ -192,9 +182,7 @@ router.put(
        WHERE id = ? AND school_id = ?`,
     ).run(
       nextRequiredText(review_period, existing.review_period),
-      categories !== undefined
-        ? JSON.stringify(categories)
-        : existing.categories_json,
+      categories !== undefined ? JSON.stringify(categories) : existing.categories_json,
       overall_score ?? existing.overall_score,
       nextOptionalText(strengths, existing.strengths),
       nextOptionalText(areas_for_growth, existing.areas_for_growth),

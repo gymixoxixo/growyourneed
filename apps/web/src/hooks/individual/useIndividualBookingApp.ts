@@ -1,0 +1,38 @@
+import { useFooterAppQuery } from "../footer-apps/useFooterApps";
+
+export type BookingTab = "stays" | "flights" | "cars";
+
+export function useIndividualBookingApp() {
+  return useFooterAppQuery("individual", "booking");
+}
+
+export function useBookingTrips(tab: BookingTab) {
+  const query = useIndividualBookingApp();
+
+  return {
+    ...query,
+    data:
+      tab === "stays"
+        ? (query.data?.stays ?? [])
+        : tab === "flights"
+          ? (query.data?.flights ?? [])
+          : (query.data?.cars ?? []),
+    featured: query.data?.featured ?? null,
+    providerStatus: query.data?.provider_status ?? null,
+    metrics: query.data?.metrics ?? [],
+    savedItems: query.data?.saved_items ?? [],
+  };
+}
+
+export function useBookingSaved() {
+  const query = useIndividualBookingApp();
+
+  return {
+    ...query,
+    data: query.data?.saved ?? [],
+    trips: query.data?.trips ?? [],
+    providerStatus: query.data?.provider_status ?? null,
+    metrics: query.data?.metrics ?? [],
+    savedItems: query.data?.saved_items ?? [],
+  };
+}

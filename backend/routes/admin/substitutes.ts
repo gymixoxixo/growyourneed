@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminAvailableSubstitute,
@@ -8,7 +8,7 @@ import type {
   AdminSubstituteRequestRow,
 } from "../../../shared/admin-substitutes";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import {
@@ -56,9 +56,7 @@ function decodeClassIds(classIdsJson: string) {
   }
 }
 
-function mapSubstituteRequest(
-  row: AdminSubstituteRequestRow,
-): AdminSubstituteRequest {
+function mapSubstituteRequest(row: AdminSubstituteRequestRow): AdminSubstituteRequest {
   return {
     ...row,
     class_ids: decodeClassIds(row.class_ids_json),
@@ -84,9 +82,7 @@ function getSubstituteRequest(id: string, schoolId: string) {
 
 function assertTeacherBelongsToSchool(teacherId: string, schoolId: string) {
   const teacher = db
-    .prepare(
-      "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
-    )
+    .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'")
     .get(teacherId, schoolId) as { id: string } | undefined;
   if (!teacher) {
     throw new AppError("Teacher not found", 404);
@@ -95,9 +91,7 @@ function assertTeacherBelongsToSchool(teacherId: string, schoolId: string) {
 
 function assertSubstituteBelongsToSchool(substituteId: string, schoolId: string) {
   const substitute = db
-    .prepare(
-      "SELECT id FROM users WHERE id = ? AND school_id = ? AND role IN ('teacher','staff')",
-    )
+    .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role IN ('teacher','staff')")
     .get(substituteId, schoolId) as { id: string } | undefined;
   if (!substitute) {
     throw new AppError("Substitute user not found", 404);
@@ -108,9 +102,7 @@ function assertClassesBelongToSchool(classIds: string[], schoolId: string) {
   const uniqueClassIds = [...new Set(classIds)];
   const placeholders = uniqueClassIds.map(() => "?").join(", ");
   const rows = db
-    .prepare(
-      `SELECT id FROM classes WHERE school_id = ? AND id IN (${placeholders})`,
-    )
+    .prepare(`SELECT id FROM classes WHERE school_id = ? AND id IN (${placeholders})`)
     .all(schoolId, ...uniqueClassIds) as Array<{ id: string }>;
   if (rows.length !== uniqueClassIds.length) {
     throw new AppError("One or more classes were not found", 404);
@@ -219,10 +211,7 @@ router.patch(
   validate(substituteAssignSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const { substitute_id } = req.body as Omit<
-      AdminSubstituteAssignPayload,
-      "id"
-    >;
+    const { substitute_id } = req.body as Omit<AdminSubstituteAssignPayload, "id">;
     const request = getSubstituteRequest(req.params.id, schoolId);
     if (!request) throw new AppError("Request not found", 404);
     assertSubstituteBelongsToSchool(substitute_id, schoolId);

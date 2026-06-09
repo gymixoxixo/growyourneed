@@ -1,4 +1,4 @@
-import { Application, Router } from "express";
+import type { Application, Router } from "express";
 import fs from "fs";
 import path from "path";
 import type { PluginListItem, PluginManifest } from "../../shared/plugins";
@@ -16,9 +16,7 @@ interface PluginModuleImport {
   default?: unknown;
 }
 
-function isPluginConstructor(
-  value: unknown,
-): value is new () => PluginModule {
+function isPluginConstructor(value: unknown): value is new () => PluginModule {
   return typeof value === "function";
 }
 
@@ -40,60 +38,57 @@ export class PluginManager {
   public async initialize(app: Application) {
     this.app = app;
     logger.info("[PluginManager] Initializing plugin system");
-    
+
     const pluginsDir = path.resolve(process.cwd(), "backend/plugins");
     if (!fs.existsSync(pluginsDir)) {
       fs.mkdirSync(pluginsDir, { recursive: true });
     }
 
     const entries = fs.readdirSync(pluginsDir, { withFileTypes: true });
-    
+
     for (const entry of entries) {
       if (entry.isDirectory()) {
         try {
           const pluginPath = path.join(pluginsDir, entry.name);
           const manifestPath = path.join(pluginPath, "plugin.json");
-          
+
           if (!fs.existsSync(manifestPath)) continue;
-          
-          const manifest: PluginManifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-          
+
+          const manifest: PluginManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+
           // Using tsx, we can import .ts directly
           let modulePath = path.join(pluginPath, "index.ts");
           if (!fs.existsSync(modulePath)) {
             modulePath = path.join(pluginPath, "index.js");
           }
-          
+
           let modulePathStr = modulePath;
           if (process.platform === "win32") {
             const { pathToFileURL } = await import("url");
             modulePathStr = pathToFileURL(modulePath).href;
           }
-          
+
           const imported: PluginModuleImport = await import(modulePathStr);
           const PluginClass = imported.default;
           if (!isPluginConstructor(PluginClass)) {
-            throw new Error(
-              `Plugin ${manifest.id} must export a default PluginModule constructor`,
-            );
+            throw new Error(`Plugin ${manifest.id} must export a default PluginModule constructor`);
           }
-          
+
           const pluginInstance: PluginModule = new PluginClass();
           pluginInstance.manifest = manifest;
-          
+
           this.plugins.set(manifest.id, pluginInstance);
-          
+
           await pluginInstance.init(app);
           logger.info(`[PluginManager] Loaded plugin: ${manifest.name} (${manifest.version})`);
-          
+
           if (pluginInstance.router) {
             // Mount the router
             app.use(`/api/plugins/${manifest.id}`, pluginInstance.router);
           }
-          
+
           // Auto-start for now
           await this.startPlugin(manifest.id);
-          
         } catch (error) {
           logger.error(`[PluginManager] Failed to load plugin in ${entry.name}`, error);
         }
@@ -123,7 +118,7 @@ export class PluginManager {
     const plugin = this.plugins.get(id);
     if (!plugin) throw new Error("Plugin not found");
     if (this.activePlugins.has(id)) return;
-    
+
     await plugin.start();
     this.activePlugins.add(id);
     logger.info(`[PluginManager] Started plugin: ${id}`);
@@ -133,7 +128,7 @@ export class PluginManager {
     const plugin = this.plugins.get(id);
     if (!plugin) throw new Error("Plugin not found");
     if (!this.activePlugins.has(id)) return;
-    
+
     await plugin.stop();
     this.activePlugins.delete(id);
     logger.info(`[PluginManager] Stopped plugin: ${id}`);

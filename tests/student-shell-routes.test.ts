@@ -1,29 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { studentAITutorViewKeys } from "../src/pages/student/AITutor";
-import { studentAnnouncementsViewKeys } from "../src/pages/student/Announcements";
-import { studentAssignmentsViewKeys } from "../src/pages/student/Assignments";
-import { studentAttendanceViewKeys } from "../src/pages/student/Attendance";
-import { studentCareerViewKeys } from "../src/pages/student/Career";
-import { studentHeaderButtonsConfig } from "../src/pages/student/StudentApp";
-import { studentCollaborateViewKeys } from "../src/pages/student/Collaborate";
-import { studentContentViewKeys } from "../src/pages/student/Content";
-import { studentDiscussionsViewKeys } from "../src/pages/student/Discussions";
-import { studentExamsViewKeys } from "../src/pages/student/Exams";
-import { studentGoalsViewKeys } from "../src/pages/student/Goals";
-import { studentGradesViewKeys } from "../src/pages/student/Grades";
-import { studentHealthViewKeys } from "../src/pages/student/Health";
-import { studentLibraryViewKeys } from "../src/pages/student/Library";
-import { studentMessagesViewKeys } from "../src/pages/student/Messages";
-import { studentMyCoursesViewKeys } from "../src/pages/student/MyCourses";
-import { studentPortfolioViewKeys } from "../src/pages/student/Portfolio";
-import { studentProfileViewKeys } from "../src/pages/student/Profile";
-import { studentQuizzesViewKeys } from "../src/pages/student/Quizzes";
-import { studentStandardsViewKeys } from "../src/pages/student/Standards";
-import { studentSupportViewKeys } from "../src/pages/student/Support";
-import { studentTimetableViewKeys } from "../src/pages/student/Timetable";
-import { studentTodayViewKeys } from "../src/pages/student/Today";
-import { studentTransportViewKeys } from "../src/pages/student/Transport";
-import { studentVirtualClassViewKeys } from "../src/pages/student/VirtualClass";
+import { studentAITutorViewKeys } from "../apps/web/src/pages/student/AITutor";
+import { studentAnnouncementsViewKeys } from "../apps/web/src/pages/student/Announcements";
+import { studentAssignmentsViewKeys } from "../apps/web/src/pages/student/Assignments";
+import { studentAttendanceViewKeys } from "../apps/web/src/pages/student/Attendance";
+import { studentCareerViewKeys } from "../apps/web/src/pages/student/Career";
+import { studentCollaborateViewKeys } from "../apps/web/src/pages/student/Collaborate";
+import { studentContentViewKeys } from "../apps/web/src/pages/student/Content";
+import { studentDiscussionsViewKeys } from "../apps/web/src/pages/student/Discussions";
+import { studentExamsViewKeys } from "../apps/web/src/pages/student/Exams";
+import { studentGoalsViewKeys } from "../apps/web/src/pages/student/Goals";
+import { studentGradesViewKeys } from "../apps/web/src/pages/student/Grades";
+import { studentHealthViewKeys } from "../apps/web/src/pages/student/Health";
+import { studentLibraryViewKeys } from "../apps/web/src/pages/student/Library";
+import { studentMessagesViewKeys } from "../apps/web/src/pages/student/Messages";
+import { studentMyCoursesViewKeys } from "../apps/web/src/pages/student/MyCourses";
+import { studentPortfolioViewKeys } from "../apps/web/src/pages/student/Portfolio";
+import { studentProfileViewKeys } from "../apps/web/src/pages/student/Profile";
+import { studentQuizzesViewKeys } from "../apps/web/src/pages/student/Quizzes";
+import { studentStandardsViewKeys } from "../apps/web/src/pages/student/Standards";
+import { studentHeaderButtonsConfig } from "../apps/web/src/pages/student/StudentApp";
+import { studentSupportViewKeys } from "../apps/web/src/pages/student/Support";
+import { studentTimetableViewKeys } from "../apps/web/src/pages/student/Timetable";
+import { studentTodayViewKeys } from "../apps/web/src/pages/student/Today";
+import { studentTransportViewKeys } from "../apps/web/src/pages/student/Transport";
+import { studentVirtualClassViewKeys } from "../apps/web/src/pages/student/VirtualClass";
 
 describe("student shell routes", () => {
   it("routes Today tabs only to implemented Today views", () => {
@@ -36,9 +36,7 @@ describe("student shell routes", () => {
 
   it("routes My Courses tabs only to implemented My Courses views", () => {
     const supportedViews = new Set<string>(studentMyCoursesViewKeys);
-    const tabKeys = studentHeaderButtonsConfig["My Courses"].map(
-      (tab) => tab.key,
-    );
+    const tabKeys = studentHeaderButtonsConfig["My Courses"].map((tab) => tab.key);
 
     expect(tabKeys).toEqual(["enrolled", "resources"]);
     expect(tabKeys.every((key) => supportedViews.has(key))).toBe(true);
@@ -119,9 +117,7 @@ describe("student shell routes", () => {
 
   it("routes Assignments tabs only to implemented Assignments views", () => {
     const supportedViews = new Set<string>(studentAssignmentsViewKeys);
-    const tabKeys = studentHeaderButtonsConfig.Assignments.map(
-      (tab) => tab.key,
-    );
+    const tabKeys = studentHeaderButtonsConfig.Assignments.map((tab) => tab.key);
 
     expect(tabKeys).toEqual(["my-assignments", "submit"]);
     expect(tabKeys.every((key) => supportedViews.has(key))).toBe(true);
@@ -161,9 +157,7 @@ describe("student shell routes", () => {
 
   it("routes Announcements tabs only to implemented Announcement views", () => {
     const supportedViews = new Set<string>(studentAnnouncementsViewKeys);
-    const tabKeys = studentHeaderButtonsConfig.Announcements.map(
-      (tab) => tab.key,
-    );
+    const tabKeys = studentHeaderButtonsConfig.Announcements.map((tab) => tab.key);
 
     expect(tabKeys).toEqual(["feed"]);
     expect(tabKeys.every((key) => supportedViews.has(key))).toBe(true);
@@ -219,9 +213,7 @@ describe("student shell routes", () => {
 
   it("routes Virtual Class tabs only to implemented Virtual Class views", () => {
     const supportedViews = new Set<string>(studentVirtualClassViewKeys);
-    const tabKeys = studentHeaderButtonsConfig["Virtual Class"].map(
-      (tab) => tab.key,
-    );
+    const tabKeys = studentHeaderButtonsConfig["Virtual Class"].map((tab) => tab.key);
 
     expect(tabKeys).toEqual(["sessions"]);
     expect(tabKeys.every((key) => supportedViews.has(key))).toBe(true);

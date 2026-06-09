@@ -1,5 +1,5 @@
-import { chromium, type BrowserContext, type Page } from "playwright";
-import { footerAppIds, footerAppTabIds } from "../src/types/footer-apps";
+import { type BrowserContext, chromium, type Page } from "playwright";
+import { footerAppIds, footerAppTabIds } from "../apps/web/src/types/footer-apps";
 import { getDemoLoginCredentials } from "./demo-auth-fixture";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
@@ -37,6 +37,8 @@ const providerShellRoutes: ProviderRouteConfig[] = [
   { route: "/pv/support/resolution", view: "support-resolution" },
   { route: "/pv/compliance/overview", view: "compliance-overview" },
   { route: "/pv/compliance/reports", view: "compliance-reports" },
+  { route: "/pv/jarvis/chat" },
+  { route: "/pv/jarvis/readiness" },
   { route: "/pv/marketplace/modules", view: "marketplace-modules" },
   { route: "/pv/marketplace/featured", view: "marketplace-featured" },
   { route: "/pv/settings/profile", view: "settings-profile" },
@@ -44,17 +46,13 @@ const providerShellRoutes: ProviderRouteConfig[] = [
   { route: "/pv/settings/integrations", view: "settings-integrations" },
 ];
 
-const providerFooterAppRoutes: ProviderRouteConfig[] = footerAppIds.flatMap(
-  (appId) =>
-    footerAppTabIds[appId].map((tabId) => ({
-      route: `/pv/apps/${appId}/${tabId}`,
-    })),
+const providerFooterAppRoutes: ProviderRouteConfig[] = footerAppIds.flatMap((appId) =>
+  footerAppTabIds[appId].map((tabId) => ({
+    route: `/pv/apps/${appId}/${tabId}`,
+  })),
 );
 
-const providerRoutes: ProviderRouteConfig[] = [
-  ...providerShellRoutes,
-  ...providerFooterAppRoutes,
-];
+const providerRoutes: ProviderRouteConfig[] = [...providerShellRoutes, ...providerFooterAppRoutes];
 
 interface AuditResult {
   route: string;
@@ -93,7 +91,7 @@ async function seedSession(page: Page) {
     };
   };
 
-  if (!session.token || !session.refreshToken || !session.user) {
+  if (!(session.token && session.refreshToken && session.user)) {
     throw new Error("Provider login did not return a complete auth session");
   }
 
@@ -151,15 +149,13 @@ async function runFailureStateCheck(
       .isVisible()
       .catch(() => false);
 
-    if (!hasUnavailable || !hasRetry) {
+    if (!(hasUnavailable && hasRetry)) {
       return `${config.label}: failure state was not rendered correctly`;
     }
 
     return null;
   } catch (error) {
-    return `${config.label}: ${
-      error instanceof Error ? error.message : "unexpected failure"
-    }`;
+    return `${config.label}: ${error instanceof Error ? error.message : "unexpected failure"}`;
   } finally {
     await page.close();
   }
@@ -215,9 +211,7 @@ async function runMutationMessageCheck(
 
     return null;
   } catch (error) {
-    return `${config.label}: ${
-      error instanceof Error ? error.message : "unexpected failure"
-    }`;
+    return `${config.label}: ${error instanceof Error ? error.message : "unexpected failure"}`;
   } finally {
     await page.close();
   }
@@ -254,9 +248,7 @@ async function runRtlSmokeCheck(
 
     return null;
   } catch (error) {
-    return `${config.label}: ${
-      error instanceof Error ? error.message : "unexpected failure"
-    }`;
+    return `${config.label}: ${error instanceof Error ? error.message : "unexpected failure"}`;
   } finally {
     await page.close();
   }
@@ -293,7 +285,7 @@ async function main() {
       const onPageError = (error: Error) => pageErrors.push(error.message);
       const onResponse = (response: { url(): string; status(): number }) => {
         const url = response.url();
-        if (!url.startsWith(BASE_URL) || !url.includes("/api/")) return;
+        if (!(url.startsWith(BASE_URL) && url.includes("/api/"))) return;
         if (response.status() >= 400) {
           apiFailures.push(`${response.status()} ${url}`);
         }
@@ -340,16 +332,10 @@ async function main() {
         }
 
         if (routeConfig.view) {
-          const providerView = page.locator(
-            `[data-provider-view="${routeConfig.view}"]`,
-          );
-          const hasExpectedView = await providerView
-            .isVisible()
-            .catch(() => false);
+          const providerView = page.locator(`[data-provider-view="${routeConfig.view}"]`);
+          const hasExpectedView = await providerView.isVisible().catch(() => false);
           if (!hasExpectedView) {
-            pageErrors.push(
-              `Expected provider subview '${routeConfig.view}' was not rendered`,
-            );
+            pageErrors.push(`Expected provider subview '${routeConfig.view}' was not rendered`);
           }
         }
 
@@ -359,9 +345,7 @@ async function main() {
         }
       } catch (routeError) {
         error =
-          routeError instanceof Error
-            ? routeError.message
-            : "Route audit failed unexpectedly";
+          routeError instanceof Error ? routeError.message : "Route audit failed unexpectedly";
       }
 
       page.removeListener("console", onConsole);
@@ -377,10 +361,7 @@ async function main() {
         ...consoleErrors,
       ];
 
-      if (
-        attempt === 0 &&
-        combinedIssues.some((message) => isRetryableOptimizeDepIssue(message))
-      ) {
+      if (attempt === 0 && combinedIssues.some((message) => isRetryableOptimizeDepIssue(message))) {
         await page.waitForTimeout(1200);
         continue;
       }
@@ -517,17 +498,17 @@ async function main() {
     {
       label: "Overview RTL",
       route: "/pv/overview/activity",
-      heading: "نشاط المزود",
+      heading: "Ù†Ø´Ø§Ø· Ø§Ù„Ù…Ø²ÙˆØ¯",
     },
     {
       label: "Support RTL",
       route: "/pv/support/tickets",
-      heading: "طابور الدعم",
+      heading: "Ø·Ø§Ø¨ÙˆØ± Ø§Ù„Ø¯Ø¹Ù…",
     },
     {
       label: "Settings RTL",
       route: "/pv/settings/profile",
-      heading: "ملف المزود",
+      heading: "Ù…Ù„Ù Ø§Ù„Ù…Ø²ÙˆØ¯",
     },
   ]) {
     const failure = await runRtlSmokeCheck(context, config);
@@ -545,7 +526,9 @@ async function main() {
   console.log(`Total:  ${results.length}`);
   console.log(`Pass:   ${results.length - failures.length}`);
   console.log(`Fail:   ${failures.length}`);
-  console.log(`Extra:  ${supplementalFailures.length === 0 ? "all passed" : `${supplementalFailures.length} failed`}`);
+  console.log(
+    `Extra:  ${supplementalFailures.length === 0 ? "all passed" : `${supplementalFailures.length} failed`}`,
+  );
 
   await context.close();
   await browser.close();

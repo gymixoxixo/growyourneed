@@ -11,11 +11,9 @@ function read(relativePath: string) {
 describe("admin approvals wires", () => {
   it("uses shared approval contracts in hooks and page wiring", () => {
     const shared = read("shared/admin-approvals.ts");
-    const hook = read("src/hooks/admin-school/useApprovals.ts");
-    const page = read(
-      "src/pages/admin-school/Credentials/Approvals/index.tsx",
-    );
-    const types = read("src/types/index.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useApprovals.ts");
+    const page = read("apps/web/src/pages/admin-school/Credentials/Approvals/index.tsx");
+    const types = read("apps/web/src/types/index.ts");
 
     expect(shared).toContain("AdminApprovalSuccessResponse");
     expect(shared).toContain("adminApprovalTypes");
@@ -42,11 +40,9 @@ describe("admin approvals wires", () => {
     expect(page).toContain("approval.type");
     expect(page).not.toContain("../../../../types");
     expect(page).not.toContain("requested_by?.slice");
-    expect(page).not.toContain("â€”");
+    expect(page).not.toContain("Ã¢â‚¬â€");
 
-    expect(types).toContain(
-      "export type { AdminApproval as Approval } from",
-    );
+    expect(types).toContain("export type { AdminApproval as Approval } from");
   });
 
   it("hardens approval routes and validation for admin school scope", () => {

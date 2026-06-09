@@ -12,7 +12,7 @@ export async function scheduleWeeklyExports() {
     logger.warn("[Queue] exportQueue not initialized — Redis unavailable.");
     return;
   }
-  
+
   // Weekly on Sunday at midnight UTC
   await exportQueue.add(
     "weekly-export",
@@ -20,7 +20,7 @@ export async function scheduleWeeklyExports() {
     {
       repeat: { pattern: "0 0 * * 0" },
       jobId: "weekly-export-job", // prevents duplicate schedules
-    }
+    },
   );
   logger.info("[Queue] Scheduled weekly data export cron job.");
 }

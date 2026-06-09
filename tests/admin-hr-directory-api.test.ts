@@ -1,6 +1,6 @@
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { v4 as uuidv4 } from "uuid";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import usersRouter from "../backend/routes/users";
 import { buildApp, createTestUser } from "./helpers";
@@ -19,9 +19,7 @@ function uniqueEmail(prefix: string) {
   return `${prefix}-${uuidv4()}@${EMAIL_DOMAIN}`;
 }
 
-function responseUsers(body: {
-  data: Array<{ role: string; school_id: string; email: string }>;
-}) {
+function responseUsers(body: { data: Array<{ role: string; school_id: string; email: string }> }) {
   return body.data;
 }
 
@@ -31,14 +29,8 @@ describe("admin HR directory API contract", () => {
   });
 
   afterEach(() => {
-    db.prepare("DELETE FROM audit_logs WHERE school_id IN (?, ?)").run(
-      SCHOOL,
-      FOREIGN_SCHOOL,
-    );
-    db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(
-      SCHOOL,
-      FOREIGN_SCHOOL,
-    );
+    db.prepare("DELETE FROM audit_logs WHERE school_id IN (?, ?)").run(SCHOOL, FOREIGN_SCHOOL);
+    db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(SCHOOL, FOREIGN_SCHOOL);
   });
 
   it("lists same-school teachers and staff through validated admin user filters", async () => {

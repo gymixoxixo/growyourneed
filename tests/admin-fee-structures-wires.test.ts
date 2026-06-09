@@ -8,10 +8,15 @@ function read(relativePath: string) {
   return fs.readFileSync(path.join(root, relativePath), "utf8");
 }
 
+function compactSource(source: string) {
+  return source.replace(/\s+/g, " ");
+}
+
 describe("admin fee structure wires", () => {
   it("uses shared fee-structure contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-fee-structures.ts");
-    const hook = read("src/hooks/admin-school/useFeeStructures.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useFeeStructures.ts");
+    const compactHook = compactSource(hook);
 
     expect(shared).toContain("AdminFeeStructure");
     expect(shared).toContain("AdminFeeStructureFilters");
@@ -31,31 +36,33 @@ describe("admin fee structure wires", () => {
     expect(hook).toContain("AdminFeeStructureDeleteResponse");
     expect(hook).toContain("AdminFeeStructureFilters");
     expect(hook).toContain("return data.data");
-    expect(hook).toContain("{ params: filters }");
+    expect(compactHook).toContain("{ params: filters, }");
     expect(hook).not.toContain("interface FeeStructure");
     expect(hook).not.toContain("status: string");
     expect(hook).not.toContain("data.data as");
   });
 
   it("wires the fee-structure page to real filters, edit, delete, and truthful states", () => {
-    const page = read("src/pages/admin-school/Finance/FeeStructures/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/Finance/FeeStructures/index.tsx");
 
     expect(page).toContain("../../../../../shared/admin-fee-structures");
     expect(page).toContain("adminFeeStructureCategories");
     expect(page).toContain("adminFeeStructureFrequencies");
     expect(page).toContain("adminFeeStructureStatuses");
     expect(page).toContain("useFeeStructures(feeFilters)");
-    expect(page).toContain("const { data: allFees } = useFeeStructures()");
+    expect(page).toContain("const allFeesQuery = useFeeStructures()");
+    expect(page).toContain("const allFees = allFeesQuery.data ?? []");
     expect(page).toContain("useUpdateFeeStructure");
     expect(page).toContain("useDeleteFeeStructure");
     expect(page).toContain("openEdit(fee)");
     expect(page).toContain("updateFee.mutateAsync");
-    expect(page).toContain("loading={deleteFee.isPending}");
+    expect(page).toContain("isDeleting: deleteFee.isPending");
+    expect(page).toContain("loading={actions.isDeleting}");
     expect(page).toContain("ErrorState onRetry");
-    expect(page).toContain("statusLabel(fee.status)");
-    expect(page).toContain("categoryLabel(fee.category)");
-    expect(page).toContain("frequencyLabel(fee.frequency)");
-    expect(page).not.toContain("â€“");
+    expect(page).toContain("labels.status(fee.status)");
+    expect(page).toContain("labels.category(fee.category)");
+    expect(page).toContain("labels.frequency(fee.frequency)");
+    expect(page).not.toContain("Ã¢â‚¬â€œ");
     expect(page).not.toContain("interface FeeStructure");
     expect(page).not.toContain('z.enum(["tuition"');
   });

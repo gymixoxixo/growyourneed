@@ -1,19 +1,15 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { appearanceReadSchema } from "../backend/validations";
-import type { AppearanceSettings, AppearanceSettingsResponse } from "../shared/appearance";
 import {
   STUDENT_APPEARANCE_QUERY_KEY,
-  useStudentAppearanceSettings,
-} from "../src/hooks/student/useStudentAppearance";
+  type useStudentAppearanceSettings,
+} from "../apps/web/src/hooks/student/useStudentAppearance";
+import { appearanceReadSchema } from "../backend/validations";
+import type { AppearanceSettings, AppearanceSettingsResponse } from "../shared/appearance";
 
 describe("student appearance contracts", () => {
   it("uses a student-scoped appearance query key", () => {
-    expect(STUDENT_APPEARANCE_QUERY_KEY).toEqual([
-      "student",
-      "settings",
-      "appearance",
-    ]);
+    expect(STUDENT_APPEARANCE_QUERY_KEY).toEqual(["student", "settings", "appearance"]);
   });
 
   it("keeps the appearance read endpoint free of unsupported query/body input", () => {
@@ -46,11 +42,7 @@ describe("student appearance contracts", () => {
     expectTypeOf<StudentAppearanceQuery>().toEqualTypeOf<
       UseQueryResult<AppearanceSettings, Error>
     >();
-    expectTypeOf<AppearanceSettingsResponse["data"]>().toEqualTypeOf<
-      AppearanceSettings
-    >();
-    expectTypeOf<AppearanceSettingsResponse["data"]["primary_color"]>().toEqualTypeOf<
-      string
-    >();
+    expectTypeOf<AppearanceSettingsResponse["data"]>().toEqualTypeOf<AppearanceSettings>();
+    expectTypeOf<AppearanceSettingsResponse["data"]["primary_color"]>().toEqualTypeOf<string>();
   });
 });

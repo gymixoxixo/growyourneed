@@ -1,22 +1,23 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
+import type { Knex } from "knex";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
-import { parentCanAccessStudent } from "../../services/guardian-access";
-import { emitToSchool } from "../../socket";
 import {
-  parentConferenceNotesMaxLength,
-  type ParentConferenceBookPayload,
   type ParentConferenceBooking,
   type ParentConferenceBookingEmptyResponse,
   type ParentConferenceBookingResponse,
   type ParentConferenceBookingsResponse,
+  type ParentConferenceBookPayload,
   type ParentConferenceOverviewResponse,
   type ParentConferenceSlot,
   type ParentConferenceSlotsResponse,
+  parentConferenceNotesMaxLength,
 } from "../../../shared/parent-conferences";
+import { knex, qAll, qGet } from "../../db-query";
+import { type AuthRequest, protect } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { parentCanAccessStudent } from "../../services/guardian-access";
+import { emitToSchool } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 const router = Router();
@@ -41,6 +42,13 @@ const bookSlotSchema = z.object({
 interface ParentConferenceScope {
   parentId: string;
   schoolId: string;
+}
+
+interface BookConferenceInput {
+  parentId: string;
+  schoolId: string;
+  payload: ParentConferenceBookPayload;
+  studentId: string | null;
 }
 
 function getParentConferenceScope(req: AuthRequest): ParentConferenceScope {
@@ -85,29 +93,71 @@ const bookingColumns = `
   cb.updated_at
 `;
 
-function listAvailableSlots(schoolId: string): ParentConferenceSlot[] {
-  return db
-    .prepare(
-      `SELECT ${slotColumns}
+function extractRows<T extends object>(result: unknown): T[] {
+  if (result !== null && typeof result === "object" && "rows" in result) {
+    return (result as { rows: T[] }).rows;
+  }
+
+  if (Array.isArray(result)) {
+    const first = result[0];
+    if (Array.isArray(first)) {
+      return first as T[];
+    }
+    return result as T[];
+  }
+
+  return [];
+}
+
+async function transactionAll<T extends object>(
+  trx: Knex.Transaction,
+  sql: string,
+  params: unknown[] = [],
+): Promise<T[]> {
+  const result = await trx.raw(sql, params);
+  return extractRows<T>(result);
+}
+
+async function transactionGet<T extends object>(
+  trx: Knex.Transaction,
+  sql: string,
+  params: unknown[] = [],
+): Promise<T | undefined> {
+  const rows = await transactionAll<T>(trx, sql, params);
+  return rows[0];
+}
+
+function requireParentBooking(
+  booking: ParentConferenceBooking | undefined,
+): ParentConferenceBooking {
+  if (!booking) {
+    throw new AppError("Booking not found", 404);
+  }
+
+  return booking;
+}
+
+async function listAvailableSlots(schoolId: string): Promise<ParentConferenceSlot[]> {
+  return qAll<ParentConferenceSlot>(
+    `SELECT ${slotColumns}
        FROM conference_slots cs
        LEFT JOIN users u
          ON u.id = cs.teacher_id
         AND u.school_id = cs.school_id
        WHERE cs.school_id = ?
          AND cs.status = 'available'
-         AND cs.slot_date >= date('now')
+         AND cs.slot_date >= CURRENT_DATE
        ORDER BY cs.slot_date ASC, cs.start_time ASC`,
-    )
-    .all(schoolId) as ParentConferenceSlot[];
+    [schoolId],
+  );
 }
 
-function listParentBookings(
+async function listParentBookings(
   parentId: string,
   schoolId: string,
-): ParentConferenceBooking[] {
-  return db
-    .prepare(
-      `SELECT ${bookingColumns}
+): Promise<ParentConferenceBooking[]> {
+  return qAll<ParentConferenceBooking>(
+    `SELECT ${bookingColumns}
        FROM conference_bookings cb
        LEFT JOIN conference_slots cs
          ON cs.id = cb.slot_id
@@ -121,18 +171,17 @@ function listParentBookings(
        WHERE cb.parent_id = ?
          AND cb.school_id = ?
        ORDER BY cs.slot_date DESC, cs.start_time DESC, cb.created_at DESC`,
-    )
-    .all(parentId, schoolId) as ParentConferenceBooking[];
+    [parentId, schoolId],
+  );
 }
 
-function getParentBooking(
+async function getParentBooking(
   bookingId: string,
   parentId: string,
   schoolId: string,
-): ParentConferenceBooking {
-  const booking = db
-    .prepare(
-      `SELECT ${bookingColumns}
+): Promise<ParentConferenceBooking> {
+  const booking = await qGet<ParentConferenceBooking>(
+    `SELECT ${bookingColumns}
        FROM conference_bookings cb
        LEFT JOIN conference_slots cs
          ON cs.id = cb.slot_id
@@ -146,16 +195,38 @@ function getParentBooking(
        WHERE cb.id = ?
          AND cb.parent_id = ?
          AND cb.school_id = ?`,
-    )
-    .get(bookingId, parentId, schoolId) as
-    | ParentConferenceBooking
-    | undefined;
+    [bookingId, parentId, schoolId],
+  );
 
-  if (!booking) {
-    throw new AppError("Booking not found", 404);
-  }
+  return requireParentBooking(booking);
+}
 
-  return booking;
+async function getParentBookingInTransaction(
+  trx: Knex.Transaction,
+  bookingId: string,
+  parentId: string,
+  schoolId: string,
+): Promise<ParentConferenceBooking> {
+  const booking = await transactionGet<ParentConferenceBooking>(
+    trx,
+    `SELECT ${bookingColumns}
+       FROM conference_bookings cb
+       LEFT JOIN conference_slots cs
+         ON cs.id = cb.slot_id
+        AND cs.school_id = cb.school_id
+       LEFT JOIN users u
+         ON u.id = cs.teacher_id
+        AND u.school_id = cs.school_id
+       LEFT JOIN students s
+         ON s.id = cb.student_id
+        AND s.school_id = cb.school_id
+       WHERE cb.id = ?
+         AND cb.parent_id = ?
+         AND cb.school_id = ?`,
+    [bookingId, parentId, schoolId],
+  );
+
+  return requireParentBooking(booking);
 }
 
 function normalizeOptionalText(value: string | undefined): string | null {
@@ -163,64 +234,16 @@ function normalizeOptionalText(value: string | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
-router.get(
-  "/",
-  catchAsync(
-    async (req: AuthRequest, res: Response<ParentConferenceOverviewResponse>) => {
-      const { parentId, schoolId } = getParentConferenceScope(req);
-
-      res.json({
-        status: "success",
-        data: {
-          availableSlots: listAvailableSlots(schoolId),
-          myBookings: listParentBookings(parentId, schoolId),
-        },
-      });
-    },
-  ),
-);
-
-router.get(
-  "/slots",
-  catchAsync(
-    async (req: AuthRequest, res: Response<ParentConferenceSlotsResponse>) => {
-      const { schoolId } = getParentConferenceScope(req);
-      res.json({ status: "success", data: listAvailableSlots(schoolId) });
-    },
-  ),
-);
-
-router.get(
-  "/bookings",
-  catchAsync(
-    async (req: AuthRequest, res: Response<ParentConferenceBookingsResponse>) => {
-      const { parentId, schoolId } = getParentConferenceScope(req);
-      res.json({ status: "success", data: listParentBookings(parentId, schoolId) });
-    },
-  ),
-);
-
-router.post(
-  "/bookings",
-  validate(bookSlotSchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<ParentConferenceBookingResponse>) => {
-      const { parentId, schoolId } = getParentConferenceScope(req);
-      const payload: ParentConferenceBookPayload =
-        bookSlotBodySchema.parse(req.body);
-      const studentId = normalizeOptionalText(payload.student_id);
-
-      if (
-        studentId &&
-        !parentCanAccessStudent(req.user, studentId, "profile")
-      ) {
-        throw new AppError("Student not found or not your child", 403);
-      }
-
-      const bookConference = db.transaction(() => {
-        const slot = db
-          .prepare(
-            `SELECT ${slotColumns}
+async function bookConferenceSlot({
+  parentId,
+  schoolId,
+  payload,
+  studentId,
+}: BookConferenceInput): Promise<ParentConferenceBooking> {
+  const bookingId = await knex.transaction(async (trx) => {
+    const slot = await transactionGet<ParentConferenceSlot>(
+      trx,
+      `SELECT ${slotColumns}
              FROM conference_slots cs
              LEFT JOIN users u
                ON u.id = cs.teacher_id
@@ -228,135 +251,168 @@ router.post(
              WHERE cs.id = ?
                AND cs.school_id = ?
                AND cs.status = 'available'
-               AND cs.slot_date >= date('now')`,
-          )
-          .get(payload.slot_id, schoolId) as ParentConferenceSlot | undefined;
+               AND cs.slot_date >= CURRENT_DATE`,
+      [payload.slot_id, schoolId],
+    );
 
-        if (!slot) {
-          throw new AppError("Slot not available", 404);
-        }
+    if (!slot) {
+      throw new AppError("Slot not available", 404);
+    }
 
-        const existing = db
-          .prepare(
-            `SELECT id
+    const existing = await transactionGet<{ id: string }>(
+      trx,
+      `SELECT id
              FROM conference_bookings
              WHERE slot_id = ?
                AND status = 'booked'
                AND school_id = ?`,
-          )
-          .get(payload.slot_id, schoolId) as { id: string } | undefined;
+      [payload.slot_id, schoolId],
+    );
 
-        if (existing) {
-          throw new AppError("Slot already booked", 409);
-        }
+    if (existing) {
+      throw new AppError("Slot already booked", 409);
+    }
 
-        const id = uuidv4();
-        db.prepare(
-          `INSERT INTO conference_bookings (
-             id,
-             slot_id,
-             parent_id,
-             student_id,
-             notes,
-             status,
-             school_id
-           )
-           VALUES (?, ?, ?, ?, ?, 'booked', ?)`,
-        ).run(
-          id,
-          payload.slot_id,
-          parentId,
-          studentId,
-          normalizeOptionalText(payload.notes),
-          schoolId,
-        );
+    const id = uuidv4();
+    await trx("conference_bookings").insert({
+      id,
+      slot_id: payload.slot_id,
+      parent_id: parentId,
+      student_id: studentId,
+      notes: normalizeOptionalText(payload.notes),
+      status: "booked",
+      school_id: schoolId,
+    });
 
-        const update = db
-          .prepare(
-            `UPDATE conference_slots
-             SET status = 'booked',
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?
-               AND school_id = ?
-               AND status = 'available'`,
-          )
-          .run(payload.slot_id, schoolId);
+    const updateCount = Number(
+      await trx("conference_slots")
+        .where({
+          id: payload.slot_id,
+          school_id: schoolId,
+          status: "available",
+        })
+        .update({
+          status: "booked",
+          updated_at: knex.fn.now(),
+        }),
+    );
 
-        if (update.changes !== 1) {
-          throw new AppError("Slot already booked", 409);
-        }
+    if (updateCount !== 1) {
+      throw new AppError("Slot already booked", 409);
+    }
 
-        return getParentBooking(id, parentId, schoolId);
-      });
+    return id;
+  });
 
-      const booking = bookConference();
+  return getParentBooking(bookingId, parentId, schoolId);
+}
 
-      emitToSchool(schoolId, "conference-booking:updated", {
-        id: booking.id,
-        slot_id: booking.slot_id,
-        parent_id: booking.parent_id,
-        student_id: booking.student_id,
-        action: "booked",
-      });
+router.get(
+  "/",
+  catchAsync(async (req: AuthRequest, res: Response<ParentConferenceOverviewResponse>) => {
+    const { parentId, schoolId } = getParentConferenceScope(req);
 
-      res.status(201).json({ status: "success", data: booking });
-    },
-  ),
+    const [availableSlots, myBookings] = await Promise.all([
+      listAvailableSlots(schoolId),
+      listParentBookings(parentId, schoolId),
+    ]);
+
+    res.json({
+      status: "success",
+      data: {
+        availableSlots,
+        myBookings,
+      },
+    });
+  }),
+);
+
+router.get(
+  "/slots",
+  catchAsync(async (req: AuthRequest, res: Response<ParentConferenceSlotsResponse>) => {
+    const { schoolId } = getParentConferenceScope(req);
+    res.json({ status: "success", data: await listAvailableSlots(schoolId) });
+  }),
+);
+
+router.get(
+  "/bookings",
+  catchAsync(async (req: AuthRequest, res: Response<ParentConferenceBookingsResponse>) => {
+    const { parentId, schoolId } = getParentConferenceScope(req);
+    res.json({ status: "success", data: await listParentBookings(parentId, schoolId) });
+  }),
+);
+
+router.post(
+  "/bookings",
+  validate(bookSlotSchema),
+  catchAsync(async (req: AuthRequest, res: Response<ParentConferenceBookingResponse>) => {
+    const { parentId, schoolId } = getParentConferenceScope(req);
+    const payload: ParentConferenceBookPayload = bookSlotBodySchema.parse(req.body);
+    const studentId = normalizeOptionalText(payload.student_id);
+
+    if (studentId && !(await parentCanAccessStudent(req.user, studentId, "profile"))) {
+      throw new AppError("Student not found or not your child", 403);
+    }
+
+    const booking = await bookConferenceSlot({
+      parentId,
+      schoolId,
+      payload,
+      studentId,
+    });
+
+    emitToSchool(schoolId, "conference-booking:updated", {
+      id: booking.id,
+      slot_id: booking.slot_id,
+      parent_id: booking.parent_id,
+      student_id: booking.student_id,
+      action: "booked",
+    });
+
+    res.status(201).json({ status: "success", data: booking });
+  }),
 );
 
 router.delete(
   "/bookings/:id",
   validate(conferenceBookingParamSchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<ParentConferenceBookingEmptyResponse>,
-    ) => {
-      const { parentId, schoolId } = getParentConferenceScope(req);
-      const { id } = conferenceBookingParamSchema.shape.params.parse(
-        req.params,
-      );
+  catchAsync(async (req: AuthRequest, res: Response<ParentConferenceBookingEmptyResponse>) => {
+    const { parentId, schoolId } = getParentConferenceScope(req);
+    const { id } = conferenceBookingParamSchema.shape.params.parse(req.params);
 
-      const cancelConference = db.transaction(() => {
-        const booking = getParentBooking(id, parentId, schoolId);
+    const booking = await knex.transaction(async (trx) => {
+      const booking = await getParentBookingInTransaction(trx, id, parentId, schoolId);
 
-        if (booking.status !== "booked") {
-          throw new AppError("Booking cannot be cancelled", 400);
-        }
+      if (booking.status !== "booked") {
+        throw new AppError("Booking cannot be cancelled", 400);
+      }
 
-        db.prepare(
-          `UPDATE conference_bookings
-           SET status = 'cancelled',
-               updated_at = CURRENT_TIMESTAMP
-           WHERE id = ?
-             AND parent_id = ?
-             AND school_id = ?`,
-        ).run(id, parentId, schoolId);
+      await trx("conference_bookings")
+        .where({ id, parent_id: parentId, school_id: schoolId })
+        .update({
+          status: "cancelled",
+          updated_at: knex.fn.now(),
+        });
 
-        db.prepare(
-          `UPDATE conference_slots
-           SET status = 'available',
-               updated_at = CURRENT_TIMESTAMP
-           WHERE id = ?
-             AND school_id = ?`,
-        ).run(booking.slot_id, schoolId);
-
-        return booking;
+      await trx("conference_slots").where({ id: booking.slot_id, school_id: schoolId }).update({
+        status: "available",
+        updated_at: knex.fn.now(),
       });
 
-      const booking = cancelConference();
+      return booking;
+    });
 
-      emitToSchool(schoolId, "conference-booking:updated", {
-        id: booking.id,
-        slot_id: booking.slot_id,
-        parent_id: booking.parent_id,
-        student_id: booking.student_id,
-        action: "cancelled",
-      });
+    emitToSchool(schoolId, "conference-booking:updated", {
+      id: booking.id,
+      slot_id: booking.slot_id,
+      parent_id: booking.parent_id,
+      student_id: booking.student_id,
+      action: "cancelled",
+    });
 
-      res.json({ status: "success", data: null });
-    },
-  ),
+    res.json({ status: "success", data: null });
+  }),
 );
 
 export default router;

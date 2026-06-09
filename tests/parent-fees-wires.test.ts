@@ -2,23 +2,36 @@ import { readFileSync } from "fs";
 import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import db from "../backend/db";
-import parentFeesRouter from "../backend/routes/parent/fees";
-import {
-  parentFeePaymentsListSchema,
-  parentFeesListSchema,
-} from "../backend/validations";
 import {
   getParentFeeBalance,
   getParentPaymentRecordedAt,
   PARENT_FEE_PAYMENTS_QUERY_KEY,
   PARENT_FEES_QUERY_KEY,
-  useParentFeePayments,
-  useParentFees,
+  PAYMENT_PROVIDERS_QUERY_KEY,
+  type ParentFeeCheckoutPayload,
   type ParentFeePaymentsListResponse,
   type ParentFeesListResponse,
-} from "../src/hooks/parent";
+  parentPaymentStatusQueryKey,
+  useParentFeeCheckout,
+  useParentFeePayments,
+  useParentFees,
+  useParentPaymentStatus,
+  usePaymentProviders,
+} from "../apps/web/src/hooks/parent";
+import db from "../backend/db";
+import parentFeesRouter from "../backend/routes/parent/fees";
+import {
+  parentFeeCheckoutSchema,
+  parentFeePaymentStatusSchema,
+  parentFeePaymentsListSchema,
+  parentFeesListSchema,
+} from "../backend/validations";
 import type { ParentFee, ParentFeePayment } from "../shared/parent-fees";
+import type {
+  PaymentCheckoutResponse,
+  PaymentProvidersResponse,
+  PaymentStatusResponse,
+} from "../shared/payments";
 import { buildApp, createTestUser } from "./helpers";
 
 const RUN_ID = uuidv4().slice(0, 8);
@@ -57,17 +70,12 @@ function cleanParentFeesTables() {
     SCHOOL,
     OTHER_SCHOOL,
   );
-  db.prepare("DELETE FROM invoices WHERE school_id IN (?, ?)").run(
+  db.prepare("DELETE FROM invoices WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM guardian_student_relationships WHERE school_id IN (?, ?)").run(
     SCHOOL,
     OTHER_SCHOOL,
   );
-  db.prepare(
-    "DELETE FROM guardian_student_relationships WHERE school_id IN (?, ?)",
-  ).run(SCHOOL, OTHER_SCHOOL);
-  db.prepare("DELETE FROM students WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
+  db.prepare("DELETE FROM students WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
   db.prepare("DELETE FROM users WHERE school_id IN (?, ?) OR email LIKE ?").run(
     SCHOOL,
     OTHER_SCHOOL,
@@ -154,16 +162,7 @@ function seedPayment({
        is_autopay,
        school_id
      ) VALUES (?, ?, ?, ?, 'USD', 'card', ?, ?, ?, 0, ?)`,
-  ).run(
-    id,
-    invoiceId,
-    studentId,
-    amount,
-    status,
-    `fees-gateway-${id}`,
-    processedAt,
-    schoolId,
-  );
+  ).run(id, invoiceId, studentId, amount, status, `fees-gateway-${id}`, processedAt, schoolId);
 
   return id;
 }
@@ -215,10 +214,18 @@ describe("parent fees wires", () => {
       method: "card",
       status: "completed",
       gateway_ref: "txn-parent",
+      provider: "stripe",
+      provider_payment_id: "cs_parent",
+      refund_amount: 0,
+      refund_reason: null,
+      refund_provider_id: null,
+      checkout_url: "https://checkout.stripe.test/session",
       processed_at: "2026-06-07T10:00:00.000Z",
+      refunded_at: null,
       is_autopay: 0,
       school_id: SCHOOL,
       created_at: "2026-06-07T09:59:00.000Z",
+      updated_at: "2026-06-07T10:00:00.000Z",
     };
     const feesResponse: ParentFeesListResponse = {
       status: "success",
@@ -228,15 +235,82 @@ describe("parent fees wires", () => {
       status: "success",
       data: [payment],
     };
+    const providersResponse: PaymentProvidersResponse = {
+      status: "success",
+      data: [
+        {
+          id: "paypal",
+          label: "PayPal",
+          rail: "card",
+          configured: true,
+          state: "ready",
+          environment: "sandbox",
+          message: "PayPal sandbox checkout is configured.",
+        },
+      ],
+    };
+    const checkoutPayload: ParentFeeCheckoutPayload = {
+      invoiceId: fee.id,
+      provider: "paypal",
+    };
+    const checkoutResponse: PaymentCheckoutResponse = {
+      status: "success",
+      data: {
+        id: "paypal-order-1",
+        provider: "paypal",
+        payment_id: payment.id,
+        invoice_id: fee.id,
+        amount: 150,
+        currency: "USD",
+        status: "pending",
+        checkout_url: "https://paypal.test/checkout/paypal-order-1",
+        expires_at: null,
+      },
+    };
+    const statusResponse: PaymentStatusResponse = {
+      status: "success",
+      data: {
+        id: payment.id,
+        provider: "paypal",
+        invoice_id: fee.id,
+        student_id: payment.student_id,
+        amount: 150,
+        currency: "USD",
+        method: "card",
+        status: "pending",
+        gateway_ref: null,
+        provider_payment_id: "paypal-order-1",
+        refund_amount: 0,
+        refund_reason: null,
+        refund_provider_id: null,
+        checkout_url: "https://paypal.test/checkout/paypal-order-1",
+        processed_at: null,
+        refunded_at: null,
+        created_at: "2026-06-07T09:59:00.000Z",
+        updated_at: null,
+      },
+    };
 
     expect(feesResponse.data[0].status).toBe("pending");
     expect(paymentsResponse.data[0].method).toBe("card");
+    expect(providersResponse.data[0].id).toBe("paypal");
+    expect(checkoutPayload.provider).toBe("paypal");
+    expect(checkoutResponse.data.payment_id).toBe(payment.id);
+    expect(statusResponse.data.checkout_url).toBe(checkoutResponse.data.checkout_url);
     expect(getParentFeeBalance(fee)).toBe(150);
     expect(getParentPaymentRecordedAt(payment)).toBe(payment.processed_at);
     expect(PARENT_FEES_QUERY_KEY).toEqual(["parent-fees"]);
     expect(PARENT_FEE_PAYMENTS_QUERY_KEY).toEqual(["parent-fee-payments"]);
+    expect(PAYMENT_PROVIDERS_QUERY_KEY).toEqual(["payments", "providers"]);
+    expect(parentPaymentStatusQueryKey(payment.id)).toEqual([
+      "parent-fee-payment-status",
+      payment.id,
+    ]);
     expect(typeof useParentFees).toBe("function");
     expect(typeof useParentFeePayments).toBe("function");
+    expect(typeof usePaymentProviders).toBe("function");
+    expect(typeof useParentFeeCheckout).toBe("function");
+    expect(typeof useParentPaymentStatus).toBe("function");
   });
 
   it("rejects unsupported parent fee request inputs", () => {
@@ -261,6 +335,27 @@ describe("parent fees wires", () => {
         body: undefined,
       }).success,
     ).toBe(false);
+    expect(
+      parentFeeCheckoutSchema.safeParse({
+        params: { invoiceId: uuidv4() },
+        query: {},
+        body: { provider: "paypal" },
+      }).success,
+    ).toBe(true);
+    expect(
+      parentFeeCheckoutSchema.safeParse({
+        params: { invoiceId: uuidv4() },
+        query: {},
+        body: { provider: "unsupported" },
+      }).success,
+    ).toBe(false);
+    expect(
+      parentFeePaymentStatusSchema.safeParse({
+        params: { paymentId: uuidv4() },
+        query: {},
+        body: undefined,
+      }).success,
+    ).toBe(true);
   });
 
   it("lists fees and payments only for parent-linked children in the current school", async () => {
@@ -348,30 +443,17 @@ describe("parent fees wires", () => {
     });
 
     const [feesRes, paymentsRes] = await Promise.all([
-      request(app)
-        .get("/api/parent/fees")
-        .set("Authorization", `Bearer ${parent.token}`),
-      request(app)
-        .get("/api/parent/fees/payments")
-        .set("Authorization", `Bearer ${parent.token}`),
+      request(app).get("/api/parent/fees").set("Authorization", `Bearer ${parent.token}`),
+      request(app).get("/api/parent/fees/payments").set("Authorization", `Bearer ${parent.token}`),
     ]);
 
     expect(feesRes.status).toBe(200);
     const fees = feesRes.body.data as ParentFee[];
-    expect(fees.map((fee) => fee.invoice_number)).toEqual([
-      "INV-FEES-PAID",
-      "INV-FEES-PENDING",
-    ]);
+    expect(fees.map((fee) => fee.invoice_number)).toEqual(["INV-FEES-PAID", "INV-FEES-PENDING"]);
     expect(fees.map((fee) => fee.id)).toContain(pendingInvoiceId);
-    expect(fees.map((fee) => fee.invoice_number)).not.toContain(
-      "INV-FEES-DELETED",
-    );
-    expect(fees.map((fee) => fee.invoice_number)).not.toContain(
-      "INV-FEES-OTHER-FAMILY",
-    );
-    expect(fees.map((fee) => fee.invoice_number)).not.toContain(
-      "INV-FEES-CROSS-SCHOOL",
-    );
+    expect(fees.map((fee) => fee.invoice_number)).not.toContain("INV-FEES-DELETED");
+    expect(fees.map((fee) => fee.invoice_number)).not.toContain("INV-FEES-OTHER-FAMILY");
+    expect(fees.map((fee) => fee.invoice_number)).not.toContain("INV-FEES-CROSS-SCHOOL");
     expect(fees.find((fee) => fee.id === paidInvoiceId)).toEqual(
       expect.objectContaining({
         paid_amount: 125,
@@ -417,21 +499,16 @@ describe("parent fees wires", () => {
       name: "Fees Admin",
     });
 
-    const [adminRes, invalidFeesRes, invalidPaymentsRes, schoollessRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/parent/fees")
-          .set("Authorization", `Bearer ${admin.token}`),
-        request(app)
-          .get("/api/parent/fees?student_id=not-allowed")
-          .set("Authorization", `Bearer ${parent.token}`),
-        request(app)
-          .get("/api/parent/fees/payments?invoice_id=not-allowed")
-          .set("Authorization", `Bearer ${parent.token}`),
-        request(app)
-          .get("/api/parent/fees")
-          .set("Authorization", `Bearer ${schoollessParent.token}`),
-      ]);
+    const [adminRes, invalidFeesRes, invalidPaymentsRes, schoollessRes] = await Promise.all([
+      request(app).get("/api/parent/fees").set("Authorization", `Bearer ${admin.token}`),
+      request(app)
+        .get("/api/parent/fees?student_id=not-allowed")
+        .set("Authorization", `Bearer ${parent.token}`),
+      request(app)
+        .get("/api/parent/fees/payments?invoice_id=not-allowed")
+        .set("Authorization", `Bearer ${parent.token}`),
+      request(app).get("/api/parent/fees").set("Authorization", `Bearer ${schoollessParent.token}`),
+    ]);
 
     expect(adminRes.status).toBe(403);
     expect(invalidFeesRes.status).toBe(400);
@@ -439,29 +516,118 @@ describe("parent fees wires", () => {
     expect(schoollessRes.status).toBe(403);
   });
 
+  it("guards checkout and payment status by linked child scope", async () => {
+    cleanParentFeesTables();
+
+    const parent = createTestUser({
+      role: "parent",
+      school_id: SCHOOL,
+      email: `fees-status-parent-${RUN_ID}@test.edu`,
+      name: "Fees Status Parent",
+    });
+    const otherParent = createTestUser({
+      role: "parent",
+      school_id: SCHOOL,
+      email: `fees-status-other-${RUN_ID}@test.edu`,
+      name: "Other Fees Status Parent",
+    });
+    const childId = seedStudent({
+      schoolId: SCHOOL,
+      parentEmail: parent.email,
+      name: "Payment Status Student",
+    });
+    const otherChildId = seedStudent({
+      schoolId: SCHOOL,
+      parentEmail: otherParent.email,
+      name: "Other Payment Status Student",
+    });
+    const ownInvoiceId = seedInvoice({
+      schoolId: SCHOOL,
+      studentId: childId,
+      invoiceNumber: "INV-FEES-STATUS-OWN",
+      amount: 220,
+    });
+    const otherInvoiceId = seedInvoice({
+      schoolId: SCHOOL,
+      studentId: otherChildId,
+      invoiceNumber: "INV-FEES-STATUS-OTHER",
+      amount: 180,
+    });
+    const ownPaymentId = seedPayment({
+      schoolId: SCHOOL,
+      studentId: childId,
+      invoiceId: ownInvoiceId,
+      amount: 110,
+    });
+    const otherPaymentId = seedPayment({
+      schoolId: SCHOOL,
+      studentId: otherChildId,
+      invoiceId: otherInvoiceId,
+      amount: 180,
+    });
+
+    const [ownStatusRes, otherStatusRes, otherCheckoutRes] = await Promise.all([
+      request(app)
+        .get(`/api/parent/fees/payments/${ownPaymentId}/status`)
+        .set("Authorization", `Bearer ${parent.token}`),
+      request(app)
+        .get(`/api/parent/fees/payments/${otherPaymentId}/status`)
+        .set("Authorization", `Bearer ${parent.token}`),
+      request(app)
+        .post(`/api/parent/fees/${otherInvoiceId}/checkout`)
+        .set("Authorization", `Bearer ${parent.token}`)
+        .send({ provider: "paypal" }),
+    ]);
+
+    expect(ownStatusRes.status).toBe(200);
+    expect(ownStatusRes.body.data).toEqual(
+      expect.objectContaining({
+        id: ownPaymentId,
+        invoice_id: ownInvoiceId,
+        student_id: childId,
+        status: "completed",
+      }),
+    );
+    expect(otherStatusRes.status).toBe(404);
+    expect(otherCheckoutRes.status).toBe(404);
+  });
+
   it("keeps route, hook, page, dashboard, and server wired to the shared contract", () => {
     const sharedContract = readFileSync("shared/parent-fees.ts", "utf8");
     const route = readFileSync("backend/routes/parent/fees.ts", "utf8");
-    const hook = readFileSync("src/hooks/parent/useParentFees.ts", "utf8");
-    const page = readFileSync("src/pages/parent/Fees/index.tsx", "utf8");
-    const dashboard = readFileSync(
-      "src/pages/parent/Dashboard/index.tsx",
-      "utf8",
-    );
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentFees.ts", "utf8");
+    const page = readFileSync("apps/web/src/pages/parent/Fees/index.tsx", "utf8");
+    const dashboard = readFileSync("apps/web/src/pages/parent/Dashboard/index.tsx", "utf8");
     const server = readFileSync("backend/server.ts", "utf8");
 
     expect(sharedContract).toContain("interface ParentFee");
     expect(sharedContract).toContain("ParentFeesListResponse");
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentFeesListSchema)");
     expect(route).toContain("validate(parentFeePaymentsListSchema)");
+    expect(route).toContain("validate(parentFeeCheckoutSchema)");
+    expect(route).toContain("createPaymentCheckoutSession");
+    expect(route).toContain('"/payments/:paymentId/status"');
     expect(route).toContain("Response<ParentFeesListResponse>");
     expect(hook).toContain("ParentFeesListResponse");
+    expect(hook).toContain("PaymentProvidersResponse");
+    expect(hook).toContain("PaymentCheckoutResponse");
+    expect(hook).toContain("PaymentStatusResponse");
     expect(hook).toContain("PARENT_FEES_QUERY_KEY");
+    expect(hook).toContain("PAYMENT_PROVIDERS_QUERY_KEY");
+    expect(hook).toContain('apiClient.get<PaymentProvidersResponse>("/payments/providers")');
+    expect(hook).toContain("useParentFeeCheckout");
+    expect(hook).toContain("useParentPaymentStatus");
     expect(hook).not.toContain("status: string");
     expect(page).toContain("ParentDataErrorState");
     expect(page).toContain("getParentFeeBalance");
+    expect(page).toContain("usePaymentProviders");
+    expect(page).toContain("useParentFeeCheckout");
+    expect(page).toContain("useParentPaymentStatus");
+    expect(page).toContain("window.location.assign(session.checkout_url)");
+    expect(page).toContain("Pay with {{provider}}");
     expect(dashboard).toContain("getParentPaymentRecordedAt");
     expect(server).toContain('app.use("/api/parent/fees", parentFeesRouter)');
+    expect(server).toContain('app.use("/api/payments", paymentsRouter)');
   });
 });

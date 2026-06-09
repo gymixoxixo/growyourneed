@@ -1,18 +1,15 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import type {
   StudentStandardMastery,
   StudentStandardMasteryLevel,
   StudentStandardsListResponse,
 } from "../../../shared/student-standards";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { VISIBLE_GRADE_SQL } from "../../services/gradebook";
 import { catchAsync } from "../../utils/error-handler";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import { studentStandardsListQuerySchema } from "../../validations";
 
 interface StudentStandardRow {
@@ -22,9 +19,7 @@ interface StudentStandardRow {
   grade_count: number;
 }
 
-function computeMasteryLevel(
-  avgScore: number | null,
-): StudentStandardMasteryLevel {
+function computeMasteryLevel(avgScore: number | null): StudentStandardMasteryLevel {
   if (avgScore === null) return "not-started";
   if (avgScore >= 90) return "mastered";
   if (avgScore >= 75) return "proficient";

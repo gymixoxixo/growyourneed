@@ -1,14 +1,8 @@
 export const studentAssignmentStatuses = ["active", "closed", "draft"] as const;
-export const studentSubmissionStatuses = [
-  "submitted",
-  "graded",
-  "returned",
-  "late",
-] as const;
+export const studentSubmissionStatuses = ["submitted", "graded", "returned", "late"] as const;
 
 export type StudentAssignmentStatus = (typeof studentAssignmentStatuses)[number];
-export type StudentAssignmentSubmissionStatus =
-  (typeof studentSubmissionStatuses)[number];
+export type StudentAssignmentSubmissionStatus = (typeof studentSubmissionStatuses)[number];
 
 export const studentAssignmentSubmissionTextMaxLength = 10000;
 

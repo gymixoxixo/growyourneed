@@ -1,9 +1,5 @@
-import { Router, type Request, type Response } from "express";
-import {
-  protect,
-  restrictToSuperAdmin,
-  type AuthRequest,
-} from "../../middleware/auth";
+import { type Request, type Response, Router } from "express";
+import { type AuthRequest, protect, restrictToSuperAdmin } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
   changeProviderSchoolPlan,
@@ -15,8 +11,8 @@ import {
   listProviderSchools,
   recordProviderSchoolBillingEvent,
   setProviderSchoolLifecycle,
-  updateProviderSchoolTransportLocation,
   updateProviderSchool,
+  updateProviderSchoolTransportLocation,
 } from "../../services/provider-console";
 import { catchAsync } from "../../utils/error-handler";
 import {
@@ -45,8 +41,7 @@ router.get(
       data: listProviderSchools({
         q: typeof req.query.q === "string" ? req.query.q : undefined,
         plan: typeof req.query.plan === "string" ? req.query.plan : undefined,
-        status:
-          typeof req.query.status === "string" ? req.query.status : undefined,
+        status: typeof req.query.status === "string" ? req.query.status : undefined,
       }),
     });
   }),
@@ -166,11 +161,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.status(201).json({
       status: "success",
-      data: recordProviderSchoolBillingEvent(
-        req.params.id,
-        req.body ?? {},
-        req.user.id,
-      ),
+      data: recordProviderSchoolBillingEvent(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );

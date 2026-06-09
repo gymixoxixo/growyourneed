@@ -125,14 +125,7 @@ describe("Exam attendees and result publishing", () => {
          id, school_id, student_id, guardian_user_id, guardian_email,
          guardian_name, relationship, can_view_exams, status
        ) VALUES (?, ?, ?, ?, ?, ?, 'parent', 1, 'active')`,
-    ).run(
-      uuidv4(),
-      SCHOOL,
-      studentId,
-      parentId,
-      parentEmail,
-      "Exam Publish Parent",
-    );
+    ).run(uuidv4(), SCHOOL, studentId, parentId, parentEmail, "Exam Publish Parent");
 
     app = buildApp(
       { path: "/api/exams", router: examsRouter },
@@ -188,9 +181,7 @@ describe("Exam attendees and result publishing", () => {
       .get("/api/student/exams")
       .set("Authorization", `Bearer ${studentToken}`);
     expect(studentExamsRes.status).toBe(200);
-    expect(studentExamsRes.body.data.map((exam: { id: string }) => exam.id)).toContain(
-      examId,
-    );
+    expect(studentExamsRes.body.data.map((exam: { id: string }) => exam.id)).toContain(examId);
 
     const parentExamsRes = await request(app)
       .get("/api/parent/exams")

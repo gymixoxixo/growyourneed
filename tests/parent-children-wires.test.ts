@@ -1,10 +1,10 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { parentChildrenListSchema } from "../backend/validations";
 import {
   PARENT_CHILDREN_QUERY_KEY,
   type ParentChildrenListResponse,
-} from "../src/hooks/parent/useParentChildren";
+} from "../apps/web/src/hooks/parent/useParentChildren";
+import { parentChildrenListSchema } from "../backend/validations";
 
 describe("parent children contract wires", () => {
   it("models the parent children list as a shared success envelope", () => {
@@ -63,11 +63,11 @@ describe("parent children contract wires", () => {
 
   it("keeps route and hook wired to the shared contract", () => {
     const route = readFileSync("backend/routes/parent/children.ts", "utf8");
-    const hook = readFileSync("src/hooks/parent/useParentChildren.ts", "utf8");
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentChildren.ts", "utf8");
     const contract = readFileSync("shared/parent-children.ts", "utf8");
 
     expect(contract).toContain("interface ParentChild");
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentChildrenListSchema)");
     expect(route).toContain("ParentChildrenListResponse");
     expect(hook).toContain("ParentChildrenListResponse");

@@ -1,16 +1,13 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import db from "../../db";
-import { AuthRequest } from "../../middleware/auth";
+import type { AuthRequest } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
+import type { IndividualHelpArticleRow, IndividualHelpCategoryRow } from "../../types/individual";
+import { AppError, catchAsync } from "../../utils/error-handler";
 import {
   individualHelpArticleQuerySchema,
   individualHelpArticleSlugParamSchema,
 } from "../../validations";
-import { AppError, catchAsync } from "../../utils/error-handler";
-import type {
-  IndividualHelpArticleRow,
-  IndividualHelpCategoryRow,
-} from "../../types/individual";
 
 const router = Router();
 
@@ -21,8 +18,12 @@ interface HelpArticleQueryFilters {
 }
 
 const getHelpArticleFilters = (req: AuthRequest): HelpArticleQueryFilters => {
-  const query = String(req.query.q ?? "").trim().toLowerCase();
-  const category = String(req.query.category ?? "").trim().toLowerCase();
+  const query = String(req.query.q ?? "")
+    .trim()
+    .toLowerCase();
+  const category = String(req.query.category ?? "")
+    .trim()
+    .toLowerCase();
 
   return {
     query,

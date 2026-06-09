@@ -1,11 +1,8 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
+import type { Knex } from "knex";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
 import {
-  parentVolunteerSignupNotesMaxLength,
   type ParentVolunteerOpportunitiesResponse,
   type ParentVolunteerOpportunity,
   type ParentVolunteerSignup,
@@ -13,7 +10,11 @@ import {
   type ParentVolunteerSignupPayload,
   type ParentVolunteerSignupResponse,
   type ParentVolunteerSignupsResponse,
+  parentVolunteerSignupNotesMaxLength,
 } from "../../../shared/parent-volunteers";
+import { knex, qAll, qGet } from "../../db-query";
+import { type AuthRequest, protect } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 const router = Router();
@@ -60,29 +61,33 @@ const signupColumns = `
   vs.created_at
 `;
 
+const opportunityColumns = [
+  "id",
+  "title",
+  "description",
+  "event_date",
+  "start_time",
+  "end_time",
+  "location",
+  "max_volunteers",
+  "signed_up",
+  "status",
+  "school_id",
+  "created_at",
+  "updated_at",
+] as const;
+
+type ParentVolunteerOpportunityRow = Omit<
+  ParentVolunteerOpportunity,
+  "my_signup_id" | "my_signup_status"
+>;
+
 function normalizeOptionalText(value: string | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
 }
 
-function getSignup(
-  signupId: string,
-  parentId: string,
-  schoolId: string,
-): ParentVolunteerSignup {
-  const signup = db
-    .prepare(
-      `SELECT ${signupColumns}
-       FROM volunteer_signups vs
-       LEFT JOIN volunteer_opportunities vo
-         ON vo.id = vs.opportunity_id
-        AND vo.school_id = vs.school_id
-       WHERE vs.id = ?
-         AND vs.parent_id = ?
-         AND vs.school_id = ?`,
-    )
-    .get(signupId, parentId, schoolId) as ParentVolunteerSignup | undefined;
-
+function requireSignup(signup: ParentVolunteerSignup | undefined): ParentVolunteerSignup {
   if (!signup) {
     throw new AppError("Signup not found", 404);
   }
@@ -90,13 +95,60 @@ function getSignup(
   return signup;
 }
 
-function listSignups(
+async function getSignup(
+  signupId: string,
   parentId: string,
   schoolId: string,
-): ParentVolunteerSignup[] {
-  return db
-    .prepare(
-      `SELECT ${signupColumns}
+): Promise<ParentVolunteerSignup> {
+  const signup = await qGet<ParentVolunteerSignup>(
+    `SELECT ${signupColumns}
+       FROM volunteer_signups vs
+       LEFT JOIN volunteer_opportunities vo
+         ON vo.id = vs.opportunity_id
+        AND vo.school_id = vs.school_id
+       WHERE vs.id = ?
+         AND vs.parent_id = ?
+         AND vs.school_id = ?`,
+    [signupId, parentId, schoolId],
+  );
+
+  return requireSignup(signup);
+}
+
+async function getSignupInTransaction(
+  trx: Knex.Transaction,
+  signupId: string,
+  parentId: string,
+  schoolId: string,
+): Promise<ParentVolunteerSignup> {
+  const signup = (await trx("volunteer_signups as vs")
+    .select([
+      "vs.id",
+      "vs.opportunity_id",
+      "vo.title as opportunity_title",
+      "vo.event_date as opportunity_date",
+      "vs.parent_id",
+      "vs.notes",
+      "vs.status",
+      "vs.school_id",
+      "vs.created_at",
+    ])
+    .leftJoin("volunteer_opportunities as vo", function () {
+      this.on("vo.id", "=", "vs.opportunity_id").andOn("vo.school_id", "=", "vs.school_id");
+    })
+    .where({
+      "vs.id": signupId,
+      "vs.parent_id": parentId,
+      "vs.school_id": schoolId,
+    })
+    .first()) as ParentVolunteerSignup | undefined;
+
+  return requireSignup(signup);
+}
+
+async function listSignups(parentId: string, schoolId: string): Promise<ParentVolunteerSignup[]> {
+  return qAll<ParentVolunteerSignup>(
+    `SELECT ${signupColumns}
        FROM volunteer_signups vs
        LEFT JOIN volunteer_opportunities vo
          ON vo.id = vs.opportunity_id
@@ -104,21 +156,16 @@ function listSignups(
        WHERE vs.parent_id = ?
          AND vs.school_id = ?
        ORDER BY vo.event_date DESC, vs.created_at DESC`,
-    )
-    .all(parentId, schoolId) as ParentVolunteerSignup[];
+    [parentId, schoolId],
+  );
 }
 
 router.get(
   "/",
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<ParentVolunteerOpportunitiesResponse>,
-    ) => {
-      const { parentId, schoolId } = getParentVolunteerScope(req);
-      const rows = db
-        .prepare(
-          `SELECT
+  catchAsync(async (req: AuthRequest, res: Response<ParentVolunteerOpportunitiesResponse>) => {
+    const { parentId, schoolId } = getParentVolunteerScope(req);
+    const rows = await qAll<ParentVolunteerOpportunity>(
+      `SELECT
              vo.id,
              vo.title,
              vo.description,
@@ -141,184 +188,145 @@ router.get(
             AND vs.school_id = vo.school_id
             AND vs.status != 'cancelled'
            WHERE vo.school_id = ?
-             AND vo.event_date >= date('now')
+             AND vo.event_date >= CURRENT_DATE
              AND vo.status IN ('open', 'full')
            ORDER BY vo.event_date ASC, vo.created_at ASC`,
-        )
-        .all(parentId, schoolId) as ParentVolunteerOpportunity[];
+      [parentId, schoolId],
+    );
 
-      res.json({ status: "success", data: rows });
-    },
-  ),
+    res.json({ status: "success", data: rows });
+  }),
 );
 
 router.get(
   "/my-signups",
-  catchAsync(
-    async (req: AuthRequest, res: Response<ParentVolunteerSignupsResponse>) => {
-      const { parentId, schoolId } = getParentVolunteerScope(req);
-      res.json({ status: "success", data: listSignups(parentId, schoolId) });
-    },
-  ),
+  catchAsync(async (req: AuthRequest, res: Response<ParentVolunteerSignupsResponse>) => {
+    const { parentId, schoolId } = getParentVolunteerScope(req);
+    res.json({ status: "success", data: await listSignups(parentId, schoolId) });
+  }),
 );
 
 router.post(
   "/signup",
   validate(signupSchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<ParentVolunteerSignupResponse>) => {
-      const { parentId, schoolId } = getParentVolunteerScope(req);
-      const payload: ParentVolunteerSignupPayload =
-        signupSchema.shape.body.parse(req.body);
+  catchAsync(async (req: AuthRequest, res: Response<ParentVolunteerSignupResponse>) => {
+    const { parentId, schoolId } = getParentVolunteerScope(req);
+    const payload: ParentVolunteerSignupPayload = signupSchema.shape.body.parse(req.body);
 
-      const createSignup = db.transaction(() => {
-        const opportunity = db
-          .prepare(
-            `SELECT
-               id,
-               title,
-               description,
-               event_date,
-               start_time,
-               end_time,
-               location,
-               max_volunteers,
-               signed_up,
-               status,
-               school_id,
-               created_at,
-               updated_at
-             FROM volunteer_opportunities
-             WHERE id = ?
-               AND school_id = ?
-               AND event_date >= date('now')
-               AND status IN ('open', 'full')`,
-          )
-          .get(payload.opportunity_id, schoolId) as
-          | Omit<
-              ParentVolunteerOpportunity,
-              "my_signup_id" | "my_signup_status"
-            >
-          | undefined;
+    const signupId = await knex.transaction(async (trx) => {
+      const opportunity = (await trx("volunteer_opportunities")
+        .select(opportunityColumns)
+        .where({
+          id: payload.opportunity_id,
+          school_id: schoolId,
+        })
+        .whereRaw("event_date >= CURRENT_DATE")
+        .whereIn("status", ["open", "full"])
+        .first()) as ParentVolunteerOpportunityRow | undefined;
 
-        if (!opportunity) {
-          throw new AppError("Opportunity not found", 404);
-        }
+      if (!opportunity) {
+        throw new AppError("Opportunity not found", 404);
+      }
 
-        const existing = db
-          .prepare(
-            `SELECT id
-             FROM volunteer_signups
-             WHERE opportunity_id = ?
-               AND parent_id = ?
-               AND school_id = ?
-               AND status != 'cancelled'`,
-          )
-          .get(payload.opportunity_id, parentId, schoolId) as
-          | { id: string }
-          | undefined;
+      const existing = (await trx("volunteer_signups")
+        .select("id")
+        .where({
+          opportunity_id: payload.opportunity_id,
+          parent_id: parentId,
+          school_id: schoolId,
+        })
+        .whereNot("status", "cancelled")
+        .first()) as { id: string } | undefined;
 
-        if (existing) {
-          throw new AppError("Already signed up", 409);
-        }
+      if (existing) {
+        throw new AppError("Already signed up", 409);
+      }
 
-        const isFull =
-          opportunity.status === "full" ||
-          opportunity.signed_up >= opportunity.max_volunteers;
-        const signupStatus = isFull ? "waitlisted" : "confirmed";
-        const id = uuidv4();
+      const isFull =
+        opportunity.status === "full" || opportunity.signed_up >= opportunity.max_volunteers;
+      const signupStatus = isFull ? "waitlisted" : "confirmed";
+      const id = uuidv4();
 
-        db.prepare(
-          `INSERT INTO volunteer_signups (
-             id,
-             opportunity_id,
-             parent_id,
-             notes,
-             status,
-             school_id
-           )
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        ).run(
-          id,
-          payload.opportunity_id,
-          parentId,
-          normalizeOptionalText(payload.notes),
-          signupStatus,
-          schoolId,
-        );
-
-        if (signupStatus === "confirmed") {
-          db.prepare(
-            `UPDATE volunteer_opportunities
-             SET signed_up = signed_up + 1,
-                 status = CASE
-                   WHEN signed_up + 1 >= max_volunteers THEN 'full'
-                   ELSE 'open'
-                 END,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?
-               AND school_id = ?`,
-          ).run(payload.opportunity_id, schoolId);
-        }
-
-        return getSignup(id, parentId, schoolId);
+      await trx("volunteer_signups").insert({
+        id,
+        opportunity_id: payload.opportunity_id,
+        parent_id: parentId,
+        notes: normalizeOptionalText(payload.notes),
+        status: signupStatus,
+        school_id: schoolId,
       });
 
-      res.status(201).json({ status: "success", data: createSignup() });
-    },
-  ),
+      if (signupStatus === "confirmed") {
+        const updateCount = Number(
+          await trx("volunteer_opportunities")
+            .where({
+              id: payload.opportunity_id,
+              school_id: schoolId,
+              status: "open",
+            })
+            .whereRaw("signed_up < max_volunteers")
+            .update({
+              signed_up: knex.raw("signed_up + 1"),
+              status: knex.raw(
+                "CASE WHEN signed_up + 1 >= max_volunteers THEN 'full' ELSE 'open' END",
+              ),
+              updated_at: knex.fn.now(),
+            }),
+        );
+
+        if (updateCount !== 1) {
+          throw new AppError("Opportunity is full", 409);
+        }
+      }
+
+      return id;
+    });
+
+    res
+      .status(201)
+      .json({ status: "success", data: await getSignup(signupId, parentId, schoolId) });
+  }),
 );
 
 router.delete(
   "/signup/:id",
   validate(signupParamSchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<ParentVolunteerSignupEmptyResponse>,
-    ) => {
-      const { parentId, schoolId } = getParentVolunteerScope(req);
-      const { id } = signupParamSchema.shape.params.parse(req.params);
+  catchAsync(async (req: AuthRequest, res: Response<ParentVolunteerSignupEmptyResponse>) => {
+    const { parentId, schoolId } = getParentVolunteerScope(req);
+    const { id } = signupParamSchema.shape.params.parse(req.params);
 
-      const cancelSignup = db.transaction(() => {
-        const signup = getSignup(id, parentId, schoolId);
+    await knex.transaction(async (trx) => {
+      const signup = await getSignupInTransaction(trx, id, parentId, schoolId);
 
-        if (signup.status === "cancelled") {
-          throw new AppError("Already cancelled", 400);
-        }
+      if (signup.status === "cancelled") {
+        throw new AppError("Already cancelled", 400);
+      }
 
-        db.prepare(
-          `UPDATE volunteer_signups
-           SET status = 'cancelled'
-           WHERE id = ?
-             AND parent_id = ?
-             AND school_id = ?`,
-        ).run(id, parentId, schoolId);
+      await trx("volunteer_signups")
+        .where({
+          id,
+          parent_id: parentId,
+          school_id: schoolId,
+        })
+        .update({ status: "cancelled" });
 
-        if (signup.status === "confirmed") {
-          db.prepare(
-            `UPDATE volunteer_opportunities
-             SET signed_up = CASE
-                   WHEN signed_up > 0 THEN signed_up - 1
-                   ELSE 0
-                 END,
-                 status = CASE
-                   WHEN status = 'full' AND signed_up - 1 < max_volunteers THEN 'open'
-                   ELSE status
-                 END,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?
-               AND school_id = ?`,
-          ).run(signup.opportunity_id, schoolId);
-        }
-
-        return signup;
-      });
-
-      cancelSignup();
-      res.json({ status: "success", data: null });
-    },
-  ),
+      if (signup.status === "confirmed") {
+        await trx("volunteer_opportunities")
+          .where({
+            id: signup.opportunity_id,
+            school_id: schoolId,
+          })
+          .update({
+            signed_up: knex.raw("CASE WHEN signed_up > 0 THEN signed_up - 1 ELSE 0 END"),
+            status: knex.raw(
+              "CASE WHEN status = 'full' AND signed_up - 1 < max_volunteers THEN 'open' ELSE status END",
+            ),
+            updated_at: knex.fn.now(),
+          });
+      }
+    });
+    res.json({ status: "success", data: null });
+  }),
 );
 
 export default router;

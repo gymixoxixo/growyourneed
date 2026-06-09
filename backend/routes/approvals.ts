@@ -1,6 +1,6 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { z } from "zod";
+import type { z } from "zod";
 import type {
   AdminApplicationApproval,
   AdminApproval,
@@ -11,14 +11,12 @@ import type {
   AdminLeaveApproval,
 } from "../../shared/admin-approvals";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { approvalActionSchema, approvalListSchema } from "../validations";
 
-type ApprovalListQuery = NonNullable<
-  z.infer<typeof approvalListSchema>["query"]
->;
+type ApprovalListQuery = NonNullable<z.infer<typeof approvalListSchema>["query"]>;
 type ApprovalActionBody = z.infer<typeof approvalActionSchema>["body"];
 
 type LeaveApprovalRow = {
@@ -117,9 +115,7 @@ function mapLeaveApproval(row: LeaveApprovalRow): AdminLeaveApproval {
   };
 }
 
-function mapApplicationApproval(
-  row: ApplicationApprovalRow,
-): AdminApplicationApproval | null {
+function mapApplicationApproval(row: ApplicationApprovalRow): AdminApplicationApproval | null {
   const status = mapApplicationStatus(row.status);
   if (!status) return null;
 
@@ -145,19 +141,13 @@ function mapApplicationApproval(
   };
 }
 
-function matchesFilters(
-  item: AdminApproval,
-  filters: AdminApprovalListFilters,
-): boolean {
+function matchesFilters(item: AdminApproval, filters: AdminApprovalListFilters): boolean {
   if (filters.type && item.type !== filters.type) return false;
   if (filters.status && item.status !== filters.status) return false;
   return true;
 }
 
-function getLeaveApproval(
-  id: string,
-  schoolId: string,
-): AdminLeaveApproval | undefined {
+function getLeaveApproval(id: string, schoolId: string): AdminLeaveApproval | undefined {
   const row = db
     .prepare(
       `SELECT ${LEAVE_COLUMNS}
@@ -180,7 +170,7 @@ function getApplicationApproval(
        WHERE id = ? AND school_id = ?`,
     )
     .get(id, schoolId) as ApplicationApprovalRow | undefined;
-  if (!row) return undefined;
+  if (!row) return;
   return mapApplicationApproval(row) ?? undefined;
 }
 
@@ -189,15 +179,10 @@ function getApproval(
   id: string,
   schoolId: string,
 ): AdminApproval | undefined {
-  return type === "leave"
-    ? getLeaveApproval(id, schoolId)
-    : getApplicationApproval(id, schoolId);
+  return type === "leave" ? getLeaveApproval(id, schoolId) : getApplicationApproval(id, schoolId);
 }
 
-function getApprovalRows(
-  schoolId: string,
-  filters: AdminApprovalListFilters,
-): AdminApproval[] {
+function getApprovalRows(schoolId: string, filters: AdminApprovalListFilters): AdminApproval[] {
   const approvals: AdminApproval[] = [];
 
   if (!filters.type || filters.type === "leave") {
@@ -231,10 +216,7 @@ function getApprovalRows(
 
   return approvals
     .filter((item) => matchesFilters(item, filters))
-    .sort(
-      (a, b) =>
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
-    );
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 }
 
 function nextApplicationStatus(decision: AdminApprovalDecision) {

@@ -1,9 +1,5 @@
-import { Router, type Request, type Response } from "express";
-import {
-  protect,
-  restrictToSuperAdmin,
-  type AuthRequest,
-} from "../../middleware/auth";
+import { type Request, type Response, Router } from "express";
+import { type AuthRequest, protect, restrictToSuperAdmin } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
   getProviderSupportSummary,
@@ -13,8 +9,8 @@ import {
 } from "../../services/provider-console";
 import { catchAsync } from "../../utils/error-handler";
 import {
-  providerSupportTicketsQuerySchema,
   providerStatsQuerySchema,
+  providerSupportTicketsQuerySchema,
   providerUpdateSupportTicketSchema,
 } from "../../validations/provider";
 
@@ -29,7 +25,7 @@ router.get(
   catchAsync(async (_req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: listProviderSupportAssignees(),
+      data: await listProviderSupportAssignees(),
     });
   }),
 );
@@ -40,16 +36,12 @@ router.get(
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: listProviderSupportTickets({
+      data: await listProviderSupportTickets({
         q: typeof req.query.q === "string" ? req.query.q : undefined,
-        audience:
-          typeof req.query.audience === "string" ? req.query.audience : undefined,
-        school_id:
-          typeof req.query.school_id === "string" ? req.query.school_id : undefined,
-        status:
-          typeof req.query.status === "string" ? req.query.status : undefined,
-        priority:
-          typeof req.query.priority === "string" ? req.query.priority : undefined,
+        audience: typeof req.query.audience === "string" ? req.query.audience : undefined,
+        school_id: typeof req.query.school_id === "string" ? req.query.school_id : undefined,
+        status: typeof req.query.status === "string" ? req.query.status : undefined,
+        priority: typeof req.query.priority === "string" ? req.query.priority : undefined,
       }),
     });
   }),
@@ -61,11 +53,7 @@ router.patch(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: updateProviderSupportTicket(
-        req.params.id,
-        req.body ?? {},
-        req.user.id,
-      ),
+      data: await updateProviderSupportTicket(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );
@@ -76,7 +64,7 @@ router.get(
   catchAsync(async (_req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: getProviderSupportSummary(),
+      data: await getProviderSupportSummary(),
     });
   }),
 );

@@ -1,4 +1,4 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminGradeCreatePayload,
@@ -8,23 +8,20 @@ import type {
   AdminGradeUpdatePayload,
   AdminGradeWritablePublishStatus,
 } from "../../shared/admin-grades";
-import {
-  adminGradesDefaultLimit,
-  adminGradesDefaultPage,
-} from "../../shared/admin-grades";
+import { adminGradesDefaultLimit, adminGradesDefaultPage } from "../../shared/admin-grades";
 import { qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
-  GRADE_JOIN_COLS,
-  GRADE_JOINS,
-  VISIBLE_GRADE_SQL,
   assertCanGradeStudentInCourse,
   assertCategoryBelongsToCourse,
   assertGradeWeight,
   buildWeightedGradeSummaries,
-  getManageableGrade,
+  GRADE_JOIN_COLS,
+  GRADE_JOINS,
   type GradeSummaryInputRow,
+  getManageableGrade,
+  VISIBLE_GRADE_SQL,
 } from "../services/gradebook";
 import { emitToSchool } from "../socket";
 import type { CountRow } from "../types/db-rows";
@@ -63,17 +60,11 @@ function emptyToNull(value: string | undefined): string | null {
   return value;
 }
 
-function hasOwnField<TField extends string>(
-  body: Partial<Record<TField, unknown>>,
-  field: TField,
-) {
-  return Object.prototype.hasOwnProperty.call(body, field);
+function hasOwnField<TField extends string>(body: Partial<Record<TField, unknown>>, field: TField) {
+  return Object.hasOwn(body, field);
 }
 
-function publishedAtForStatus(
-  status: AdminGradeWritablePublishStatus,
-  now: string,
-) {
+function publishedAtForStatus(status: AdminGradeWritablePublishStatus, now: string) {
   return status === "published" ? now : null;
 }
 
@@ -137,10 +128,7 @@ router.get(
     const page = parsed.query.page ?? adminGradesDefaultPage;
     const limit = parsed.query.limit ?? adminGradesDefaultLimit;
     const offset = (page - 1) * limit;
-    const { whereClause, params } = buildGradeListWhere(
-      parsed.query,
-      schoolId,
-    );
+    const { whereClause, params } = buildGradeListWhere(parsed.query, schoolId);
 
     const countRow = await qGet<CountRow>(
       `SELECT COUNT(*) as count FROM grades g ${GRADE_JOINS} ${whereClause}`,
@@ -236,12 +224,8 @@ router.post(
     });
     const body: AdminGradeCreatePayload = parsed.body;
 
-    assertCanGradeStudentInCourse(req.user, body.student_id, body.course_id);
-    assertCategoryBelongsToCourse(
-      req.user,
-      body.grade_category_id,
-      body.course_id,
-    );
+    await assertCanGradeStudentInCourse(req.user, body.student_id, body.course_id);
+    await assertCategoryBelongsToCourse(req.user, body.grade_category_id, body.course_id);
     assertGradeWeight(body.weight);
 
     const nextStatus = body.publish_status ?? "draft";
@@ -315,12 +299,10 @@ router.put(
     const nextStudentId = body.student_id ?? existing.student_id;
     const nextCourseId = body.course_id ?? existing.course_id;
     const nextCategoryId =
-      body.grade_category_id === undefined
-        ? existing.grade_category_id
-        : body.grade_category_id;
+      body.grade_category_id === undefined ? existing.grade_category_id : body.grade_category_id;
 
-    assertCanGradeStudentInCourse(req.user, nextStudentId, nextCourseId);
-    assertCategoryBelongsToCourse(req.user, nextCategoryId, nextCourseId);
+    await assertCanGradeStudentInCourse(req.user, nextStudentId, nextCourseId);
+    await assertCategoryBelongsToCourse(req.user, nextCategoryId, nextCourseId);
     assertGradeWeight(body.weight);
 
     const hasStudentId = hasOwnField(body, "student_id");
@@ -407,7 +389,7 @@ router.patch(
       query: req.query,
       params: req.params,
     });
-    const existing = getManageableGrade(req.user, parsed.params.id);
+    const existing = await getManageableGrade(req.user, parsed.params.id);
     if (!existing) return next(new AppError("Grade not found", 404));
     if (existing.publish_status === "finalized") {
       return next(new AppError("Finalized grades must be reopened first", 403));
@@ -447,7 +429,7 @@ router.patch(
       query: req.query,
       params: req.params,
     });
-    const existing = getManageableGrade(req.user, parsed.params.id);
+    const existing = await getManageableGrade(req.user, parsed.params.id);
     if (!existing) return next(new AppError("Grade not found", 404));
 
     const now = new Date().toISOString();
@@ -484,7 +466,7 @@ router.patch(
       query: req.query,
       params: req.params,
     });
-    const existing = getManageableGrade(req.user, parsed.params.id);
+    const existing = await getManageableGrade(req.user, parsed.params.id);
     if (!existing) return next(new AppError("Grade not found", 404));
 
     await qRun(
@@ -523,10 +505,7 @@ router.delete(
     const existing = await getExistingGrade(parsed.params.id, schoolId);
     if (!existing) return next(new AppError("Grade not found", 404));
 
-    await qRun("DELETE FROM grades WHERE id = ? AND school_id = ?", [
-      existing.id,
-      schoolId,
-    ]);
+    await qRun("DELETE FROM grades WHERE id = ? AND school_id = ?", [existing.id, schoolId]);
 
     emitToSchool(schoolId, "grade:deleted", {
       id: existing.id,

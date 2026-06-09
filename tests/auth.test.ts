@@ -1,5 +1,5 @@
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -35,12 +35,8 @@ describe("Auth API", () => {
   });
 
   afterAll(() => {
-    db.prepare(
-      "DELETE FROM oauth_handoffs WHERE user_id = 'auth-test-user-id'",
-    ).run();
-    db.prepare(
-      "DELETE FROM session_registry WHERE user_id = 'auth-test-user-id'",
-    ).run();
+    db.prepare("DELETE FROM oauth_handoffs WHERE user_id = 'auth-test-user-id'").run();
+    db.prepare("DELETE FROM session_registry WHERE user_id = 'auth-test-user-id'").run();
     db.prepare(`DELETE FROM users WHERE email = ?`).run(TEST_EMAIL);
     cleanTable("users", SCHOOL);
   });
@@ -62,9 +58,7 @@ describe("Auth API", () => {
     });
 
     it("keeps the seeded school admin demo bound to school_1", async () => {
-      const res = await request(app)
-        .post("/api/auth/login")
-        .send(DEFAULT_ADMIN_DEMO);
+      const res = await request(app).post("/api/auth/login").send(DEFAULT_ADMIN_DEMO);
 
       expect(res.status).toBe(200);
       expect(res.body.user.email).toBe(DEFAULT_ADMIN_DEMO.email);
@@ -74,9 +68,7 @@ describe("Auth API", () => {
     });
 
     it("keeps the provider demo separate from school tenants", async () => {
-      const res = await request(app)
-        .post("/api/auth/login")
-        .send(DEFAULT_PROVIDER_DEMO);
+      const res = await request(app).post("/api/auth/login").send(DEFAULT_PROVIDER_DEMO);
 
       expect(res.status).toBe(200);
       expect(res.body.user.email).toBe(DEFAULT_PROVIDER_DEMO.email);
@@ -164,9 +156,7 @@ describe("Auth API", () => {
         expect(created?.status).toBe("active");
         expect(created?.billing_email).toBe(email);
 
-        const loginRes = await request(app)
-          .post("/api/auth/login")
-          .send({ email, password });
+        const loginRes = await request(app).post("/api/auth/login").send({ email, password });
 
         expect(loginRes.status).toBe(200);
         expect(loginRes.body.user.role).toBe("individual");
@@ -200,15 +190,13 @@ describe("Auth API", () => {
         expect(duplicateRes.status).toBe(409);
 
         const userCount = (
-          db
-            .prepare("SELECT COUNT(*) as count FROM users WHERE email = ?")
-            .get(email) as { count: number } | undefined
+          db.prepare("SELECT COUNT(*) as count FROM users WHERE email = ?").get(email) as
+            | { count: number }
+            | undefined
         )?.count;
         const accountCount = (
           db
-            .prepare(
-              "SELECT COUNT(*) as count FROM individual_accounts WHERE billing_email = ?",
-            )
+            .prepare("SELECT COUNT(*) as count FROM individual_accounts WHERE billing_email = ?")
             .get(email) as { count: number } | undefined
         )?.count;
 
@@ -233,16 +221,12 @@ describe("Auth API", () => {
     });
 
     it("stores hashed reset token when email exists", async () => {
-      const res = await request(app)
-        .post("/api/auth/forgot-password")
-        .send({ email: TEST_EMAIL });
+      const res = await request(app).post("/api/auth/forgot-password").send({ email: TEST_EMAIL });
 
       expect(res.status).toBe(200);
 
       const row = db
-        .prepare(
-          "SELECT password_reset_token, password_reset_expires FROM users WHERE email = ?",
-        )
+        .prepare("SELECT password_reset_token, password_reset_expires FROM users WHERE email = ?")
         .get(TEST_EMAIL) as
         | { password_reset_token: string; password_reset_expires: string }
         | undefined;
@@ -265,10 +249,7 @@ describe("Auth API", () => {
     beforeAll(() => {
       // Inject a known token directly into the DB for testing
       resetToken = crypto.randomBytes(32).toString("hex");
-      const hashed = crypto
-        .createHash("sha256")
-        .update(resetToken)
-        .digest("hex");
+      const hashed = crypto.createHash("sha256").update(resetToken).digest("hex");
       const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
       db.prepare(
         "UPDATE users SET password_reset_token = ?, password_reset_expires = ? WHERE email = ?",
@@ -307,6 +288,22 @@ describe("Auth API", () => {
       expect(res.status).toBe(400);
     });
 
+    it("returns 400 when the reset token timestamp is expired", async () => {
+      const expiredToken = crypto.randomBytes(32).toString("hex");
+      const hashed = crypto.createHash("sha256").update(expiredToken).digest("hex");
+      db.prepare(
+        "UPDATE users SET password_reset_token = ?, password_reset_expires = ? WHERE email = ?",
+      ).run(hashed, new Date(Date.now() - 60_000).toISOString(), TEST_EMAIL);
+
+      const res = await request(app).post("/api/auth/reset-password").send({
+        token: expiredToken,
+        newPassword: "ExpiredPass789!",
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe("Invalid or expired reset token");
+    });
+
     it("returns 400 when token is reused after reset", async () => {
       // Token was already consumed in the previous test
       const res = await request(app).post("/api/auth/reset-password").send({
@@ -318,9 +315,7 @@ describe("Auth API", () => {
     });
 
     it("returns 400 on missing fields", async () => {
-      const res = await request(app)
-        .post("/api/auth/reset-password")
-        .send({ token: "some-token" }); // missing newPassword
+      const res = await request(app).post("/api/auth/reset-password").send({ token: "some-token" }); // missing newPassword
 
       expect(res.status).toBe(400);
     });
@@ -328,9 +323,7 @@ describe("Auth API", () => {
 
   describe("POST /api/auth/logout", () => {
     it("revokes the current refresh token and remains idempotent", async () => {
-      const loginRes = await request(app)
-        .post("/api/auth/login")
-        .send(DEFAULT_ADMIN_DEMO);
+      const loginRes = await request(app).post("/api/auth/login").send(DEFAULT_ADMIN_DEMO);
 
       expect(loginRes.status).toBe(200);
 
@@ -355,6 +348,41 @@ describe("Auth API", () => {
       expect(secondLogoutRes.status).toBe(200);
       expect(secondLogoutRes.body.status).toBe("success");
     });
+
+    it("rejects refresh and protected requests when the session registry row is expired", async () => {
+      const loginRes = await request(app).post("/api/auth/login").send(DEFAULT_ADMIN_DEMO);
+
+      expect(loginRes.status).toBe(200);
+
+      const decoded = jwt.verify(loginRes.body.token, config.jwtSecret) as {
+        sid?: string;
+      };
+
+      expect(typeof decoded.sid).toBe("string");
+      const sessionId = decoded.sid as string;
+
+      try {
+        db.prepare(
+          `UPDATE session_registry
+           SET expires_at = ?
+           WHERE id = ?`,
+        ).run(new Date(Date.now() - 60_000).toISOString(), sessionId);
+
+        const refreshRes = await request(app)
+          .post("/api/auth/refresh-token")
+          .send({ refreshToken: loginRes.body.refreshToken });
+
+        expect(refreshRes.status).toBe(401);
+
+        const meRes = await request(app)
+          .get("/api/auth/me")
+          .set("Authorization", `Bearer ${loginRes.body.token}`);
+
+        expect(meRes.status).toBe(401);
+      } finally {
+        db.prepare("DELETE FROM session_registry WHERE id = ?").run(sessionId);
+      }
+    });
   });
 
   describe("POST /api/auth/oauth/complete", () => {
@@ -367,9 +395,7 @@ describe("Auth API", () => {
          VALUES (?, 'auth-test-user-id', ?)`,
       ).run(code, expiresAt);
 
-      const completeRes = await request(app)
-        .post("/api/auth/oauth/complete")
-        .send({ code });
+      const completeRes = await request(app).post("/api/auth/oauth/complete").send({ code });
 
       expect(completeRes.status).toBe(200);
       expect(completeRes.body.status).toBe("success");
@@ -377,11 +403,29 @@ describe("Auth API", () => {
       expect(typeof completeRes.body.refreshToken).toBe("string");
       expect(completeRes.body.user.email).toBe(TEST_EMAIL);
 
-      const reusedCodeRes = await request(app)
-        .post("/api/auth/oauth/complete")
-        .send({ code });
+      const reusedCodeRes = await request(app).post("/api/auth/oauth/complete").send({ code });
 
       expect(reusedCodeRes.status).toBe(400);
+    });
+
+    it("rejects expired OAuth handoff codes without consuming them", async () => {
+      const code = crypto.randomBytes(16).toString("hex");
+      const expiresAt = new Date(Date.now() - 60_000).toISOString();
+
+      db.prepare(
+        `INSERT INTO oauth_handoffs (code, user_id, expires_at)
+         VALUES (?, 'auth-test-user-id', ?)`,
+      ).run(code, expiresAt);
+
+      const completeRes = await request(app).post("/api/auth/oauth/complete").send({ code });
+
+      expect(completeRes.status).toBe(400);
+      expect(completeRes.body.message).toBe("Invalid or expired OAuth handoff code.");
+
+      const row = db.prepare("SELECT consumed_at FROM oauth_handoffs WHERE code = ?").get(code) as
+        | { consumed_at: string | null }
+        | undefined;
+      expect(row?.consumed_at).toBeNull();
     });
   });
 
@@ -408,10 +452,9 @@ describe("Auth API", () => {
         expect(currentSessionRes.status).toBe(200);
         expect(targetSessionRes.status).toBe(200);
 
-        const decoded = jwt.verify(
-          targetSessionRes.body.token,
-          config.jwtSecret,
-        ) as { sid?: string };
+        const decoded = jwt.verify(targetSessionRes.body.token, config.jwtSecret) as {
+          sid?: string;
+        };
 
         expect(typeof decoded.sid).toBe("string");
 

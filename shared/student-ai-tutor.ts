@@ -1,7 +1,6 @@
 export const studentAiTutorMessageRoles = ["user", "assistant"] as const;
 
-export type StudentAiTutorMessageRole =
-  (typeof studentAiTutorMessageRoles)[number];
+export type StudentAiTutorMessageRole = (typeof studentAiTutorMessageRoles)[number];
 
 export const studentAiTutorConversationTitleMaxLength = 120;
 export const studentAiTutorMessageMaxLength = 5000;

@@ -1,21 +1,18 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import fs from "fs";
 import path from "path";
 import puppeteer from "puppeteer";
 import { v4 as uuidv4 } from "uuid";
 import type { z } from "zod";
-import type {
-  AdminReportCard,
-  AdminReportCardFilters,
-} from "../../shared/admin-exams";
+import type { AdminReportCard, AdminReportCardFilters } from "../../shared/admin-exams";
 import { qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
-  VISIBLE_GRADE_SQL,
   buildWeightedGradeSummaries,
-  requireGradeSchoolId,
   type GradeSummaryInputRow,
+  requireGradeSchoolId,
+  VISIBLE_GRADE_SQL,
 } from "../services/gradebook";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -105,11 +102,8 @@ function parseReportCardGenerate(req: AuthRequest): ReportCardGenerateBody {
   }).body;
 }
 
-function hasOwnField<TField extends string>(
-  body: Partial<Record<TField, unknown>>,
-  field: TField,
-) {
-  return Object.prototype.hasOwnProperty.call(body, field);
+function hasOwnField<TField extends string>(body: Partial<Record<TField, unknown>>, field: TField) {
+  return Object.hasOwn(body, field);
 }
 
 function normalizeOptionalText(value: string | undefined): string | null {
@@ -127,10 +121,7 @@ function escapeHtml(value: string | number | null | undefined): string {
     .replace(/'/g, "&#39;");
 }
 
-async function assertStudentBelongsToSchool(
-  studentId: string,
-  schoolId: string,
-): Promise<void> {
+async function assertStudentBelongsToSchool(studentId: string, schoolId: string): Promise<void> {
   const row = await qGet<StudentIdentityRow>(
     "SELECT id FROM students WHERE id = ? AND school_id = ?",
     [studentId, schoolId],
@@ -140,10 +131,7 @@ async function assertStudentBelongsToSchool(
   }
 }
 
-async function getReportCardById(
-  id: string,
-  schoolId: string,
-): Promise<AdminReportCard | null> {
+async function getReportCardById(id: string, schoolId: string): Promise<AdminReportCard | null> {
   return qGet<AdminReportCard>(
     `SELECT ${COLS} ${FROM_REPORT_CARDS}
      WHERE rc.id = ? AND rc.school_id = ?`,
@@ -186,21 +174,17 @@ async function getGeneratedGradeSummary(
     gpa: summary?.gpa ?? null,
     total_marks:
       scores.length > 0
-        ? Math.round(scores.reduce((total, score) => total + score, 0) * 100) /
-          100
+        ? Math.round(scores.reduce((total, score) => total + score, 0) * 100) / 100
         : null,
     percentage: summary?.percentage ?? null,
   };
 }
 
-async function getSetting(
-  schoolId: string,
-  key: string,
-): Promise<string | null> {
-  const row = await qGet<SettingRow>(
-    "SELECT value FROM settings WHERE key = ? AND school_id = ?",
-    [key, schoolId],
-  );
+async function getSetting(schoolId: string, key: string): Promise<string | null> {
+  const row = await qGet<SettingRow>("SELECT value FROM settings WHERE key = ? AND school_id = ?", [
+    key,
+    schoolId,
+  ]);
   return row?.value ?? null;
 }
 
@@ -303,11 +287,7 @@ router.post(
       );
       if (!existing) {
         const id = uuidv4();
-        const summary = await getGeneratedGradeSummary(
-          studentId,
-          body.term,
-          schoolId,
-        );
+        const summary = await getGeneratedGradeSummary(studentId, body.term, schoolId);
         await qRun(
           `INSERT INTO report_cards (
              id, student_id, term, academic_year, gpa, total_marks,
@@ -376,16 +356,12 @@ router.put(
         nextStudentId,
         body.term ?? existing.term,
         body.academic_year ?? existing.academic_year,
-        hasOwnField(body, "gpa") ? body.gpa ?? null : existing.gpa,
-        hasOwnField(body, "total_marks")
-          ? body.total_marks ?? null
-          : existing.total_marks,
-        hasOwnField(body, "percentage")
-          ? body.percentage ?? null
-          : existing.percentage,
-        hasOwnField(body, "rank") ? body.rank ?? null : existing.rank,
+        hasOwnField(body, "gpa") ? (body.gpa ?? null) : existing.gpa,
+        hasOwnField(body, "total_marks") ? (body.total_marks ?? null) : existing.total_marks,
+        hasOwnField(body, "percentage") ? (body.percentage ?? null) : existing.percentage,
+        hasOwnField(body, "rank") ? (body.rank ?? null) : existing.rank,
         hasOwnField(body, "attendance_percentage")
-          ? body.attendance_percentage ?? null
+          ? (body.attendance_percentage ?? null)
           : existing.attendance_percentage,
         hasOwnField(body, "remarks")
           ? normalizeOptionalText(body.remarks)
@@ -429,11 +405,9 @@ router.get(
       [card.student_id, schoolId, card.term],
     );
 
-    const schoolName =
-      (await getSetting(schoolId, "general_school_name")) ?? "School";
+    const schoolName = (await getSetting(schoolId, "general_school_name")) ?? "School";
     const logoUrl = await getSetting(schoolId, "appearance_logo_url");
-    const primaryColor =
-      (await getSetting(schoolId, "appearance_primary_color")) ?? "#4F46E5";
+    const primaryColor = (await getSetting(schoolId, "appearance_primary_color")) ?? "#4F46E5";
 
     let logoHtml = "";
     if (logoUrl) {

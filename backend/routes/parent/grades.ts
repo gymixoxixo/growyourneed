@@ -1,10 +1,7 @@
-import { Response, Router } from "express";
-import type {
-  ParentChildGrade,
-  ParentGradesListResponse,
-} from "../../../shared/parent-grades";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type Response, Router } from "express";
+import type { ParentChildGrade, ParentGradesListResponse } from "../../../shared/parent-grades";
+import { qAll } from "../../db-query";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { VISIBLE_GRADE_SQL } from "../../services/gradebook";
 import { listGuardianChildIds } from "../../services/guardian-access";
@@ -25,19 +22,17 @@ router.use(restrictTo("parent"));
 router.get(
   "/",
   validate(parentGradesListSchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<ParentGradesListResponse>) => {
-      const ids = listGuardianChildIds(req.user, "grades");
+  catchAsync(async (req: AuthRequest, res: Response<ParentGradesListResponse>) => {
+    const ids = await listGuardianChildIds(req.user, "grades");
 
-      if (ids.length === 0) {
-        res.json({ status: "success", data: [] });
-        return;
-      }
+    if (ids.length === 0) {
+      res.json({ status: "success", data: [] });
+      return;
+    }
 
-      const childIdMarkers = ids.map(() => "?").join(", ");
-      const grades = db
-        .prepare(
-          `SELECT ${COLS}
+    const childIdMarkers = ids.map(() => "?").join(", ");
+    const grades = await qAll<ParentChildGrade>(
+      `SELECT ${COLS}
          FROM grades g
          LEFT JOIN students s ON g.student_id = s.id AND g.school_id = s.school_id
          LEFT JOIN courses c ON g.course_id = c.id AND g.school_id = c.school_id
@@ -47,12 +42,11 @@ router.get(
          WHERE g.student_id IN (${childIdMarkers}) AND g.school_id = ?
            AND ${VISIBLE_GRADE_SQL}
          ORDER BY s.name ASC, g.created_at DESC`,
-        )
-        .all(...ids, req.user.school_id) as ParentChildGrade[];
+      [...ids, req.user.school_id],
+    );
 
-      res.json({ status: "success", data: grades });
-    },
-  ),
+    res.json({ status: "success", data: grades });
+  }),
 );
 
 export default router;

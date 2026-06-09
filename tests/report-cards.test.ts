@@ -47,9 +47,7 @@ describe("Report Cards API", () => {
   });
 
   it("lists report cards", async () => {
-    const res = await request(app)
-      .get("/api/report-cards")
-      .set("Authorization", `Bearer ${token}`);
+    const res = await request(app).get("/api/report-cards").set("Authorization", `Bearer ${token}`);
     expect(res.status).toBe(200);
     expect(res.body.data.length).toBeGreaterThanOrEqual(1);
   });

@@ -1,6 +1,6 @@
 import path from "path";
 import { chromium, type Page } from "playwright";
-import { footerAppIds, footerAppTabIds } from "../src/types/footer-apps";
+import { footerAppIds, footerAppTabIds } from "../apps/web/src/types/footer-apps";
 import { getDemoLoginCredentials } from "./demo-auth-fixture";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
@@ -38,10 +38,7 @@ const individualFooterAppRoutes = footerAppIds.flatMap((appId) =>
   footerAppTabIds[appId].map((tabId) => `/i/apps/${appId}/${tabId}`),
 );
 
-const individualRoutes = [
-  ...individualCoreRoutes,
-  ...individualFooterAppRoutes,
-];
+const individualRoutes = [...individualCoreRoutes, ...individualFooterAppRoutes];
 
 interface AuditResult {
   route: string;
@@ -97,7 +94,7 @@ async function seedSession(page: Page) {
     user?: unknown;
   };
 
-  if (!session.token || !session.refreshToken || !session.user) {
+  if (!(session.token && session.refreshToken && session.user)) {
     throw new Error("Individual login did not return a complete auth session");
   }
 
@@ -111,8 +108,7 @@ async function seedSession(page: Page) {
       }, session);
       return;
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Unknown session seed error";
+      const message = error instanceof Error ? error.message : "Unknown session seed error";
       if (!message.includes("Execution context was destroyed") || attempt === 2) {
         throw error;
       }
@@ -138,7 +134,7 @@ function attachObservers(page: Page) {
   const onPageError = (error: Error) => pageErrors.push(error.message);
   const onResponse = (response: { url(): string; status(): number }) => {
     const url = response.url();
-    if (!url.startsWith(BASE_URL) || !url.includes("/api/")) return;
+    if (!(url.startsWith(BASE_URL) && url.includes("/api/"))) return;
     if (response.status() >= 400) {
       apiFailures.push(`${response.status()} ${url}`);
     }
@@ -237,8 +233,7 @@ async function auditRoute(page: Page, route: string): Promise<AuditResult> {
         observers.pageErrors.push("Page appears blank or has minimal content");
       }
     } catch (routeError) {
-      error =
-        routeError instanceof Error ? routeError.message : "Unknown route error";
+      error = routeError instanceof Error ? routeError.message : "Unknown route error";
     }
 
     observers.detach();
@@ -291,19 +286,14 @@ async function waitForVisible(page: Page, selector: string, timeout = 15000) {
   await page.locator(selector).first().waitFor({ state: "visible", timeout });
 }
 
-async function auditFlow(
-  page: Page,
-  name: string,
-  run: () => Promise<void>,
-): Promise<AuditResult> {
+async function auditFlow(page: Page, name: string, run: () => Promise<void>): Promise<AuditResult> {
   const observers = attachObservers(page);
   let error: string | undefined;
 
   try {
     await run();
   } catch (flowError) {
-    error =
-      flowError instanceof Error ? flowError.message : "Unknown flow failure";
+    error = flowError instanceof Error ? flowError.message : "Unknown flow failure";
   }
 
   observers.detach();
@@ -334,9 +324,13 @@ async function main() {
   });
   let page = await context.newPage();
 
-  console.log("═══════════════════════════════════════════════════════════");
+  console.log(
+    "â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•",
+  );
   console.log("        INDIVIDUAL BROWSER ROUTE + FLOW AUDIT");
-  console.log("═══════════════════════════════════════════════════════════\n");
+  console.log(
+    "â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•\n",
+  );
 
   await seedSession(page);
 
@@ -394,9 +388,7 @@ async function main() {
         waitUntil: "networkidle",
       });
 
-      await page
-        .getByRole("button", { name: /show quick actions|hide quick actions/i })
-        .click();
+      await page.getByRole("button", { name: /show quick actions|hide quick actions/i }).click();
       await page.getByRole("button", { name: "Media" }).click();
       await page.waitForURL(/\/i\/apps\/media\/movies/);
       await waitForVisible(page, '[role="tab"][aria-selected="true"]');
@@ -441,9 +433,9 @@ async function main() {
       });
 
       await page.locator('[data-testid="individual-quick-note-title"]').fill(noteTitle);
-      await page.locator('[data-testid="individual-quick-note-content"]').fill(
-        "This note was created by the browser audit to verify the individual library flow.",
-      );
+      await page
+        .locator('[data-testid="individual-quick-note-content"]')
+        .fill("This note was created by the browser audit to verify the individual library flow.");
 
       await Promise.all([
         page.waitForResponse(
@@ -457,7 +449,9 @@ async function main() {
       ]);
       await waitForVisible(page, '[data-testid="individual-quick-note-feedback"]');
 
-      await page.locator('[data-testid="individual-upload-input"]').setInputFiles(knowledgeFilePath);
+      await page
+        .locator('[data-testid="individual-upload-input"]')
+        .setInputFiles(knowledgeFilePath);
       await page
         .locator('[data-testid="individual-knowledge-list"]')
         .getByText("INDIVIDUAL_DASHBOARD")
@@ -520,8 +514,7 @@ async function main() {
         await Promise.all([
           page.waitForRequest(
             (request) =>
-              request.url().includes("/api/concierge/chat/stream") &&
-              request.method() === "POST",
+              request.url().includes("/api/concierge/chat/stream") && request.method() === "POST",
             { timeout: 45000 },
           ),
           page.getByRole("button", { name: "Send" }).click(),
@@ -538,16 +531,8 @@ async function main() {
             undefined,
             { timeout: 30000 },
           ),
-          waitForVisible(
-            page,
-            '[data-testid="individual-assistant-feedback-positive"]',
-            30000,
-          ),
-          waitForVisible(
-            page,
-            '[data-testid="individual-assistant-stream-error"]',
-            30000,
-          ),
+          waitForVisible(page, '[data-testid="individual-assistant-feedback-positive"]', 30000),
+          waitForVisible(page, '[data-testid="individual-assistant-stream-error"]', 30000),
         ]);
       } else {
         await Promise.race([
@@ -579,15 +564,16 @@ async function main() {
       await page.locator('input[placeholder="What do you need help with?"]').fill(ticketSubject);
       await page.getByLabel("Category").selectOption("billing");
       await page.getByLabel("Priority").selectOption("high");
-      await page.locator('textarea[placeholder*="Describe the issue"]').fill(
-        "This ticket verifies the browser audit can submit support requests from the individual workspace.",
-      );
+      await page
+        .locator('textarea[placeholder*="Describe the issue"]')
+        .fill(
+          "This ticket verifies the browser audit can submit support requests from the individual workspace.",
+        );
 
       await Promise.all([
         page.waitForRequest(
           (request) =>
-            request.url().includes("/api/support/tickets") &&
-            request.method() === "POST",
+            request.url().includes("/api/support/tickets") && request.method() === "POST",
           { timeout: 30000 },
         ),
         page.getByRole("button", { name: "Submit ticket" }).click(),
@@ -643,8 +629,7 @@ async function main() {
             });
             return;
           } catch (error) {
-            const message =
-              error instanceof Error ? error.message : "Unknown navigation error";
+            const message = error instanceof Error ? error.message : "Unknown navigation error";
             if (attempt === 1 || !isRetryableNavigationIssue(message)) {
               throw error;
             }
@@ -656,16 +641,12 @@ async function main() {
       await gotoFinanceRoute("/i/finance/clients");
 
       const clientNameInput = page.locator('input[placeholder="Name"]').first();
-      const clientComposerVisible = await clientNameInput
-        .isVisible()
-        .catch(() => false);
+      const clientComposerVisible = await clientNameInput.isVisible().catch(() => false);
       if (!clientComposerVisible) {
         await page.getByRole("button", { name: "Create client" }).first().click();
       }
       await page.locator('input[placeholder="Name"]').fill(financeClientName);
-      await page
-        .locator('input[placeholder="Email"]')
-        .fill(`finance-${Date.now()}@example.com`);
+      await page.locator('input[placeholder="Email"]').fill(`finance-${Date.now()}@example.com`);
       await page.locator('input[placeholder="Phone"]').fill("+1 555 0101");
 
       const clientResponse = page.waitForResponse(
@@ -684,12 +665,8 @@ async function main() {
       await waitForVisible(page, `text=${financeClientName}`);
 
       await gotoFinanceRoute("/i/finance/invoices");
-      const invoiceAmountInput = page
-        .locator('input[placeholder="Amount"]')
-        .first();
-      const invoiceComposerVisible = await invoiceAmountInput
-        .isVisible()
-        .catch(() => false);
+      const invoiceAmountInput = page.locator('input[placeholder="Amount"]').first();
+      const invoiceComposerVisible = await invoiceAmountInput.isVisible().catch(() => false);
       if (!invoiceComposerVisible) {
         await page.getByRole("button", { name: "New invoice" }).click();
       }
@@ -712,12 +689,10 @@ async function main() {
       await waitForVisible(page, "text=INV-");
 
       await gotoFinanceRoute("/i/finance/templates");
-      await page.getByRole("textbox", { name: /^Name$/ }).fill(
-        financeTemplateName,
-      );
-      await page.getByRole("textbox", { name: /^Subject$/ }).fill(
-        `Invoice follow-up ${Date.now()}`,
-      );
+      await page.getByRole("textbox", { name: /^Name$/ }).fill(financeTemplateName);
+      await page
+        .getByRole("textbox", { name: /^Subject$/ })
+        .fill(`Invoice follow-up ${Date.now()}`);
 
       const templateResponse = page.waitForResponse(
         (response) =>
@@ -744,9 +719,12 @@ async function main() {
           response.status() < 400,
         { timeout: 45000 },
       );
-      await page.getByRole("button", { name: "Preview import" }).first().evaluate((button) => {
-        (button as HTMLButtonElement).click();
-      });
+      await page
+        .getByRole("button", { name: "Preview import" })
+        .first()
+        .evaluate((button) => {
+          (button as HTMLButtonElement).click();
+        });
       await previewResponse;
       await waitForVisible(page, "text=Commit import");
 
@@ -784,9 +762,13 @@ async function main() {
 
   const failures = results.filter((result) => result.status === "fail");
 
-  console.log("\n═══════════════════════════════════════════════════════════");
+  console.log(
+    "\nâ•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•",
+  );
   console.log("                    AUDIT SUMMARY");
-  console.log("═══════════════════════════════════════════════════════════");
+  console.log(
+    "â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•",
+  );
   console.log(`Total:  ${results.length}`);
   console.log(`Pass:   ${results.length - failures.length}`);
   console.log(`Fail:   ${failures.length}`);

@@ -257,22 +257,13 @@ describe("admin alumni APIs", () => {
   });
 
   it("denies alumni reads and writes to non-admin roles and schoolless admins", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       const [listRes, createRes] = await Promise.all([
         request(app).get("/api/alumni").set("Authorization", `Bearer ${token}`),
-        request(app)
-          .post("/api/alumni")
-          .set("Authorization", `Bearer ${token}`)
-          .send({
-            name: "Denied Graduate",
-            graduation_year: 2020,
-          }),
+        request(app).post("/api/alumni").set("Authorization", `Bearer ${token}`).send({
+          name: "Denied Graduate",
+          graduation_year: 2020,
+        }),
       ]);
 
       expect(listRes.status).toBe(403);
@@ -284,31 +275,24 @@ describe("admin alumni APIs", () => {
       .set("Authorization", `Bearer ${schoollessAdminToken}`);
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
 
     const anonymousRes = await request(app).get("/api/alumni");
     expect(anonymousRes.status).toBe(401);
   });
 
   it("rejects invalid alumni params, queries, bodies, and empty updates", async () => {
-    const [unknownQueryRes, invalidFilterRes, invalidIdRes, emptyUpdateRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/alumni?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/alumni?engagement_level=lost-contact")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/alumni/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/alumni/${uuidv4()}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({}),
-      ]);
+    const [unknownQueryRes, invalidFilterRes, invalidIdRes, emptyUpdateRes] = await Promise.all([
+      request(app).get("/api/alumni?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/alumni?engagement_level=lost-contact")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/alumni/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/alumni/${uuidv4()}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({}),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidFilterRes.status).toBe(400);

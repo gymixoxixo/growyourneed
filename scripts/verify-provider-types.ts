@@ -11,11 +11,11 @@ const includedPaths = [
   "backend/services/provider",
   "backend/services/provider-console.ts",
   "backend/validations/provider.ts",
-  "src/pages/provider",
-  "src/types/provider.ts",
+  "apps/web/src/pages/provider",
+  "apps/web/src/types/provider.ts",
 ];
 
-const legacyProviderHooksPath = path.join(repoRoot, "src/hooks/provider");
+const legacyProviderHooksPath = path.join(repoRoot, "apps/web/src/hooks/provider");
 
 function collectTypeScriptFiles(targetPath: string): string[] {
   if (!fs.existsSync(targetPath)) {
@@ -27,25 +27,20 @@ function collectTypeScriptFiles(targetPath: string): string[] {
     return /\.(ts|tsx)$/.test(targetPath) ? [targetPath] : [];
   }
 
-  return fs
-    .readdirSync(targetPath, { withFileTypes: true })
-    .flatMap((entry) => {
-      const nextPath = path.join(targetPath, entry.name);
-      if (entry.isDirectory()) {
-        return collectTypeScriptFiles(nextPath);
-      }
-      return /\.(ts|tsx)$/.test(entry.name) ? [nextPath] : [];
-    });
+  return fs.readdirSync(targetPath, { withFileTypes: true }).flatMap((entry) => {
+    const nextPath = path.join(targetPath, entry.name);
+    if (entry.isDirectory()) {
+      return collectTypeScriptFiles(nextPath);
+    }
+    return /\.(ts|tsx)$/.test(entry.name) ? [nextPath] : [];
+  });
 }
 
 function toRelative(filePath: string) {
   return path.relative(repoRoot, filePath).replace(/\\/g, "/");
 }
 
-function lineColumn(
-  sourceFile: ts.SourceFile,
-  position: number,
-): { line: number; column: number } {
+function lineColumn(sourceFile: ts.SourceFile, position: number): { line: number; column: number } {
   const { line, character } = sourceFile.getLineAndCharacterOfPosition(position);
   return { line: line + 1, column: character + 1 };
 }
@@ -65,16 +60,11 @@ function collectTypeDebtFindings(filePath: string): string[] {
   let tsIgnoreMatch: RegExpExecArray | null;
   while ((tsIgnoreMatch = tsIgnorePattern.exec(sourceText)) !== null) {
     const { line, column } = lineColumn(sourceFile, tsIgnoreMatch.index);
-    findings.push(
-      `${toRelative(filePath)}:${line}:${column} contains @ts-ignore`,
-    );
+    findings.push(`${toRelative(filePath)}:${line}:${column} contains @ts-ignore`);
   }
 
   const visit = (node: ts.Node) => {
-    if (
-      node.kind === ts.SyntaxKind.AnyKeyword ||
-      node.kind === ts.SyntaxKind.UnknownKeyword
-    ) {
+    if (node.kind === ts.SyntaxKind.AnyKeyword || node.kind === ts.SyntaxKind.UnknownKeyword) {
       const { line, column } = lineColumn(sourceFile, node.getStart(sourceFile));
       findings.push(
         `${toRelative(filePath)}:${line}:${column} uses ${
@@ -100,7 +90,7 @@ if (fs.existsSync(legacyProviderHooksPath)) {
   const legacyHookFiles = collectTypeScriptFiles(legacyProviderHooksPath);
   if (legacyHookFiles.length > 0) {
     findings.push(
-      `src/hooks/provider still contains legacy hook files: ${legacyHookFiles
+      `apps/web/src/hooks/provider still contains legacy hook files: ${legacyHookFiles
         .map((filePath) => toRelative(filePath))
         .join(", ")}`,
     );
@@ -115,6 +105,4 @@ if (findings.length > 0) {
   process.exit(1);
 }
 
-console.log(
-  `Provider type-debt audit passed across ${filesToScan.length} TypeScript files.`,
-);
+console.log(`Provider type-debt audit passed across ${filesToScan.length} TypeScript files.`);

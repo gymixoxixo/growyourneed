@@ -1,16 +1,16 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import {
+  isStudentAssignmentCompleted,
+  STUDENT_ASSIGNMENTS_QUERY_KEY,
+  type StudentAssignmentListResponse,
+  type StudentSubmissionResponse,
+} from "../apps/web/src/hooks/student/useStudentAssignments";
+import {
   studentAssignmentListQuerySchema,
   studentAssignmentSubmissionCreateSchema,
   studentAssignmentSubmissionParamsSchema,
 } from "../backend/validations";
-import {
-  STUDENT_ASSIGNMENTS_QUERY_KEY,
-  isStudentAssignmentCompleted,
-  type StudentAssignmentListResponse,
-  type StudentSubmissionResponse,
-} from "../src/hooks/student/useStudentAssignments";
 import {
   getSafeStudentAssignmentSubmissionFileUrl,
   studentAssignmentSubmissionTextMaxLength,
@@ -23,12 +23,7 @@ describe("student assignment contracts", () => {
   });
 
   it("keeps submission statuses aligned with assignment completion", () => {
-    expect(studentSubmissionStatuses).toEqual([
-      "submitted",
-      "graded",
-      "returned",
-      "late",
-    ]);
+    expect(studentSubmissionStatuses).toEqual(["submitted", "graded", "returned", "late"]);
 
     expect(
       isStudentAssignmentCompleted({
@@ -55,24 +50,18 @@ describe("student assignment contracts", () => {
   });
 
   it("keeps assignment submission file URLs restricted to safe URL forms", () => {
-    expect(
-      getSafeStudentAssignmentSubmissionFileUrl(
-        "/uploads/documents/submission.pdf",
-      ),
-    ).toBe("/uploads/documents/submission.pdf");
+    expect(getSafeStudentAssignmentSubmissionFileUrl("/uploads/documents/submission.pdf")).toBe(
+      "/uploads/documents/submission.pdf",
+    );
     expect(
       getSafeStudentAssignmentSubmissionFileUrl(
         " https://submissions.example.test/submission.pdf ",
       ),
     ).toBe("https://submissions.example.test/submission.pdf");
     expect(
-      getSafeStudentAssignmentSubmissionFileUrl(
-        "//evil.example.test/submission.pdf",
-      ),
+      getSafeStudentAssignmentSubmissionFileUrl("//evil.example.test/submission.pdf"),
     ).toBeNull();
-    expect(
-      getSafeStudentAssignmentSubmissionFileUrl("javascript:alert(1)"),
-    ).toBeNull();
+    expect(getSafeStudentAssignmentSubmissionFileUrl("javascript:alert(1)")).toBeNull();
     expect(getSafeStudentAssignmentSubmissionFileUrl("")).toBeNull();
     expect(getSafeStudentAssignmentSubmissionFileUrl(null)).toBeNull();
   });
@@ -103,10 +92,7 @@ describe("student assignment contracts", () => {
   });
 
   it("uses returned submission DTOs for assignment cache updates", () => {
-    const hook = readFileSync(
-      "src/hooks/student/useStudentAssignments.ts",
-      "utf8",
-    );
+    const hook = readFileSync("apps/web/src/hooks/student/useStudentAssignments.ts", "utf8");
 
     expect(hook).toContain("function applyStudentSubmissionToAssignment");
     expect(hook).toContain("function updateStudentAssignmentSubmissionCache");

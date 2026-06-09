@@ -1,4 +1,6 @@
-export type ParentGradePublishStatus = "published" | "finalized";
+export const parentGradePublishStatuses = ["published", "finalized"] as const;
+
+export type ParentGradePublishStatus = (typeof parentGradePublishStatuses)[number];
 
 export interface ParentChildGrade {
   id: string;

@@ -3,28 +3,17 @@ export type AdminLeaveSuccessResponse<T> = {
   data: T;
 };
 
-export const adminLeaveTypes = [
-  "sick",
-  "vacation",
-  "personal",
-  "maternity",
-  "other",
-] as const;
+export const adminLeaveTypes = ["sick", "vacation", "personal", "maternity", "other"] as const;
 
 export type AdminLeaveType = (typeof adminLeaveTypes)[number];
 
-export const adminLeaveStatuses = [
-  "pending",
-  "approved",
-  "rejected",
-] as const;
+export const adminLeaveStatuses = ["pending", "approved", "rejected"] as const;
 
 export type AdminLeaveStatus = (typeof adminLeaveStatuses)[number];
 
 export const adminLeaveDecisionStatuses = ["approved", "rejected"] as const;
 
-export type AdminLeaveDecisionStatus =
-  (typeof adminLeaveDecisionStatuses)[number];
+export type AdminLeaveDecisionStatus = (typeof adminLeaveDecisionStatuses)[number];
 
 export const adminLeaveSearchMaxLength = 100;
 export const adminLeaveReasonMaxLength = 1000;
@@ -66,8 +55,6 @@ export interface AdminLeaveStatusUpdatePayload {
   status: AdminLeaveDecisionStatus;
 }
 
-export type AdminLeaveListResponse = AdminLeaveSuccessResponse<
-  AdminLeaveRequest[]
->;
+export type AdminLeaveListResponse = AdminLeaveSuccessResponse<AdminLeaveRequest[]>;
 export type AdminLeaveResponse = AdminLeaveSuccessResponse<AdminLeaveRequest>;
 export type AdminLeaveDeleteResponse = AdminLeaveSuccessResponse<{ id: string }>;

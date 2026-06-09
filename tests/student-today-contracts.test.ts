@@ -1,10 +1,10 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { studentTodayQuerySchema } from "../backend/validations";
 import {
   STUDENT_TODAY_QUERY_KEY,
   type StudentTodayResponse,
-} from "../src/hooks/student/useStudentToday";
+} from "../apps/web/src/hooks/student/useStudentToday";
+import { studentTodayQuerySchema } from "../backend/validations";
 import { studentTodayDeadlineTypes } from "../shared/student-today";
 
 describe("student today contracts", () => {

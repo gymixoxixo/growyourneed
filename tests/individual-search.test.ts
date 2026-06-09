@@ -1,12 +1,12 @@
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { v4 as uuidv4 } from "uuid";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import individualRouter from "../backend/routes/individual";
 import searchRouter from "../backend/routes/search";
 import {
-  individualSearchQueryMaxLength,
   type IndividualSearchResultItem,
+  individualSearchQueryMaxLength,
 } from "../shared/individual";
 import {
   buildApp,
@@ -94,12 +94,7 @@ describe("Individual workspace search", () => {
       `INSERT INTO conversations (
          id, user_id, title, school_id, individual_account_id
        ) VALUES (?, ?, ?, NULL, ?)`,
-    ).run(
-      conversationId,
-      workspace.id,
-      "Atlas assistant plan",
-      workspace.individual_account_id,
-    );
+    ).run(conversationId, workspace.id, "Atlas assistant plan", workspace.individual_account_id);
 
     db.prepare(
       `INSERT INTO conversations (
@@ -172,12 +167,7 @@ describe("Individual workspace search", () => {
       `INSERT INTO finance_invoices (
          id, invoice_number, client_id, individual_account_id, status, total_amount, currency
        ) VALUES (?, ?, ?, ?, 'draft', 420, 'USD')`,
-    ).run(
-      invoiceId,
-      "ATLAS-001",
-      clientId,
-      workspace.individual_account_id,
-    );
+    ).run(invoiceId, "ATLAS-001", clientId, workspace.individual_account_id);
 
     db.prepare(
       `INSERT INTO finance_templates (
@@ -377,15 +367,13 @@ describe("Individual workspace search", () => {
           id: notificationId,
           type: "notification",
           path: `/i/home/notifications?notification=${notificationId}`,
-          description:
-            "Unread notification / Atlas billing reminder needs review.",
+          description: "Unread notification / Atlas billing reminder needs review.",
         }),
         expect.objectContaining({
           id: accountNotificationId,
           type: "notification",
           path: `/i/home/notifications?notification=${accountNotificationId}`,
-          description:
-            "Read notification / Atlas workspace-wide update is available.",
+          description: "Read notification / Atlas workspace-wide update is available.",
         }),
         expect.objectContaining({
           id: helpArticleId,
@@ -401,9 +389,7 @@ describe("Individual workspace search", () => {
     expect(results.map((result) => result.id)).not.toContain(otherClientId);
     expect(results.map((result) => result.id)).not.toContain(otherTemplateId);
     expect(results.map((result) => result.id)).not.toContain(otherSavedItemId);
-    expect(results.map((result) => result.id)).not.toContain(
-      hiddenSameAccountNotificationId,
-    );
+    expect(results.map((result) => result.id)).not.toContain(hiddenSameAccountNotificationId);
     expect(results.map((result) => result.id)).not.toContain(otherNotificationId);
     expect(results.map((result) => result.id)).not.toContain(hiddenHelpArticleId);
 

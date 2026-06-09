@@ -1,10 +1,6 @@
 import config from "../../config";
 import db from "../../db";
-import type {
-  BillingPlanPriceRow,
-  BillingPlanSummary,
-  BillingPlanRow,
-} from "../../types/billing";
+import type { BillingPlanPriceRow, BillingPlanRow, BillingPlanSummary } from "../../types/billing";
 
 const parseFeatures = (value: string | null) => {
   if (!value) return [] as string[];

@@ -1,12 +1,12 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { z } from "zod";
+import type { z } from "zod";
 import type {
   AdminStudentGrowthDeleteResult,
   AdminStudyPlan,
 } from "../../shared/admin-student-growth";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -21,9 +21,7 @@ import {
 const STUDY_PLAN_COLUMNS =
   "id, student_id, title, description, goals, schedule_json, ai_feedback, status, progress, start_date, end_date, school_id, created_at, updated_at";
 
-type StudyPlanListQuery = NonNullable<
-  z.infer<typeof studyPlanListSchema>["query"]
->;
+type StudyPlanListQuery = NonNullable<z.infer<typeof studyPlanListSchema>["query"]>;
 type StudyPlanCreateBody = z.infer<typeof studyPlanCreateSchema>["body"];
 type StudyPlanUpdateBody = z.infer<typeof studyPlanUpdateSchema>["body"];
 type StudyPlanGenerateBody = z.infer<typeof generateStudyPlanSchema>["body"];
@@ -114,19 +112,13 @@ function normalizeOptionalDate(value: string | undefined): string | null {
   return value.trim().length > 0 ? value : null;
 }
 
-function getStudentById(
-  studentId: string,
-  schoolId: string,
-): StudentIdentityRow | undefined {
+function getStudentById(studentId: string, schoolId: string): StudentIdentityRow | undefined {
   return db
     .prepare("SELECT id, name FROM students WHERE id = ? AND school_id = ?")
     .get(studentId, schoolId) as StudentIdentityRow | undefined;
 }
 
-function assertStudentBelongsToSchool(
-  studentId: string,
-  schoolId: string,
-): StudentIdentityRow {
+function assertStudentBelongsToSchool(studentId: string, schoolId: string): StudentIdentityRow {
   const student = getStudentById(studentId, schoolId);
   if (!student) {
     throw new AppError("Student not found", 404);
@@ -134,10 +126,7 @@ function assertStudentBelongsToSchool(
   return student;
 }
 
-function getStudyPlanById(
-  id: string,
-  schoolId: string,
-): AdminStudyPlan | undefined {
+function getStudyPlanById(id: string, schoolId: string): AdminStudyPlan | undefined {
   return db
     .prepare(
       `SELECT ${STUDY_PLAN_COLUMNS}
@@ -163,10 +152,7 @@ function buildGeneratedWeeks(
 
   return Array.from({ length: durationWeeks }, (_, index) => {
     const week = index + 1;
-    const focus =
-      focusAreas.length > 0
-        ? focusAreas[index % focusAreas.length]
-        : subject;
+    const focus = focusAreas.length > 0 ? focusAreas[index % focusAreas.length] : subject;
     return {
       week,
       focus,
@@ -175,8 +161,7 @@ function buildGeneratedWeeks(
         `Complete practice exercises (Week ${week})`,
         `Self-assessment quiz on ${focus}`,
       ],
-      milestones:
-        week === durationWeeks ? "Final assessment" : `Week ${week} checkpoint`,
+      milestones: week === durationWeeks ? "Final assessment" : `Week ${week} checkpoint`,
     };
   });
 }
@@ -272,26 +257,17 @@ router.post(
       )
       .all(body.student_id, schoolId) as GradeSummaryRow[];
     const skills = db
-      .prepare(
-        "SELECT id, name, level FROM skills WHERE student_id = ? AND school_id = ?",
-      )
+      .prepare("SELECT id, name, level FROM skills WHERE student_id = ? AND school_id = ?")
       .all(body.student_id, schoolId) as SkillSummaryRow[];
 
-    const weeks = buildGeneratedWeeks(
-      body.subject,
-      body.goals,
-      body.duration_weeks,
-    );
+    const weeks = buildGeneratedWeeks(body.subject, body.goals, body.duration_weeks);
     const avgGrade =
       grades.length > 0
-        ? grades.reduce(
-            (sum, gradeRow) => sum + (parseFloat(gradeRow.grade) || 0),
-            0,
-          ) / grades.length
+        ? grades.reduce((sum, gradeRow) => sum + (parseFloat(gradeRow.grade) || 0), 0) /
+          grades.length
         : 0;
     const skillSummary =
-      skills.map((skill) => `${skill.name} (${skill.level})`).join(", ") ||
-      "None recorded";
+      skills.map((skill) => `${skill.name} (${skill.level})`).join(", ") || "None recorded";
     const aiFeedback =
       `Personalized study plan for ${student.name} in ${body.subject}. ` +
       `Based on ${grades.length} grade records (avg: ${avgGrade.toFixed(1)}) and skills: ${skillSummary}. ` +
@@ -361,9 +337,7 @@ router.put(
         : existing.description,
       body.goals ?? existing.goals,
       body.start_date ?? existing.start_date,
-      body.end_date !== undefined
-        ? normalizeOptionalDate(body.end_date)
-        : existing.end_date,
+      body.end_date !== undefined ? normalizeOptionalDate(body.end_date) : existing.end_date,
       req.params.id,
       schoolId,
     );

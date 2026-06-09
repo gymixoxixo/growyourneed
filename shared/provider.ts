@@ -1,17 +1,13 @@
-export type ProviderBillingPlan = "starter" | "professional" | "enterprise";
-export type ProviderLifecycleStatus =
-  | "trial"
-  | "active"
-  | "suspended"
-  | "cancelled";
+export const providerBillingPlans = ["starter", "professional", "enterprise"] as const;
+export type ProviderBillingPlan = (typeof providerBillingPlans)[number];
+export const providerLifecycleStatuses = ["trial", "active", "suspended", "cancelled"] as const;
+export type ProviderLifecycleStatus = (typeof providerLifecycleStatuses)[number];
 export type ProviderBroadcastAudience = "schools" | "individuals" | "all";
 export type ProviderBroadcastType = "info" | "warning" | "success" | "error";
-export type ProviderTicketStatus =
-  | "open"
-  | "in-progress"
-  | "resolved"
-  | "closed";
-export type ProviderTicketPriority = "Low" | "Medium" | "High" | "Urgent";
+export const providerTicketStatuses = ["open", "in-progress", "resolved", "closed"] as const;
+export type ProviderTicketStatus = (typeof providerTicketStatuses)[number];
+export const providerTicketPriorities = ["Low", "Medium", "High", "Urgent"] as const;
+export type ProviderTicketPriority = (typeof providerTicketPriorities)[number];
 export type ProviderIntegrationKey =
   | "jwt"
   | "database"
@@ -27,13 +23,10 @@ export type ProviderIntegrationKey =
   | "ollama"
   | "sentry"
   | "webhooks";
-export type ProviderIntegrationState =
-  | "healthy"
-  | "degraded"
-  | "missing"
-  | "error"
-  | "unsupported";
+export type ProviderIntegrationState = "healthy" | "degraded" | "missing" | "error" | "unsupported";
 export type ProviderIntegrationCheckMode = "live" | "configuration";
+export const providerAlertSeverities = ["info", "warning", "danger"] as const;
+export type ProviderAlertSeverity = (typeof providerAlertSeverities)[number];
 export const PROVIDER_ACTIVITY_ENTITY_FILTERS = [
   "SCHOOL",
   "INDIVIDUAL_ACCOUNT",
@@ -44,8 +37,7 @@ export const PROVIDER_ACTIVITY_ENTITY_FILTERS = [
   "PROVIDER_SETTINGS",
   "TRANSPORTATION",
 ] as const;
-export type ProviderActivityEntityFilter =
-  (typeof PROVIDER_ACTIVITY_ENTITY_FILTERS)[number];
+export type ProviderActivityEntityFilter = (typeof PROVIDER_ACTIVITY_ENTITY_FILTERS)[number];
 
 export function isProviderActivityEntityFilter(
   value: string,
@@ -96,17 +88,22 @@ export interface ProviderOverviewStats {
   alerts: ProviderAlert[];
 }
 
-export type ProviderOwnerActionTone = "info" | "warning" | "danger";
-export type ProviderOwnerActionKey =
-  | "readiness_blockers"
-  | "integration_gaps"
-  | "support_sla"
-  | "overdue_invoices"
-  | "compliance_missing"
-  | "trial_pressure"
-  | "clinic_visibility_gap"
-  | "transport_gps_gap"
-  | "security_failed_logins";
+export const providerOwnerActionTones = ["info", "warning", "danger"] as const;
+export type ProviderOwnerActionTone = (typeof providerOwnerActionTones)[number];
+export const providerOwnerActionKeys = [
+  "readiness_blockers",
+  "integration_gaps",
+  "support_sla",
+  "overdue_invoices",
+  "compliance_missing",
+  "trial_pressure",
+  "clinic_visibility_gap",
+  "transport_gps_gap",
+  "security_failed_logins",
+] as const;
+export type ProviderOwnerActionKey = (typeof providerOwnerActionKeys)[number];
+export const providerReadinessStatuses = ["ready", "degraded"] as const;
+export type ProviderReadinessStatus = (typeof providerReadinessStatuses)[number];
 
 export interface ProviderOwnerActionItem {
   key: ProviderOwnerActionKey;
@@ -188,7 +185,7 @@ export interface ProviderOwnerCommandCenter {
     failed_logins_24h: number;
   };
   readiness: {
-    status: "ready" | "degraded";
+    status: ProviderReadinessStatus;
     blockers: number;
     warnings: number;
     configured_integrations: number;
@@ -212,7 +209,7 @@ export interface ProviderOwnerCommandCenter {
 }
 
 export interface ProviderAlert {
-  severity: "info" | "warning" | "danger";
+  severity: ProviderAlertSeverity;
   title: string;
   value: number;
   amount?: number;
@@ -872,8 +869,7 @@ export interface ProviderIntegrationSummary {
   action_label?: string;
 }
 
-export interface ProviderIntegrationHealthResult
-  extends ProviderIntegrationSummary {
+export interface ProviderIntegrationHealthResult extends ProviderIntegrationSummary {
   tested_at: string;
   details: Record<string, string | number | boolean | null>;
 }

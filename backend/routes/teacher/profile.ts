@@ -1,11 +1,11 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import type {
   TeacherProfile,
   TeacherProfileResponse,
   UpdateTeacherProfilePayload,
 } from "../../../shared/teacher-profile";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import { profileReadSchema, profileUpdateSchema } from "../../validations";
@@ -22,8 +22,7 @@ interface UserRow {
   updated_at: string;
 }
 
-const USER_COLS =
-  "id, name, email, role, phone, avatar_url, school_id, created_at, updated_at";
+const USER_COLS = "id, name, email, role, phone, avatar_url, school_id, created_at, updated_at";
 
 const router = Router();
 router.use(protect);
@@ -37,10 +36,8 @@ function requireTeacherSchoolId(req: AuthRequest): string {
   return req.user.school_id;
 }
 
-function normalizeOptionalText(
-  value: string | null | undefined,
-): string | null | undefined {
-  if (value === undefined) return undefined;
+function normalizeOptionalText(value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return;
   if (value === null) return null;
 
   const trimmed = value.trim();
@@ -48,7 +45,7 @@ function normalizeOptionalText(
 }
 
 function normalizeRequiredText(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   return value.trim();
 }
 
@@ -88,11 +85,7 @@ router.get(
   "/",
   validate(profileReadSchema),
   catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<TeacherProfileResponse>,
-      next: NextFunction,
-    ) => {
+    async (req: AuthRequest, res: Response<TeacherProfileResponse>, next: NextFunction) => {
       const schoolId = requireTeacherSchoolId(req);
       const data = db
         .prepare(
@@ -118,9 +111,7 @@ router.put(
     );
 
     const existing = db
-      .prepare(
-        "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
-      )
+      .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'")
       .get(req.user.id, schoolId) as { id: string } | undefined;
     if (!existing) return next(new AppError("User not found", 404));
 

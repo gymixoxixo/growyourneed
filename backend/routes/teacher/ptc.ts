@@ -1,7 +1,7 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface PtcSlotRow {
@@ -80,8 +80,7 @@ router.post(
       }>;
     };
 
-    if (!slotList && !slot_date)
-      throw new AppError("slot_date or slots array required", 400);
+    if (!(slotList || slot_date)) throw new AppError("slot_date or slots array required", 400);
 
     const insert = db.prepare(
       `INSERT INTO ptc_slots (id, teacher_id, slot_date, start_time, end_time, duration_minutes, school_id)
@@ -129,9 +128,7 @@ router.delete(
       .prepare(
         `SELECT id, is_booked FROM ptc_slots WHERE id = ? AND teacher_id = ? AND school_id = ?`,
       )
-      .get(req.params.id, req.user.id, req.user.school_id) as
-      | PtcSlotRow
-      | undefined;
+      .get(req.params.id, req.user.id, req.user.school_id) as PtcSlotRow | undefined;
     if (!slot) throw new AppError("Slot not found", 404);
     if (slot.is_booked) throw new AppError("Cannot delete a booked slot", 400);
     db.prepare(`DELETE FROM ptc_slots WHERE id = ?`).run(req.params.id);
@@ -176,16 +173,11 @@ router.patch(
       .prepare(
         `SELECT b.id, s.teacher_id FROM ptc_bookings b JOIN ptc_slots s ON s.id = b.slot_id WHERE b.id = ? AND b.school_id = ?`,
       )
-      .get(req.params.id, req.user.school_id) as
-      | { id: string; teacher_id: string }
-      | undefined;
+      .get(req.params.id, req.user.school_id) as { id: string; teacher_id: string } | undefined;
     if (!booking || booking.teacher_id !== req.user.id)
       throw new AppError("Booking not found", 404);
 
-    db.prepare(`UPDATE ptc_bookings SET status = ? WHERE id = ?`).run(
-      status,
-      req.params.id,
-    );
+    db.prepare(`UPDATE ptc_bookings SET status = ? WHERE id = ?`).run(status, req.params.id);
     if (status === "cancelled") {
       db.prepare(
         `UPDATE ptc_slots SET is_booked = 0 WHERE id = (SELECT slot_id FROM ptc_bookings WHERE id = ?)`,

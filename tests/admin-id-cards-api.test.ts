@@ -154,16 +154,13 @@ describe("admin ID card APIs", () => {
   });
 
   it("allows a school admin to create, list, filter, read, update, batch generate, and delete ID cards", async () => {
-    const createRes = await request(app)
-      .post("/api/id-cards")
-      .set(authHeader(adminToken))
-      .send({
-        student_id: studentId,
-        class_name: "Class A",
-        photo_url: "/uploads/avatars/amina.png",
-        issue_date: "2026-01-02",
-        expiry_date: "2027-08-31",
-      });
+    const createRes = await request(app).post("/api/id-cards").set(authHeader(adminToken)).send({
+      student_id: studentId,
+      class_name: "Class A",
+      photo_url: "/uploads/avatars/amina.png",
+      issue_date: "2026-01-02",
+      expiry_date: "2027-08-31",
+    });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body).toEqual({
@@ -191,9 +188,7 @@ describe("admin ID card APIs", () => {
     });
     expect(filteredRes.body).not.toHaveProperty("results");
 
-    const readRes = await request(app)
-      .get(`/api/id-cards/${cardId}`)
-      .set(authHeader(adminToken));
+    const readRes = await request(app).get(`/api/id-cards/${cardId}`).set(authHeader(adminToken));
 
     expect(readRes.status).toBe(200);
     expect(readRes.body.data).toEqual(
@@ -256,19 +251,10 @@ describe("admin ID card APIs", () => {
   });
 
   it("denies ID card routes to non-admin roles, schoolless admins, and anonymous users", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       const [listRes, createRes] = await Promise.all([
         request(app).get("/api/id-cards").set(authHeader(token)),
-        request(app)
-          .post("/api/id-cards")
-          .set(authHeader(token))
-          .send({ student_id: studentId }),
+        request(app).post("/api/id-cards").set(authHeader(token)).send({ student_id: studentId }),
       ]);
       expect(listRes.status).toBe(403);
       expect(createRes.status).toBe(403);
@@ -278,9 +264,7 @@ describe("admin ID card APIs", () => {
       .get("/api/id-cards")
       .set(authHeader(adminNoSchoolToken));
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toBe(
-      "School-scoped ID card access required",
-    );
+    expect(schoollessRes.body.message).toBe("School-scoped ID card access required");
 
     const anonymousRes = await request(app).get("/api/id-cards");
     expect(anonymousRes.status).toBe(401);
@@ -324,10 +308,7 @@ describe("admin ID card APIs", () => {
         .post("/api/id-cards")
         .set(authHeader(adminToken))
         .send({ student_id: studentId, student_name: "Raw Name" }),
-      request(app)
-        .put(`/api/id-cards/${uuidv4()}`)
-        .set(authHeader(adminToken))
-        .send({}),
+      request(app).put(`/api/id-cards/${uuidv4()}`).set(authHeader(adminToken)).send({}),
       request(app)
         .put(`/api/id-cards/${uuidv4()}`)
         .set(authHeader(adminToken))

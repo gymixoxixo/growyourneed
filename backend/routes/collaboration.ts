@@ -1,13 +1,13 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { z } from "zod";
+import type { z } from "zod";
 import type {
   AdminCollaborationDeleteResult,
   AdminCollaborationRoom,
 } from "../../shared/admin-collaboration";
 import { parseAdminCollaborationParticipantIds } from "../../shared/admin-collaboration";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -20,9 +20,7 @@ import {
 const COLLABORATION_COLUMNS =
   "id, name, description, owner_id, status, max_participants, participant_ids, school_id, created_at, updated_at";
 
-type CollaborationListQuery = NonNullable<
-  z.infer<typeof collaborationListSchema>["query"]
->;
+type CollaborationListQuery = NonNullable<z.infer<typeof collaborationListSchema>["query"]>;
 type CollaborationCreateBody = z.infer<typeof collaborationCreateSchema>["body"];
 type CollaborationUpdateBody = z.infer<typeof collaborationUpdateSchema>["body"];
 
@@ -90,10 +88,7 @@ function mapRoom(row: CollaborationRoomRow): AdminCollaborationRoom {
   };
 }
 
-function getRoomById(
-  id: string,
-  schoolId: string,
-): AdminCollaborationRoom | undefined {
+function getRoomById(id: string, schoolId: string): AdminCollaborationRoom | undefined {
   const row = db
     .prepare(
       `SELECT ${COLLABORATION_COLUMNS}
@@ -104,10 +99,7 @@ function getRoomById(
   return row ? mapRoom(row) : undefined;
 }
 
-function assertParticipantsBelongToSchool(
-  participantIds: string[],
-  schoolId: string,
-) {
+function assertParticipantsBelongToSchool(participantIds: string[], schoolId: string) {
   if (participantIds.length === 0) return;
   const placeholders = participantIds.map(() => "?").join(", ");
   const row = db
@@ -151,9 +143,7 @@ router.get(
     }
 
     query += " ORDER BY created_at DESC";
-    const data = (db.prepare(query).all(...params) as CollaborationRoomRow[]).map(
-      mapRoom,
-    );
+    const data = (db.prepare(query).all(...params) as CollaborationRoomRow[]).map(mapRoom);
     res.json({ status: "success", data });
   }),
 );
@@ -314,9 +304,10 @@ router.delete(
     const existing = getRoomById(req.params.id, schoolId);
     if (!existing) throw new AppError("Collaboration room not found", 404);
 
-    db.prepare(
-      "DELETE FROM collaboration_rooms WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, schoolId);
+    db.prepare("DELETE FROM collaboration_rooms WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      schoolId,
+    );
     res.json({ status: "success", data: deleteResult(req.params.id) });
   }),
 );

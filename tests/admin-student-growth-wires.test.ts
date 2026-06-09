@@ -11,9 +11,9 @@ function read(relativePath: string) {
 describe("admin student growth wires", () => {
   it("uses shared contracts and typed hooks for skills, wellness, and study plans", () => {
     const shared = read("shared/admin-student-growth.ts");
-    const skillsHook = read("src/hooks/admin-school/useSkills.ts");
-    const wellnessHook = read("src/hooks/admin-school/useWellness.ts");
-    const studyPlansHook = read("src/hooks/admin-school/useStudyPlans.ts");
+    const skillsHook = read("apps/web/src/hooks/admin-school/useSkills.ts");
+    const wellnessHook = read("apps/web/src/hooks/admin-school/useWellness.ts");
+    const studyPlansHook = read("apps/web/src/hooks/admin-school/useStudyPlans.ts");
 
     expect(shared).toContain("adminSkillCategories");
     expect(shared).toContain('"soft-skill"');
@@ -89,23 +89,15 @@ describe("admin student growth wires", () => {
     expect(validations).toContain("At least one skill field is required");
     expect(validations).toContain("At least one wellness field is required");
     expect(validations).toContain("At least one study plan field is required");
-    expect(validations).toContain(
-      "At least one study plan progress field is required",
-    );
+    expect(validations).toContain("At least one study plan progress field is required");
   });
 
   it("wires pages to real student selectors and shared enum options", () => {
-    const selector = read(
-      "src/pages/admin-school/StudentPortal/StudentSelector.tsx",
-    );
-    const skillsPage = read(
-      "src/pages/admin-school/StudentPortal/Skills/index.tsx",
-    );
-    const wellnessPage = read(
-      "src/pages/admin-school/StudentPortal/Wellness/index.tsx",
-    );
+    const selector = read("apps/web/src/pages/admin-school/StudentPortal/StudentSelector.tsx");
+    const skillsPage = read("apps/web/src/pages/admin-school/StudentPortal/Skills/index.tsx");
+    const wellnessPage = read("apps/web/src/pages/admin-school/StudentPortal/Wellness/index.tsx");
     const studyPlansPage = read(
-      "src/pages/admin-school/StudentPortal/StudyPlans/index.tsx",
+      "apps/web/src/pages/admin-school/StudentPortal/StudyPlans/index.tsx",
     );
 
     expect(selector).toContain("students.map");
@@ -137,7 +129,7 @@ describe("admin student growth wires", () => {
     expect(wellnessPage).not.toContain("as CreateWellnessPayload");
 
     expect(studyPlansPage).toContain("start_date_required");
-    expect(studyPlansPage).toContain("start_date: \"\"");
+    expect(studyPlansPage).toContain('start_date: ""');
     expect(studyPlansPage).not.toContain('status: "draft"');
     expect(studyPlansPage).not.toContain('value="draft"');
   });

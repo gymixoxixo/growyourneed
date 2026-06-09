@@ -1,30 +1,27 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import {
+  type IndividualSupportPriority,
+  type IndividualSupportTicketListResponse,
+  individualSupportCategories,
+  type SupportTicketStatus,
+  supportTicketStatuses,
+} from "../../shared/individual";
+import { type ParentSupportCategory, parentSupportCategories } from "../../shared/parent-support";
+import { studentSupportCategories } from "../../shared/student-support";
+import { teacherSupportCategories } from "../../shared/teacher-support";
 import db from "../db";
-import { AuthRequest, protect } from "../middleware/auth";
+import { type AuthRequest, protect } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { getOwnershipScope, isIndividualRole } from "../utils/ownership";
 import {
-  supportTicketListQuerySchema,
   supportTicketCreateSchema,
+  supportTicketListQuerySchema,
   supportTicketParamSchema,
   supportTicketUpdateSchema,
 } from "../validations";
-import {
-  individualSupportCategories,
-  supportTicketStatuses,
-  type IndividualSupportPriority,
-  type IndividualSupportTicketListResponse,
-  type SupportTicketStatus,
-} from "../../shared/individual";
-import {
-  parentSupportCategories,
-  type ParentSupportCategory,
-} from "../../shared/parent-support";
-import { studentSupportCategories } from "../../shared/student-support";
-import { teacherSupportCategories } from "../../shared/teacher-support";
 
 interface SupportTicketRow {
   id: string;
@@ -64,9 +61,7 @@ const allSupportCategories = new Set<string>([
   ...teacherSupportCategories,
 ]);
 
-const normalizeSupportPriority = (
-  priority?: string,
-): IndividualSupportPriority => {
+const normalizeSupportPriority = (priority?: string): IndividualSupportPriority => {
   const normalized = priority?.trim().toLowerCase();
   if (!normalized) return "normal";
   if (normalized === "medium") return "normal";
@@ -90,23 +85,16 @@ const toStoredSupportPriority = (priority: IndividualSupportPriority) => {
   }
 };
 
-const fromStoredSupportPriority = (priority: string) =>
-  normalizeSupportPriority(priority);
+const fromStoredSupportPriority = (priority: string) => normalizeSupportPriority(priority);
 
-const validateSupportCategory = (
-  role: string,
-  category?: string,
-): string => {
+const validateSupportCategory = (role: string, category?: string): string => {
   const resolved = category?.trim() || "general";
 
   if (isIndividualRole(role) && !individualSupportCategories.includes(resolved as never)) {
     throw new AppError("Invalid category for individual support ticket", 400);
   }
 
-  if (
-    role === "parent" &&
-    !parentSupportCategories.includes(resolved as ParentSupportCategory)
-  ) {
+  if (role === "parent" && !parentSupportCategories.includes(resolved as ParentSupportCategory)) {
     throw new AppError("Invalid category for parent support ticket", 400);
   }
 
@@ -171,9 +159,7 @@ router.get(
       .prepare(
         `SELECT ${COLS.split(", ")
           .map((c) => `t.${c}`)
-          .join(
-            ", ",
-          )}, u.name as user_name, u.email as user_email, u.role as user_role
+          .join(", ")}, u.name as user_name, u.email as user_email, u.role as user_role
          FROM support_tickets t
          LEFT JOIN users u ON t.user_id = u.id
          ${where}
@@ -206,9 +192,7 @@ router.get(
       params.push(req.user.id);
     }
 
-    const ticket = db.prepare(sql).get(...params) as
-      | SupportTicketRow
-      | undefined;
+    const ticket = db.prepare(sql).get(...params) as SupportTicketRow | undefined;
     if (!ticket) throw new AppError("Ticket not found", 404);
     res.json({ status: "success", data: serializeSupportTicket(ticket) });
   }),
@@ -277,8 +261,7 @@ router.patch(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const { ownership, scopeColumn, isSchoolAdmin } = getSupportScope(req);
 
-    let findSql =
-      `SELECT id, user_id FROM support_tickets WHERE id = ? AND ${scopeColumn} = ?`;
+    let findSql = `SELECT id, user_id FROM support_tickets WHERE id = ? AND ${scopeColumn} = ?`;
     const findParams: Array<string | null> = [req.params.id, ownership.scopeId];
     if (!isSchoolAdmin) {
       findSql += " AND user_id = ?";
@@ -306,9 +289,7 @@ router.patch(
 
     if (body.priority !== undefined) {
       updates.push("priority = ?");
-      updateParams.push(
-        toStoredSupportPriority(normalizeSupportPriority(body.priority)),
-      );
+      updateParams.push(toStoredSupportPriority(normalizeSupportPriority(body.priority)));
     }
 
     if (body.message !== undefined) {
@@ -317,9 +298,7 @@ router.patch(
     }
 
     if (body.status !== undefined) {
-      const requestedStatus = supportTicketStatuses.find(
-        (status) => status === body.status,
-      );
+      const requestedStatus = supportTicketStatuses.find((status) => status === body.status);
 
       if (requestedStatus) {
         updates.push("status = ?");
@@ -332,10 +311,7 @@ router.patch(
     }
 
     const writeWhereClauses = [`id = ?`, `${scopeColumn} = ?`];
-    const writeWhereParams: Array<string | null> = [
-      req.params.id,
-      ownership.scopeId,
-    ];
+    const writeWhereParams: Array<string | null> = [req.params.id, ownership.scopeId];
 
     if (!isSchoolAdmin) {
       writeWhereClauses.push("user_id = ?");
@@ -344,17 +320,11 @@ router.patch(
 
     updates.push("updated_at = CURRENT_TIMESTAMP");
     db.prepare(
-      `UPDATE support_tickets SET ${updates.join(", ")} WHERE ${writeWhereClauses.join(
-        " AND ",
-      )}`,
+      `UPDATE support_tickets SET ${updates.join(", ")} WHERE ${writeWhereClauses.join(" AND ")}`,
     ).run(...updateParams, ...writeWhereParams);
 
     const updated = db
-      .prepare(
-        `SELECT ${COLS} FROM support_tickets WHERE ${writeWhereClauses.join(
-          " AND ",
-        )}`,
-      )
+      .prepare(`SELECT ${COLS} FROM support_tickets WHERE ${writeWhereClauses.join(" AND ")}`)
       .get(...writeWhereParams) as SupportTicketRow;
 
     res.json({ status: "success", data: serializeSupportTicket(updated) });
@@ -367,21 +337,17 @@ router.delete(
   validate(supportTicketParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const { ownership, scopeColumn, isSchoolAdmin } = getSupportScope(req);
-    let findSql =
-      `SELECT id FROM support_tickets WHERE id = ? AND ${scopeColumn} = ?`;
+    let findSql = `SELECT id FROM support_tickets WHERE id = ? AND ${scopeColumn} = ?`;
     const findParams: Array<string | null> = [req.params.id, ownership.scopeId];
     if (!isSchoolAdmin) {
       findSql += " AND user_id = ?";
       findParams.push(req.user.id);
     }
 
-    const existing = db.prepare(findSql).get(...findParams) as
-      | { id: string }
-      | undefined;
+    const existing = db.prepare(findSql).get(...findParams) as { id: string } | undefined;
     if (!existing) throw new AppError("Ticket not found", 404);
 
-    let deleteSql =
-      `DELETE FROM support_tickets WHERE id = ? AND ${scopeColumn} = ?`;
+    let deleteSql = `DELETE FROM support_tickets WHERE id = ? AND ${scopeColumn} = ?`;
     const deleteParams: Array<string | null> = [req.params.id, ownership.scopeId];
     if (!isSchoolAdmin) {
       deleteSql += " AND user_id = ?";

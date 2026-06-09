@@ -2,26 +2,20 @@ import { readFileSync } from "fs";
 import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import db from "../backend/db";
-import parentExamsRouter from "../backend/routes/parent/exams";
-import {
-  parentExamResultsListSchema,
-  parentExamsListSchema,
-} from "../backend/validations";
-import type {
-  ParentExamResult,
-  ParentExamScheduleRow,
-} from "../shared/parent-exams";
 import {
   getParentExamDurationMinutes,
   PARENT_EXAM_RESULTS_QUERY_KEY,
   PARENT_EXAMS_QUERY_KEY,
+  type ParentExamResultsListResponse,
+  type ParentExamsListResponse,
   toParentExam,
   useParentExamResults,
   useParentExams,
-  type ParentExamResultsListResponse,
-  type ParentExamsListResponse,
-} from "../src/hooks/parent";
+} from "../apps/web/src/hooks/parent";
+import db from "../backend/db";
+import parentExamsRouter from "../backend/routes/parent/exams";
+import { parentExamResultsListSchema, parentExamsListSchema } from "../backend/validations";
+import type { ParentExamResult, ParentExamScheduleRow } from "../shared/parent-exams";
 import { buildApp, createTestUser } from "./helpers";
 
 const RUN_ID = uuidv4().slice(0, 8);
@@ -31,33 +25,16 @@ const OTHER_SCHOOL = `test-parent-exams-other-${RUN_ID}`;
 let app: ReturnType<typeof buildApp>;
 
 function cleanParentExamTables() {
-  db.prepare("DELETE FROM exam_results WHERE school_id IN (?, ?)").run(
+  db.prepare("DELETE FROM exam_results WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM exam_attendees WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM exams WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM guardian_student_relationships WHERE school_id IN (?, ?)").run(
     SCHOOL,
     OTHER_SCHOOL,
   );
-  db.prepare("DELETE FROM exam_attendees WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
-  db.prepare("DELETE FROM exams WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
-  db.prepare(
-    "DELETE FROM guardian_student_relationships WHERE school_id IN (?, ?)",
-  ).run(SCHOOL, OTHER_SCHOOL);
-  db.prepare("DELETE FROM enrollments WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
-  db.prepare("DELETE FROM courses WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
-  db.prepare("DELETE FROM students WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
+  db.prepare("DELETE FROM enrollments WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM courses WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM students WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
   db.prepare("DELETE FROM users WHERE school_id IN (?, ?) OR email LIKE ?").run(
     SCHOOL,
     OTHER_SCHOOL,
@@ -91,13 +68,7 @@ function seedStudent({
   return id;
 }
 
-function seedCourse({
-  schoolId,
-  name,
-}: {
-  schoolId: string;
-  name: string;
-}) {
+function seedCourse({ schoolId, name }: { schoolId: string; name: string }) {
   const id = uuidv4();
   db.prepare(
     `INSERT INTO courses (
@@ -422,12 +393,8 @@ describe("parent exams wires", () => {
     });
 
     const [examsRes, resultsRes] = await Promise.all([
-      request(app)
-        .get("/api/parent/exams")
-        .set("Authorization", `Bearer ${parent.token}`),
-      request(app)
-        .get("/api/parent/exams/results")
-        .set("Authorization", `Bearer ${parent.token}`),
+      request(app).get("/api/parent/exams").set("Authorization", `Bearer ${parent.token}`),
+      request(app).get("/api/parent/exams/results").set("Authorization", `Bearer ${parent.token}`),
     ]);
 
     expect(examsRes.status).toBe(200);
@@ -479,21 +446,18 @@ describe("parent exams wires", () => {
       name: "Exam Admin",
     });
 
-    const [adminRes, invalidExamsRes, invalidResultsRes, schoollessRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/parent/exams")
-          .set("Authorization", `Bearer ${admin.token}`),
-        request(app)
-          .get("/api/parent/exams?student_id=not-allowed")
-          .set("Authorization", `Bearer ${parent.token}`),
-        request(app)
-          .get("/api/parent/exams/results?include=draft")
-          .set("Authorization", `Bearer ${parent.token}`),
-        request(app)
-          .get("/api/parent/exams")
-          .set("Authorization", `Bearer ${schoollessParent.token}`),
-      ]);
+    const [adminRes, invalidExamsRes, invalidResultsRes, schoollessRes] = await Promise.all([
+      request(app).get("/api/parent/exams").set("Authorization", `Bearer ${admin.token}`),
+      request(app)
+        .get("/api/parent/exams?student_id=not-allowed")
+        .set("Authorization", `Bearer ${parent.token}`),
+      request(app)
+        .get("/api/parent/exams/results?include=draft")
+        .set("Authorization", `Bearer ${parent.token}`),
+      request(app)
+        .get("/api/parent/exams")
+        .set("Authorization", `Bearer ${schoollessParent.token}`),
+    ]);
 
     expect(adminRes.status).toBe(403);
     expect(invalidExamsRes.status).toBe(400);
@@ -504,17 +468,14 @@ describe("parent exams wires", () => {
   it("keeps route, hook, page, dashboard, and server wired to the shared contract", () => {
     const sharedContract = readFileSync("shared/parent-exams.ts", "utf8");
     const route = readFileSync("backend/routes/parent/exams.ts", "utf8");
-    const hook = readFileSync("src/hooks/parent/useParentExams.ts", "utf8");
-    const page = readFileSync("src/pages/parent/Exams/index.tsx", "utf8");
-    const dashboard = readFileSync(
-      "src/pages/parent/Dashboard/index.tsx",
-      "utf8",
-    );
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentExams.ts", "utf8");
+    const page = readFileSync("apps/web/src/pages/parent/Exams/index.tsx", "utf8");
+    const dashboard = readFileSync("apps/web/src/pages/parent/Dashboard/index.tsx", "utf8");
     const server = readFileSync("backend/server.ts", "utf8");
 
     expect(sharedContract).toContain("interface ParentExamScheduleRow");
     expect(sharedContract).toContain("ParentExamResultsListResponse");
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentExamsListSchema)");
     expect(route).toContain("validate(parentExamResultsListSchema)");
     expect(route).toContain("Response<ParentExamsListResponse>");

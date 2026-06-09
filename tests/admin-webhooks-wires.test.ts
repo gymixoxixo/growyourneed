@@ -25,7 +25,7 @@ describe("admin webhooks wires", () => {
   });
 
   it("uses typed webhook hooks without local success-envelope drift", () => {
-    const hook = read("src/hooks/admin-school/useWebhooks.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useWebhooks.ts");
 
     expect(hook).toContain("../../../shared/webhooks");
     expect(hook).toContain("WebhookListResponse");
@@ -61,7 +61,7 @@ describe("admin webhooks wires", () => {
     expect(route).not.toContain("req.user.school_id,");
 
     expect(validations).toContain("export const webhookListSchema");
-    expect(validations).toContain("z.string().uuid(\"Invalid webhook ID\")");
+    expect(validations).toContain('z.string().uuid("Invalid webhook ID")');
     expect(validations).toContain("At least one webhook field is required");
     expect(validations).toContain("webhookNameMaxLength");
     expect(validations).toContain("webhookUrlMaxLength");
@@ -72,16 +72,16 @@ describe("admin webhooks wires", () => {
   });
 
   it("wires the admin webhooks page to shared events and truthful retry states", () => {
-    const page = read("src/pages/admin-school/SettingsPage/Webhooks/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/SettingsPage/Webhooks/index.tsx");
 
     expect(page).toContain("webhookSubscriptionEvents");
     expect(page).toContain("WEBHOOK_EVENT_LABELS");
     expect(page).toContain("Array.from(new Set");
     expect(page).toContain("ErrorState onRetry={() => void refetch()}");
     expect(page).toContain("********************************");
-    expect(page).not.toContain("←");
-    expect(page).not.toContain("→");
-    expect(page).not.toContain("••");
-    expect(page).not.toContain("Ã");
+    expect(page).not.toContain("â†");
+    expect(page).not.toContain("â†’");
+    expect(page).not.toContain("â€¢â€¢");
+    expect(page).not.toContain("Ãƒ");
   });
 });

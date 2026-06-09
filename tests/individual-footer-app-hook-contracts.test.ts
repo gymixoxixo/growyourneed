@@ -1,25 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
-import { useFooterAppQuery } from "../src/hooks/footer-apps/useFooterApps";
-import {
-  useBookingSaved,
-} from "../src/hooks/individual/useIndividualBookingApp";
-import { useFoodOrders } from "../src/hooks/individual/useIndividualFoodApp";
+import { useFooterAppQuery } from "../apps/web/src/hooks/footer-apps/useFooterApps";
+import { useBookingSaved } from "../apps/web/src/hooks/individual/useIndividualBookingApp";
+import { useFoodOrders } from "../apps/web/src/hooks/individual/useIndividualFoodApp";
 import {
   useMarketCart,
   useMarketOrders,
-} from "../src/hooks/individual/useIndividualMarketApp";
+} from "../apps/web/src/hooks/individual/useIndividualMarketApp";
 import {
   useStudioAssets,
   useStudioProjects,
-} from "../src/hooks/individual/useIndividualStudioApp";
+} from "../apps/web/src/hooks/individual/useIndividualStudioApp";
 import {
   useWalletBills,
   useWalletHistory,
   useWalletOverview,
-} from "../src/hooks/individual/useIndividualWalletApp";
-import type {
-  FooterAppDataForId,
-} from "../src/types/footer-apps";
+} from "../apps/web/src/hooks/individual/useIndividualWalletApp";
+import type { FooterAppDataForId } from "../apps/web/src/types/footer-apps";
 import type {
   IndividualBookingAppData,
   IndividualFoodAppData,
@@ -32,9 +28,9 @@ import type {
   IndividualMarketAppData,
   IndividualStudioAppData,
   IndividualWalletAppData,
-} from "../src/types/individual";
+} from "../apps/web/src/types/individual";
 
-vi.mock("../src/hooks/footer-apps/useFooterApps", () => ({
+vi.mock("../apps/web/src/hooks/footer-apps/useFooterApps", () => ({
   useFooterAppQuery: vi.fn(),
 }));
 
@@ -74,9 +70,7 @@ const statusRow: IndividualFooterStatusRow = {
   timestamp: null,
 };
 
-const createSavedItem = (
-  appId: IndividualFooterAppId,
-): IndividualFooterSavedItem => ({
+const createSavedItem = (appId: IndividualFooterAppId): IndividualFooterSavedItem => ({
   id: `${appId}-saved-1`,
   app_id: appId,
   tab_id: "overview",

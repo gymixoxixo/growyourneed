@@ -22,16 +22,12 @@ export const footerAppTabIds = {
   wallet: ["overview", "cards", "bills", "subscriptions", "history"],
 } as const satisfies Record<FooterAppId, readonly string[]>;
 
-export type FooterAppTabId =
-  (typeof footerAppTabIds)[FooterAppId][number];
+export type FooterAppTabId = (typeof footerAppTabIds)[FooterAppId][number];
 
 export const isFooterAppId = (value: string): value is FooterAppId =>
   (footerAppIds as readonly string[]).includes(value);
 
-export const isFooterAppTabId = (
-  appId: FooterAppId,
-  value: string,
-): value is FooterAppTabId =>
+export const isFooterAppTabId = (appId: FooterAppId, value: string): value is FooterAppTabId =>
   (footerAppTabIds[appId] as readonly string[]).includes(value);
 
 export const footerAppWorkspaceRoles = [
@@ -39,20 +35,13 @@ export const footerAppWorkspaceRoles = [
   "provider",
   "teacher",
   "student",
+  "parent",
   "admin",
 ] as const;
 
-export type FooterAppWorkspaceRole =
-  (typeof footerAppWorkspaceRoles)[number];
+export type FooterAppWorkspaceRole = (typeof footerAppWorkspaceRoles)[number];
 
-export type FooterAppTone =
-  | "indigo"
-  | "violet"
-  | "amber"
-  | "rose"
-  | "sky"
-  | "emerald"
-  | "slate";
+export type FooterAppTone = "indigo" | "violet" | "amber" | "rose" | "sky" | "emerald" | "slate";
 
 export type FooterAppProviderState = "ready" | "unavailable";
 
@@ -238,8 +227,7 @@ export interface FooterAppDataById {
   wallet: WalletAppData;
 }
 
-export type FooterAppDataForId<TAppId extends FooterAppId> =
-  FooterAppDataById[TAppId];
+export type FooterAppDataForId<TAppId extends FooterAppId> = FooterAppDataById[TAppId];
 
 export interface FooterSavedItemInput {
   tab_id: string;

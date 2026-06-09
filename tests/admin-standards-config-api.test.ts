@@ -258,19 +258,11 @@ describe("admin standards config APIs", () => {
   });
 
   it("denies standards config access to non-admin roles, providers, anonymous users, and schoolless admins", async () => {
-    const deniedTokens = [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ];
+    const deniedTokens = [staffToken, teacherToken, studentToken, parentToken, providerToken];
 
     for (const token of deniedTokens) {
       const [listRes, createRes] = await Promise.all([
-        request(app)
-          .get("/api/admin/standards-config")
-          .set("Authorization", `Bearer ${token}`),
+        request(app).get("/api/admin/standards-config").set("Authorization", `Bearer ${token}`),
         request(app)
           .post("/api/admin/standards-config")
           .set("Authorization", `Bearer ${token}`)
@@ -330,9 +322,7 @@ describe("admin standards config APIs", () => {
       .set("Authorization", `Bearer ${adminToken}`);
 
     expect(listRes.status).toBe(200);
-    const listedIds = (listRes.body.data as Array<{ id: string }>).map(
-      (config) => config.id,
-    );
+    const listedIds = (listRes.body.data as Array<{ id: string }>).map((config) => config.id);
     expect(listedIds).toContain(ownConfigId);
     expect(listedIds).not.toContain(foreignConfigId);
 

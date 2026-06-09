@@ -1,9 +1,9 @@
-import { Request, Response, NextFunction } from 'express';
-import { AnyZodObject, ZodError } from 'zod';
-import { AppError } from '../utils/error-handler';
+import type { NextFunction, Request, Response } from "express";
+import { type AnyZodObject, ZodError } from "zod";
+import { AppError } from "../utils/error-handler";
 
-export const validate = (schema: AnyZodObject) => 
-  async (req: Request, res: Response, next: NextFunction) => {
+export const validate =
+  (schema: AnyZodObject) => async (req: Request, res: Response, next: NextFunction) => {
     try {
       await schema.parseAsync({
         body: req.body,
@@ -13,7 +13,7 @@ export const validate = (schema: AnyZodObject) =>
       return next();
     } catch (error) {
       if (error instanceof ZodError) {
-        return next(new AppError(error.errors.map(e => e.message).join(', '), 400));
+        return next(new AppError(error.errors.map((e) => e.message).join(", "), 400));
       }
       return next(error);
     }

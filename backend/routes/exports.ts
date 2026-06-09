@@ -1,14 +1,14 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import {
-  type AdminCsvImportResponse,
-  type AdminImportTemporaryCredential,
-  type AdminExportHistoryItem,
-  type AdminExportType,
-  type AdminImportType,
+import type {
+  AdminCsvImportResponse,
+  AdminExportHistoryItem,
+  AdminExportType,
+  AdminImportTemporaryCredential,
+  AdminImportType,
 } from "../../shared/admin-exports";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
   assertPasswordMeetsPolicy,
@@ -186,9 +186,7 @@ function buildCsv(rows: GenericRow[], columns: readonly string[]): string {
   const csvRows = [columns.join(",")];
 
   for (const row of rows) {
-    csvRows.push(
-      columns.map((column) => escapeCsvCell(row[column] ?? null)).join(","),
-    );
+    csvRows.push(columns.map((column) => escapeCsvCell(row[column] ?? null)).join(","));
   }
 
   return csvRows.join("\n");
@@ -200,15 +198,11 @@ function parseCsv(csvText: string): CsvRow[] {
     return [];
   }
 
-  const headers = lines[0]
-    .split(",")
-    .map((header) => header.trim().replace(/^"|"$/g, ""));
+  const headers = lines[0].split(",").map((header) => header.trim().replace(/^"|"$/g, ""));
   const rows: CsvRow[] = [];
 
   for (let index = 1; index < lines.length; index += 1) {
-    const values = lines[index]
-      .split(",")
-      .map((value) => value.trim().replace(/^"|"$/g, ""));
+    const values = lines[index].split(",").map((value) => value.trim().replace(/^"|"$/g, ""));
 
     if (values.length !== headers.length) {
       continue;
@@ -269,10 +263,7 @@ router.get(
     );
 
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="${definition.filename}"`,
-    );
+    res.setHeader("Content-Disposition", `attachment; filename="${definition.filename}"`);
     res.send(csv);
   }),
 );
@@ -308,12 +299,10 @@ router.post(
       const insertStmt = db.prepare(
         "INSERT INTO students (id, name, email, grade, status, parent_name, parent_email, parent_phone, school_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       );
-      const checkStmt = db.prepare(
-        "SELECT id FROM students WHERE email = ? AND school_id = ?",
-      );
+      const checkStmt = db.prepare("SELECT id FROM students WHERE email = ? AND school_id = ?");
 
       for (const row of rows) {
-        if (!row.name || !row.email) {
+        if (!(row.name && row.email)) {
           errors.push(`Row skipped: missing name or email (${row.name || "?"})`);
           skipped += 1;
           continue;
@@ -344,13 +333,11 @@ router.post(
       const insertStmt = db.prepare(
         "INSERT INTO users (id, email, password, role, name, phone, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
       );
-      const checkStmt = db.prepare(
-        "SELECT id FROM users WHERE email = ? AND school_id = ?",
-      );
+      const checkStmt = db.prepare("SELECT id FROM users WHERE email = ? AND school_id = ?");
       const validRoles = ["admin", "teacher", "student", "parent", "staff"];
 
       for (const row of rows) {
-        if (!row.email || !row.name) {
+        if (!(row.email && row.name)) {
           errors.push(`Row skipped: missing name or email (${row.name || "?"})`);
           skipped += 1;
           continue;
@@ -365,14 +352,12 @@ router.post(
 
         const role = validRoles.includes(row.role) ? row.role : "student";
         const suppliedPassword = row.password?.trim();
-        const password =
-          suppliedPassword || generatePolicyCompliantTemporaryPassword(schoolId);
+        const password = suppliedPassword || generatePolicyCompliantTemporaryPassword(schoolId);
 
         try {
           assertPasswordMeetsPolicy(password, schoolId);
         } catch (error) {
-          const message =
-            error instanceof Error ? error.message : "Password policy failed";
+          const message = error instanceof Error ? error.message : "Password policy failed";
           errors.push(`Row skipped: password rejected for ${row.email} (${message})`);
           skipped += 1;
           continue;

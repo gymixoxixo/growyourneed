@@ -92,20 +92,8 @@ describe("admin classes APIs", () => {
     otherCourseId = uuidv4();
     foreignCourseId = uuidv4();
     seedCourse(courseId, SCHOOL, teacherId, "Class Algebra", `ALG-${RUN_ID}`);
-    seedCourse(
-      otherCourseId,
-      SCHOOL,
-      teacherId,
-      "Class Biology",
-      `BIO-${RUN_ID}`,
-    );
-    seedCourse(
-      foreignCourseId,
-      OTHER_SCHOOL,
-      foreignTeacherId,
-      "Foreign Course",
-      `FOR-${RUN_ID}`,
-    );
+    seedCourse(otherCourseId, SCHOOL, teacherId, "Class Biology", `BIO-${RUN_ID}`);
+    seedCourse(foreignCourseId, OTHER_SCHOOL, foreignTeacherId, "Foreign Course", `FOR-${RUN_ID}`);
 
     foreignClassId = uuidv4();
     db.prepare(
@@ -202,16 +190,8 @@ describe("admin classes APIs", () => {
   });
 
   it("denies admin class APIs to non-admin roles and schoolless admins", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
-      const res = await request(app)
-        .get("/api/classes")
-        .set("Authorization", `Bearer ${token}`);
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
+      const res = await request(app).get("/api/classes").set("Authorization", `Bearer ${token}`);
       expect(res.status).toBe(403);
     }
 
@@ -219,32 +199,22 @@ describe("admin classes APIs", () => {
       .get("/api/classes")
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped class access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped class access required");
   });
 
   it("rejects invalid queries, params, bodies, empty updates, and cross-school records", async () => {
-    const [unknownQueryRes, invalidIdRes, emptyUpdateRes, invalidCapacityRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/classes?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/classes/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/classes/${uuidv4()}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({}),
-        request(app)
-          .post("/api/classes")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            course_id: courseId,
-            capacity: 501,
-          }),
-      ]);
+    const [unknownQueryRes, invalidIdRes, emptyUpdateRes, invalidCapacityRes] = await Promise.all([
+      request(app).get("/api/classes?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/classes/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/classes/${uuidv4()}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({}),
+      request(app).post("/api/classes").set("Authorization", `Bearer ${adminToken}`).send({
+        course_id: courseId,
+        capacity: 501,
+      }),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidIdRes.status).toBe(400);
@@ -259,19 +229,18 @@ describe("admin classes APIs", () => {
       });
     expect(crossSchoolCourseRes.status).toBe(404);
 
-    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] =
-      await Promise.all([
-        request(app)
-          .get(`/api/classes/${foreignClassId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/classes/${foreignClassId}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({ room: "Nope" }),
-        request(app)
-          .delete(`/api/classes/${foreignClassId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] = await Promise.all([
+      request(app)
+        .get(`/api/classes/${foreignClassId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/classes/${foreignClassId}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ room: "Nope" }),
+      request(app)
+        .delete(`/api/classes/${foreignClassId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(foreignReadRes.status).toBe(404);
     expect(foreignUpdateRes.status).toBe(404);

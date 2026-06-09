@@ -3,7 +3,7 @@ import {
   formatImmunizationEntry,
   hasImmunizationRecord,
   parseImmunizationEntries,
-} from "../src/lib/immunizations";
+} from "../apps/web/src/lib/immunizations";
 
 describe("immunization parsing", () => {
   it("parses structured medical record immunizations", () => {
@@ -38,9 +38,7 @@ describe("immunization parsing", () => {
       { name: "Tdap", status: null, date: null, notes: null },
     ]);
     expect(
-      parseImmunizationEntries(
-        JSON.stringify([{ vaccine_name: "Varicella", state: "received" }]),
-      ),
+      parseImmunizationEntries(JSON.stringify([{ vaccine_name: "Varicella", state: "received" }])),
     ).toEqual([
       {
         name: "Varicella",

@@ -1,28 +1,25 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
 import type {
   StudentGoal,
   StudentGoalCreatePayload,
   StudentGoalEmptyResponse,
   StudentGoalListResponse,
-  StudentGoalUpdatePayload,
   StudentGoalMutationResponse,
   StudentGoalResponse,
+  StudentGoalUpdatePayload,
 } from "../../../shared/student-goals";
+import db from "../../db";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import {
   studentGoalCreateSchema,
   studentGoalItemParamsSchema,
   studentGoalListQuerySchema,
   studentGoalUpdateSchema,
 } from "../../validations";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
 
 const router = Router();
 router.use(protect);
@@ -107,8 +104,7 @@ router.post(
       throw new AppError("Student profile not found", 404);
     }
 
-    const { title, description, target_date } =
-      req.body as StudentGoalCreatePayload;
+    const { title, description, target_date } = req.body as StudentGoalCreatePayload;
     const id = uuidv4();
 
     db.prepare(
@@ -158,21 +154,11 @@ router.put(
     }
 
     const body = req.body as StudentGoalUpdatePayload;
-    const hasDescription = Object.prototype.hasOwnProperty.call(
-      body,
-      "description",
-    );
-    const hasTargetDate = Object.prototype.hasOwnProperty.call(
-      body,
-      "target_date",
-    );
+    const hasDescription = Object.hasOwn(body, "description");
+    const hasTargetDate = Object.hasOwn(body, "target_date");
     const nextTitle = body.title === undefined ? goal.title : body.title.trim();
-    const nextDescription = hasDescription
-      ? nullableTrimmed(body.description)
-      : goal.description;
-    const nextTargetDate = hasTargetDate
-      ? nullableTrimmed(body.target_date)
-      : goal.target_date;
+    const nextDescription = hasDescription ? nullableTrimmed(body.description) : goal.description;
+    const nextTargetDate = hasTargetDate ? nullableTrimmed(body.target_date) : goal.target_date;
     const nextProgress = body.progress ?? goal.progress;
     const nextStatus = body.status ?? goal.status;
 

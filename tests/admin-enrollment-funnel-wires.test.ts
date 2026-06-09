@@ -22,13 +22,7 @@ describe("admin enrollment funnel wires", () => {
       "enrolled",
       "lost",
     ]);
-    expect(adminEnrollmentLeadSources).toEqual([
-      "website",
-      "referral",
-      "event",
-      "social",
-      "other",
-    ]);
+    expect(adminEnrollmentLeadSources).toEqual(["website", "referral", "event", "social", "other"]);
 
     const shared = read("shared/admin-enrollment-funnel.ts");
     expect(shared).toContain("export interface AdminEnrollmentLead");
@@ -38,9 +32,7 @@ describe("admin enrollment funnel wires", () => {
   });
 
   it("types the hook from shared contracts and unwraps exact envelopes", () => {
-    const hook = read(
-      "src/hooks/admin-school/useAdminEnrollmentFunnel.ts",
-    );
+    const hook = read("apps/web/src/hooks/admin-school/useAdminEnrollmentFunnel.ts");
 
     expect(hook).toContain("../../../shared/admin-enrollment-funnel");
     expect(hook).toContain("AdminEnrollmentLeadListResponse");
@@ -83,9 +75,7 @@ describe("admin enrollment funnel wires", () => {
   });
 
   it("wires the page to route-backed filters, shared constants, source selectors, and delete loading", () => {
-    const page = read(
-      "src/pages/admin-school/Admissions/EnrollmentFunnel/index.tsx",
-    );
+    const page = read("apps/web/src/pages/admin-school/Admissions/EnrollmentFunnel/index.tsx");
 
     expect(page).toContain("adminEnrollmentLeadStages");
     expect(page).toContain("adminEnrollmentLeadSources");
@@ -106,7 +96,7 @@ describe("admin enrollment funnel wires", () => {
     expect(page).not.toContain("const STAGES");
     expect(page).not.toContain("filtered =");
     expect(page).not.toContain("placeholder=");
-    expect(page).not.toContain("â");
-    expect(page).not.toContain("Â");
+    expect(page).not.toContain("Ã¢");
+    expect(page).not.toContain("Ã‚");
   });
 });

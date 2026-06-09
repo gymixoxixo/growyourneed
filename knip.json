@@ -1,0 +1,78 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "backend/server.ts",
+    "apps/web/src/main.tsx",
+    "apps/web/vite.config.ts",
+    "apps/web/vitest.config.ts",
+    "playwright.config.ts",
+    "vitest.config.ts",
+    "tests/setup.ts",
+    "tests/**/*.test.ts",
+    "tests/e2e/**/*.spec.ts",
+    "scripts/**/*.{mjs,ts}"
+  ],
+  "project": [
+    "backend/**/*.ts",
+    "apps/web/src/**/*.{ts,tsx}",
+    "apps/web/shared/**/*.ts",
+    "packages/*/src/**/*.{ts,tsx}",
+    "shared/**/*.ts",
+    "tests/**/*.ts",
+    "scripts/**/*.{mjs,ts}"
+  ],
+  "ignore": [
+    "apps/web/dist/**",
+    "dist/**",
+    "coverage/**",
+    "playwright-report/**",
+    "test-results/**",
+    ".lighthouseci/**",
+    "mobile/**",
+    "uploads/**"
+  ],
+  "ignoreBinaries": ["taskkill", "growyourneed-missing-ollama-test-binary"],
+  "ignoreDependencies": ["@types/*", "pg"],
+  "ignoreFiles": [
+    "backend/knexfile.ts",
+    "backend/migrations/**",
+    "backend/plugins/example-hello/index.ts",
+    "backend/services/individual-apps/**",
+    "external_research/**",
+    "apps/web/src/hooks/admin-school/useGamification.ts",
+    "apps/web/src/hooks/admin-school/useMessages.ts",
+    "apps/web/src/pages/admin-school/TeacherCockpit/Messages/ComposeMessageModal.tsx",
+    "apps/web/src/test/setup.ts",
+    "tests/setup.ts",
+    "lhci.config.cjs"
+  ],
+  "vitest": {
+    "config": ["vitest.config.ts"]
+  },
+  "workspaces": {
+    "apps/web": {
+      "entry": ["src/main.tsx", "vite.config.ts", "vitest.config.ts"],
+      "ignoreDependencies": ["tailwindcss"],
+      "project": ["src/**/*.{ts,tsx}", "shared/**/*.ts"],
+      "vitest": {
+        "config": ["vitest.config.ts"]
+      }
+    },
+    "packages/ui": {
+      "entry": ["src/index.ts"],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "packages/utils": {
+      "entry": ["src/index.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "packages/config": {
+      "entry": ["src/index.ts"],
+      "project": ["src/**/*.ts"]
+    },
+    "tests/e2e": {
+      "entry": ["*.spec.ts"],
+      "project": ["*.ts"]
+    }
+  }
+}

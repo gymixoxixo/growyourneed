@@ -14,12 +14,7 @@ export const studentNotificationPreferenceDefaults = {
   pushEnabled: false,
 } as const;
 
-export const studentProfileStatuses = [
-  "active",
-  "inactive",
-  "graduated",
-  "transferred",
-] as const;
+export const studentProfileStatuses = ["active", "inactive", "graduated", "transferred"] as const;
 
 export type StudentProfileStatus = (typeof studentProfileStatuses)[number];
 

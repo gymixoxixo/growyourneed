@@ -12,7 +12,7 @@ describe("admin modules wires", () => {
   it("shares module response contracts from backend through hooks", () => {
     const shared = read("shared/modules.ts");
     const route = read("backend/routes/modules.ts");
-    const hook = read("src/hooks/admin-school/useModuleConfig.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useModuleConfig.ts");
 
     expect(shared).toContain("ModuleConfigSuccessResponse");
     expect(shared).toContain("ModuleConfigListResponse");
@@ -23,9 +23,7 @@ describe("admin modules wires", () => {
     expect(route).toContain("ModuleConfigResponse");
     expect(route).toContain("validate(moduleConfigReadSchema)");
     expect(route).toContain("validate(moduleConfigUpdateSchema)");
-    expect(route).toContain(
-      "payload.config_json ?? (existing ? parseConfigJson(existing) : {})",
-    );
+    expect(route).toContain("payload.config_json ?? (existing ? parseConfigJson(existing) : {})");
 
     expect(hook).toContain("ModuleConfigListResponse");
     expect(hook).toContain("ModuleConfigResponse");
@@ -50,7 +48,7 @@ describe("admin modules wires", () => {
   });
 
   it("keeps the Modules page typed and state-aware without dead categories", () => {
-    const page = read("src/pages/admin-school/SettingsPage/Modules/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/SettingsPage/Modules/index.tsx");
 
     expect(page).toContain("type PlatformModuleKey");
     expect(page).toContain("createEmptyModuleGroups");

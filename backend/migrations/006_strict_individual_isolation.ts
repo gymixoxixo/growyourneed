@@ -44,11 +44,7 @@ async function safeAddColumn(
   await knex.schema.alterTable(table, (tableBuilder) => definer(tableBuilder));
 }
 
-async function hasColumns(
-  knex: Knex,
-  table: string,
-  columns: readonly string[],
-): Promise<boolean> {
+async function hasColumns(knex: Knex, table: string, columns: readonly string[]): Promise<boolean> {
   if (!(await knex.schema.hasTable(table))) {
     return false;
   }
@@ -122,10 +118,7 @@ async function ensureIndividualOwnershipColumns(knex: Knex): Promise<void> {
   }
 }
 
-async function normalizeIndividualOwnership(
-  knex: Knex,
-  table: string,
-): Promise<void> {
+async function normalizeIndividualOwnership(knex: Knex, table: string): Promise<void> {
   if (!(await hasColumns(knex, table, ["school_id", "individual_account_id"]))) {
     return;
   }

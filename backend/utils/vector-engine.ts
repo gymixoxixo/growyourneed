@@ -27,9 +27,7 @@ const CHUNK_OVERLAP = parseInt(process.env.VE_CHUNK_OVERLAP || "64", 10);
 const EMBED_MODEL = config.ollamaModel;
 const EMBED_BATCH_SIZE = parseInt(process.env.VE_EMBED_BATCH_SIZE || "10", 10);
 const TOP_K = parseInt(process.env.VE_TOP_K || "5", 10);
-const SIMILARITY_THRESHOLD = parseFloat(
-  process.env.VE_SIMILARITY_THRESHOLD || "0.25",
-);
+const SIMILARITY_THRESHOLD = parseFloat(process.env.VE_SIMILARITY_THRESHOLD || "0.25");
 const BM25_K1 = 1.2;
 const BM25_B = 0.75;
 const HYBRID_VECTOR_WEIGHT = 0.65;
@@ -43,18 +41,9 @@ const TRAINING_JOB_COLUMNS =
 
 // ── Timeout & Resilience Config ─────────────────────
 
-const OLLAMA_TIMEOUT_MS = parseInt(
-  process.env.VE_OLLAMA_TIMEOUT || "15000",
-  10,
-);
-const OLLAMA_GENERATE_TIMEOUT_MS = parseInt(
-  process.env.VE_OLLAMA_GENERATE_TIMEOUT || "20000",
-  10,
-);
-const MAX_CONCURRENT_OLLAMA = parseInt(
-  process.env.VE_MAX_CONCURRENT || "3",
-  10,
-);
+const OLLAMA_TIMEOUT_MS = parseInt(process.env.VE_OLLAMA_TIMEOUT || "15000", 10);
+const OLLAMA_GENERATE_TIMEOUT_MS = parseInt(process.env.VE_OLLAMA_GENERATE_TIMEOUT || "20000", 10);
+const MAX_CONCURRENT_OLLAMA = parseInt(process.env.VE_MAX_CONCURRENT || "3", 10);
 const MAX_RETRY_ATTEMPTS = 1;
 const RETRY_BASE_DELAY_MS = 300;
 
@@ -121,9 +110,7 @@ interface OwnerScope {
   individualAccountId: string | null;
 }
 
-const individualAccountExistsStmt = db.prepare(
-  "SELECT id FROM individual_accounts WHERE id = ?",
-);
+const individualAccountExistsStmt = db.prepare("SELECT id FROM individual_accounts WHERE id = ?");
 
 function resolveOwnerScope(ownerId: string): OwnerScope {
   const isIndividualOwner = Boolean(individualAccountExistsStmt.get(ownerId));
@@ -137,9 +124,7 @@ function resolveOwnerScope(ownerId: string): OwnerScope {
 
 function ownerClause(ownerId: string, alias?: string) {
   const resolved = resolveOwnerScope(ownerId);
-  const column = alias
-    ? `${alias}.${resolved.ownerColumn}`
-    : resolved.ownerColumn;
+  const column = alias ? `${alias}.${resolved.ownerColumn}` : resolved.ownerColumn;
   return {
     ...resolved,
     clause: `${column} = ?`,
@@ -181,9 +166,7 @@ async function ollamaFetch(
   timeoutMs = OLLAMA_TIMEOUT_MS,
 ): Promise<Response> {
   if (circuitBreaker.isOpen()) {
-    throw new Error(
-      "Ollama circuit breaker is OPEN — too many recent failures",
-    );
+    throw new Error("Ollama circuit breaker is OPEN — too many recent failures");
   }
   await acquireSemaphore();
   try {
@@ -204,7 +187,7 @@ async function ollamaFetch(
       } catch (err) {
         lastError = err instanceof Error ? err : new Error(String(err));
         if (attempt < MAX_RETRY_ATTEMPTS) {
-          const delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt);
+          const delay = RETRY_BASE_DELAY_MS * 2 ** attempt;
           await new Promise((r) => setTimeout(r, delay));
         }
       }
@@ -219,11 +202,7 @@ async function ollamaFetch(
 // ── Adaptive Smart Chunking ─────────────────────────
 
 /** Basic word-count chunking with overlap */
-export function chunkText(
-  text: string,
-  chunkSize = CHUNK_SIZE,
-  overlap = CHUNK_OVERLAP,
-): string[] {
+export function chunkText(text: string, chunkSize = CHUNK_SIZE, overlap = CHUNK_OVERLAP): string[] {
   const words = text.split(/\s+/).filter((w) => w.length > 0);
   if (words.length <= chunkSize) return [words.join(" ")];
 
@@ -242,14 +221,9 @@ export function chunkText(
  * Adaptive chunking — respects document structure (headers, paragraphs, lists).
  * Produces semantically coherent chunks instead of fixed-window splits.
  */
-export function smartChunkText(
-  text: string,
-  maxChunkSize = CHUNK_SIZE,
-): string[] {
+export function smartChunkText(text: string, maxChunkSize = CHUNK_SIZE): string[] {
   // Split by structural boundaries
-  const sections = text
-    .split(/\n(?=#{1,6}\s)|(?:\n\s*\n)/)
-    .filter((s) => s.trim().length > 0);
+  const sections = text.split(/\n(?=#{1,6}\s)|(?:\n\s*\n)/).filter((s) => s.trim().length > 0);
 
   const chunks: string[] = [];
   let currentChunk = "";
@@ -274,9 +248,7 @@ export function smartChunkText(
   }
   if (currentChunk.trim()) chunks.push(currentChunk.trim());
 
-  return chunks.length > 0
-    ? chunks
-    : chunkText(text, maxChunkSize, CHUNK_OVERLAP);
+  return chunks.length > 0 ? chunks : chunkText(text, maxChunkSize, CHUNK_OVERLAP);
 }
 
 /** Detect if text has structural formatting (headers, bullets, numbered lists) */
@@ -292,9 +264,7 @@ function hasStructure(text: string): boolean {
 // ── Embedding Generation (Ollama) ───────────────────
 
 /** Generate embedding vector for a single text via Ollama /api/embed (with cache) */
-export async function generateEmbedding(
-  text: string,
-): Promise<number[] | null> {
+export async function generateEmbedding(text: string): Promise<number[] | null> {
   const key = hashText(text);
   const cached = embeddingCache.get(key);
   if (cached) return cached;
@@ -330,9 +300,7 @@ export async function generateEmbedding(
 }
 
 /** Batch-generate embeddings for multiple texts (with per-text cache) */
-export async function generateEmbeddings(
-  texts: string[],
-): Promise<(number[] | null)[]> {
+export async function generateEmbeddings(texts: string[]): Promise<(number[] | null)[]> {
   // Check cache first
   const results: (number[] | null)[] = new Array(texts.length).fill(null);
   const uncachedIndices: number[] = [];
@@ -404,11 +372,7 @@ export function cosineSimilarity(a: number[], b: number[]): number {
 // ── BM25 Scoring ────────────────────────────────────
 
 /** Compute BM25 score for a document chunk given query terms */
-function bm25Score(
-  queryTerms: string[],
-  chunkWords: string[],
-  avgDocLen: number,
-): number {
+function bm25Score(queryTerms: string[], chunkWords: string[], avgDocLen: number): number {
   const docLen = chunkWords.length;
   let score = 0;
 
@@ -417,8 +381,7 @@ function bm25Score(
     if (tf === 0) continue;
     const idf = Math.log(1 + 1); // simplified IDF (we don't have full corpus stats)
     const numerator = tf * (BM25_K1 + 1);
-    const denominator =
-      tf + BM25_K1 * (1 - BM25_B + BM25_B * (docLen / avgDocLen));
+    const denominator = tf + BM25_K1 * (1 - BM25_B + BM25_B * (docLen / avgDocLen));
     score += idf * (numerator / denominator);
   }
   return score;
@@ -458,10 +421,7 @@ export async function expandQuery(query: string): Promise<string[]> {
 // ── Reranking ───────────────────────────────────────
 
 /** Rerank search results using cross-signal scoring */
-function rerankResults(
-  results: SearchResult[],
-  originalQuery: string,
-): SearchResult[] {
+function rerankResults(results: SearchResult[], originalQuery: string): SearchResult[] {
   const queryLower = originalQuery.toLowerCase();
   const queryTerms = queryLower.split(/\s+/).filter((w) => w.length > 2);
 
@@ -476,11 +436,8 @@ function rerankResults(
       }
 
       // Term density bonus — more query terms present = better
-      const termsFound = queryTerms.filter((t) =>
-        contentLower.includes(t),
-      ).length;
-      const termDensity =
-        queryTerms.length > 0 ? termsFound / queryTerms.length : 0;
+      const termsFound = queryTerms.filter((t) => contentLower.includes(t)).length;
+      const termDensity = queryTerms.length > 0 ? termsFound / queryTerms.length : 0;
       boost += termDensity * 0.1;
 
       // Short chunk penalty
@@ -527,26 +484,21 @@ export async function ingestDocument(
 ): Promise<ChunkResult> {
   const owner = ownerClause(schoolId);
   const doc = db
-    .prepare(
-      `SELECT title, type FROM documents WHERE id = ? AND ${owner.clause}`,
-    )
-    .get(documentId, ...owner.params) as
-    | { title?: string; type?: string | null }
-    | undefined;
+    .prepare(`SELECT title, type FROM documents WHERE id = ? AND ${owner.clause}`)
+    .get(documentId, ...owner.params) as { title?: string; type?: string | null } | undefined;
 
   if (!doc) {
     throw new Error("Document not found for the requested ownership scope.");
   }
 
   // Choose chunking strategy based on document structure
-  const chunks = hasStructure(content)
-    ? smartChunkText(content)
-    : chunkText(content);
+  const chunks = hasStructure(content) ? smartChunkText(content) : chunkText(content);
 
   // Atomic delete of old chunks — run inside a transaction with re-insert
-  db.prepare(
-    `DELETE FROM document_chunks WHERE document_id = ? AND ${owner.clause}`,
-  ).run(documentId, ...owner.params);
+  db.prepare(`DELETE FROM document_chunks WHERE document_id = ? AND ${owner.clause}`).run(
+    documentId,
+    ...owner.params,
+  );
 
   const insertChunk = db.prepare(
     "INSERT INTO document_chunks (id, document_id, chunk_index, content, embedding, token_count, chunk_type, metadata, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -650,21 +602,10 @@ async function generateDocSummary(
     const id = uuidv4();
     db.prepare(
       `INSERT OR REPLACE INTO document_summaries (id, document_id, school_id, individual_account_id, summary, key_topics) VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      documentId,
-      owner.schoolId,
-      owner.individualAccountId,
-      summary,
-      topics,
-    );
+    ).run(id, documentId, owner.schoolId, owner.individualAccountId, summary, topics);
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
-    logger.debug(
-      "Summary generation failed for doc %s: %s",
-      documentId,
-      errMsg,
-    );
+    logger.debug("Summary generation failed for doc %s: %s", documentId, errMsg);
   }
 }
 
@@ -719,7 +660,7 @@ export async function extractEntities(
 
     db.transaction(() => {
       for (const ent of entities.slice(0, 20)) {
-        if (!ent.name || !ent.type) continue;
+        if (!(ent.name && ent.type)) continue;
         const type = validTypes.includes(ent.type) ? ent.type : "rule";
         // Check for existing entity with same name
         const existing = db
@@ -823,8 +764,7 @@ export async function semanticSearch(
       .toLowerCase()
       .split(/\s+/)
       .filter((w) => w.length > 2);
-    const avgDocLen =
-      chunks.reduce((sum, c) => sum + c.token_count, 0) / chunks.length || 200;
+    const avgDocLen = chunks.reduce((sum, c) => sum + c.token_count, 0) / chunks.length || 200;
 
     // Score with both vector and BM25
     const hybridScored: SearchResult[] = chunks.map((chunk) => {
@@ -836,8 +776,7 @@ export async function semanticSearch(
       const normalizedKeyword = Math.min(keywordScore / 5, 1); // normalize to 0-1
 
       const combinedScore =
-        vectorScore * HYBRID_VECTOR_WEIGHT +
-        normalizedKeyword * HYBRID_KEYWORD_WEIGHT;
+        vectorScore * HYBRID_VECTOR_WEIGHT + normalizedKeyword * HYBRID_KEYWORD_WEIGHT;
 
       let meta: ChunkMetadata = {};
       if (includeMetadata && chunk.metadata) {
@@ -873,9 +812,7 @@ export async function semanticSearch(
     }
 
     hybridScored.sort((a, b) => b.score - a.score);
-    results = hybridScored
-      .slice(0, topK * 2)
-      .filter((r) => r.score > SIMILARITY_THRESHOLD);
+    results = hybridScored.slice(0, topK * 2).filter((r) => r.score > SIMILARITY_THRESHOLD);
   } else if (queryEmbedding && chunks.length > 0) {
     // === PURE VECTOR SEARCH ===
     const scored: SearchResult[] = chunks.map((chunk) => {
@@ -898,9 +835,7 @@ export async function semanticSearch(
       };
     });
     scored.sort((a, b) => b.score - a.score);
-    results = scored
-      .slice(0, topK * 2)
-      .filter((r) => r.score > SIMILARITY_THRESHOLD);
+    results = scored.slice(0, topK * 2).filter((r) => r.score > SIMILARITY_THRESHOLD);
   } else {
     results = keywordSearch(query, schoolId, topK);
   }
@@ -942,9 +877,7 @@ function deduplicateResults(results: SearchResult[]): SearchResult[] {
   const unique: SearchResult[] = [];
   for (const result of results) {
     const isDuplicate = unique.some((u) => {
-      const overlapWords = result.content
-        .split(/\s+/)
-        .filter((w) => u.content.includes(w));
+      const overlapWords = result.content.split(/\s+/).filter((w) => u.content.includes(w));
       return overlapWords.length > result.content.split(/\s+/).length * 0.7;
     });
     if (!isDuplicate) unique.push(result);
@@ -953,11 +886,7 @@ function deduplicateResults(results: SearchResult[]): SearchResult[] {
 }
 
 /** Fallback keyword search (original behavior) */
-export function keywordSearch(
-  query: string,
-  schoolId: string,
-  topK = TOP_K,
-): SearchResult[] {
+export function keywordSearch(query: string, schoolId: string, topK = TOP_K): SearchResult[] {
   const owner = ownerClause(schoolId);
   const keywords = query.split(/\s+/).filter((w) => w.length > 3);
   let docs: DocumentChunkRow[] = [];
@@ -1001,10 +930,7 @@ export function keywordSearch(
 // ── Multi-Hop Reasoning ─────────────────────────────
 
 /** Perform multi-hop search: first search, then use top result to refine second search */
-export async function multiHopSearch(
-  query: string,
-  schoolId: string,
-): Promise<SearchResult[]> {
+export async function multiHopSearch(query: string, schoolId: string): Promise<SearchResult[]> {
   // First hop
   const firstResults = await semanticSearch(query, schoolId, 3, {
     useQueryExpansion: false,
@@ -1060,8 +986,7 @@ export function calculateConfidence(
     };
   }
 
-  const avgScore =
-    searchResults.reduce((s, r) => s + r.score, 0) / searchResults.length;
+  const avgScore = searchResults.reduce((s, r) => s + r.score, 0) / searchResults.length;
   const topScore = searchResults[0]?.score || 0;
   const sourcesUsed = searchResults.length;
 
@@ -1070,19 +995,13 @@ export function calculateConfidence(
     .toLowerCase()
     .split(/\s+/)
     .filter((w) => w.length > 2);
-  const allContent = searchResults
-    .map((r) => r.content.toLowerCase())
-    .join(" ");
+  const allContent = searchResults.map((r) => r.content.toLowerCase()).join(" ");
   const termsCovered = queryTerms.filter((t) => allContent.includes(t)).length;
-  const termCoverage =
-    queryTerms.length > 0 ? termsCovered / queryTerms.length : 0;
+  const termCoverage = queryTerms.length > 0 ? termsCovered / queryTerms.length : 0;
 
   // Composite confidence
   let score =
-    topScore * 0.4 +
-    avgScore * 0.3 +
-    Math.min(sourcesUsed / 3, 1) * 0.15 +
-    termCoverage * 0.15;
+    topScore * 0.4 + avgScore * 0.3 + Math.min(sourcesUsed / 3, 1) * 0.15 + termCoverage * 0.15;
   score = Math.min(1, Math.max(0, score));
 
   let level: ConfidenceResult["level"];
@@ -1125,8 +1044,7 @@ export function buildCitations(searchResults: SearchResult[]): Citation[] {
     index: i + 1,
     documentId: r.documentId,
     title: r.metadata?.title || "Unknown Document",
-    snippet:
-      r.content.substring(0, 150) + (r.content.length > 150 ? "..." : ""),
+    snippet: r.content.substring(0, 150) + (r.content.length > 150 ? "..." : ""),
     relevance: Math.round(r.score * 100),
     docType: r.metadata?.docType || "general",
   }));
@@ -1151,9 +1069,7 @@ export async function runTrainingJob(
 ): Promise<TrainingJobResult> {
   const owner = ownerClause(schoolId);
   const docs = db
-    .prepare(
-      `SELECT id, content FROM documents WHERE ${owner.clause} AND status = 'active'`,
-    )
+    .prepare(`SELECT id, content FROM documents WHERE ${owner.clause} AND status = 'active'`)
     .all(...owner.params) as { id: string; content: string }[];
   const qaPairs = db
     .prepare(
@@ -1235,12 +1151,7 @@ export async function runTrainingJob(
              status = 'active',
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND ${owner.clause}`,
-      ).run(
-        `Q&A: ${qa.question.substring(0, 50)}`,
-        combined,
-        qaDocId,
-        ...owner.params,
-      );
+      ).run(`Q&A: ${qa.question.substring(0, 50)}`, combined, qaDocId, ...owner.params);
     }
     const result = await ingestDocument(qaDocId, combined, schoolId);
     totalChunks += result.chunkCount;
@@ -1251,12 +1162,7 @@ export async function runTrainingJob(
            embedded = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND ${owner.clause}`,
-    ).run(
-      result.chunkCount,
-      result.embeddedCount > 0 ? 1 : 0,
-      qa.id,
-      ...owner.params,
-    );
+    ).run(result.chunkCount, result.embeddedCount > 0 ? 1 : 0, qa.id, ...owner.params);
   }
 
   // Also embed text training sources
@@ -1285,12 +1191,7 @@ export async function runTrainingJob(
              status = 'active',
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND ${owner.clause}`,
-      ).run(
-        src.title,
-        src.content,
-        srcDocId,
-        ...owner.params,
-      );
+      ).run(src.title, src.content, srcDocId, ...owner.params);
     }
     const result = await ingestDocument(srcDocId, src.content || "", schoolId);
     totalChunks += result.chunkCount;
@@ -1301,12 +1202,7 @@ export async function runTrainingJob(
            embedded = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND ${owner.clause}`,
-    ).run(
-      result.chunkCount,
-      result.embeddedCount > 0 ? 1 : 0,
-      src.id,
-      ...owner.params,
-    );
+    ).run(result.chunkCount, result.embeddedCount > 0 ? 1 : 0, src.id, ...owner.params);
   }
 
   db.prepare(
@@ -1362,16 +1258,12 @@ export function getKnowledgeStats(schoolId: string) {
     .get(...owner.params) as TrainingJobRow | undefined;
   const totalEntities = (
     db
-      .prepare(
-        `SELECT COUNT(*) as c FROM knowledge_entities WHERE ${owner.clause}`,
-      )
+      .prepare(`SELECT COUNT(*) as c FROM knowledge_entities WHERE ${owner.clause}`)
       .get(...owner.params) as CountCRow
   ).c;
   const totalSummaries = (
     db
-      .prepare(
-        `SELECT COUNT(*) as c FROM document_summaries WHERE ${owner.clause}`,
-      )
+      .prepare(`SELECT COUNT(*) as c FROM document_summaries WHERE ${owner.clause}`)
       .get(...owner.params) as CountCRow
   ).c;
 
@@ -1379,9 +1271,7 @@ export function getKnowledgeStats(schoolId: string) {
   const avgSearchTime =
     (
       db
-        .prepare(
-          `SELECT AVG(response_time_ms) as avg FROM search_analytics WHERE ${owner.clause}`,
-        )
+        .prepare(`SELECT AVG(response_time_ms) as avg FROM search_analytics WHERE ${owner.clause}`)
         .get(...owner.params) as AvgRow | undefined
     )?.avg || 0;
   const totalSearches = (
@@ -1395,8 +1285,7 @@ export function getKnowledgeStats(schoolId: string) {
     totalChunks,
     embeddedChunks,
     trainingSources,
-    embeddingCoverage:
-      totalChunks > 0 ? Math.round((embeddedChunks / totalChunks) * 100) : 0,
+    embeddingCoverage: totalChunks > 0 ? Math.round((embeddedChunks / totalChunks) * 100) : 0,
     lastTrainingJob: lastJob || null,
     vectorDimensions: null as number | null,
     model: EMBED_MODEL,

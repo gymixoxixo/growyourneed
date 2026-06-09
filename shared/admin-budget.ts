@@ -43,16 +43,12 @@ export interface AdminBudgetCreatePayload {
   status?: AdminBudgetStatus;
 }
 
-export interface AdminBudgetUpdatePayload
-  extends Partial<AdminBudgetCreatePayload> {
+export interface AdminBudgetUpdatePayload extends Partial<AdminBudgetCreatePayload> {
   id: string;
 }
 
-export type AdminBudgetListResponse =
-  AdminBudgetSuccessResponse<AdminBudgetRecord[]>;
+export type AdminBudgetListResponse = AdminBudgetSuccessResponse<AdminBudgetRecord[]>;
 
-export type AdminBudgetResponse =
-  AdminBudgetSuccessResponse<AdminBudgetRecord>;
+export type AdminBudgetResponse = AdminBudgetSuccessResponse<AdminBudgetRecord>;
 
-export type AdminBudgetDeleteResponse =
-  AdminBudgetSuccessResponse<AdminBudgetDeleteResult>;
+export type AdminBudgetDeleteResponse = AdminBudgetSuccessResponse<AdminBudgetDeleteResult>;

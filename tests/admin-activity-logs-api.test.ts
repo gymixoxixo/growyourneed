@@ -217,9 +217,7 @@ describe("admin activity log APIs", () => {
       createdAt: "2026-01-03T10:00:00.000Z",
     });
 
-    const res = await request(app)
-      .get("/api/recent?limit=1")
-      .set(authHeader(adminToken));
+    const res = await request(app).get("/api/recent?limit=1").set(authHeader(adminToken));
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -237,15 +235,12 @@ describe("admin activity log APIs", () => {
   });
 
   it("allows a school admin to create a scoped manual audit log", async () => {
-    const createRes = await request(app)
-      .post("/api/all-logs")
-      .set(authHeader(adminToken))
-      .send({
-        action: "MANUAL_REVIEW",
-        entity_type: "AUDIT",
-        entity_id: "manual-review-1",
-        details: "Reviewed activity log exports",
-      });
+    const createRes = await request(app).post("/api/all-logs").set(authHeader(adminToken)).send({
+      action: "MANUAL_REVIEW",
+      entity_type: "AUDIT",
+      entity_id: "manual-review-1",
+      details: "Reviewed activity log exports",
+    });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body).toEqual({
@@ -274,20 +269,11 @@ describe("admin activity log APIs", () => {
   });
 
   it("denies audit logs to non-admin roles, schoolless admins, and anonymous users", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       const [listRes, recentRes, createRes] = await Promise.all([
         request(app).get("/api/all-logs").set(authHeader(token)),
         request(app).get("/api/recent").set(authHeader(token)),
-        request(app)
-          .post("/api/all-logs")
-          .set(authHeader(token))
-          .send({ action: "DENIED" }),
+        request(app).post("/api/all-logs").set(authHeader(token)).send({ action: "DENIED" }),
       ]);
 
       expect(listRes.status).toBe(403);
@@ -295,45 +281,27 @@ describe("admin activity log APIs", () => {
       expect(createRes.status).toBe(403);
     }
 
-    const [schoollessListRes, schoollessRecentRes, anonymousRes] =
-      await Promise.all([
-        request(app).get("/api/all-logs").set(authHeader(adminNoSchoolToken)),
-        request(app).get("/api/recent").set(authHeader(adminNoSchoolToken)),
-        request(app).get("/api/all-logs"),
-      ]);
+    const [schoollessListRes, schoollessRecentRes, anonymousRes] = await Promise.all([
+      request(app).get("/api/all-logs").set(authHeader(adminNoSchoolToken)),
+      request(app).get("/api/recent").set(authHeader(adminNoSchoolToken)),
+      request(app).get("/api/all-logs"),
+    ]);
 
     expect(schoollessListRes.status).toBe(403);
-    expect(schoollessListRes.body.message).toBe(
-      "School-scoped audit log access required",
-    );
+    expect(schoollessListRes.body.message).toBe("School-scoped audit log access required");
     expect(schoollessRecentRes.status).toBe(403);
     expect(anonymousRes.status).toBe(401);
   });
 
   it("rejects invalid list, recent, and create payloads", async () => {
     const invalidRequests = [
-      request(app)
-        .get("/api/all-logs?unexpected=1")
-        .set(authHeader(adminToken)),
-      request(app)
-        .get("/api/all-logs?page=0")
-        .set(authHeader(adminToken)),
-      request(app)
-        .get("/api/all-logs?limit=101")
-        .set(authHeader(adminToken)),
-      request(app)
-        .get("/api/all-logs?user_id=not-a-uuid")
-        .set(authHeader(adminToken)),
-      request(app)
-        .get("/api/recent?limit=51")
-        .set(authHeader(adminToken)),
-      request(app)
-        .get("/api/recent?unexpected=1")
-        .set(authHeader(adminToken)),
-      request(app)
-        .post("/api/all-logs")
-        .set(authHeader(adminToken))
-        .send({ action: "" }),
+      request(app).get("/api/all-logs?unexpected=1").set(authHeader(adminToken)),
+      request(app).get("/api/all-logs?page=0").set(authHeader(adminToken)),
+      request(app).get("/api/all-logs?limit=101").set(authHeader(adminToken)),
+      request(app).get("/api/all-logs?user_id=not-a-uuid").set(authHeader(adminToken)),
+      request(app).get("/api/recent?limit=51").set(authHeader(adminToken)),
+      request(app).get("/api/recent?unexpected=1").set(authHeader(adminToken)),
+      request(app).post("/api/all-logs").set(authHeader(adminToken)).send({ action: "" }),
       request(app)
         .post("/api/all-logs")
         .set(authHeader(adminToken))

@@ -1,33 +1,69 @@
-import fs from 'fs';
-import multer from 'multer';
-import { Request } from 'express';
-import path from 'path';
-import { v4 as uuidv4 } from 'uuid';
-import { AppError } from '../utils/error-handler';
+import fs from "node:fs";
+import path from "node:path";
+import type { Request } from "express";
+import multer from "multer";
+import { v4 as uuidv4 } from "uuid";
+import { AppError } from "../utils/error-handler";
 
-const UPLOAD_DIR = path.join(process.cwd(), 'uploads');
+const UPLOAD_DIR = path.join(process.cwd(), "uploads");
 
 // Ensure upload directories exist
-const subdirs = ['documents', 'avatars', 'general'];
+const subdirs = ["documents", "avatars", "general"];
 for (const dir of subdirs) {
   const full = path.join(UPLOAD_DIR, dir);
   if (!fs.existsSync(full)) fs.mkdirSync(full, { recursive: true });
 }
 
 const ALLOWED_MIME = new Set([
-  'image/jpeg', 'image/png', 'image/gif', 'image/webp',
-  'application/pdf',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'text/csv', 'text/plain', 'text/markdown', 'text/x-markdown',
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "text/csv",
+  "text/plain",
+  "text/markdown",
+  "text/x-markdown",
 ]);
 
 const ALLOWED_EXTENSIONS = new Set([
-  '.jpg', '.jpeg', '.png', '.gif', '.webp',
-  '.pdf', '.doc', '.docx', '.xls', '.xlsx',
-  '.csv', '.txt', '.md',
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".gif",
+  ".webp",
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".csv",
+  ".txt",
+  ".md",
+]);
+
+const APPEARANCE_ASSET_MIME = new Set([
+  "image/gif",
+  "image/jpeg",
+  "image/png",
+  "image/svg+xml",
+  "image/vnd.microsoft.icon",
+  "image/webp",
+  "image/x-icon",
+]);
+
+const APPEARANCE_ASSET_EXTENSIONS = new Set([
+  ".gif",
+  ".ico",
+  ".jpeg",
+  ".jpg",
+  ".png",
+  ".svg",
+  ".webp",
 ]);
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
@@ -53,25 +89,44 @@ function fileFilter(_req: Request, file: Express.Multer.File, cb: multer.FileFil
   }
 }
 
+function appearanceAssetFileFilter(
+  _req: Request,
+  file: Express.Multer.File,
+  cb: multer.FileFilterCallback,
+) {
+  const ext = path.extname(file.originalname).toLowerCase();
+  if (APPEARANCE_ASSET_MIME.has(file.mimetype) || APPEARANCE_ASSET_EXTENSIONS.has(ext)) {
+    cb(null, true);
+  } else {
+    cb(new AppError(`Appearance asset type "${file.mimetype}" is not allowed.`, 400));
+  }
+}
+
 export const uploadDocument = multer({
-  storage: makeStorage('documents'),
+  storage: makeStorage("documents"),
   limits: { fileSize: MAX_FILE_SIZE },
   fileFilter,
 });
 
 export const uploadAvatar = multer({
-  storage: makeStorage('avatars'),
+  storage: makeStorage("avatars"),
   limits: { fileSize: 2 * 1024 * 1024 }, // 2 MB for avatars
   fileFilter: (_req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) cb(null, true);
-    else cb(new AppError('Only image files are allowed for avatars.', 400));
+    if (file.mimetype.startsWith("image/")) cb(null, true);
+    else cb(new AppError("Only image files are allowed for avatars.", 400));
   },
 });
 
 export const uploadGeneral = multer({
-  storage: makeStorage('general'),
+  storage: makeStorage("general"),
   limits: { fileSize: MAX_FILE_SIZE },
   fileFilter,
+});
+
+export const uploadAppearanceAsset = multer({
+  storage: makeStorage("general"),
+  limits: { fileSize: 2 * 1024 * 1024 },
+  fileFilter: appearanceAssetFileFilter,
 });
 
 export { UPLOAD_DIR };

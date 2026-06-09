@@ -1,19 +1,8 @@
-export const adminPaymentMethods = [
-  "card",
-  "ach",
-  "cash",
-  "check",
-  "other",
-] as const;
+export const adminPaymentMethods = ["card", "ach", "cash", "check", "other"] as const;
 
 export type AdminPaymentMethod = (typeof adminPaymentMethods)[number];
 
-export const adminPaymentStatuses = [
-  "pending",
-  "completed",
-  "failed",
-  "refunded",
-] as const;
+export const adminPaymentStatuses = ["pending", "completed", "failed", "refunded"] as const;
 
 export type AdminPaymentStatus = (typeof adminPaymentStatuses)[number];
 
@@ -33,10 +22,18 @@ export interface AdminPaymentTransaction {
   method: AdminPaymentMethod;
   status: AdminPaymentStatus;
   gateway_ref: string | null;
+  provider: import("./payments").PaymentProviderId | null;
+  provider_payment_id: string | null;
+  refund_amount: number;
+  refund_reason: string | null;
+  refund_provider_id: string | null;
+  checkout_url: string | null;
   processed_at: string | null;
+  refunded_at: string | null;
   is_autopay: number;
   school_id: string;
   created_at: string;
+  updated_at: string | null;
 }
 
 export interface AdminPaymentSummary {
@@ -68,12 +65,8 @@ export interface AdminPaymentSuccessResponse<T> {
   data: T;
 }
 
-export type AdminPaymentListResponse = AdminPaymentSuccessResponse<
-  AdminPaymentTransaction[]
->;
+export type AdminPaymentListResponse = AdminPaymentSuccessResponse<AdminPaymentTransaction[]>;
 
-export type AdminPaymentTransactionResponse =
-  AdminPaymentSuccessResponse<AdminPaymentTransaction>;
+export type AdminPaymentTransactionResponse = AdminPaymentSuccessResponse<AdminPaymentTransaction>;
 
-export type AdminPaymentSummaryResponse =
-  AdminPaymentSuccessResponse<AdminPaymentSummary>;
+export type AdminPaymentSummaryResponse = AdminPaymentSuccessResponse<AdminPaymentSummary>;

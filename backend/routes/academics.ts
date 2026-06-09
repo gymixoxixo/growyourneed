@@ -1,8 +1,5 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { z } from "zod";
-import {
-  adminAttendanceStatuses,
-} from "../../shared/admin-attendance";
 import type {
   AdminAcademicAttendanceSummary,
   AdminAcademicCourseOverview,
@@ -10,24 +7,20 @@ import type {
   AdminAcademicGradeDistribution,
   AdminAcademicGradeRecord,
   AdminAcademicOverview,
-  AdminStudentAcademicRecord,
   AdminAcademicStudentAttendanceSummary,
+  AdminStudentAcademicRecord,
 } from "../../shared/admin-academics";
 import { adminEnrollmentStatuses } from "../../shared/admin-academics";
+import { adminAttendanceStatuses } from "../../shared/admin-attendance";
 import { adminCourseStatuses } from "../../shared/admin-course-schedule";
 import { adminGradePublishStatuses } from "../../shared/admin-grades";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
-import {
-  academicsOverviewSchema,
-  academicsStudentRecordSchema,
-} from "../validations";
+import { academicsOverviewSchema, academicsStudentRecordSchema } from "../validations";
 
-type AcademicsStudentParams = z.infer<
-  typeof academicsStudentRecordSchema
->["params"];
+type AcademicsStudentParams = z.infer<typeof academicsStudentRecordSchema>["params"];
 
 const courseOverviewRowSchema: z.ZodType<AdminAcademicCourseOverview> = z
   .object({

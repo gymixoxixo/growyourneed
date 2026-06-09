@@ -173,9 +173,7 @@ describe("admin volunteer hours APIs", () => {
       .set("Authorization", `Bearer ${adminToken}`);
 
     expect(filteredRes.status).toBe(200);
-    expect(filteredRes.body.data).toEqual([
-      expect.objectContaining({ id: recordId, verified: 1 }),
-    ]);
+    expect(filteredRes.body.data).toEqual([expect.objectContaining({ id: recordId, verified: 1 })]);
 
     const userFilteredRes = await request(app)
       .get(`/api/admin/volunteer-hours?verified=1&user_id=${studentId}`)
@@ -231,9 +229,7 @@ describe("admin volunteer hours APIs", () => {
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
 
     expect(noSchoolRes.status).toBe(403);
-    expect(noSchoolRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(noSchoolRes.body.message).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid queries, params, bodies, mismatched users, and cross-school users", async () => {

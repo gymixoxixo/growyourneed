@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin transportation wires", () => {
   it("uses shared admin transportation contracts across aliases and hooks", () => {
     const shared = read("shared/admin-transportation.ts");
-    const srcTypes = read("src/types/index.ts");
-    const hooks = read("src/hooks/admin-school/useAdminOps.ts");
+    const srcTypes = read("apps/web/src/types/index.ts");
+    const hooks = read("apps/web/src/hooks/admin-school/useAdminOps.ts");
 
     expect(shared).toContain("AdminTransportationSuccessResponse");
     expect(shared).toContain("AdminTransportationRoute");
@@ -22,21 +22,15 @@ describe("admin transportation wires", () => {
 
     expect(srcTypes).toContain("../../shared/admin-transportation");
     expect(srcTypes).toContain("AdminTransportationRoute as Transportation");
-    expect(srcTypes).toContain(
-      "AdminTransportationRouteFilters as TransportationFilters",
-    );
-    expect(srcTypes).toContain(
-      "AdminTransportationAssignment as TransportationAssignment",
-    );
+    expect(srcTypes).toContain("AdminTransportationRouteFilters as TransportationFilters");
+    expect(srcTypes).toContain("AdminTransportationAssignment as TransportationAssignment");
 
     expect(hooks).toContain("../../../shared/admin-transportation");
     expect(hooks).toContain("AdminTransportationRouteListResponse");
     expect(hooks).toContain("AdminTransportationAssignmentListResponse");
     expect(hooks).toContain("AdminTransportationRouteDeleteResponse");
     expect(hooks).toContain("AdminTransportationAssignmentDeleteResponse");
-    expect(hooks).toContain(
-      "TransportationFilters = AdminTransportationRouteFilters",
-    );
+    expect(hooks).toContain("TransportationFilters = AdminTransportationRouteFilters");
     expect(hooks).toContain("transportationQueryKey(filters)");
     expect(hooks).toContain("transportationAssignmentsQueryKey(filters)");
     expect(hooks).toContain("student_id: filters?.student_id");
@@ -68,25 +62,17 @@ describe("admin transportation wires", () => {
     expect(route).not.toContain("data: data ?? null");
 
     expect(validations).toContain("export const transportationIdSchema");
-    expect(validations).toContain(
-      "export const transportationAssignmentIdSchema",
-    );
+    expect(validations).toContain("export const transportationAssignmentIdSchema");
     expect(validations).toContain("adminTransportationStatuses");
     expect(validations).toContain("adminTransportationAssignmentStatuses");
     expect(validations).toContain('z.string().uuid("Invalid student ID")');
-    expect(validations).toContain(
-      "At least one transport assignment field is required",
-    );
+    expect(validations).toContain("At least one transport assignment field is required");
     expect(validations).toContain("Invalid location timestamp");
   });
 
   it("keeps the AdminOps transportation page wired to real data and errors", () => {
-    const page = read(
-      "src/pages/admin-school/AdminOps/Transportation/index.tsx",
-    );
-    const modal = read(
-      "src/pages/admin-school/AdminOps/Transportation/AddRouteModal.tsx",
-    );
+    const page = read("apps/web/src/pages/admin-school/AdminOps/Transportation/index.tsx");
+    const modal = read("apps/web/src/pages/admin-school/AdminOps/Transportation/AddRouteModal.tsx");
 
     expect(page).toContain("TransportationFilters");
     expect(page).toContain("activeRouteFilters");
@@ -94,13 +80,13 @@ describe("admin transportation wires", () => {
     expect(page).toContain("useTransportation(activeRouteFilters)");
     expect(page).toContain("useTransportationAssignments()");
     expect(page).toContain("useStudents()");
-    expect(page).toContain("allRoutes?.filter");
-    expect(page).toContain("refetchRouteData");
+    expect(page).toContain("filterRoutes(queries.routes, state.search)");
+    expect(page).toContain("retryRouteData");
     expect(page).toContain("assignableStudents.map");
     expect(page).toContain("readErrorMessage(error, fallback)");
-    expect(page).toContain("r.capacity ?? 0");
+    expect(page).toContain("route.capacity ?? 0");
     expect(page).toContain("setRouteFormTarget(route)");
-    expect(page).toContain("setAssignmentDeleteTarget(assignment)");
+    expect(page).toContain("onDelete={controller.setAssignmentDeleteTarget}");
     expect(page).not.toContain("catch {");
     expect(page).not.toContain("localStorage");
     expect(page).not.toContain("matchTab");
@@ -110,9 +96,9 @@ describe("admin transportation wires", () => {
     expect(modal).toContain("type Transportation as TransportationRoute");
     expect(modal).toContain("route?: TransportationRoute | null");
     expect(modal).toContain("nameRef.current?.focus()");
-    expect(modal).toContain('id={formId}');
-    expect(modal).toContain("type=\"submit\"");
-    expect(modal).toContain("form={formId}");
+    expect(modal).toContain("id={FORM_ID}");
+    expect(modal).toContain('type="submit"');
+    expect(modal).toContain("form={FORM_ID}");
     expect(modal).toContain("updateTransportation.mutateAsync");
     expect(modal).not.toContain("setTimeout");
     expect(modal).not.toContain("../../../../types");

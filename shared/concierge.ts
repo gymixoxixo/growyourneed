@@ -34,6 +34,8 @@ export interface ConciergeStreamMeta {
   citations?: ConciergeCitation[];
   searchMethod?: string;
   messageId?: string;
+  userMessageId?: string;
+  contextGeneratedAt?: string;
   attachment?: ConciergeAttachment;
 }
 
@@ -64,15 +66,26 @@ export interface ConciergeChatMessage {
   created_at: string;
 }
 
+export interface ConciergeChatRequest {
+  message: string;
+  conversationId?: string | null;
+}
+
+export type ProviderJarvisConversation = ConciergeConversation;
+export type ProviderJarvisChatMessage = ConciergeChatMessage;
+
+export interface ProviderJarvisChatResponse {
+  reply: string;
+  conversationId: string;
+  messageId: string;
+  userMessageId: string;
+  contextGeneratedAt: string;
+}
+
 export interface ConciergeProviderInfo {
   provider: "ollama" | "gemini";
   model: string;
-  providerStatus:
-    | "connected"
-    | "starting"
-    | "offline"
-    | "missing_model"
-    | "missing_key";
+  providerStatus: "connected" | "starting" | "offline" | "missing_model" | "missing_key";
   ready: boolean;
   statusMessage: string;
   autoStartSupported: boolean;
@@ -103,8 +116,7 @@ export interface ConciergeIngestDocumentResponse {
   embeddedCount: number;
 }
 
-export interface ConciergeIngestFileResponse
-  extends ConciergeIngestDocumentResponse {
+export interface ConciergeIngestFileResponse extends ConciergeIngestDocumentResponse {
   wordCount: number;
   pageCount?: number | null;
 }

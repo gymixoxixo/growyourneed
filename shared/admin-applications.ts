@@ -12,8 +12,7 @@ export const adminApplicationStatuses = [
   "waitlisted",
 ] as const;
 
-export type AdminApplicationStatus =
-  (typeof adminApplicationStatuses)[number];
+export type AdminApplicationStatus = (typeof adminApplicationStatuses)[number];
 
 export const adminApplicationSearchMaxLength = 120;
 
@@ -45,10 +44,9 @@ export type AdminApplicationCreatePayload = {
   notes?: string;
 };
 
-export type AdminApplicationUpdatePayload =
-  AdminApplicationCreatePayload & {
-    id: string;
-  };
+export type AdminApplicationUpdatePayload = AdminApplicationCreatePayload & {
+  id: string;
+};
 
 export type AdminApplicationStatusUpdatePayload = {
   id: string;
@@ -59,9 +57,7 @@ export type AdminApplicationDeleteResult = {
   id: string;
 };
 
-export type AdminApplicationListResponse =
-  AdminApplicationSuccessResponse<AdminApplication[]>;
-export type AdminApplicationResponse =
-  AdminApplicationSuccessResponse<AdminApplication>;
+export type AdminApplicationListResponse = AdminApplicationSuccessResponse<AdminApplication[]>;
+export type AdminApplicationResponse = AdminApplicationSuccessResponse<AdminApplication>;
 export type AdminApplicationDeleteResponse =
   AdminApplicationSuccessResponse<AdminApplicationDeleteResult>;

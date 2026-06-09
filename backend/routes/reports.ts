@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { z } from "zod";
 import type {
   AdminAcademicAttendanceRate,
@@ -11,13 +11,10 @@ import type {
   AdminReportStatusSummary,
 } from "../../shared/admin-reports";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
-import {
-  adminReportAuditLogListSchema,
-  adminReportReadSchema,
-} from "../validations";
+import { adminReportAuditLogListSchema, adminReportReadSchema } from "../validations";
 
 type AdminReportAuditLogListQuery = NonNullable<
   z.infer<typeof adminReportAuditLogListSchema>["query"]
@@ -211,9 +208,7 @@ router.get(
       )
       .all(schoolId, limit, offset);
     const totalRow = countRowSchema.parse(
-      db
-        .prepare("SELECT COUNT(*) as count FROM audit_logs WHERE school_id = ?")
-        .get(schoolId),
+      db.prepare("SELECT COUNT(*) as count FROM audit_logs WHERE school_id = ?").get(schoolId),
     );
 
     const data: AdminReportAuditLogListData = {

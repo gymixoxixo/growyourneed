@@ -1,9 +1,9 @@
+import type { BackupStatus } from "../../shared/data-management";
 import type {
   IndividualSearchResultType,
   IndividualTrainingSourceStatus,
   IndividualTrainingSourceType,
 } from "../../shared/individual";
-import type { BackupStatus } from "../../shared/data-management";
 
 /** Reusable interfaces for common SQLite aggregate query results */
 
@@ -82,12 +82,7 @@ export interface IndividualHelpArticleSearchResultRow extends SearchResultRow {
   slug: string;
 }
 
-export type SchoolSearchResultType =
-  | "student"
-  | "user"
-  | "course"
-  | "document"
-  | "event";
+export type SchoolSearchResultType = "student" | "user" | "course" | "document" | "event";
 
 export interface SchoolSearchResultRow extends SearchResultRow {
   type: SchoolSearchResultType;
@@ -283,14 +278,7 @@ export interface ChunkMetadata {
 export interface UserRow {
   id: string;
   email: string;
-  role:
-    | "provider"
-    | "admin"
-    | "teacher"
-    | "parent"
-    | "student"
-    | "staff"
-    | "individual";
+  role: "provider" | "admin" | "teacher" | "parent" | "student" | "staff" | "individual";
   name: string | null;
   phone: string | null;
   school_id: string | null;

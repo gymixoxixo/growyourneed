@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminCustomForm,
@@ -8,12 +8,9 @@ import type {
   AdminCustomFormField,
   AdminCustomFormType,
 } from "../../shared/admin-custom-forms";
-import {
-  adminCustomFormAudiences,
-  adminCustomFormTypes,
-} from "../../shared/admin-custom-forms";
+import { adminCustomFormAudiences, adminCustomFormTypes } from "../../shared/admin-custom-forms";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -103,13 +100,8 @@ function normalizeFormType(value: string | null): AdminCustomFormType {
   return value;
 }
 
-function isCustomFormAudience(
-  value: string | null,
-): value is AdminCustomFormAudience {
-  return (
-    value !== null &&
-    (adminCustomFormAudiences as readonly string[]).includes(value)
-  );
+function isCustomFormAudience(value: string | null): value is AdminCustomFormAudience {
+  return value !== null && (adminCustomFormAudiences as readonly string[]).includes(value);
 }
 
 function normalizeAudience(value: string | null): AdminCustomFormAudience {
@@ -229,9 +221,7 @@ function serializeResponse(row: FormResponseRow) {
 
 function getFormRow(id: string, schoolId: string): CustomFormRow | undefined {
   return db
-    .prepare(
-      `SELECT ${FORM_COLUMNS} FROM custom_forms WHERE id = ? AND school_id = ?`,
-    )
+    .prepare(`SELECT ${FORM_COLUMNS} FROM custom_forms WHERE id = ? AND school_id = ?`)
     .get(id, schoolId) as CustomFormRow | undefined;
 }
 
@@ -248,10 +238,8 @@ router.get(
   validate(customFormListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const formType =
-      typeof req.query.form_type === "string" ? req.query.form_type : undefined;
-    const activeFilter =
-      typeof req.query.is_active === "string" ? req.query.is_active : undefined;
+    const formType = typeof req.query.form_type === "string" ? req.query.form_type : undefined;
+    const activeFilter = typeof req.query.is_active === "string" ? req.query.is_active : undefined;
     const params: (string | number)[] = [schoolId];
     const whereParts = ["school_id = ?"];
 
@@ -376,8 +364,8 @@ router.put(
           ? 0
           : 1
         : normalizeActive(body.is_active),
-      body.starts_at === undefined ? existing.starts_at : body.starts_at ?? null,
-      body.ends_at === undefined ? existing.ends_at : body.ends_at ?? null,
+      body.starts_at === undefined ? existing.starts_at : (body.starts_at ?? null),
+      body.ends_at === undefined ? existing.ends_at : (body.ends_at ?? null),
       req.params.id,
       schoolId,
     );
@@ -397,13 +385,11 @@ router.delete(
     getFormOrThrow(req.params.id, schoolId);
 
     const removeForm = db.transaction((id: string) => {
-      db.prepare(
-        "DELETE FROM form_responses WHERE form_id = ? AND school_id = ?",
-      ).run(id, schoolId);
-      db.prepare("DELETE FROM custom_forms WHERE id = ? AND school_id = ?").run(
+      db.prepare("DELETE FROM form_responses WHERE form_id = ? AND school_id = ?").run(
         id,
         schoolId,
       );
+      db.prepare("DELETE FROM custom_forms WHERE id = ? AND school_id = ?").run(id, schoolId);
     });
 
     removeForm(req.params.id);

@@ -11,7 +11,7 @@ function read(relativePath: string) {
 describe("admin alumni wires", () => {
   it("uses shared alumni contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-alumni.ts");
-    const hook = read("src/hooks/admin-school/useAlumni.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useAlumni.ts");
 
     expect(shared).toContain("AdminAlumni");
     expect(shared).toContain("AdminAlumniDonation");
@@ -40,8 +40,8 @@ describe("admin alumni wires", () => {
   });
 
   it("wires alumni pages to real contracts and truthful existing actions", () => {
-    const directory = read("src/pages/admin-school/Alumni/Directory.tsx");
-    const donations = read("src/pages/admin-school/Alumni/Donations.tsx");
+    const directory = read("apps/web/src/pages/admin-school/Alumni/Directory.tsx");
+    const donations = read("apps/web/src/pages/admin-school/Alumni/Donations.tsx");
 
     expect(directory).toContain("useTranslation");
     expect(directory).toContain("adminAlumniEngagementLevels");
@@ -70,8 +70,8 @@ describe("admin alumni wires", () => {
     expect(donations).toContain("alumni.donations.load_failed");
     expect(donations).not.toContain("failed:");
     expect(donations).not.toContain("pending:");
-    expect(donations).not.toContain("â€”");
-    expect(donations).not.toContain("Ã");
+    expect(donations).not.toContain("Ã¢â‚¬â€");
+    expect(donations).not.toContain("Ãƒ");
     expect(donations).not.toContain("Send");
     expect(donations).not.toContain("unknown");
   });

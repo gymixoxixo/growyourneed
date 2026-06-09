@@ -1,35 +1,33 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import {
-  studentSupportCategories,
-  studentSupportPriorities,
-  studentSupportTicketMessageMaxLength,
-  studentSupportTicketSubjectMaxLength,
-  supportTicketStatuses,
-  type StudentSupportTicket,
-  type StudentSupportTicketEmptyResponse,
-  type StudentSupportTicketListResponse,
-  type StudentSupportTicketResponse,
-} from "../shared/student-support";
-import {
   addStudentSupportTicketToResponse,
   removeStudentSupportTicketFromResponse,
   STUDENT_SUPPORT_QUERY_KEY,
   updateStudentSupportTicketInResponse,
   updateStudentSupportTicketListCaches,
-} from "../src/hooks/student/useStudentSupport";
+} from "../apps/web/src/hooks/student/useStudentSupport";
 import {
   studentSupportTicketCreateSchema,
   studentSupportTicketListQuerySchema,
   studentSupportTicketParamSchema,
   studentSupportTicketUpdateSchema,
 } from "../backend/validations";
+import {
+  type StudentSupportTicket,
+  type StudentSupportTicketEmptyResponse,
+  type StudentSupportTicketListResponse,
+  type StudentSupportTicketResponse,
+  studentSupportCategories,
+  studentSupportPriorities,
+  studentSupportTicketMessageMaxLength,
+  studentSupportTicketSubjectMaxLength,
+  supportTicketStatuses,
+} from "../shared/student-support";
 
 const ticketId = "11111111-1111-4111-8111-111111111111";
 
-function buildTicket(
-  overrides: Partial<StudentSupportTicket> = {},
-): StudentSupportTicket {
+function buildTicket(overrides: Partial<StudentSupportTicket> = {}): StudentSupportTicket {
   return {
     id: ticketId,
     user_id: "user-1",
@@ -58,12 +56,7 @@ describe("student support contracts", () => {
       "fees",
       "other",
     ]);
-    expect(Array.from(studentSupportPriorities)).toEqual([
-      "low",
-      "normal",
-      "high",
-      "urgent",
-    ]);
+    expect(Array.from(studentSupportPriorities)).toEqual(["low", "normal", "high", "urgent"]);
     expect(Array.from(supportTicketStatuses)).toEqual([
       "open",
       "in-progress",
@@ -281,10 +274,7 @@ describe("student support contracts", () => {
       createdTicket,
       openFilters,
     );
-    expect(withCreated.data.map((ticket) => ticket.id)).toEqual([
-      createdTicket.id,
-      olderTicket.id,
-    ]);
+    expect(withCreated.data.map((ticket) => ticket.id)).toEqual([createdTicket.id, olderTicket.id]);
     expect(withCreated.pagination).toEqual({
       page: 1,
       limit: 2,
@@ -297,15 +287,10 @@ describe("student support contracts", () => {
       { ...createdTicket, status: "closed" },
       openFilters,
     );
-    expect(withClosedUpdate.data.map((ticket) => ticket.id)).toEqual([
-      olderTicket.id,
-    ]);
+    expect(withClosedUpdate.data.map((ticket) => ticket.id)).toEqual([olderTicket.id]);
     expect(withClosedUpdate.pagination.total).toBe(1);
 
-    const withDelete = removeStudentSupportTicketFromResponse(
-      withClosedUpdate,
-      olderTicket.id,
-    );
+    const withDelete = removeStudentSupportTicketFromResponse(withClosedUpdate, olderTicket.id);
     expect(withDelete.data).toEqual([]);
     expect(withDelete.pagination).toEqual({
       page: 1,
@@ -320,11 +305,7 @@ describe("student support contracts", () => {
         mutations: { retry: false },
       },
     });
-    const listQueryKey = [
-      ...STUDENT_SUPPORT_QUERY_KEY,
-      "tickets",
-      openFilters,
-    ] as const;
+    const listQueryKey = [...STUDENT_SUPPORT_QUERY_KEY, "tickets", openFilters] as const;
     const detailQueryKey = [
       ...STUDENT_SUPPORT_QUERY_KEY,
       "tickets",
@@ -332,14 +313,8 @@ describe("student support contracts", () => {
       olderTicket.id,
     ] as const;
 
-    queryClient.setQueryData<StudentSupportTicketListResponse>(
-      listQueryKey,
-      currentResponse,
-    );
-    queryClient.setQueryData<StudentSupportTicket>(
-      detailQueryKey,
-      olderTicket,
-    );
+    queryClient.setQueryData<StudentSupportTicketListResponse>(listQueryKey, currentResponse);
+    queryClient.setQueryData<StudentSupportTicket>(detailQueryKey, olderTicket);
 
     updateStudentSupportTicketListCaches(queryClient, (current, filters) =>
       addStudentSupportTicketToResponse(current, createdTicket, filters),
@@ -350,8 +325,6 @@ describe("student support contracts", () => {
         .getQueryData<StudentSupportTicketListResponse>(listQueryKey)
         ?.data.map((ticket) => ticket.id),
     ).toEqual([createdTicket.id, olderTicket.id]);
-    expect(
-      queryClient.getQueryData<StudentSupportTicket>(detailQueryKey),
-    ).toEqual(olderTicket);
+    expect(queryClient.getQueryData<StudentSupportTicket>(detailQueryKey)).toEqual(olderTicket);
   });
 });

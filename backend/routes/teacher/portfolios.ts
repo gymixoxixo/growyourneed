@@ -1,31 +1,29 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { catchAsync } from "../../utils/error-handler";
 
 const router = Router();
 router.use(protect);
 
-const getPortfolioStudents = catchAsync(
-  async (req: AuthRequest, res: Response) => {
-    const students = db
-      .prepare(
-        `SELECT DISTINCT s.id, s.name, s.id AS student_number, s.grade
+const getPortfolioStudents = catchAsync(async (req: AuthRequest, res: Response) => {
+  const students = db
+    .prepare(
+      `SELECT DISTINCT s.id, s.name, s.id AS student_number, s.grade
        FROM students s
        JOIN enrollments e ON e.student_id = s.id
        JOIN courses co ON co.id = e.course_id
        WHERE co.teacher_id = ? AND s.school_id = ?
        ORDER BY s.name`,
-      )
-      .all(req.user.id, req.user.school_id) as Array<{
-      id: string;
-      name: string;
-      student_number: string;
-      grade: string;
-    }>;
-    res.json({ status: "success", data: students });
-  },
-);
+    )
+    .all(req.user.id, req.user.school_id) as Array<{
+    id: string;
+    name: string;
+    student_number: string;
+    grade: string;
+  }>;
+  res.json({ status: "success", data: students });
+});
 
 // GET /api/teacher/portfolios — students in teacher's classes with portfolio data
 router.get("/", getPortfolioStudents);

@@ -1,5 +1,4 @@
 import { v4 as uuidv4 } from "uuid";
-import db from "../../db";
 import type {
   FooterAppAccessContext,
   FooterAppId,
@@ -10,13 +9,18 @@ import type {
   FooterSavedItemInput,
   FooterVisualCard,
 } from "../../../shared/footer-apps";
+import { qAll, qGet, qRun } from "../../db-query";
 
 interface SavedItemRow extends FooterSavedItem {}
 
 interface PreferenceRow extends FooterAppPreference {}
 
+interface IdRow {
+  id: string;
+}
+
 const normalizeJsonText = (value: string | null | undefined) => {
-  if (!value || !value.trim()) {
+  if (!value?.trim()) {
     return "{}";
   }
 
@@ -39,14 +43,13 @@ const requireIndividualAccountId = (context: FooterAppAccessContext) => {
 const isIndividualContext = (context: FooterAppAccessContext) =>
   context.workspace_role === "individual";
 
-export const getFooterAppPreference = (
+export const getFooterAppPreference = async (
   context: FooterAppAccessContext,
   appId: FooterAppId,
 ) => {
   if (isIndividualContext(context)) {
-    return db
-      .prepare(
-        `SELECT
+    return qGet<PreferenceRow>(
+      `SELECT
            app_id,
            last_tab_id,
            preferences_json,
@@ -54,15 +57,12 @@ export const getFooterAppPreference = (
          FROM individual_footer_app_preferences
          WHERE individual_account_id = ? AND app_id = ?
          LIMIT 1`,
-      )
-      .get(requireIndividualAccountId(context), appId) as
-      | PreferenceRow
-      | undefined;
+      [requireIndividualAccountId(context), appId],
+    );
   }
 
-  return db
-    .prepare(
-      `SELECT
+  return qGet<PreferenceRow>(
+    `SELECT
          app_id,
          last_tab_id,
          preferences_json,
@@ -70,38 +70,35 @@ export const getFooterAppPreference = (
        FROM role_footer_app_preferences
        WHERE user_id = ? AND workspace_role = ? AND app_id = ?
        LIMIT 1`,
-    )
-    .get(context.user_id, context.workspace_role, appId) as
-    | PreferenceRow
-    | undefined;
+    [context.user_id, context.workspace_role, appId],
+  );
 };
 
-export const upsertFooterAppPreference = (
+export const upsertFooterAppPreference = async (
   context: FooterAppAccessContext,
   appId: FooterAppId,
   input: FooterAppPreferenceInput,
 ) => {
-  const existing = getFooterAppPreference(context, appId);
+  const existing = await getFooterAppPreference(context, appId);
   const lastTabId =
-    input.last_tab_id !== undefined
-      ? input.last_tab_id
-      : existing?.last_tab_id ?? null;
+    input.last_tab_id !== undefined ? input.last_tab_id : (existing?.last_tab_id ?? null);
   const preferencesJson =
     input.preferences_json !== undefined
       ? normalizeJsonText(input.preferences_json)
-      : existing?.preferences_json ?? "{}";
+      : (existing?.preferences_json ?? "{}");
 
   if (isIndividualContext(context)) {
     const accountId = requireIndividualAccountId(context);
 
     if (existing) {
-      db.prepare(
+      await qRun(
         `UPDATE individual_footer_app_preferences
          SET last_tab_id = ?, preferences_json = ?, updated_at = CURRENT_TIMESTAMP
          WHERE individual_account_id = ? AND app_id = ?`,
-      ).run(lastTabId, preferencesJson, accountId, appId);
+        [lastTabId, preferencesJson, accountId, appId],
+      );
     } else {
-      db.prepare(
+      await qRun(
         `INSERT INTO individual_footer_app_preferences (
            id,
            individual_account_id,
@@ -111,22 +108,18 @@ export const upsertFooterAppPreference = (
            created_at,
            updated_at
          ) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      ).run(uuidv4(), accountId, appId, lastTabId, preferencesJson);
+        [uuidv4(), accountId, appId, lastTabId, preferencesJson],
+      );
     }
   } else if (existing) {
-    db.prepare(
+    await qRun(
       `UPDATE role_footer_app_preferences
        SET last_tab_id = ?, preferences_json = ?, updated_at = CURRENT_TIMESTAMP
        WHERE user_id = ? AND workspace_role = ? AND app_id = ?`,
-    ).run(
-      lastTabId,
-      preferencesJson,
-      context.user_id,
-      context.workspace_role,
-      appId,
+      [lastTabId, preferencesJson, context.user_id, context.workspace_role, appId],
     );
   } else {
-    db.prepare(
+    await qRun(
       `INSERT INTO role_footer_app_preferences (
          id,
          user_id,
@@ -138,28 +131,28 @@ export const upsertFooterAppPreference = (
          created_at,
          updated_at
        ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-    ).run(
-      uuidv4(),
-      context.user_id,
-      context.workspace_role,
-      context.school_id,
-      appId,
-      lastTabId,
-      preferencesJson,
+      [
+        uuidv4(),
+        context.user_id,
+        context.workspace_role,
+        context.school_id,
+        appId,
+        lastTabId,
+        preferencesJson,
+      ],
     );
   }
 
-  return getFooterAppPreference(context, appId) ?? null;
+  return (await getFooterAppPreference(context, appId)) ?? null;
 };
 
-export const listFooterAppSavedItems = (
+export const listFooterAppSavedItems = async (
   context: FooterAppAccessContext,
   appId: FooterAppId,
 ) => {
   if (isIndividualContext(context)) {
-    return db
-      .prepare(
-        `SELECT
+    return qAll<SavedItemRow>(
+      `SELECT
            id,
            app_id,
            tab_id,
@@ -173,13 +166,12 @@ export const listFooterAppSavedItems = (
          FROM individual_footer_saved_items
          WHERE individual_account_id = ? AND app_id = ?
          ORDER BY updated_at DESC`,
-      )
-      .all(requireIndividualAccountId(context), appId) as SavedItemRow[];
+      [requireIndividualAccountId(context), appId],
+    );
   }
 
-  return db
-    .prepare(
-      `SELECT
+  return qAll<SavedItemRow>(
+    `SELECT
          id,
          app_id,
          tab_id,
@@ -193,11 +185,11 @@ export const listFooterAppSavedItems = (
        FROM role_footer_saved_items
        WHERE user_id = ? AND workspace_role = ? AND app_id = ?
        ORDER BY updated_at DESC`,
-    )
-    .all(context.user_id, context.workspace_role, appId) as SavedItemRow[];
+    [context.user_id, context.workspace_role, appId],
+  );
 };
 
-export const upsertFooterAppSavedItem = (
+export const upsertFooterAppSavedItem = async (
   context: FooterAppAccessContext,
   appId: FooterAppId,
   input: FooterSavedItemInput,
@@ -206,17 +198,16 @@ export const upsertFooterAppSavedItem = (
 
   if (isIndividualContext(context)) {
     const accountId = requireIndividualAccountId(context);
-    const existing = db
-      .prepare(
-        `SELECT id
+    const existing = await qGet<IdRow>(
+      `SELECT id
          FROM individual_footer_saved_items
          WHERE individual_account_id = ? AND app_id = ? AND external_id = ?
          LIMIT 1`,
-      )
-      .get(accountId, appId, input.external_id) as { id: string } | undefined;
+      [accountId, appId, input.external_id],
+    );
 
     if (existing) {
-      db.prepare(
+      await qRun(
         `UPDATE individual_footer_saved_items
          SET tab_id = ?,
              title = ?,
@@ -225,16 +216,17 @@ export const upsertFooterAppSavedItem = (
              metadata_json = ?,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ?`,
-      ).run(
-        input.tab_id,
-        input.title,
-        input.subtitle ?? null,
-        input.image_url ?? null,
-        metadataJson,
-        existing.id,
+        [
+          input.tab_id,
+          input.title,
+          input.subtitle ?? null,
+          input.image_url ?? null,
+          metadataJson,
+          existing.id,
+        ],
       );
     } else {
-      db.prepare(
+      await qRun(
         `INSERT INTO individual_footer_saved_items (
            id,
            individual_account_id,
@@ -248,38 +240,33 @@ export const upsertFooterAppSavedItem = (
            created_at,
            updated_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      ).run(
-        uuidv4(),
-        accountId,
-        appId,
-        input.tab_id,
-        input.external_id,
-        input.title,
-        input.subtitle ?? null,
-        input.image_url ?? null,
-        metadataJson,
+        [
+          uuidv4(),
+          accountId,
+          appId,
+          input.tab_id,
+          input.external_id,
+          input.title,
+          input.subtitle ?? null,
+          input.image_url ?? null,
+          metadataJson,
+        ],
       );
     }
 
     return listFooterAppSavedItems(context, appId);
   }
 
-  const existing = db
-    .prepare(
-      `SELECT id
+  const existing = await qGet<IdRow>(
+    `SELECT id
        FROM role_footer_saved_items
        WHERE user_id = ? AND workspace_role = ? AND app_id = ? AND external_id = ?
        LIMIT 1`,
-    )
-    .get(
-      context.user_id,
-      context.workspace_role,
-      appId,
-      input.external_id,
-    ) as { id: string } | undefined;
+    [context.user_id, context.workspace_role, appId, input.external_id],
+  );
 
   if (existing) {
-    db.prepare(
+    await qRun(
       `UPDATE role_footer_saved_items
        SET tab_id = ?,
            title = ?,
@@ -288,16 +275,17 @@ export const upsertFooterAppSavedItem = (
            metadata_json = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-    ).run(
-      input.tab_id,
-      input.title,
-      input.subtitle ?? null,
-      input.image_url ?? null,
-      metadataJson,
-      existing.id,
+      [
+        input.tab_id,
+        input.title,
+        input.subtitle ?? null,
+        input.image_url ?? null,
+        metadataJson,
+        existing.id,
+      ],
     );
   } else {
-    db.prepare(
+    await qRun(
       `INSERT INTO role_footer_saved_items (
          id,
          user_id,
@@ -313,39 +301,42 @@ export const upsertFooterAppSavedItem = (
          created_at,
          updated_at
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-    ).run(
-      uuidv4(),
-      context.user_id,
-      context.workspace_role,
-      context.school_id,
-      appId,
-      input.tab_id,
-      input.external_id,
-      input.title,
-      input.subtitle ?? null,
-      input.image_url ?? null,
-      metadataJson,
+      [
+        uuidv4(),
+        context.user_id,
+        context.workspace_role,
+        context.school_id,
+        appId,
+        input.tab_id,
+        input.external_id,
+        input.title,
+        input.subtitle ?? null,
+        input.image_url ?? null,
+        metadataJson,
+      ],
     );
   }
 
   return listFooterAppSavedItems(context, appId);
 };
 
-export const removeFooterAppSavedItem = (
+export const removeFooterAppSavedItem = async (
   context: FooterAppAccessContext,
   appId: FooterAppId,
   externalId: string,
 ) => {
   if (isIndividualContext(context)) {
-    db.prepare(
+    await qRun(
       `DELETE FROM individual_footer_saved_items
        WHERE individual_account_id = ? AND app_id = ? AND external_id = ?`,
-    ).run(requireIndividualAccountId(context), appId, externalId);
+      [requireIndividualAccountId(context), appId, externalId],
+    );
   } else {
-    db.prepare(
+    await qRun(
       `DELETE FROM role_footer_saved_items
        WHERE user_id = ? AND workspace_role = ? AND app_id = ? AND external_id = ?`,
-    ).run(context.user_id, context.workspace_role, appId, externalId);
+      [context.user_id, context.workspace_role, appId, externalId],
+    );
   }
 
   return listFooterAppSavedItems(context, appId);
@@ -354,10 +345,7 @@ export const removeFooterAppSavedItem = (
 export const savedItemIds = (savedItems: FooterSavedItem[]) =>
   new Set(savedItems.map((item) => item.external_id));
 
-export const markSavedVisualCards = (
-  cards: FooterVisualCard[],
-  savedItems: FooterSavedItem[],
-) => {
+export const markSavedVisualCards = (cards: FooterVisualCard[], savedItems: FooterSavedItem[]) => {
   const savedIds = savedItemIds(savedItems);
   return cards.map((card) => ({
     ...card,
@@ -365,10 +353,7 @@ export const markSavedVisualCards = (
   }));
 };
 
-export const markSavedChannels = (
-  channels: FooterChannelCard[],
-  savedItems: FooterSavedItem[],
-) => {
+export const markSavedChannels = (channels: FooterChannelCard[], savedItems: FooterSavedItem[]) => {
   const savedIds = savedItemIds(savedItems);
   return channels.map((channel) => ({
     ...channel,

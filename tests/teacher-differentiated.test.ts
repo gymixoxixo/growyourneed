@@ -213,9 +213,7 @@ describe("teacher differentiated assignments", () => {
       .set("Authorization", `Bearer ${teacherToken}`);
 
     expect(rootListRes.status).toBe(200);
-    expect(rootListRes.body.data.map((variant: { id: string }) => variant.id)).toContain(
-      variantId,
-    );
+    expect(rootListRes.body.data.map((variant: { id: string }) => variant.id)).toContain(variantId);
 
     const unsafeUpdateRes = await request(app)
       .put(`/api/teacher/differentiated/${variantId}`)
@@ -308,15 +306,7 @@ describe("teacher differentiated assignments", () => {
          file_url,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      variantId,
-      assignmentId,
-      "Legacy unsafe link",
-      null,
-      "[]",
-      "javascript:alert(1)",
-      SCHOOL,
-    );
+    ).run(variantId, assignmentId, "Legacy unsafe link", null, "[]", "javascript:alert(1)", SCHOOL);
 
     const listRes = await request(app)
       .get(`/api/teacher/differentiated/${assignmentId}`)

@@ -1,17 +1,14 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import {
-  parentTransportListSchema,
-  parentTransportRoutesListSchema,
-} from "../backend/validations";
-import {
   PARENT_ALL_TRANSPORT_ROUTES_QUERY_KEY,
   PARENT_TRANSPORT_QUERY_KEY,
-  useAllTransportRoutes,
-  useParentTransport,
   type ParentTransportListResponse,
   type ParentTransportRoutesResponse,
-} from "../src/hooks/parent";
+  useAllTransportRoutes,
+  useParentTransport,
+} from "../apps/web/src/hooks/parent";
+import { parentTransportListSchema, parentTransportRoutesListSchema } from "../backend/validations";
 
 describe("parent transport contract wires", () => {
   it("models parent child transport and active routes as shared success envelopes", () => {
@@ -69,9 +66,7 @@ describe("parent transport contract wires", () => {
     expect(transportResponse.data[0].student_id).toBe("student-1");
     expect(routesResponse.data[0].status).toBe("active");
     expect(PARENT_TRANSPORT_QUERY_KEY).toEqual(["parent-transport"]);
-    expect(PARENT_ALL_TRANSPORT_ROUTES_QUERY_KEY).toEqual([
-      "transport-all-routes",
-    ]);
+    expect(PARENT_ALL_TRANSPORT_ROUTES_QUERY_KEY).toEqual(["transport-all-routes"]);
     expect(typeof useParentTransport).toBe("function");
     expect(typeof useAllTransportRoutes).toBe("function");
   });
@@ -103,14 +98,14 @@ describe("parent transport contract wires", () => {
   it("keeps route, hook, barrel, shell, and server wired to the shared contract", () => {
     const sharedContract = readFileSync("shared/parent-transport.ts", "utf8");
     const route = readFileSync("backend/routes/parent/transport.ts", "utf8");
-    const hook = readFileSync("src/hooks/parent/useParentTransport.ts", "utf8");
-    const barrel = readFileSync("src/hooks/parent/index.ts", "utf8");
-    const parentApp = readFileSync("src/pages/parent/ParentApp.tsx", "utf8");
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentTransport.ts", "utf8");
+    const barrel = readFileSync("apps/web/src/hooks/parent/index.ts", "utf8");
+    const parentApp = readFileSync("apps/web/src/pages/parent/ParentApp.tsx", "utf8");
     const server = readFileSync("backend/server.ts", "utf8");
 
     expect(sharedContract).toContain("interface ParentStudentTransport");
     expect(sharedContract).toContain("interface ParentTransportRoute");
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentTransportListSchema)");
     expect(route).toContain("validate(parentTransportRoutesListSchema)");
     expect(route).toContain("ParentTransportListResponse");

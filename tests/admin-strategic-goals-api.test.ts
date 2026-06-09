@@ -95,16 +95,7 @@ describe("admin strategic goals APIs", () => {
       `INSERT INTO objectives (
          id, title, description, target_date, status, progress, owner_id, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      foreignObjectiveId,
-      "Foreign Objective",
-      null,
-      null,
-      "active",
-      10,
-      null,
-      OTHER_SCHOOL,
-    );
+    ).run(foreignObjectiveId, "Foreign Objective", null, null, "active", 10, null, OTHER_SCHOOL);
 
     db.prepare(
       `INSERT INTO kpis (
@@ -130,23 +121,18 @@ describe("admin strategic goals APIs", () => {
   });
 
   it("allows a school admin to manage objectives with exact envelopes and zero progress", async () => {
-    const emptyRes = await request(app)
-      .get("/api/objectives")
-      .set(authHeader(adminToken));
+    const emptyRes = await request(app).get("/api/objectives").set(authHeader(adminToken));
 
     expect(emptyRes.status).toBe(200);
     expect(emptyRes.body).toEqual({ status: "success", data: [] });
     expect(emptyRes.body).not.toHaveProperty("results");
 
-    const createRes = await request(app)
-      .post("/api/objectives")
-      .set(authHeader(adminToken))
-      .send({
-        title: "Improve attendance",
-        description: "",
-        status: "active",
-        progress: 0,
-      });
+    const createRes = await request(app).post("/api/objectives").set(authHeader(adminToken)).send({
+      title: "Improve attendance",
+      description: "",
+      status: "active",
+      progress: 0,
+    });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body).toEqual({
@@ -166,9 +152,7 @@ describe("admin strategic goals APIs", () => {
       .set(authHeader(adminToken));
 
     expect(filterRes.status).toBe(200);
-    expect(filterRes.body.data).toEqual([
-      expect.objectContaining({ id: objectiveId }),
-    ]);
+    expect(filterRes.body.data).toEqual([expect.objectContaining({ id: objectiveId })]);
 
     const updateRes = await request(app)
       .put(`/api/objectives/${objectiveId}`)
@@ -200,16 +184,13 @@ describe("admin strategic goals APIs", () => {
   });
 
   it("allows a school admin to manage KPIs while preserving zero values", async () => {
-    const createRes = await request(app)
-      .post("/api/kpis")
-      .set(authHeader(adminToken))
-      .send({
-        name: "Attendance Rate",
-        value: 0,
-        target: 0,
-        unit: "%",
-        category: "academic",
-      });
+    const createRes = await request(app).post("/api/kpis").set(authHeader(adminToken)).send({
+      name: "Attendance Rate",
+      value: 0,
+      target: 0,
+      unit: "%",
+      category: "academic",
+    });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.data).toEqual(
@@ -229,9 +210,7 @@ describe("admin strategic goals APIs", () => {
 
     expect(filterRes.status).toBe(200);
     expect(filterRes.body).not.toHaveProperty("results");
-    expect(filterRes.body.data).toEqual([
-      expect.objectContaining({ id: kpiId }),
-    ]);
+    expect(filterRes.body.data).toEqual([expect.objectContaining({ id: kpiId })]);
 
     const updateRes = await request(app)
       .put(`/api/kpis/${kpiId}`)
@@ -252,9 +231,7 @@ describe("admin strategic goals APIs", () => {
       }),
     );
 
-    const deleteRes = await request(app)
-      .delete(`/api/kpis/${kpiId}`)
-      .set(authHeader(adminToken));
+    const deleteRes = await request(app).delete(`/api/kpis/${kpiId}`).set(authHeader(adminToken));
 
     expect(deleteRes.status).toBe(200);
     expect(deleteRes.body).toEqual({
@@ -270,14 +247,11 @@ describe("admin strategic goals APIs", () => {
       .send({ title: "Launch literacy plan" });
     const objectiveId = String(objectiveRes.body.data.id);
 
-    const createRes = await request(app)
-      .post("/api/milestones")
-      .set(authHeader(adminToken))
-      .send({
-        title: "Baseline assessment",
-        status: "pending",
-        objective_id: objectiveId,
-      });
+    const createRes = await request(app).post("/api/milestones").set(authHeader(adminToken)).send({
+      title: "Baseline assessment",
+      status: "pending",
+      objective_id: objectiveId,
+    });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.data).toEqual(
@@ -361,9 +335,7 @@ describe("admin strategic goals APIs", () => {
        VALUES (?, ?, 'active', 40, ?)`,
     ).run(objectiveId, "Raise math performance", SCHOOL);
 
-    const schoolRes = await request(app)
-      .get("/api/progress")
-      .set(authHeader(adminToken));
+    const schoolRes = await request(app).get("/api/progress").set(authHeader(adminToken));
 
     expect(schoolRes.status).toBe(200);
     expect(schoolRes.body.data.course_performance).toEqual([
@@ -397,9 +369,7 @@ describe("admin strategic goals APIs", () => {
         course_name: "Mathematics",
       }),
     ]);
-    expect(studentRes.body.data.attendance).toEqual([
-      { status: "present", count: 1 },
-    ]);
+    expect(studentRes.body.data.attendance).toEqual([{ status: "present", count: 1 }]);
     expect(studentRes.body.data.assignments).toEqual([
       expect.objectContaining({
         id: assignmentId,
@@ -417,12 +387,7 @@ describe("admin strategic goals APIs", () => {
       staffToken,
       providerToken,
     ];
-    const routes = [
-      "/api/objectives",
-      "/api/kpis",
-      "/api/milestones",
-      "/api/progress",
-    ];
+    const routes = ["/api/objectives", "/api/kpis", "/api/milestones", "/api/progress"];
 
     for (const token of deniedTokens) {
       for (const route of routes) {
@@ -441,9 +406,7 @@ describe("admin strategic goals APIs", () => {
         .post("/api/objectives")
         .send({ title: "Valid objective", target_date: "2026-02-31" }),
       request(app).put(`/api/objectives/${uuidv4()}`).send({}),
-      request(app)
-        .put(`/api/objectives/${uuidv4()}`)
-        .send({ target_date: "2026-06-31" }),
+      request(app).put(`/api/objectives/${uuidv4()}`).send({ target_date: "2026-06-31" }),
       request(app).get("/api/kpis?extra=1"),
       request(app).post("/api/kpis").send({ name: "Valid", value: "bad" }),
       request(app).put(`/api/kpis/${uuidv4()}`).send({}),
@@ -453,9 +416,7 @@ describe("admin strategic goals APIs", () => {
         .post("/api/milestones")
         .send({ title: "Valid milestone", due_date: "2026-02-31" }),
       request(app).put(`/api/milestones/${uuidv4()}`).send({}),
-      request(app)
-        .put(`/api/milestones/${uuidv4()}`)
-        .send({ due_date: "2026-06-31" }),
+      request(app).put(`/api/milestones/${uuidv4()}`).send({ due_date: "2026-06-31" }),
       request(app).get("/api/progress?student_id=bad"),
     ];
 

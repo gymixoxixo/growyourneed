@@ -1,7 +1,7 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import { disciplineSchema } from "../../validations";
@@ -46,14 +46,9 @@ router.use(protect);
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const student_id =
-      typeof req.query.student_id === "string"
-        ? req.query.student_id
-        : undefined;
-    const category =
-      typeof req.query.category === "string" ? req.query.category : undefined;
-    const status =
-      typeof req.query.status === "string" ? req.query.status : undefined;
+    const student_id = typeof req.query.student_id === "string" ? req.query.student_id : undefined;
+    const category = typeof req.query.category === "string" ? req.query.category : undefined;
+    const status = typeof req.query.status === "string" ? req.query.status : undefined;
 
     let query = `SELECT ${COLS}
       FROM discipline_records dr
@@ -89,9 +84,7 @@ router.get(
 
     const total = (
       db
-        .prepare(
-          "SELECT COUNT(*) AS count FROM discipline_records WHERE school_id = ?",
-        )
+        .prepare("SELECT COUNT(*) AS count FROM discipline_records WHERE school_id = ?")
         .get(req.user.school_id) as { count: number }
     ).count;
 
@@ -227,9 +220,7 @@ router.put(
   validate(disciplineSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const existing = db
-      .prepare(
-        "SELECT id FROM discipline_records WHERE id = ? AND school_id = ?",
-      )
+      .prepare("SELECT id FROM discipline_records WHERE id = ? AND school_id = ?")
       .get(req.params.id, req.user.school_id) as { id: string } | undefined;
     if (!existing) return next(new AppError("Record not found", 404));
 
@@ -289,15 +280,14 @@ router.delete(
   restrictTo("teacher", "admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const existing = db
-      .prepare(
-        "SELECT id FROM discipline_records WHERE id = ? AND school_id = ?",
-      )
+      .prepare("SELECT id FROM discipline_records WHERE id = ? AND school_id = ?")
       .get(req.params.id, req.user.school_id) as { id: string } | undefined;
     if (!existing) return next(new AppError("Record not found", 404));
 
-    db.prepare(
-      "DELETE FROM discipline_records WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, req.user.school_id);
+    db.prepare("DELETE FROM discipline_records WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      req.user.school_id,
+    );
     res.status(204).send();
   }),
 );

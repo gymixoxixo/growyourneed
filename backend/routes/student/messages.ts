@@ -1,19 +1,4 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
-import { createDirectThreadFromMessage } from "../../services/messaging";
-import { emitMessageRead } from "../../socket";
-import { AppError, catchAsync } from "../../utils/error-handler";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
-import {
-  studentMessageCreateSchema,
-  studentMessageListQuerySchema,
-  studentMessageReadParamsSchema,
-} from "../../validations";
+import { type Response, Router } from "express";
 import type {
   StudentMessage,
   StudentMessageDeliveryStatus,
@@ -21,6 +6,18 @@ import type {
   StudentMessageResponse,
   StudentMessageSendPayload,
 } from "../../../shared/student-messages";
+import db from "../../db";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { createDirectThreadFromMessage } from "../../services/messaging";
+import { emitMessageRead } from "../../socket";
+import { AppError, catchAsync } from "../../utils/error-handler";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
+import {
+  studentMessageCreateSchema,
+  studentMessageListQuerySchema,
+  studentMessageReadParamsSchema,
+} from "../../validations";
 
 interface StudentMessageRow {
   id: string;
@@ -109,9 +106,7 @@ function getAccessibleStudentMessage(
          AND (m.receiver_id = ? OR m.sender_id = ?)
        LIMIT 1`,
     )
-    .get(messageId, schoolId, userId, userId) as
-    | StudentMessageRow
-    | undefined;
+    .get(messageId, schoolId, userId, userId) as StudentMessageRow | undefined;
 
   if (!message) {
     throw new AppError("Message not found", 404);
@@ -178,11 +173,7 @@ router.post(
       throw new AppError("Message could not be loaded after send.", 500);
     }
 
-    const message = getAccessibleStudentMessage(
-      messageId,
-      req.user.id,
-      schoolId,
-    );
+    const message = getAccessibleStudentMessage(messageId, req.user.id, schoolId);
     res.status(201).json({ status: "success", data: message });
   }),
 );
@@ -207,9 +198,7 @@ router.put(
            AND school_id = ?
          LIMIT 1`,
       )
-      .get(req.params.id, req.user.id, schoolId) as
-      | MessageReadRow
-      | undefined;
+      .get(req.params.id, req.user.id, schoolId) as MessageReadRow | undefined;
     if (!existing) {
       throw new AppError("Message not found", 404);
     }

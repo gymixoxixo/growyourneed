@@ -1,8 +1,4 @@
-export const studentCareerStatuses = [
-  "exploring",
-  "planning",
-  "active",
-] as const;
+export const studentCareerStatuses = ["exploring", "planning", "active"] as const;
 
 export type StudentCareerStatus = (typeof studentCareerStatuses)[number];
 

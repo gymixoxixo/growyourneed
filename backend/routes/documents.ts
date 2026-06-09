@@ -1,4 +1,4 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   DocumentCreatePayload,
@@ -8,15 +8,11 @@ import type {
 } from "../../shared/documents";
 import { getSafeInternalOrHttpUrl } from "../../shared/platform";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import * as conciergeProvider from "../services/concierge-provider";
 import { AppError, catchAsync } from "../utils/error-handler";
-import {
-  buildOwnershipWhere,
-  getOwnershipScope,
-  type OwnershipScope,
-} from "../utils/ownership";
+import { buildOwnershipWhere, getOwnershipScope, type OwnershipScope } from "../utils/ownership";
 import { ingestDocument } from "../utils/vector-engine";
 import {
   documentListQuerySchema,
@@ -81,9 +77,7 @@ const readScopedDocument = (
   ownership: ReturnType<typeof buildOwnershipWhere>,
 ): DocumentRecord | undefined => {
   const document = db
-    .prepare(
-      `SELECT ${COLS} FROM documents WHERE id = ? AND ${ownership.clause}`,
-    )
+    .prepare(`SELECT ${COLS} FROM documents WHERE id = ? AND ${ownership.clause}`)
     .get(id, ...ownership.params) as DocumentRecord | undefined;
   return document ? toSafeDocumentRecord(document) : undefined;
 };
@@ -117,12 +111,14 @@ const removeDocumentKnowledgeState = (
   ownership: ReturnType<typeof buildOwnershipWhere>,
   resetDocument: boolean,
 ) => {
-  db.prepare(
-    `DELETE FROM document_chunks WHERE document_id = ? AND ${ownership.clause}`,
-  ).run(documentId, ...ownership.params);
-  db.prepare(
-    `DELETE FROM document_summaries WHERE document_id = ? AND ${ownership.clause}`,
-  ).run(documentId, ...ownership.params);
+  db.prepare(`DELETE FROM document_chunks WHERE document_id = ? AND ${ownership.clause}`).run(
+    documentId,
+    ...ownership.params,
+  );
+  db.prepare(`DELETE FROM document_summaries WHERE document_id = ? AND ${ownership.clause}`).run(
+    documentId,
+    ...ownership.params,
+  );
 
   if (resetDocument) {
     db.prepare(
@@ -139,14 +135,10 @@ router.get(
   "/",
   validate(documentListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const type =
-      typeof req.query.type === "string" ? req.query.type : undefined;
+    const type = typeof req.query.type === "string" ? req.query.type : undefined;
     const status =
-      typeof req.query.status === "string"
-        ? (req.query.status as DocumentStatus)
-        : undefined;
-    const search =
-      typeof req.query.search === "string" ? req.query.search : undefined;
+      typeof req.query.status === "string" ? (req.query.status as DocumentStatus) : undefined;
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
     const ownership = requireDocumentOwnership(req);
     let query = `SELECT ${COLS} FROM documents WHERE ${ownership.clause}`;
     const params: (string | number | null)[] = [...ownership.params];
@@ -163,9 +155,7 @@ router.get(
       params.push(`%${search}%`);
     }
     query += " ORDER BY created_at DESC";
-    const data = (db.prepare(query).all(...params) as DocumentRecord[]).map(
-      toSafeDocumentRecord,
-    );
+    const data = (db.prepare(query).all(...params) as DocumentRecord[]).map(toSafeDocumentRecord);
     res.json({ status: "success", data });
   }),
 );
@@ -185,8 +175,7 @@ router.post(
   "/",
   validate(documentSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { title, content, type, file_url, status } =
-      req.body as DocumentCreatePayload;
+    const { title, content, type, file_url, status } = req.body as DocumentCreatePayload;
     const id = uuidv4();
     const scope = requireDocumentScope(req);
     db.prepare(
@@ -220,18 +209,15 @@ router.put(
 
     const existing = readScopedDocument(req.params.id, ownership);
     if (!existing) return next(new AppError("Document not found", 404));
-    const { title, content, type, file_url, status } =
-      req.body as Omit<DocumentUpdatePayload, "id">;
-    const nextTitle =
-      title === undefined ? existing.title : normalizeRequiredText(title);
-    const nextContent =
-      content === undefined ? existing.content : normalizeOptionalText(content);
-    const nextType =
-      type === undefined ? existing.type : normalizeOptionalText(type);
+    const { title, content, type, file_url, status } = req.body as Omit<
+      DocumentUpdatePayload,
+      "id"
+    >;
+    const nextTitle = title === undefined ? existing.title : normalizeRequiredText(title);
+    const nextContent = content === undefined ? existing.content : normalizeOptionalText(content);
+    const nextType = type === undefined ? existing.type : normalizeOptionalText(type);
     const nextFileUrl =
-      file_url === undefined
-        ? existing.file_url
-        : normalizeDocumentFileUrl(file_url);
+      file_url === undefined ? existing.file_url : normalizeDocumentFileUrl(file_url);
     const nextStatus = status ?? existing.status;
     const indexedStateExists = hasIndexedDocumentState(existing, ownership);
     const indexedFieldsChanged =
@@ -286,9 +272,7 @@ router.post(
 
     const content = normalizeOptionalText(existing.content);
     if (!content) {
-      return next(
-        new AppError("Document content is required before ingestion", 400),
-      );
+      return next(new AppError("Document content is required before ingestion", 400));
     }
 
     await conciergeProvider.assertConciergeTrainingReady();

@@ -57,9 +57,7 @@ describe("admin concierge API hardening", () => {
       .get("/api/concierge/conversations/not-a-uuid/messages")
       .set(authHeader(admin.token));
     expect(invalidMessagesParam.status).toBe(400);
-    expect(invalidMessagesParam.body.message).toContain(
-      "Invalid conversation ID",
-    );
+    expect(invalidMessagesParam.body.message).toContain("Invalid conversation ID");
 
     const invalidRenameParam = await request(app)
       .put("/api/concierge/conversations/not-a-uuid")
@@ -98,21 +96,13 @@ describe("admin concierge API hardening", () => {
       role: "admin",
       school_id: OTHER_SCHOOL,
     });
-    const otherConversationId = seedConversation(
-      otherAdmin.id,
-      OTHER_SCHOOL,
-    );
-    vi.spyOn(conciergeProvider, "assertConciergeChatReady").mockResolvedValue(
-      undefined,
-    );
+    const otherConversationId = seedConversation(otherAdmin.id, OTHER_SCHOOL);
+    vi.spyOn(conciergeProvider, "assertConciergeChatReady").mockResolvedValue(undefined);
 
-    const res = await request(app)
-      .post("/api/concierge/chat")
-      .set(authHeader(admin.token))
-      .send({
-        message: "Use the other school conversation",
-        conversationId: otherConversationId,
-      });
+    const res = await request(app).post("/api/concierge/chat").set(authHeader(admin.token)).send({
+      message: "Use the other school conversation",
+      conversationId: otherConversationId,
+    });
 
     expect(res.status).toBe(404);
     expect(res.body.message).toContain("Conversation not found");

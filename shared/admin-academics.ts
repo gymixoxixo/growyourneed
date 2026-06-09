@@ -7,12 +7,7 @@ export interface AdminAcademicsSuccessResponse<T> {
   data: T;
 }
 
-export const adminEnrollmentStatuses = [
-  "active",
-  "completed",
-  "dropped",
-  "suspended",
-] as const;
+export const adminEnrollmentStatuses = ["active", "completed", "dropped", "suspended"] as const;
 
 export type AdminEnrollmentStatus = (typeof adminEnrollmentStatuses)[number];
 
@@ -92,8 +87,7 @@ export interface AdminStudentAcademicRecord {
   attendance: AdminAcademicStudentAttendanceSummary[];
 }
 
-export type AdminAcademicOverviewResponse =
-  AdminAcademicsSuccessResponse<AdminAcademicOverview>;
+export type AdminAcademicOverviewResponse = AdminAcademicsSuccessResponse<AdminAcademicOverview>;
 
 export type AdminStudentAcademicRecordResponse =
   AdminAcademicsSuccessResponse<AdminStudentAcademicRecord>;

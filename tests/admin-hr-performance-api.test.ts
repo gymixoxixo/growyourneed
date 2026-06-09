@@ -276,12 +276,8 @@ describe("admin HR performance APIs", () => {
   it("denies HR performance routes to non-admin roles and schoolless admins", async () => {
     for (const token of [staffToken, teacherToken, parentToken, providerToken]) {
       const [pdRes, reviewsRes] = await Promise.all([
-        request(app)
-          .get("/api/admin/professional-dev")
-          .set("Authorization", `Bearer ${token}`),
-        request(app)
-          .get("/api/admin/reviews")
-          .set("Authorization", `Bearer ${token}`),
+        request(app).get("/api/admin/professional-dev").set("Authorization", `Bearer ${token}`),
+        request(app).get("/api/admin/reviews").set("Authorization", `Bearer ${token}`),
       ]);
 
       expect(pdRes.status).toBe(403);
@@ -293,9 +289,7 @@ describe("admin HR performance APIs", () => {
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
 
     expect(noSchoolRes.status).toBe(403);
-    expect(noSchoolRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(noSchoolRes.body.message).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid query, params, bodies, empty updates, and cross-school teachers", async () => {

@@ -94,16 +94,7 @@ function insertAuditLog(
     `INSERT INTO audit_logs (
        id, user_id, action, entity_type, entity_id, details, ip_address, school_id, created_at
      ) VALUES (?, ?, ?, 'reports', ?, ?, ?, ?, ?)`,
-  ).run(
-    uuidv4(),
-    userId,
-    action,
-    uuidv4(),
-    `${action} details`,
-    "127.0.0.1",
-    schoolId,
-    createdAt,
-  );
+  ).run(uuidv4(), userId, action, uuidv4(), `${action} details`, "127.0.0.1", schoolId, createdAt);
 }
 
 describe("admin legacy reports APIs", () => {
@@ -205,9 +196,7 @@ describe("admin legacy reports APIs", () => {
       },
     });
 
-    const academicRes = await request(app)
-      .get("/api/reports/academic")
-      .set(authHeader(adminToken));
+    const academicRes = await request(app).get("/api/reports/academic").set(authHeader(adminToken));
 
     expect(academicRes.status).toBe(200);
     expect(academicRes.body).toEqual({
@@ -242,19 +231,9 @@ describe("admin legacy reports APIs", () => {
   });
 
   it("denies legacy reports to non-admin roles, schoolless admins, and anonymous users", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
-      const financialRes = await request(app)
-        .get("/api/reports/financial")
-        .set(authHeader(token));
-      const logsRes = await request(app)
-        .get("/api/reports")
-        .set(authHeader(token));
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
+      const financialRes = await request(app).get("/api/reports/financial").set(authHeader(token));
+      const logsRes = await request(app).get("/api/reports").set(authHeader(token));
 
       expect(financialRes.status).toBe(403);
       expect(logsRes.status).toBe(403);
@@ -265,9 +244,7 @@ describe("admin legacy reports APIs", () => {
       .set(authHeader(schoollessAdminToken));
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
 
     const anonymousRes = await request(app).get("/api/reports/financial");
     expect(anonymousRes.status).toBe(401);

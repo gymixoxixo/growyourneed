@@ -11,9 +11,9 @@ function read(relativePath: string) {
 describe("admin inquiries wires", () => {
   it("uses shared inquiry contracts in hooks and real-status page wiring", () => {
     const shared = read("shared/admin-inquiries.ts");
-    const hook = read("src/hooks/admin-school/useInquiries.ts");
-    const page = read("src/pages/admin-school/Admissions/Inquiries/index.tsx");
-    const types = read("src/types/index.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useInquiries.ts");
+    const page = read("apps/web/src/pages/admin-school/Admissions/Inquiries/index.tsx");
+    const types = read("apps/web/src/types/index.ts");
 
     expect(shared).toContain("AdminInquirySuccessResponse");
     expect(shared).toContain("adminInquiryStatuses");
@@ -51,11 +51,9 @@ describe("admin inquiries wires", () => {
     expect(page).not.toContain("err instanceof Error ? err.message");
     expect(page).not.toContain("<ErrorState />");
     expect(page).not.toContain("React.FormEvent");
-    expect(page).not.toContain("â€”");
+    expect(page).not.toContain("Ã¢â‚¬â€");
 
-    expect(types).toContain(
-      "AdminInquiryStatus as InquiryStatus",
-    );
+    expect(types).toContain("AdminInquiryStatus as InquiryStatus");
   });
 
   it("hardens inquiry routes and validation for admin school scope", () => {

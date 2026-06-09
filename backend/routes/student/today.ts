@@ -1,4 +1,5 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
+import type { StudentScheduleDay } from "../../../shared/student-schedule";
 import type {
   StudentTodayClass,
   StudentTodayDashboard,
@@ -7,20 +8,16 @@ import type {
   StudentTodayResponse,
   StudentTodaySummary,
 } from "../../../shared/student-today";
-import type { StudentScheduleDay } from "../../../shared/student-schedule";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
-  calculateAttendanceSummary,
   type AttendanceStatusRow,
+  calculateAttendanceSummary,
 } from "../../services/attendance-access";
 import { VISIBLE_GRADE_SQL } from "../../services/gradebook";
 import { catchAsync } from "../../utils/error-handler";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import { studentTodayQuerySchema } from "../../validations";
 
 interface AssignmentDeadlineRow {
@@ -83,9 +80,7 @@ function isDateOnly(value: string): boolean {
 }
 
 function parseDate(value: string, endOfDateOnly = false): Date | null {
-  const date = isDateOnly(value)
-    ? new Date(`${value}T00:00:00`)
-    : new Date(value);
+  const date = isDateOnly(value) ? new Date(`${value}T00:00:00`) : new Date(value);
   if (Number.isNaN(date.getTime())) return null;
   if (endOfDateOnly && isDateOnly(value)) {
     date.setHours(23, 59, 59, 999);
@@ -105,9 +100,7 @@ function dateOnlyCalendarDayIndex(value: string): number | null {
   const date = new Date(year, month - 1, day);
 
   if (
-    !Number.isInteger(year) ||
-    !Number.isInteger(month) ||
-    !Number.isInteger(day) ||
+    !(Number.isInteger(year) && Number.isInteger(month) && Number.isInteger(day)) ||
     date.getFullYear() !== year ||
     date.getMonth() !== month - 1 ||
     date.getDate() !== day
@@ -119,11 +112,7 @@ function dateOnlyCalendarDayIndex(value: string): number | null {
 }
 
 function localCalendarDayIndex(date: Date): number {
-  return calendarDayIndex(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate(),
-  );
+  return calendarDayIndex(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
 function daysUntil(value: string, now: Date): number | null {
@@ -186,10 +175,7 @@ function isUpcomingExam(exam: ExamDeadlineRow, now: Date, maxDays: number): bool
   return daysLeft !== null && daysLeft >= 0 && daysLeft <= maxDays;
 }
 
-function buildExamDeadlines(
-  exams: ExamDeadlineRow[],
-  now: Date,
-): StudentTodayDeadline[] {
+function buildExamDeadlines(exams: ExamDeadlineRow[], now: Date): StudentTodayDeadline[] {
   return exams
     .filter((exam) => isUpcomingExam(exam, now, 14))
     .map((exam) => ({
@@ -241,10 +227,7 @@ function getTodayClasses(
     .all(schoolId, day, studentId) as StudentTodayClass[];
 }
 
-function getAccessibleAssignments(
-  schoolId: string,
-  studentId: string,
-): AssignmentDeadlineRow[] {
+function getAccessibleAssignments(schoolId: string, studentId: string): AssignmentDeadlineRow[] {
   return db
     .prepare(
       `SELECT a.id,
@@ -278,10 +261,7 @@ function getAccessibleAssignments(
     .all(studentId, schoolId) as AssignmentDeadlineRow[];
 }
 
-function getAccessibleExams(
-  schoolId: string,
-  studentId: string,
-): ExamDeadlineRow[] {
+function getAccessibleExams(schoolId: string, studentId: string): ExamDeadlineRow[] {
   return db
     .prepare(
       `SELECT e.id,
@@ -353,9 +333,7 @@ function getAverageScore(schoolId: string, studentId: string): number | null {
     )
     .get(studentId, schoolId) as GradeAverageRow;
 
-  return row.score_count > 0 && row.average_score !== null
-    ? Math.round(row.average_score)
-    : null;
+  return row.score_count > 0 && row.average_score !== null ? Math.round(row.average_score) : null;
 }
 
 function getUnreadMessageCount(schoolId: string, userId: string): number {
@@ -397,11 +375,7 @@ router.get(
     };
     const assignments = getAccessibleAssignments(schoolId, student.id);
     const exams = getAccessibleExams(schoolId, student.id);
-    const todayClasses = getTodayClasses(
-      schoolId,
-      student.id,
-      currentScheduleDay(now),
-    );
+    const todayClasses = getTodayClasses(schoolId, student.id, currentScheduleDay(now));
     const pendingAssignments = assignments.filter(
       (assignment) => assignment.submission_status === null,
     );
@@ -423,8 +397,7 @@ router.get(
       ).length,
       unread_messages: getUnreadMessageCount(schoolId, req.user.id),
       today_classes: todayClasses.length,
-      upcoming_exams_30d: exams.filter((exam) => isUpcomingExam(exam, now, 30))
-        .length,
+      upcoming_exams_30d: exams.filter((exam) => isUpcomingExam(exam, now, 30)).length,
       average_score: getAverageScore(schoolId, student.id),
       attendance_rate: getAttendanceRate(schoolId, student.id),
     };

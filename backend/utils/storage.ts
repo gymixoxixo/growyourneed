@@ -16,7 +16,7 @@
 
 import fs from "fs";
 import path from "path";
-import { Readable } from "stream";
+import type { Readable } from "stream";
 import logger from "./logger";
 
 // ---------------------------------------------------------------------------
@@ -125,11 +125,7 @@ interface GetObjectCommand {
 }
 
 interface S3PreSigner {
-  getSignedUrl(
-    client: S3Client,
-    command: unknown,
-    options: { expiresIn: number },
-  ): Promise<string>;
+  getSignedUrl(client: S3Client, command: unknown, options: { expiresIn: number }): Promise<string>;
 }
 
 interface S3Module {
@@ -159,10 +155,8 @@ async function getS3(): Promise<{
 
   try {
     // Dynamically import so the dependency is optional at runtime
-    const s3Module =
-      (await import("@aws-sdk/client-s3")) as unknown as S3Module;
-    const presignModule =
-      (await import("@aws-sdk/s3-request-presigner")) as unknown as S3PreSigner;
+    const s3Module = (await import("@aws-sdk/client-s3")) as unknown as S3Module;
+    const presignModule = (await import("@aws-sdk/s3-request-presigner")) as unknown as S3PreSigner;
 
     const endpoint = process.env.AWS_S3_ENDPOINT;
     _s3Client = new s3Module.S3Client({
@@ -196,9 +190,7 @@ async function s3Upload(input: UploadInput): Promise<StoredFile> {
     Key: input.key,
     Body: input.data,
     ContentType: input.mimeType,
-    ...(Buffer.isBuffer(input.data)
-      ? { ContentLength: input.data.length }
-      : {}),
+    ...(Buffer.isBuffer(input.data) ? { ContentLength: input.data.length } : {}),
   });
 
   await client.send(command);
@@ -212,15 +204,10 @@ async function s3Upload(input: UploadInput): Promise<StoredFile> {
 
 async function s3Delete(key: string): Promise<void> {
   const { client, cmds } = await getS3();
-  await client.send(
-    new cmds.DeleteObjectCommand({ Bucket: S3_BUCKET, Key: key }),
-  );
+  await client.send(new cmds.DeleteObjectCommand({ Bucket: S3_BUCKET, Key: key }));
 }
 
-async function s3SignedUrl(
-  key: string,
-  expiresInSeconds = 3600,
-): Promise<string> {
+async function s3SignedUrl(key: string, expiresInSeconds = 3600): Promise<string> {
   const { client, cmds, presigner } = await getS3();
   return presigner.getSignedUrl(
     client,
@@ -260,10 +247,7 @@ export async function deleteFile(key: string): Promise<void> {
  * For S3 with CDN/public URL configured, returns the permanent CDN URL.
  * For local storage, returns the static path URL.
  */
-export async function getFileUrl(
-  key: string,
-  expiresInSeconds = 3600,
-): Promise<string> {
+export async function getFileUrl(key: string, expiresInSeconds = 3600): Promise<string> {
   if (driver === "s3") {
     if (S3_PUBLIC_URL) {
       return `${S3_PUBLIC_URL.replace(/\/$/, "")}/${key}`;
@@ -302,9 +286,7 @@ export async function uploadMulterFile(
   }
 
   // Local: multer already wrote to uploads/ — just return the URL
-  const relative = path
-    .relative(LOCAL_UPLOAD_DIR, file.path)
-    .replace(/\\/g, "/");
+  const relative = path.relative(LOCAL_UPLOAD_DIR, file.path).replace(/\\/g, "/");
   return {
     key: relative,
     url: `${LOCAL_URL_PREFIX}/${relative}`,

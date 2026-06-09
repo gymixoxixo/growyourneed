@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { STUDENT_GRADES_QUERY_KEY } from "../apps/web/src/hooks/student/useStudentGrades";
+import { studentGradeListQuerySchema } from "../backend/validations";
 import {
-  studentGradePublishStatuses,
-  studentGradeSemesterMaxLength,
   type StudentGrade,
   type StudentGradeListResponse,
+  studentGradePublishStatuses,
+  studentGradeSemesterMaxLength,
 } from "../shared/student-grades";
-import { STUDENT_GRADES_QUERY_KEY } from "../src/hooks/student/useStudentGrades";
-import { studentGradeListQuerySchema } from "../backend/validations";
 
 const gradeId = "11111111-1111-4111-8111-111111111111";
 const courseId = "22222222-2222-4222-8222-222222222222";
@@ -39,10 +39,7 @@ function buildGrade(): StudentGrade {
 describe("student grade contracts", () => {
   it("keeps grade publish statuses, query key, and response envelope shared", () => {
     expect(STUDENT_GRADES_QUERY_KEY).toEqual(["student-grades"]);
-    expect(Array.from(studentGradePublishStatuses)).toEqual([
-      "published",
-      "finalized",
-    ]);
+    expect(Array.from(studentGradePublishStatuses)).toEqual(["published", "finalized"]);
 
     const grade = buildGrade();
     const response = {

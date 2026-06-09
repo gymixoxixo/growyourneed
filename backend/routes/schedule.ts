@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminScheduleCreatePayload,
@@ -7,7 +7,7 @@ import type {
   AdminScheduleUpdatePayload,
 } from "../../shared/admin-course-schedule";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
   assertCanManageTimetableSlot,
@@ -63,14 +63,9 @@ router.get(
       typeof req.query.day_of_week === "string"
         ? (normalizeDayOfWeek(req.query.day_of_week) as AdminScheduleDay)
         : undefined;
-    const teacher_id =
-      typeof req.query.teacher_id === "string"
-        ? req.query.teacher_id
-        : undefined;
-    const course_id =
-      typeof req.query.course_id === "string" ? req.query.course_id : undefined;
-    const room =
-      typeof req.query.room === "string" ? normalizeRoom(req.query.room) : undefined;
+    const teacher_id = typeof req.query.teacher_id === "string" ? req.query.teacher_id : undefined;
+    const course_id = typeof req.query.course_id === "string" ? req.query.course_id : undefined;
+    const room = typeof req.query.room === "string" ? normalizeRoom(req.query.room) : undefined;
     let query = `SELECT ${JOIN_COLS}
     FROM schedule s
     LEFT JOIN courses c ON s.course_id = c.id AND s.school_id = c.school_id
@@ -158,11 +153,7 @@ router.put(
   validate(scheduleUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
-    const existing = assertCanManageTimetableSlot(
-      req.user,
-      "schedule",
-      req.params.id,
-    );
+    const existing = assertCanManageTimetableSlot(req.user, "schedule", req.params.id);
     const body = req.body as Omit<AdminScheduleUpdatePayload, "id">;
     const slot = normalizeTimetableSlotPayload(
       req.user,
@@ -209,10 +200,7 @@ router.delete(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
     assertCanManageTimetableSlot(req.user, "schedule", req.params.id);
-    db.prepare("DELETE FROM schedule WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM schedule WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

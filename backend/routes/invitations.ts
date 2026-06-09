@@ -1,21 +1,13 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import {
-  AdminInvitation,
-  AdminInvitationCreatePayload,
-} from "../../shared/admin-users";
+import type { AdminInvitation, AdminInvitationCreatePayload } from "../../shared/admin-users";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
-import {
-  invitationIdSchema,
-  invitationListSchema,
-  invitationSchema,
-} from "../validations";
+import { invitationIdSchema, invitationListSchema, invitationSchema } from "../validations";
 
-const COLS =
-  "id, email, role, status, sent_at, expires_at, school_id, created_at, updated_at";
+const COLS = "id, email, role, status, sent_at, expires_at, school_id, created_at, updated_at";
 
 const router = Router();
 router.use(protect);
@@ -42,9 +34,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const data = db
-      .prepare(
-        `SELECT ${COLS} FROM invitations WHERE school_id = ? ORDER BY sent_at DESC`,
-      )
+      .prepare(`SELECT ${COLS} FROM invitations WHERE school_id = ? ORDER BY sent_at DESC`)
       .all(schoolId) as AdminInvitation[];
     res.json({ status: "success", data });
   }),
@@ -58,19 +48,10 @@ router.post(
     const schoolId = requireSchoolId(req);
     const { email, role } = req.body as AdminInvitationCreatePayload;
     const id = uuidv4();
-    const expires_at = new Date(
-      Date.now() + 7 * 24 * 60 * 60 * 1000,
-    ).toISOString();
+    const expires_at = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
     db.prepare(
       "INSERT INTO invitations (id, email, role, status, expires_at, school_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(
-      id,
-      email,
-      role || "teacher",
-      "pending",
-      expires_at,
-      schoolId,
-    );
+    ).run(id, email, role || "teacher", "pending", expires_at, schoolId);
     const data = getInvitation(id, schoolId);
     if (!data) throw new AppError("Invitation could not be loaded", 500);
     res.status(201).json({ status: "success", data });
@@ -86,9 +67,7 @@ router.put(
     const existing = getInvitation(req.params.id, schoolId);
     if (!existing) throw new AppError("Invitation not found", 404);
 
-    const expires_at = new Date(
-      Date.now() + 7 * 24 * 60 * 60 * 1000,
-    ).toISOString();
+    const expires_at = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
     db.prepare(
       "UPDATE invitations SET status = ?, sent_at = CURRENT_TIMESTAMP, expires_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
     ).run("pending", expires_at, req.params.id, schoolId);

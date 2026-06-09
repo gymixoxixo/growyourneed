@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin compliance wires", () => {
   it("uses shared compliance contracts in hooks and page wiring", () => {
     const shared = read("shared/admin-compliance.ts");
-    const hook = read("src/hooks/admin-school/useAdminCompliance.ts");
-    const page = read("src/pages/admin-school/AdminOps/Compliance/index.tsx");
+    const hook = read("apps/web/src/hooks/admin-school/useAdminCompliance.ts");
+    const page = read("apps/web/src/pages/admin-school/AdminOps/Compliance/index.tsx");
 
     expect(shared).toContain("AdminComplianceSuccessResponse");
     expect(shared).toContain("AdminComplianceReport");
@@ -22,12 +22,8 @@ describe("admin compliance wires", () => {
     expect(shared).toContain("AdminComplianceGenerateResult");
 
     expect(hook).toContain("../../../shared/admin-compliance");
-    expect(hook).toContain(
-      "ComplianceReportFilters = AdminComplianceReportFilters",
-    );
-    expect(hook).toContain(
-      "ComplianceReportStatus = AdminComplianceReportStatus",
-    );
+    expect(hook).toContain("ComplianceReportFilters = AdminComplianceReportFilters");
+    expect(hook).toContain("ComplianceReportStatus = AdminComplianceReportStatus");
     expect(hook).toContain("AdminComplianceListResponse");
     expect(hook).toContain("AdminComplianceReportTypesResponse");
     expect(hook).toContain("AdminComplianceGenerateResponse");
@@ -44,10 +40,14 @@ describe("admin compliance wires", () => {
     expect(page).toContain("type ComplianceReportFilters");
     expect(page).toContain("type ComplianceReportStatus");
     expect(page).toContain("type ComplianceReportType");
-    expect(page).toContain("useComplianceReports(activeFilters)");
-    expect(page).toContain("filterReportType");
-    expect(page).toContain("filterStatus");
-    expect(page).toContain("resetFilters");
+    expect(page).toContain("useComplianceReports(filters.activeFilters)");
+    expect(page).toContain("reportType");
+    expect(page).toContain("readReportTypeFilter");
+    expect(page).toContain("readStatusFilter");
+    expect(page).toContain("setReportType: (value: string)");
+    expect(page).toContain("setStatus: (value: string)");
+    expect(page).toContain("model.filters.setReportType(event.target.value)");
+    expect(page).toContain("model.filters.setStatus(event.target.value)");
     expect(page).toContain("isComplianceReportType");
     expect(page).toContain("isComplianceReportStatus");
     expect(page).toContain("readErrorMessage");
@@ -60,7 +60,7 @@ describe("admin compliance wires", () => {
     expect(page).not.toContain("as ComplianceReportType");
     expect(page).not.toContain("catch {");
     expect(page).not.toContain("General");
-    expect(page).not.toContain("Ã‚Â·");
+    expect(page).not.toContain("Ãƒâ€šÃ‚Â·");
   });
 
   it("hardens compliance backend route and validation", () => {

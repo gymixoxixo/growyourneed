@@ -212,9 +212,7 @@ describe("student quiz wires", () => {
   afterEach(() => {
     for (const schoolId of [SCHOOL, OTHER_SCHOOL]) {
       db.prepare("DELETE FROM quiz_attempts WHERE school_id = ?").run(schoolId);
-      db.prepare("DELETE FROM practice_quizzes WHERE school_id = ?").run(
-        schoolId,
-      );
+      db.prepare("DELETE FROM practice_quizzes WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM enrollments WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM courses WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM students WHERE school_id = ?").run(schoolId);
@@ -224,9 +222,7 @@ describe("student quiz wires", () => {
   });
 
   it("lists only quizzes from the signed-in student's active enrolled courses", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `quiz-list-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`quiz-list-${uuidv4()}@example.com`);
     const { studentId: otherStudentId } = createStudentWorkspace(
       `quiz-other-${uuidv4()}@example.com`,
     );
@@ -302,11 +298,9 @@ describe("student quiz wires", () => {
       .set("Authorization", `Bearer ${user.token}`);
 
     expect(filtered.status).toBe(200);
-    expect(
-      (filtered.body as { data: StudentPracticeQuiz[] }).data.map(
-        (quiz) => quiz.id,
-      ),
-    ).toEqual([olderQuizId]);
+    expect((filtered.body as { data: StudentPracticeQuiz[] }).data.map((quiz) => quiz.id)).toEqual([
+      olderQuizId,
+    ]);
 
     const invalidQuery = await request(app)
       .get("/api/student/quizzes?course_id=not-a-course-id")
@@ -316,9 +310,7 @@ describe("student quiz wires", () => {
   });
 
   it("creates attempts only for accessible quizzes and validates answers strictly", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `quiz-attempt-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`quiz-attempt-${uuidv4()}@example.com`);
     const activeCourseId = seedCourse("Attempt Algebra");
     const droppedCourseId = seedCourse("Attempt Dropped");
     enrollStudent({ studentId, courseId: activeCourseId });
@@ -353,16 +345,12 @@ describe("student quiz wires", () => {
         percentage: 50,
       }),
     );
-    expect(attempt.id).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-    );
+    expect(attempt.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(attempt.completed_at.length).toBeGreaterThan(0);
     expect(attempt.feedback.map((item) => item.correct)).toEqual([true, false]);
     expect(
       db
-        .prepare(
-          "SELECT COUNT(*) AS count FROM quiz_attempts WHERE quiz_id = ? AND student_id = ?",
-        )
+        .prepare("SELECT COUNT(*) AS count FROM quiz_attempts WHERE quiz_id = ? AND student_id = ?")
         .get(quizId, studentId),
     ).toEqual({ count: 1 });
 
@@ -404,9 +392,7 @@ describe("student quiz wires", () => {
   });
 
   it("returns only the signed-in student's attempts and enforces role and identity rules", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `quiz-results-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`quiz-results-${uuidv4()}@example.com`);
     const { studentId: otherStudentId } = createStudentWorkspace(
       `quiz-results-other-${uuidv4()}@example.com`,
     );
@@ -489,9 +475,7 @@ describe("student quiz wires", () => {
   });
 
   it("does not silently expose malformed stored quiz data as empty quizzes", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `quiz-malformed-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`quiz-malformed-${uuidv4()}@example.com`);
     const courseId = seedCourse("Malformed Algebra");
     enrollStudent({ studentId, courseId });
     seedMalformedQuiz(courseId);
@@ -504,10 +488,7 @@ describe("student quiz wires", () => {
   });
 
   it("wires submitted attempts into the quiz results cache from returned data", () => {
-    const hook = readFileSync(
-      "src/hooks/student/useStudentQuizzes.ts",
-      "utf8",
-    );
+    const hook = readFileSync("apps/web/src/hooks/student/useStudentQuizzes.ts", "utf8");
 
     expect(hook).toContain("function toStudentQuizAttempt");
     expect(hook).toContain("function upsertStudentQuizAttempt");

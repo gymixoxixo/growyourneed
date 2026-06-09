@@ -9,9 +9,7 @@ function healthApp() {
   app.get("/api/health", (_req, res) => {
     let dbOk = false;
     try {
-      const row = db.prepare("SELECT 1 as ok").get() as
-        | { ok: number }
-        | undefined;
+      const row = db.prepare("SELECT 1 as ok").get() as { ok: number } | undefined;
       dbOk = row?.ok === 1;
     } catch {
       /* DB unreachable */

@@ -7,8 +7,7 @@ export const adminFeeStructureFrequencies = [
   "one-time",
 ] as const;
 
-export type AdminFeeStructureFrequency =
-  (typeof adminFeeStructureFrequencies)[number];
+export type AdminFeeStructureFrequency = (typeof adminFeeStructureFrequencies)[number];
 
 export const adminFeeStructureCategories = [
   "tuition",
@@ -20,13 +19,11 @@ export const adminFeeStructureCategories = [
   "other",
 ] as const;
 
-export type AdminFeeStructureCategory =
-  (typeof adminFeeStructureCategories)[number];
+export type AdminFeeStructureCategory = (typeof adminFeeStructureCategories)[number];
 
 export const adminFeeStructureStatuses = ["active", "inactive"] as const;
 
-export type AdminFeeStructureStatus =
-  (typeof adminFeeStructureStatuses)[number];
+export type AdminFeeStructureStatus = (typeof adminFeeStructureStatuses)[number];
 
 export const adminFeeStructureNameMaxLength = 160;
 export const adminFeeStructureGradeMaxLength = 80;
@@ -64,8 +61,7 @@ export interface AdminFeeStructureCreatePayload {
   status?: AdminFeeStructureStatus;
 }
 
-export type AdminFeeStructureUpdatePayload =
-  Partial<AdminFeeStructureCreatePayload>;
+export type AdminFeeStructureUpdatePayload = Partial<AdminFeeStructureCreatePayload>;
 
 export interface AdminFeeStructureDeleteResult {
   id: string;
@@ -76,9 +72,7 @@ export interface AdminFeeStructureSuccessResponse<T> {
   data: T;
 }
 
-export type AdminFeeStructureListResponse =
-  AdminFeeStructureSuccessResponse<AdminFeeStructure[]>;
-export type AdminFeeStructureResponse =
-  AdminFeeStructureSuccessResponse<AdminFeeStructure>;
+export type AdminFeeStructureListResponse = AdminFeeStructureSuccessResponse<AdminFeeStructure[]>;
+export type AdminFeeStructureResponse = AdminFeeStructureSuccessResponse<AdminFeeStructure>;
 export type AdminFeeStructureDeleteResponse =
   AdminFeeStructureSuccessResponse<AdminFeeStructureDeleteResult>;

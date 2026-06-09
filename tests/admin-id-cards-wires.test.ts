@@ -1,10 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
-import {
-  adminIdCardBatchMaxStudents,
-  adminIdCardStatuses,
-} from "../shared/admin-id-cards";
+import { adminIdCardBatchMaxStudents, adminIdCardStatuses } from "../shared/admin-id-cards";
 
 const repoRoot = process.cwd();
 
@@ -14,12 +11,7 @@ function readRepoFile(relativePath: string): string {
 
 describe("admin ID card wires", () => {
   it("defines shared ID-card contracts and status unions", () => {
-    expect(adminIdCardStatuses).toEqual([
-      "active",
-      "expired",
-      "revoked",
-      "lost",
-    ]);
+    expect(adminIdCardStatuses).toEqual(["active", "expired", "revoked", "lost"]);
     expect(adminIdCardBatchMaxStudents).toBe(500);
 
     const shared = readRepoFile("shared/admin-id-cards.ts");
@@ -30,7 +22,7 @@ describe("admin ID card wires", () => {
   });
 
   it("types the hook from shared contracts and unwraps exact envelopes", () => {
-    const hook = readRepoFile("src/hooks/admin-school/useIdCards.ts");
+    const hook = readRepoFile("apps/web/src/hooks/admin-school/useIdCards.ts");
 
     expect(hook).toContain("../../../shared/admin-id-cards");
     expect(hook).toContain("AdminIdCardListResponse");
@@ -46,7 +38,7 @@ describe("admin ID card wires", () => {
     const route = readRepoFile("backend/routes/id-cards.ts");
     const validations = readRepoFile("backend/validations/index.ts");
 
-    expect(route).toContain("router.use(restrictTo(\"admin\"))");
+    expect(route).toContain('router.use(restrictTo("admin"))');
     expect(route).toContain("School-scoped ID card access required");
     expect(route).toContain("validate(idCardListSchema)");
     expect(route).toContain("validate(idCardIdSchema)");
@@ -65,18 +57,18 @@ describe("admin ID card wires", () => {
   });
 
   it("wires the page to real student selectors, route-backed filters, and delete loading", () => {
-    const page = readRepoFile("src/pages/admin-school/IdCards/Cards.tsx");
+    const page = readRepoFile("apps/web/src/pages/admin-school/IdCards/Cards.tsx");
 
     expect(page).toContain("useStudents");
     expect(page).toContain("useIdCards(filters)");
     expect(page).toContain("setFilterStatus");
     expect(page).toContain("search: optionalValue(search)");
-    expect(page).toContain("{...register(\"student_id\")}");
+    expect(page).toContain('{...register("student_id")}');
     expect(page).toContain("students.map((student)");
     expect(page).toContain("loading={remove.isPending}");
-    expect(page).not.toContain("{...register(\"student_name\")}");
+    expect(page).not.toContain('{...register("student_name")}');
     expect(page).not.toContain("student_name: z");
     expect(page).not.toContain("filtered =");
-    expect(page).not.toContain("â€“");
+    expect(page).not.toContain("Ã¢â‚¬â€œ");
   });
 });

@@ -68,8 +68,8 @@ export const USER_FACING_DEMO_ROLES: UserFacingDemoRole[] = [
   "individual",
 ];
 
-export const USER_FACING_DEMO_ACCOUNTS = USER_FACING_DEMO_ROLES.map((role) =>
-  DEMO_AUTH_FIXTURES[role],
+export const USER_FACING_DEMO_ACCOUNTS = USER_FACING_DEMO_ROLES.map(
+  (role) => DEMO_AUTH_FIXTURES[role],
 );
 
 export function getDemoAuthFixture(role: UserFacingDemoRole): DemoAuthFixture {

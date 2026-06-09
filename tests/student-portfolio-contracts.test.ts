@@ -1,19 +1,19 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import {
-  studentPortfolioCreateSchema,
-  studentPortfolioItemParamsSchema,
-  studentPortfolioListQuerySchema,
-  studentPortfolioUpdateSchema,
-} from "../backend/validations";
-import {
   STUDENT_PORTFOLIO_QUERY_KEY,
   type StudentPortfolioCreateResponse,
   type StudentPortfolioEmptyResponse,
   type StudentPortfolioItemResponse,
   type StudentPortfolioListResponse,
   type StudentPortfolioUpdatePayload,
-} from "../src/hooks/student/useStudentPortfolio";
+} from "../apps/web/src/hooks/student/useStudentPortfolio";
+import {
+  studentPortfolioCreateSchema,
+  studentPortfolioItemParamsSchema,
+  studentPortfolioListQuerySchema,
+  studentPortfolioUpdateSchema,
+} from "../backend/validations";
 import {
   getSafeStudentPortfolioFileUrl,
   studentPortfolioCategories,
@@ -35,15 +35,13 @@ describe("student portfolio contracts", () => {
   });
 
   it("keeps portfolio file URLs restricted to safe URL forms", () => {
-    expect(
-      getSafeStudentPortfolioFileUrl("/uploads/portfolio/project.pdf"),
-    ).toBe("/uploads/portfolio/project.pdf");
-    expect(
-      getSafeStudentPortfolioFileUrl(" https://example.com/project.pdf "),
-    ).toBe("https://example.com/project.pdf");
-    expect(
-      getSafeStudentPortfolioFileUrl("//evil.example.test/project.pdf"),
-    ).toBeNull();
+    expect(getSafeStudentPortfolioFileUrl("/uploads/portfolio/project.pdf")).toBe(
+      "/uploads/portfolio/project.pdf",
+    );
+    expect(getSafeStudentPortfolioFileUrl(" https://example.com/project.pdf ")).toBe(
+      "https://example.com/project.pdf",
+    );
+    expect(getSafeStudentPortfolioFileUrl("//evil.example.test/project.pdf")).toBeNull();
     expect(getSafeStudentPortfolioFileUrl("javascript:alert(1)")).toBeNull();
     expect(getSafeStudentPortfolioFileUrl("")).toBeNull();
     expect(getSafeStudentPortfolioFileUrl(null)).toBeNull();
@@ -104,10 +102,7 @@ describe("student portfolio contracts", () => {
   });
 
   it("returns the typed delete success envelope from the portfolio hook", () => {
-    const hookSource = readFileSync(
-      "src/hooks/student/useStudentPortfolio.ts",
-      "utf8",
-    );
+    const hookSource = readFileSync("apps/web/src/hooks/student/useStudentPortfolio.ts", "utf8");
 
     expect(hookSource).toContain(
       "return useMutation<StudentPortfolioEmptyResponse, Error, string>",

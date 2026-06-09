@@ -1,8 +1,4 @@
-import type {
-  BillingInterval,
-  BillingPlan,
-  SubscriptionStatus,
-} from "./billing";
+import type { BillingInterval, BillingPlan, SubscriptionStatus } from "./billing";
 
 export interface IndividualAccountRow {
   id: string;

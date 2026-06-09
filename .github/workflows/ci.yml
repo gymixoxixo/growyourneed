@@ -6,89 +6,286 @@ on:
   pull_request:
     branches: [main, develop]
 
-jobs:
-  test:
-    name: Test (Node ${{ matrix.node-version }})
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node-version: [20, 22]
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
+env:
+  PNPM_VERSION: 10.28.2
+  NODE_VERSION: 20
+
+jobs:
+  lint:
+    name: Biome Check
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
 
       - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            mobile/node_modules
+            packages/*/node_modules
+            tests/*/node_modules
+            **/*.tsbuildinfo
+            node_modules/.vite
+          key: ${{ runner.os }}-node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile --prefer-offline
 
-      - name: Type check
-        run: pnpm run lint
+      - name: Biome check
+        run: pnpm exec biome check . --diagnostic-level=error
 
-      - name: Run tests
-        run: pnpm test
+  typecheck:
+    name: TypeScript Build Refs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            mobile/node_modules
+            packages/*/node_modules
+            tests/*/node_modules
+            **/*.tsbuildinfo
+            node_modules/.vite
+          key: ${{ runner.os }}-node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+  unit:
+    name: Vitest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            mobile/node_modules
+            packages/*/node_modules
+            tests/*/node_modules
+            **/*.tsbuildinfo
+            node_modules/.vite
+          key: ${{ runner.os }}-node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Full unit and integration tests
+        run: pnpm run test:run
         env:
           NODE_ENV: test
-          JWT_SECRET: ci-test-secret-not-for-production
 
-      - name: Build
-        run: pnpm run build
+      - name: Web unit/component tests
+        run: pnpm run test:web
+        env:
+          NODE_ENV: test
 
-  deploy:
-    name: Deploy to Production
-    needs: test
+  build:
+    name: Production Build
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    environment: production
-
     steps:
       - uses: actions/checkout@v4
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            mobile/node_modules
+            packages/*/node_modules
+            tests/*/node_modules
+            **/*.tsbuildinfo
+            node_modules/.vite
+          key: ${{ runner.os }}-node-modules-${{ hashFiles('pnpm-lock.yaml') }}
+
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile --prefer-offline
 
       - name: Build
         run: pnpm run build
 
-      # Uncomment and configure for your deployment target:
-      #
-      # --- Docker (push to registry) ---
-      # - name: Build Docker image
-      #   run: docker build -t ${{ secrets.REGISTRY }}/eduflow:${{ github.sha }} .
-      # - name: Push Docker image
-      #   run: |
-      #     echo "${{ secrets.REGISTRY_PASSWORD }}" | docker login ${{ secrets.REGISTRY }} -u ${{ secrets.REGISTRY_USER }} --password-stdin
-      #     docker push ${{ secrets.REGISTRY }}/eduflow:${{ github.sha }}
-      #
-      # --- SSH deploy ---
-      # - name: Deploy via SSH
-      #   uses: appleboy/ssh-action@v1
-      #   with:
-      #     host: ${{ secrets.DEPLOY_HOST }}
-      #     username: ${{ secrets.DEPLOY_USER }}
-      #     key: ${{ secrets.DEPLOY_KEY }}
-      #     script: |
-      #       cd /opt/eduflow
-      #       git pull origin main
-      #       pnpm install --frozen-lockfile
-      #       pnpm run build
-      #       pm2 restart eduflow
+  e2e:
+    name: Playwright E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Deployment placeholder
-        run: echo "Configure deployment target in .github/workflows/ci.yml"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            mobile/node_modules
+            packages/*/node_modules
+            tests/*/node_modules
+            **/*.tsbuildinfo
+            node_modules/.vite
+            ~/.cache/ms-playwright
+          key: ${{ runner.os }}-e2e-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: E2E tests
+        run: pnpm run test:e2e
+
+  mobile:
+    name: Mobile Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            mobile/node_modules
+            packages/*/node_modules
+            tests/*/node_modules
+            **/*.tsbuildinfo
+          key: ${{ runner.os }}-mobile-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Mobile typecheck
+        run: pnpm --filter mobile run typecheck
+
+      - name: Expo doctor
+        run: pnpm --filter mobile run doctor
+
+  docker:
+    name: Docker VM Readiness
+    needs: [lint, typecheck, unit, build, e2e, mobile]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate production compose file
+        run: docker compose -f docker-compose.yml config
+        env:
+          PG_USER: eduflow_ci
+          PG_PASSWORD: ci-postgres-password
+          PG_DATABASE: eduflow_ci
+          JWT_SECRET: ci-jwt-secret-with-required-length-0000000000
+          SESSION_SECRET: ci-session-secret-with-required-length-000000
+          FRONTEND_URL: https://ci.eduflow.invalid
+          OAUTH_REDIRECT_BASE: https://ci.eduflow.invalid
+          CORS_ORIGINS: https://ci.eduflow.invalid
+          AWS_REGION: us-east-1
+          AWS_S3_BUCKET: eduflow-ci-bucket
+          AWS_ACCESS_KEY_ID: ci-access-key
+          AWS_SECRET_ACCESS_KEY: ci-secret-key
+          SMTP_HOST: smtp.ci.invalid
+          SMTP_USER: ci-mail-user
+          SMTP_PASS: ci-mail-pass
+          FROM_EMAIL: noreply@ci.eduflow.invalid
+          SENTRY_DSN: https://public@example.invalid/1
+          LIVEKIT_URL: https://livekit.ci.invalid
+          LIVEKIT_API_KEY: ci-livekit-key
+          LIVEKIT_API_SECRET: ci-livekit-secret
+          STRIPE_SECRET_KEY: sk_test_ci
+          STRIPE_PUBLISHABLE_KEY: pk_test_ci
+          STRIPE_WEBHOOK_SECRET: whsec_ci
+          PAYPAL_CLIENT_ID: ci-paypal-client
+          PAYPAL_CLIENT_SECRET: ci-paypal-secret
+          PAYPAL_WEBHOOK_ID: ci-paypal-webhook
+
+      - name: Build production image
+        run: docker build --pull -t eduflow-pro:${{ github.sha }} .

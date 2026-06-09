@@ -1,12 +1,12 @@
-import { Response, Router } from "express";
-import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
-import { validate } from "../middleware/validate";
+import { type Response, Router } from "express";
 import type {
   AdminDashboardOverview,
   AdminDashboardRecentActivity,
   AdminDashboardStudentTrend,
 } from "../../shared/admin-dashboard-overview";
+import db from "../db";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { validate } from "../middleware/validate";
 import type { CountCRow, CountRow, SumTRow, TotalRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { adminDashboardOverviewReadSchema } from "../validations";
@@ -28,14 +28,10 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const sid = requireSchoolId(req);
     const userCount = (
-      db
-        .prepare("SELECT COUNT(*) as count FROM users WHERE school_id = ?")
-        .get(sid) as CountRow
+      db.prepare("SELECT COUNT(*) as count FROM users WHERE school_id = ?").get(sid) as CountRow
     ).count;
     const studentCount = (
-      db
-        .prepare("SELECT COUNT(*) as count FROM students WHERE school_id = ?")
-        .get(sid) as CountRow
+      db.prepare("SELECT COUNT(*) as count FROM students WHERE school_id = ?").get(sid) as CountRow
     ).count;
     const revenue = (
       db
@@ -52,9 +48,7 @@ router.get(
         .get(sid) as TotalRow
     ).total;
     const courseCount = (
-      db
-        .prepare("SELECT COUNT(*) as count FROM courses WHERE school_id = ?")
-        .get(sid) as CountRow
+      db.prepare("SELECT COUNT(*) as count FROM courses WHERE school_id = ?").get(sid) as CountRow
     ).count;
     const recentLogs = db
       .prepare(
@@ -95,9 +89,7 @@ router.get(
     ).c;
     const userGrowth =
       usersPrevPeriod > 0
-        ? Math.round(
-            ((usersThisPeriod - usersPrevPeriod) / usersPrevPeriod) * 100,
-          )
+        ? Math.round(((usersThisPeriod - usersPrevPeriod) / usersPrevPeriod) * 100)
         : usersThisPeriod > 0
           ? 100
           : 0;
@@ -119,10 +111,7 @@ router.get(
     const revenueGrowth =
       revenuePrevPeriod > 0
         ? parseFloat(
-            (
-              ((revenueThisPeriod - revenuePrevPeriod) / revenuePrevPeriod) *
-              100
-            ).toFixed(1),
+            (((revenueThisPeriod - revenuePrevPeriod) / revenuePrevPeriod) * 100).toFixed(1),
           )
         : revenueThisPeriod > 0
           ? 100

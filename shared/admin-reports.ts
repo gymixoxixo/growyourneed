@@ -65,11 +65,9 @@ export interface AdminReportAuditLogFilters {
   limit?: number;
 }
 
-export type AdminFinancialReportResponse =
-  AdminReportSuccessResponse<AdminFinancialReportData>;
+export type AdminFinancialReportResponse = AdminReportSuccessResponse<AdminFinancialReportData>;
 
-export type AdminAcademicReportResponse =
-  AdminReportSuccessResponse<AdminAcademicReportData>;
+export type AdminAcademicReportResponse = AdminReportSuccessResponse<AdminAcademicReportData>;
 
 export type AdminReportAuditLogListResponse =
   AdminReportSuccessResponse<AdminReportAuditLogListData>;

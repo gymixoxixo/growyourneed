@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminServiceHour,
@@ -7,7 +7,7 @@ import type {
   AdminServiceHourUserType,
 } from "../../../shared/admin-volunteer-hours";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import {
@@ -80,8 +80,7 @@ router.get(
   validate(serviceHourListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const userType =
-      typeof req.query.user_type === "string" ? req.query.user_type : "";
+    const userType = typeof req.query.user_type === "string" ? req.query.user_type : "";
     const userId = typeof req.query.user_id === "string" ? req.query.user_id : "";
     const verified = resolveVerifiedFilter(req.query.verified);
 

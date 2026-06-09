@@ -3,24 +3,24 @@ import path from "path";
 import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  PARENT_FORM_RESPONSES_QUERY_KEY,
+  PARENT_FORMS_QUERY_KEY,
+} from "../apps/web/src/hooks/parent/useParentForms";
 import db from "../backend/db";
 import parentFormsRouter from "../backend/routes/parent/forms";
 import {
-  parentPermissionNotesMaxLength,
-  parentPermissionResponseValues,
-  parentPermissionSignatureMaxLength,
-  parentPermissionSignatureMinLength,
-  parentPermissionFormStatuses,
   type ParentPermissionForm,
   type ParentPermissionFormRespondResponse,
   type ParentPermissionFormResponse,
   type ParentPermissionFormResponsesResponse,
   type ParentPermissionFormsResponse,
+  parentPermissionFormStatuses,
+  parentPermissionNotesMaxLength,
+  parentPermissionResponseValues,
+  parentPermissionSignatureMaxLength,
+  parentPermissionSignatureMinLength,
 } from "../shared/parent-forms";
-import {
-  PARENT_FORMS_QUERY_KEY,
-  PARENT_FORM_RESPONSES_QUERY_KEY,
-} from "../src/hooks/parent/useParentForms";
 import { buildApp, createTestUser } from "./helpers";
 
 const RUN_ID = uuidv4().slice(0, 8);
@@ -169,24 +169,17 @@ function buildResponse(): ParentPermissionFormResponse {
 }
 
 function cleanFormsTables() {
-  db.prepare(
-    "DELETE FROM permission_form_responses WHERE school_id IN (?, ?)",
-  ).run(SCHOOL, OTHER_SCHOOL);
-  db.prepare("DELETE FROM permission_forms WHERE school_id IN (?, ?)").run(
+  db.prepare("DELETE FROM permission_form_responses WHERE school_id IN (?, ?)").run(
     SCHOOL,
     OTHER_SCHOOL,
   );
-  db.prepare(
-    "DELETE FROM guardian_student_relationships WHERE school_id IN (?, ?)",
-  ).run(SCHOOL, OTHER_SCHOOL);
-  db.prepare("DELETE FROM students WHERE school_id IN (?, ?)").run(
+  db.prepare("DELETE FROM permission_forms WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM guardian_student_relationships WHERE school_id IN (?, ?)").run(
     SCHOOL,
     OTHER_SCHOOL,
   );
-  db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
+  db.prepare("DELETE FROM students WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
 }
 
 describe("parent forms wires", () => {
@@ -203,18 +196,9 @@ describe("parent forms wires", () => {
 
   it("keeps parent form contracts typed and shared", () => {
     expect(PARENT_FORMS_QUERY_KEY).toEqual(["parent-forms"]);
-    expect(PARENT_FORM_RESPONSES_QUERY_KEY).toEqual([
-      "parent-form-responses",
-    ]);
-    expect(Array.from(parentPermissionFormStatuses)).toEqual([
-      "active",
-      "closed",
-      "archived",
-    ]);
-    expect(Array.from(parentPermissionResponseValues)).toEqual([
-      "approved",
-      "declined",
-    ]);
+    expect(PARENT_FORM_RESPONSES_QUERY_KEY).toEqual(["parent-form-responses"]);
+    expect(Array.from(parentPermissionFormStatuses)).toEqual(["active", "closed", "archived"]);
+    expect(Array.from(parentPermissionResponseValues)).toEqual(["approved", "declined"]);
     expect(parentPermissionSignatureMinLength).toBe(2);
     expect(parentPermissionSignatureMaxLength).toBe(100);
     expect(parentPermissionNotesMaxLength).toBe(500);
@@ -402,9 +386,7 @@ describe("parent forms wires", () => {
 
     expect(responsesRes.status).toBe(200);
     expect(
-      (responsesRes.body.data as ParentPermissionFormResponse[]).map(
-        (response) => response.id,
-      ),
+      (responsesRes.body.data as ParentPermissionFormResponse[]).map((response) => response.id),
     ).toContain(created.id);
 
     const duplicateRes = await request(app)
@@ -522,15 +504,15 @@ describe("parent forms wires", () => {
 
   it("keeps parent forms frontend on typed hooks and real loading/error states", () => {
     const page = fs.readFileSync(
-      path.join(process.cwd(), "src/pages/parent/Forms/index.tsx"),
+      path.join(process.cwd(), "apps/web/src/pages/parent/Forms/index.tsx"),
       "utf8",
     );
     const hook = fs.readFileSync(
-      path.join(process.cwd(), "src/hooks/parent/useParentForms.ts"),
+      path.join(process.cwd(), "apps/web/src/hooks/parent/useParentForms.ts"),
       "utf8",
     );
     const barrel = fs.readFileSync(
-      path.join(process.cwd(), "src/hooks/parent/index.ts"),
+      path.join(process.cwd(), "apps/web/src/hooks/parent/index.ts"),
       "utf8",
     );
     const route = fs.readFileSync(

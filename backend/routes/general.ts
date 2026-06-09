@@ -1,25 +1,22 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import type {
   SchoolGeneralSettings,
   SchoolGeneralSettingsResponse,
+  SchoolUserPreferences,
+  SchoolUserPreferencesResponse,
 } from "../../shared/school-settings";
-import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import { AppError, catchAsync } from "../utils/error-handler";
 import {
-  generalSettingsSchema,
-  preferencesSchema,
-  schoolSettingsReadSchema,
-} from "../validations";
+  listSchoolSettingsByPrefix,
+  type SchoolSettingInput,
+  upsertSchoolSettings,
+} from "../services/school-settings";
+import { AppError, catchAsync } from "../utils/error-handler";
+import { generalSettingsSchema, preferencesSchema, schoolSettingsReadSchema } from "../validations";
 
 const router = Router();
 router.use(protect);
-
-interface SettingRow {
-  key: string;
-  value: string;
-}
 
 const generalDefaults: SchoolGeneralSettings = {
   school_name: "",
@@ -29,9 +26,14 @@ const generalDefaults: SchoolGeneralSettings = {
   academic_year: "2023-2024",
 };
 
-const generalSettingKeys = Object.keys(generalDefaults) as Array<
-  keyof SchoolGeneralSettings
->;
+const generalSettingKeys = Object.keys(generalDefaults) as Array<keyof SchoolGeneralSettings>;
+const preferenceKeys = ["notifications", "compact_mode", "theme"] as const;
+const preferenceThemes = ["light", "dark", "system"] as const;
+const preferenceDefaults: SchoolUserPreferences = {
+  notifications: true,
+  compact_mode: false,
+  theme: "light",
+};
 
 function requireSchoolId(req: AuthRequest): string {
   if (!req.user.school_id) {
@@ -40,37 +42,33 @@ function requireSchoolId(req: AuthRequest): string {
   return req.user.school_id;
 }
 
-function isGeneralSettingKey(
-  value: string,
-): value is keyof SchoolGeneralSettings {
+function isGeneralSettingKey(value: string): value is keyof SchoolGeneralSettings {
   return generalSettingKeys.includes(value as keyof SchoolGeneralSettings);
+}
+
+function isPreferenceTheme(value: string): value is SchoolUserPreferences["theme"] {
+  return preferenceThemes.includes(value as SchoolUserPreferences["theme"]);
 }
 
 router.get(
   "/",
   restrictTo("admin"),
   validate(schoolSettingsReadSchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<SchoolGeneralSettingsResponse>) => {
-      const schoolId = requireSchoolId(req);
-      const rows = db
-        .prepare(
-          "SELECT key, value FROM settings WHERE school_id = ? AND key LIKE 'general_%'",
-        )
-        .all(schoolId) as SettingRow[];
+  catchAsync(async (req: AuthRequest, res: Response<SchoolGeneralSettingsResponse>) => {
+    const schoolId = requireSchoolId(req);
+    const rows = await listSchoolSettingsByPrefix(schoolId, "general_");
 
-      const settings: SchoolGeneralSettings = { ...generalDefaults };
+    const settings: SchoolGeneralSettings = { ...generalDefaults };
 
-      rows.forEach((row) => {
-        const field = row.key.replace("general_", "");
-        if (isGeneralSettingKey(field)) {
-          settings[field] = row.value;
-        }
-      });
+    for (const row of rows) {
+      const field = row.key.replace("general_", "");
+      if (isGeneralSettingKey(field)) {
+        settings[field] = row.value;
+      }
+    }
 
-      res.json({ status: "success", data: settings });
-    },
-  ),
+    res.json({ status: "success", data: settings });
+  }),
 );
 
 router.post(
@@ -80,14 +78,16 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const settings = req.body as Partial<SchoolGeneralSettings>;
+    const rows: SchoolSettingInput[] = [];
 
-    const stmt = db.prepare(
-      "INSERT OR REPLACE INTO settings (key, value, school_id) VALUES (?, ?, ?)",
-    );
+    for (const key of generalSettingKeys) {
+      const value = settings[key];
+      if (value !== undefined) {
+        rows.push({ key: `general_${key}`, value: String(value) });
+      }
+    }
 
-    Object.entries(settings).forEach(([key, value]) => {
-      stmt.run(`general_${key}`, String(value), schoolId);
-    });
+    await upsertSchoolSettings(schoolId, rows);
 
     res.json({ status: "success" });
   }),
@@ -97,29 +97,21 @@ router.post(
 
 router.get(
   "/preferences",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const rows = db
-      .prepare(
-        "SELECT key, value FROM settings WHERE school_id = ? AND key LIKE ?",
-      )
-      .all(req.user.school_id, `prefs_${req.user.id}_%`) as {
-      key: string;
-      value: string;
-    }[];
+  catchAsync(async (req: AuthRequest, res: Response<SchoolUserPreferencesResponse>) => {
+    const schoolId = requireSchoolId(req);
+    const prefix = `prefs_${req.user.id}_`;
+    const rows = await listSchoolSettingsByPrefix(schoolId, prefix);
+    const prefs: SchoolUserPreferences = { ...preferenceDefaults };
 
-    const prefs: Record<string, string | number | boolean> = {
-      notifications: true,
-      compact_mode: false,
-      theme: "light",
-    };
-
-    rows.forEach((row) => {
-      const field = row.key.replace(`prefs_${req.user.id}_`, "");
-      let val: string | boolean = row.value;
-      if (val === "true") val = true;
-      if (val === "false") val = false;
-      prefs[field] = val;
-    });
+    for (const row of rows) {
+      const field = row.key.replace(prefix, "");
+      if (field === "notifications" || field === "compact_mode") {
+        prefs[field] = row.value === "true";
+      }
+      if (field === "theme" && isPreferenceTheme(row.value)) {
+        prefs.theme = row.value;
+      }
+    }
 
     res.json({ status: "success", data: prefs });
   }),
@@ -129,20 +121,18 @@ router.post(
   "/preferences",
   validate(preferencesSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const allowed = ["notifications", "compact_mode", "theme"];
-    const stmt = db.prepare(
-      "INSERT OR REPLACE INTO settings (key, value, school_id) VALUES (?, ?, ?)",
-    );
+    const schoolId = requireSchoolId(req);
+    const settings = req.body as Partial<SchoolUserPreferences>;
+    const rows: SchoolSettingInput[] = [];
 
-    Object.entries(req.body).forEach(([key, value]) => {
-      if (allowed.includes(key)) {
-        stmt.run(
-          `prefs_${req.user.id}_${key}`,
-          String(value),
-          req.user.school_id,
-        );
+    for (const key of preferenceKeys) {
+      const value = settings[key];
+      if (value !== undefined) {
+        rows.push({ key: `prefs_${req.user.id}_${key}`, value: String(value) });
       }
-    });
+    }
+
+    await upsertSchoolSettings(schoolId, rows);
 
     res.json({ status: "success" });
   }),

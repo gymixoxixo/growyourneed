@@ -1,9 +1,4 @@
-export const adminIdCardStatuses = [
-  "active",
-  "expired",
-  "revoked",
-  "lost",
-] as const;
+export const adminIdCardStatuses = ["active", "expired", "revoked", "lost"] as const;
 
 export type AdminIdCardStatus = (typeof adminIdCardStatuses)[number];
 
@@ -75,14 +70,10 @@ export interface AdminIdCardSuccessResponse<T> {
   data: T;
 }
 
-export type AdminIdCardListResponse =
-  AdminIdCardSuccessResponse<AdminStudentIdCard[]>;
+export type AdminIdCardListResponse = AdminIdCardSuccessResponse<AdminStudentIdCard[]>;
 
-export type AdminIdCardResponse =
-  AdminIdCardSuccessResponse<AdminStudentIdCard>;
+export type AdminIdCardResponse = AdminIdCardSuccessResponse<AdminStudentIdCard>;
 
-export type AdminIdCardBatchResponse =
-  AdminIdCardSuccessResponse<AdminStudentIdCard[]>;
+export type AdminIdCardBatchResponse = AdminIdCardSuccessResponse<AdminStudentIdCard[]>;
 
-export type AdminIdCardDeleteResponse =
-  AdminIdCardSuccessResponse<AdminIdCardMutationResult>;
+export type AdminIdCardDeleteResponse = AdminIdCardSuccessResponse<AdminIdCardMutationResult>;

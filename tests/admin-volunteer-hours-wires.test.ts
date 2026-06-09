@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin volunteer hours wires", () => {
   it("uses shared volunteer-hour contracts in hooks and page wiring", () => {
     const shared = read("shared/admin-volunteer-hours.ts");
-    const hook = read("src/hooks/admin-school/useAdminVolunteerHours.ts");
-    const page = read("src/pages/admin-school/AdminOps/VolunteerHours/index.tsx");
+    const hook = read("apps/web/src/hooks/admin-school/useAdminVolunteerHours.ts");
+    const page = read("apps/web/src/pages/admin-school/AdminOps/VolunteerHours/index.tsx");
 
     expect(shared).toContain("AdminVolunteerHoursSuccessResponse");
     expect(shared).toContain("AdminServiceHour");
@@ -40,12 +40,12 @@ describe("admin volunteer hours wires", () => {
     expect(page).toContain("filterUserType");
     expect(page).toContain("filterUserId");
     expect(page).toContain("filterVerified");
-    expect(page).toContain("setFilterUserId(\"\")");
+    expect(page).toContain('setFilterUserId("")');
     expect(page).toContain("filterUserOptions.map");
     expect(page).toContain("resetFilters");
     expect(page).toContain("useUsers");
     expect(page).toContain("role: userType");
-    expect(page).toContain("role: filterUserType === \"all\" ? undefined : filterUserType");
+    expect(page).toContain('role: filterUserType === "all" ? undefined : filterUserType');
     expect(page).toContain("userOptions.map");
     expect(page).toContain("isError");
     expect(page).toContain("refetch");

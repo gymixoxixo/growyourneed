@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import type {
   ParentMessage,
   ParentMessageDeliveryStatus,
@@ -6,8 +6,8 @@ import type {
   ParentMessageResponse,
   ParentMessageSendPayload,
 } from "../../../shared/parent-messages";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { qAll, qGet, qRun } from "../../db-query";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { createDirectThreadFromMessage } from "../../services/messaging";
 import { emitMessageRead } from "../../socket";
@@ -97,14 +97,13 @@ function serializeParentMessage(row: ParentMessageRow): ParentMessage {
   };
 }
 
-function getAccessibleParentMessage(
+async function getAccessibleParentMessage(
   messageId: string,
   userId: string,
   schoolId: string,
-): ParentMessage {
-  const message = db
-    .prepare(
-      `SELECT ${COLS}
+): Promise<ParentMessage> {
+  const message = await qGet<ParentMessageRow>(
+    `SELECT ${COLS}
        FROM messages m
        LEFT JOIN users su
          ON m.sender_id = su.id
@@ -116,10 +115,8 @@ function getAccessibleParentMessage(
          AND m.school_id = ?
          AND (m.receiver_id = ? OR m.sender_id = ?)
        LIMIT 1`,
-    )
-    .get(messageId, schoolId, userId, userId) as
-    | ParentMessageRow
-    | undefined;
+    [messageId, schoolId, userId, userId],
+  );
 
   if (!message) {
     throw new AppError("Message not found", 404);
@@ -134,9 +131,8 @@ router.get(
   validate(parentMessageListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<ParentMessageListResponse>) => {
     const schoolId = requireParentSchoolId(req);
-    const messages = db
-      .prepare(
-        `SELECT ${COLS}
+    const messages = await qAll<ParentMessageRow>(
+      `SELECT ${COLS}
          FROM messages m
          LEFT JOIN users su
            ON m.sender_id = su.id
@@ -147,8 +143,8 @@ router.get(
          WHERE m.school_id = ?
            AND (m.receiver_id = ? OR m.sender_id = ?)
          ORDER BY m.created_at DESC, m.id DESC`,
-      )
-      .all(schoolId, req.user.id, req.user.id) as ParentMessageRow[];
+      [schoolId, req.user.id, req.user.id],
+    );
 
     res.json({ status: "success", data: messages.map(serializeParentMessage) });
   }),
@@ -171,9 +167,11 @@ router.post(
       throw new AppError("Message could not be loaded after send.", 500);
     }
 
+    const message = await getAccessibleParentMessage(messageId, req.user.id, schoolId);
+
     res.status(201).json({
       status: "success",
-      data: getAccessibleParentMessage(messageId, req.user.id, schoolId),
+      data: message,
     });
   }),
 );
@@ -184,26 +182,24 @@ router.put(
   validate(parentMessageReadParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response<ParentMessageResponse>) => {
     const schoolId = requireParentSchoolId(req);
-    const msg = db
-      .prepare(
-        `SELECT id, thread_id, sender_id, read AS is_read
+    const msg = await qGet<MessageReadRow>(
+      `SELECT id, thread_id, sender_id, read AS is_read
          FROM messages
          WHERE id = ?
            AND receiver_id = ?
            AND school_id = ?
          LIMIT 1`,
-      )
-      .get(req.params.id, req.user.id, schoolId) as
-      | MessageReadRow
-      | undefined;
+      [req.params.id, req.user.id, schoolId],
+    );
     if (!msg) {
       throw new AppError("Message not found", 404);
     }
 
     const readAt = new Date().toISOString();
-    db.prepare(
+    await qRun(
       "UPDATE messages SET read = 1, read_at = ?, delivery_status = 'read', updated_at = ? WHERE id = ? AND school_id = ?",
-    ).run(readAt, readAt, req.params.id, schoolId);
+      [readAt, readAt, req.params.id, schoolId],
+    );
 
     if (msg.is_read === 0 && msg.thread_id) {
       emitMessageRead(msg.sender_id, {
@@ -214,9 +210,11 @@ router.put(
       });
     }
 
+    const message = await getAccessibleParentMessage(req.params.id, req.user.id, schoolId);
+
     res.json({
       status: "success",
-      data: getAccessibleParentMessage(req.params.id, req.user.id, schoolId),
+      data: message,
     });
   }),
 );

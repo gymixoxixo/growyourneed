@@ -57,22 +57,15 @@ export interface SchoolSettingsStatusResponse {
   status: "success";
 }
 
-export type SchoolGeneralSettingsResponse =
-  SchoolSettingsSuccessResponse<SchoolGeneralSettings>;
+export type SchoolGeneralSettingsResponse = SchoolSettingsSuccessResponse<SchoolGeneralSettings>;
 
 export type SchoolLocalizationSettingsResponse =
   SchoolSettingsSuccessResponse<SchoolLocalizationSettings>;
 
-export type SchoolSystemSettingsResponse = SchoolSettingsSuccessResponse<
-  SchoolSystemSettingRow[]
->;
+export type SchoolSystemSettingsResponse = SchoolSettingsSuccessResponse<SchoolSystemSettingRow[]>;
 
-export type SchoolSecuritySettingsResponse =
-  SchoolSettingsSuccessResponse<SchoolSecuritySettings>;
+export type SchoolSecuritySettingsResponse = SchoolSettingsSuccessResponse<SchoolSecuritySettings>;
 
-export type SchoolUserPreferencesResponse =
-  SchoolSettingsSuccessResponse<SchoolUserPreferences>;
+export type SchoolUserPreferencesResponse = SchoolSettingsSuccessResponse<SchoolUserPreferences>;
 
-export type SchoolLoginHistoryResponse = SchoolSettingsSuccessResponse<
-  SchoolLoginHistoryEntry[]
->;
+export type SchoolLoginHistoryResponse = SchoolSettingsSuccessResponse<SchoolLoginHistoryEntry[]>;

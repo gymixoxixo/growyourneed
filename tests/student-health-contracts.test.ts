@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type {
-  StudentHealthRecord,
-  StudentHealthResponse,
-} from "../shared/student-health";
-import { STUDENT_HEALTH_QUERY_KEY } from "../src/hooks/student/useStudentHealth";
+import { STUDENT_HEALTH_QUERY_KEY } from "../apps/web/src/hooks/student/useStudentHealth";
 import { studentHealthQuerySchema } from "../backend/validations";
+import type { StudentHealthRecord, StudentHealthResponse } from "../shared/student-health";
 
 const healthId = "11111111-1111-4111-8111-111111111111";
 const studentId = "22222222-2222-4222-8222-222222222222";

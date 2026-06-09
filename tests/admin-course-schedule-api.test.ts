@@ -19,7 +19,6 @@ let otherTeacherToken: string;
 let studentToken: string;
 let parentToken: string;
 let teacherId: string;
-let otherTeacherId: string;
 let foreignTeacherId: string;
 let foreignCourseId: string;
 let courseId: string;
@@ -39,16 +38,7 @@ function insertCourse(params: {
     `INSERT INTO courses (
        id, name, code, teacher_id, description, credits, status, school_id
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    params.id,
-    params.name,
-    params.code,
-    params.teacherId,
-    null,
-    1,
-    "active",
-    params.schoolId,
-  );
+  ).run(params.id, params.name, params.code, params.teacherId, null, 1, "active", params.schoolId);
 }
 
 describe("admin course and schedule foundation APIs", () => {
@@ -78,7 +68,6 @@ describe("admin course and schedule foundation APIs", () => {
       name: "Other Course Teacher",
     });
     otherTeacherToken = otherTeacher.token;
-    otherTeacherId = otherTeacher.id;
     studentToken = createTestUser({
       role: "student",
       school_id: SCHOOL,
@@ -205,9 +194,7 @@ describe("admin course and schedule foundation APIs", () => {
   });
 
   it("hardens course access, validation, and school scoping", async () => {
-    const teacherListRes = await request(app)
-      .get("/api/courses")
-      .set(auth(teacherToken));
+    const teacherListRes = await request(app).get("/api/courses").set(auth(teacherToken));
     expect(teacherListRes.status).toBe(200);
 
     for (const token of [studentToken, parentToken]) {
@@ -215,19 +202,14 @@ describe("admin course and schedule foundation APIs", () => {
       expect(deniedRes.status).toBe(403);
     }
 
-    const schoollessRes = await request(app)
-      .get("/api/courses")
-      .set(auth(schoollessAdminToken));
+    const schoollessRes = await request(app).get("/api/courses").set(auth(schoollessAdminToken));
     expect(schoollessRes.status).toBe(403);
 
     const invalidCases = await Promise.all([
       request(app).get("/api/courses?unexpected=1").set(auth(adminToken)),
       request(app).get("/api/courses?status=paused").set(auth(adminToken)),
       request(app).get("/api/courses/not-a-uuid").set(auth(adminToken)),
-      request(app)
-        .put(`/api/courses/${courseId}`)
-        .set(auth(adminToken))
-        .send({}),
+      request(app).put(`/api/courses/${courseId}`).set(auth(adminToken)).send({}),
       request(app)
         .post("/api/courses")
         .set(auth(adminToken))
@@ -240,34 +222,21 @@ describe("admin course and schedule foundation APIs", () => {
           code: `FTC-${RUN_ID}`,
           teacher_id: foreignTeacherId,
         }),
-      request(app)
-        .get(`/api/courses/${foreignCourseId}`)
-        .set(auth(adminToken)),
+      request(app).get(`/api/courses/${foreignCourseId}`).set(auth(adminToken)),
     ]);
 
-    expect(invalidCases.map((res) => res.status)).toEqual([
-      400,
-      400,
-      400,
-      400,
-      400,
-      404,
-      404,
-    ]);
+    expect(invalidCases.map((res) => res.status)).toEqual([400, 400, 400, 400, 400, 404, 404]);
   });
 
   it("lets school admins create, list, update, and delete schedule entries", async () => {
-    const createRes = await request(app)
-      .post("/api/schedule")
-      .set(auth(adminToken))
-      .send({
-        course_id: courseId,
-        teacher_id: teacherId,
-        room: "Room 10",
-        day_of_week: "monday",
-        start_time: "09:00",
-        end_time: "09:45",
-      });
+    const createRes = await request(app).post("/api/schedule").set(auth(adminToken)).send({
+      course_id: courseId,
+      teacher_id: teacherId,
+      room: "Room 10",
+      day_of_week: "monday",
+      start_time: "09:00",
+      end_time: "09:45",
+    });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body).toEqual({
@@ -323,17 +292,14 @@ describe("admin course and schedule foundation APIs", () => {
   });
 
   it("hardens schedule access, validation, ownership, and school scoping", async () => {
-    const createRes = await request(app)
-      .post("/api/schedule")
-      .set(auth(adminToken))
-      .send({
-        course_id: courseId,
-        teacher_id: teacherId,
-        room: "Room 20",
-        day_of_week: "tuesday",
-        start_time: "10:00",
-        end_time: "10:45",
-      });
+    const createRes = await request(app).post("/api/schedule").set(auth(adminToken)).send({
+      course_id: courseId,
+      teacher_id: teacherId,
+      room: "Room 20",
+      day_of_week: "tuesday",
+      start_time: "10:00",
+      end_time: "10:45",
+    });
     const scheduleId = String(createRes.body.data.id);
 
     const otherTeacherReadRes = await request(app)
@@ -341,9 +307,7 @@ describe("admin course and schedule foundation APIs", () => {
       .set(auth(otherTeacherToken));
     expect(otherTeacherReadRes.status).toBe(404);
 
-    const teacherListRes = await request(app)
-      .get("/api/schedule")
-      .set(auth(teacherToken));
+    const teacherListRes = await request(app).get("/api/schedule").set(auth(teacherToken));
     expect(teacherListRes.status).toBe(200);
     expect(teacherListRes.body.data).toEqual([
       expect.objectContaining({ id: scheduleId, teacher_id: teacherId }),
@@ -358,39 +322,23 @@ describe("admin course and schedule foundation APIs", () => {
       request(app).get("/api/schedule?unexpected=1").set(auth(adminToken)),
       request(app).get("/api/schedule?day_of_week=weekday").set(auth(adminToken)),
       request(app).get("/api/schedule/not-a-uuid").set(auth(adminToken)),
-      request(app)
-        .put(`/api/schedule/${scheduleId}`)
-        .set(auth(adminToken))
-        .send({}),
-      request(app)
-        .post("/api/schedule")
-        .set(auth(adminToken))
-        .send({
-          course_id: foreignCourseId,
-          teacher_id: teacherId,
-          day_of_week: "wednesday",
-          start_time: "12:00",
-          end_time: "12:45",
-        }),
-      request(app)
-        .post("/api/schedule")
-        .set(auth(adminToken))
-        .send({
-          course_id: courseId,
-          teacher_id: foreignTeacherId,
-          day_of_week: "wednesday",
-          start_time: "12:00",
-          end_time: "12:45",
-        }),
+      request(app).put(`/api/schedule/${scheduleId}`).set(auth(adminToken)).send({}),
+      request(app).post("/api/schedule").set(auth(adminToken)).send({
+        course_id: foreignCourseId,
+        teacher_id: teacherId,
+        day_of_week: "wednesday",
+        start_time: "12:00",
+        end_time: "12:45",
+      }),
+      request(app).post("/api/schedule").set(auth(adminToken)).send({
+        course_id: courseId,
+        teacher_id: foreignTeacherId,
+        day_of_week: "wednesday",
+        start_time: "12:00",
+        end_time: "12:45",
+      }),
     ]);
 
-    expect(invalidCases.map((res) => res.status)).toEqual([
-      400,
-      400,
-      400,
-      400,
-      404,
-      404,
-    ]);
+    expect(invalidCases.map((res) => res.status)).toEqual([400, 400, 400, 400, 404, 404]);
   });
 });

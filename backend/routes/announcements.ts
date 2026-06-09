@@ -1,6 +1,6 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { z } from "zod";
+import type { z } from "zod";
 import type {
   AdminAnnouncement,
   AdminAnnouncementAudience,
@@ -8,7 +8,7 @@ import type {
   AdminAnnouncementStatus,
 } from "../../shared/admin-announcements";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitAnnouncementUpdated, notifySchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -20,16 +20,9 @@ import {
   announcementUpdateSchema,
 } from "../validations";
 
-type AnnouncementAction =
-  | "created"
-  | "updated"
-  | "published"
-  | "archived"
-  | "deleted";
+type AnnouncementAction = "created" | "updated" | "published" | "archived" | "deleted";
 
-type AnnouncementListQuery = NonNullable<
-  z.infer<typeof announcementListSchema>["query"]
->;
+type AnnouncementListQuery = NonNullable<z.infer<typeof announcementListSchema>["query"]>;
 type CreateAnnouncementBody = z.infer<typeof announcementSchema>["body"];
 type UpdateAnnouncementBody = z.infer<typeof announcementUpdateSchema>["body"];
 
@@ -83,10 +76,7 @@ function logAsyncFailure(context: string, error: unknown): void {
   console.warn(`${context}: ${message}`);
 }
 
-function getAnnouncement(
-  id: string,
-  schoolId: string,
-): AdminAnnouncement | undefined {
+function getAnnouncement(id: string, schoolId: string): AdminAnnouncement | undefined {
   return db
     .prepare(
       `SELECT ${COLS}
@@ -96,10 +86,7 @@ function getAnnouncement(
     .get(id, schoolId) as AdminAnnouncement | undefined;
 }
 
-function emitAnnouncementChange(
-  row: AdminAnnouncement,
-  action: AnnouncementAction,
-) {
+function emitAnnouncementChange(row: AdminAnnouncement, action: AnnouncementAction) {
   emitAnnouncementUpdated(row.school_id, {
     school_id: row.school_id,
     announcement_id: row.id,
@@ -173,8 +160,7 @@ router.post(
     const schoolId = requireSchoolId(req);
     const body = parseCreateBody(req);
     const id = uuidv4();
-    const targetAudience: AdminAnnouncementAudience =
-      body.target_audience ?? "all";
+    const targetAudience: AdminAnnouncementAudience = body.target_audience ?? "all";
     const priority: AdminAnnouncementPriority = body.priority ?? "normal";
     const status: AdminAnnouncementStatus = body.status ?? "draft";
 
@@ -200,10 +186,7 @@ router.post(
       throw new AppError("Created announcement could not be loaded", 500);
     }
 
-    emitAnnouncementChange(
-      announcement,
-      status === "published" ? "published" : "created",
-    );
+    emitAnnouncementChange(announcement, status === "published" ? "published" : "created");
     if (status === "published") {
       notifyPublishedAnnouncement(announcement);
     }
@@ -236,9 +219,7 @@ router.put(
     const nextPriority = body.priority ?? existing.priority;
     const nextStatus = body.status ?? existing.status;
     const nextExpiresAt =
-      body.expires_at !== undefined
-        ? normalizeOptionalDate(body.expires_at)
-        : existing.expires_at;
+      body.expires_at !== undefined ? normalizeOptionalDate(body.expires_at) : existing.expires_at;
 
     db.prepare(
       `UPDATE announcements

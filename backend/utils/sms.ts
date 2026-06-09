@@ -11,11 +11,7 @@ import logger from "./logger";
  * so the app works in dev without credentials.
  */
 export async function sendSms(to: string, body: string): Promise<void> {
-  if (
-    !config.twilioAccountSid ||
-    !config.twilioAuthToken ||
-    !config.twilioFromNumber
-  ) {
+  if (!(config.twilioAccountSid && config.twilioAuthToken && config.twilioFromNumber)) {
     logger.warn("Twilio not configured — SMS not sent to %s", to);
     return;
   }
@@ -28,9 +24,9 @@ export async function sendSms(to: string, body: string): Promise<void> {
   }
 
   const url = `https://api.twilio.com/2010-04-01/Accounts/${config.twilioAccountSid}/Messages.json`;
-  const credentials = Buffer.from(
-    `${config.twilioAccountSid}:${config.twilioAuthToken}`,
-  ).toString("base64");
+  const credentials = Buffer.from(`${config.twilioAccountSid}:${config.twilioAuthToken}`).toString(
+    "base64",
+  );
 
   const res = await fetch(url, {
     method: "POST",
@@ -72,11 +68,7 @@ export function invoicePaidSms(invoiceNumber: string, amount: number): string {
   return `EduFlow Pro: Invoice #${invoiceNumber} for $${amount.toFixed(2)} has been marked as paid. Thank you!`;
 }
 
-export function invoiceOverdueSms(
-  invoiceNumber: string,
-  amount: number,
-  dueDate: string,
-): string {
+export function invoiceOverdueSms(invoiceNumber: string, amount: number, dueDate: string): string {
   return `EduFlow Pro: Invoice #${invoiceNumber} ($${amount.toFixed(2)}) was due on ${dueDate} and is now overdue. Please settle at your earliest convenience.`;
 }
 

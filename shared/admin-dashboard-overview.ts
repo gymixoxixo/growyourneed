@@ -1,11 +1,6 @@
-export const adminDashboardStudentTrends = [
-  "Growing",
-  "Steady",
-  "Declining",
-] as const;
+export const adminDashboardStudentTrends = ["Growing", "Steady", "Declining"] as const;
 
-export type AdminDashboardStudentTrend =
-  (typeof adminDashboardStudentTrends)[number];
+export type AdminDashboardStudentTrend = (typeof adminDashboardStudentTrends)[number];
 
 export interface AdminDashboardRecentActivity {
   id: string;
@@ -37,5 +32,4 @@ export interface AdminDashboardSuccessResponse<T> {
   data: T;
 }
 
-export type AdminDashboardOverviewResponse =
-  AdminDashboardSuccessResponse<AdminDashboardOverview>;
+export type AdminDashboardOverviewResponse = AdminDashboardSuccessResponse<AdminDashboardOverview>;

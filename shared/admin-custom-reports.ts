@@ -1,12 +1,6 @@
-export const adminCustomReportQueryTypes = [
-  "tabular",
-  "chart",
-  "kpi",
-  "crosstab",
-] as const;
+export const adminCustomReportQueryTypes = ["tabular", "chart", "kpi", "crosstab"] as const;
 
-export type AdminCustomReportQueryType =
-  (typeof adminCustomReportQueryTypes)[number];
+export type AdminCustomReportQueryType = (typeof adminCustomReportQueryTypes)[number];
 
 export const adminCustomReportQueryTypeLabels = {
   tabular: "Table",
@@ -17,8 +11,7 @@ export const adminCustomReportQueryTypeLabels = {
 
 export const adminCustomReportSortDirections = ["asc", "desc"] as const;
 
-export type AdminCustomReportSortDirection =
-  (typeof adminCustomReportSortDirections)[number];
+export type AdminCustomReportSortDirection = (typeof adminCustomReportSortDirections)[number];
 
 export const adminCustomReportSortDirectionLabels = {
   asc: "Ascending",
@@ -34,8 +27,7 @@ export const adminCustomReportDatasetKeys = [
   "enrollments",
 ] as const;
 
-export type AdminCustomReportDataset =
-  (typeof adminCustomReportDatasetKeys)[number];
+export type AdminCustomReportDataset = (typeof adminCustomReportDatasetKeys)[number];
 
 export interface AdminCustomReportColumnDefinition {
   sql: string;
@@ -143,10 +135,7 @@ export const adminCustomReportDatasets = {
     filterColumns: ["status", "course_id", "enrollment_date"],
     groupByColumns: ["status", "course_id", "enrollment_date", "created_at"],
   },
-} as const satisfies Record<
-  AdminCustomReportDataset,
-  AdminCustomReportDatasetDefinition
->;
+} as const satisfies Record<AdminCustomReportDataset, AdminCustomReportDatasetDefinition>;
 
 export const adminCustomReportNameMaxLength = 120;
 export const adminCustomReportDescriptionMaxLength = 500;
@@ -184,8 +173,7 @@ export interface AdminCustomReportCreatePayload {
   config_json: AdminCustomReportConfig;
 }
 
-export interface AdminCustomReportUpdatePayload
-  extends AdminCustomReportCreatePayload {
+export interface AdminCustomReportUpdatePayload extends AdminCustomReportCreatePayload {
   id: string;
 }
 
@@ -211,10 +199,8 @@ export interface AdminCustomReportSuccessResponse<T> {
   data: T;
 }
 
-export type AdminCustomReportListResponse =
-  AdminCustomReportSuccessResponse<AdminCustomReport[]>;
-export type AdminCustomReportResponse =
-  AdminCustomReportSuccessResponse<AdminCustomReport>;
+export type AdminCustomReportListResponse = AdminCustomReportSuccessResponse<AdminCustomReport[]>;
+export type AdminCustomReportResponse = AdminCustomReportSuccessResponse<AdminCustomReport>;
 export type AdminCustomReportRunResponse =
   AdminCustomReportSuccessResponse<AdminCustomReportRunResult>;
 export type AdminCustomReportDeleteResponse =

@@ -1,9 +1,5 @@
-import { Router, type Response } from "express";
-import {
-  protect,
-  restrictToSuperAdmin,
-  type AuthRequest,
-} from "../../middleware/auth";
+import { Router } from "express";
+import { type AuthRequest, protect, restrictToSuperAdmin } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
   getProviderIntegrationHealth,
@@ -33,7 +29,7 @@ router.get(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: getProviderSettingsOverview(req.user.id),
+      data: await getProviderSettingsOverview(req.user.id),
     });
   }),
 );
@@ -66,7 +62,7 @@ router.patch(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: updateProviderProfileSettings(req.user.id, req.body ?? {}),
+      data: await updateProviderProfileSettings(req.user.id, req.body ?? {}),
     });
   }),
 );

@@ -1,10 +1,10 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import db from "../db";
-import { AuthRequest, protect } from "../middleware/auth";
-import { validate } from "../middleware/validate";
 import { isFooterAppId, isFooterAppTabId } from "../../shared/footer-apps";
 import type { IndividualSearchResultItem } from "../../shared/individual";
+import db from "../db";
+import { type AuthRequest, protect } from "../middleware/auth";
+import { validate } from "../middleware/validate";
 import type {
   IndividualFooterSavedSearchResultRow,
   IndividualHelpArticleSearchResultRow,
@@ -28,6 +28,42 @@ const providerSearchPathByType: Record<ProviderSearchResultType, string> = {
   user: "/pv/clients/directory",
 };
 
+interface ProviderNavigationSearchResult {
+  id: string;
+  name: string;
+  email: null;
+  type: "navigation";
+  description: string;
+  path: string;
+}
+
+const providerNavigationSearchResults: ProviderNavigationSearchResult[] = [
+  {
+    id: "provider-jarvis-chat",
+    name: "Jarvis AI Concierge",
+    email: null,
+    type: "navigation",
+    description: "Provider AI concierge chat for operational telemetry",
+    path: "/pv/jarvis/chat",
+  },
+  {
+    id: "provider-jarvis-readiness",
+    name: "Jarvis AI Readiness",
+    email: null,
+    type: "navigation",
+    description: "AI provider runtime status and readiness",
+    path: "/pv/jarvis/readiness",
+  },
+];
+
+const getProviderNavigationSearchResults = (query: string) => {
+  const normalizedQuery = query.toLowerCase();
+  return providerNavigationSearchResults.filter((item) => {
+    const haystack = [item.name, item.description, item.path].join(" ").toLowerCase();
+    return haystack.includes(normalizedQuery);
+  });
+};
+
 const schoolAdminSearchPathByType: Record<SchoolSearchResultType, string> = {
   student: "/student/academics",
   user: "/platform/profiles",
@@ -38,8 +74,7 @@ const schoolAdminSearchPathByType: Record<SchoolSearchResultType, string> = {
 
 const isFooterSavedSearchResult = (
   result: IndividualSearchRow,
-): result is IndividualFooterSavedSearchResultRow =>
-  result.type === "footer-saved-item";
+): result is IndividualFooterSavedSearchResultRow => result.type === "footer-saved-item";
 
 type IndividualSearchRow =
   | IndividualSearchResultRow
@@ -84,9 +119,7 @@ const getIndividualSearchPath = (result: IndividualSearchRow) => {
   }
 
   if (result.type === "notification") {
-    return `/i/home/notifications?notification=${encodeURIComponent(
-      result.id,
-    )}`;
+    return `/i/home/notifications?notification=${encodeURIComponent(result.id)}`;
   }
 
   if (isHelpArticleSearchResult(result)) {
@@ -94,13 +127,8 @@ const getIndividualSearchPath = (result: IndividualSearchRow) => {
   }
 
   if (isFooterSavedSearchResult(result)) {
-    if (
-      isFooterAppId(result.app_id) &&
-      isFooterAppTabId(result.app_id, result.tab_id)
-    ) {
-      return `/i/apps/${result.app_id}/${result.tab_id}?savedItem=${encodeURIComponent(
-        result.id,
-      )}`;
+    if (isFooterAppId(result.app_id) && isFooterAppTabId(result.app_id, result.tab_id)) {
+      return `/i/apps/${result.app_id}/${result.tab_id}?savedItem=${encodeURIComponent(result.id)}`;
     }
 
     return null;
@@ -156,8 +184,7 @@ const recordIndividualSearchAnalytics = (input: {
 }) => {
   const responseTimeMs = Math.max(0, Date.now() - input.startedAt);
   const topScore = input.results.reduce(
-    (score, result) =>
-      Math.max(score, scoreKeywordMatch(input.query, result)),
+    (score, result) => Math.max(score, scoreKeywordMatch(input.query, result)),
     0,
   );
 
@@ -219,10 +246,11 @@ router.get(
         )
         .all(pattern, pattern, limit) as ProviderSearchResultRow[];
 
-      const data = [...schools, ...individuals, ...users].map((r) => ({
+      const records = [...schools, ...individuals, ...users].map((r) => ({
         ...r,
         path: providerSearchPathByType[r.type],
       }));
+      const data = [...getProviderNavigationSearchResults(q), ...records];
 
       return res.json({ status: "success", data });
     }
@@ -365,14 +393,7 @@ router.get(
            ORDER BY i.updated_at DESC
            LIMIT ?`,
         )
-        .all(
-          accountId,
-          pattern,
-          pattern,
-          pattern,
-          pattern,
-          limit,
-        ) as IndividualSearchResultRow[];
+        .all(accountId, pattern, pattern, pattern, pattern, limit) as IndividualSearchResultRow[];
       const financeTemplates = db
         .prepare(
           `SELECT
@@ -416,13 +437,7 @@ router.get(
            ORDER BY updated_at DESC
            LIMIT ?`,
         )
-        .all(
-          accountId,
-          pattern,
-          pattern,
-          pattern,
-          limit,
-        ) as IndividualFooterSavedSearchResultRow[];
+        .all(accountId, pattern, pattern, pattern, limit) as IndividualFooterSavedSearchResultRow[];
       const helpArticles = db
         .prepare(
           `SELECT
@@ -449,13 +464,7 @@ router.get(
            ORDER BY sort_order ASC, title ASC
            LIMIT ?`,
         )
-        .all(
-          pattern,
-          pattern,
-          pattern,
-          pattern,
-          limit,
-        ) as IndividualHelpArticleSearchResultRow[];
+        .all(pattern, pattern, pattern, pattern, limit) as IndividualHelpArticleSearchResultRow[];
 
       const data: IndividualSearchResultItem[] = [
         ...documents,
@@ -528,13 +537,7 @@ router.get(
       )
       .all(sid, pattern, limit) as SchoolSearchResultRow[];
 
-    const data = [
-      ...students,
-      ...users,
-      ...courses,
-      ...documents,
-      ...events,
-    ].map((r) => ({
+    const data = [...students, ...users, ...courses, ...documents, ...events].map((r) => ({
       ...r,
       path: schoolAdminSearchPathByType[r.type],
     }));

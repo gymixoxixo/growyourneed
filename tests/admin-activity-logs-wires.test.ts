@@ -27,7 +27,7 @@ describe("admin activity log wires", () => {
   });
 
   it("types hooks from shared contracts and sends route-backed filters", () => {
-    const hook = readRepoFile("src/hooks/admin-school/useActivityLogs.ts");
+    const hook = readRepoFile("apps/web/src/hooks/admin-school/useActivityLogs.ts");
 
     expect(hook).toContain("../../../shared/admin-activity-logs");
     expect(hook).toContain("AdminActivityLogListResponse");
@@ -36,7 +36,7 @@ describe("admin activity log wires", () => {
     expect(hook).toContain("params: recentActivityLogParams(filters)");
     expect(hook).toContain("adminActivityLogQueryKeys.list(filters)");
     expect(hook).toContain("apiClient.get<Blob>(`/exports/${type}`");
-    expect(hook).not.toContain("from \"../../types\"");
+    expect(hook).not.toContain('from "../../types"');
     expect(hook).not.toContain("from '../../types'");
   });
 
@@ -45,7 +45,7 @@ describe("admin activity log wires", () => {
     const recentRoute = readRepoFile("backend/routes/recent.ts");
     const validations = readRepoFile("backend/validations/index.ts");
 
-    expect(allLogsRoute).toContain("router.use(restrictTo(\"admin\"))");
+    expect(allLogsRoute).toContain('router.use(restrictTo("admin"))');
     expect(allLogsRoute).toContain("validate(adminActivityLogListSchema)");
     expect(allLogsRoute).toContain("validate(auditLogSchema)");
     expect(allLogsRoute).toContain("School-scoped audit log access required");
@@ -54,7 +54,7 @@ describe("admin activity log wires", () => {
     expect(allLogsRoute).not.toContain("results:");
     expect(allLogsRoute).not.toContain("SELECT *");
 
-    expect(recentRoute).toContain("router.use(restrictTo(\"admin\"))");
+    expect(recentRoute).toContain('router.use(restrictTo("admin"))');
     expect(recentRoute).toContain("validate(adminRecentActivityLogSchema)");
     expect(recentRoute).toContain("School-scoped audit log access required");
     expect(recentRoute).not.toContain("results:");
@@ -63,35 +63,37 @@ describe("admin activity log wires", () => {
     expect(validations).toContain("adminActivityLogListSchema");
     expect(validations).toContain("adminRecentActivityLogSchema");
     expect(validations).toContain(".strict()");
-    expect(validations).toContain("user_id: z.string().uuid(\"Invalid user ID\")");
+    expect(validations).toContain('user_id: z.string().uuid("Invalid user ID")');
   });
 
   it("wires Activity Logs pages to shared hooks and removes unbacked archived UI", () => {
     const allLogsPage = readRepoFile(
-      "src/pages/admin-school/ActivityLogs/AllLogs/index.tsx",
+      "apps/web/src/pages/admin-school/ActivityLogs/AllLogs/index.tsx",
     );
     const recentPage = readRepoFile(
-      "src/pages/admin-school/ActivityLogs/Recent/index.tsx",
+      "apps/web/src/pages/admin-school/ActivityLogs/Recent/index.tsx",
     );
     const filterPage = readRepoFile(
-      "src/pages/admin-school/ActivityLogs/Filter/index.tsx",
+      "apps/web/src/pages/admin-school/ActivityLogs/Filter/index.tsx",
     );
 
     expect(allLogsPage).toContain("useActivityLogList");
     expect(allLogsPage).toContain("filterForTab");
-    expect(allLogsPage).toContain("onRetry={() => void refetch()}");
-    expect(allLogsPage).not.toContain("from \"../../../../types\"");
+    expect(allLogsPage).toContain("const retryLogs = () =>");
+    expect(allLogsPage).toContain("onRetry={retryLogs}");
+    expect(allLogsPage).not.toContain('from "../../../../types"');
     expect(allLogsPage).not.toContain("Archived");
 
     expect(recentPage).toContain("useRecentLogs({ limit: 10 })");
     expect(recentPage).toContain("logs.length === 0");
-    expect(recentPage).toContain("onRetry={() => void refetch()}");
-    expect(recentPage).not.toContain("from \"../../../../types\"");
+    expect(recentPage).toContain("const retryLogs = () =>");
+    expect(recentPage).toContain("onRetry={retryLogs}");
+    expect(recentPage).not.toContain('from "../../../../types"');
 
     expect(filterPage).toContain("useActivityLogs(requestFilters)");
     expect(filterPage).toContain("search: searchTerm.trim() || undefined");
-    expect(filterPage).toContain("action: actionFilter === \"all\" ? undefined");
+    expect(filterPage).toContain('action: actionFilter === "all" ? undefined');
     expect(filterPage).not.toContain("filtered = filtered.filter");
-    expect(filterPage).not.toContain("from \"../../../../types\"");
+    expect(filterPage).not.toContain('from "../../../../types"');
   });
 });

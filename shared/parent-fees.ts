@@ -1,14 +1,14 @@
 import {
-  adminInvoiceStatuses,
-  adminInvoiceTypes,
   type AdminInvoiceStatus,
   type AdminInvoiceType,
+  adminInvoiceStatuses,
+  adminInvoiceTypes,
 } from "./admin-invoices";
 import {
-  adminPaymentMethods,
-  adminPaymentStatuses,
   type AdminPaymentMethod,
   type AdminPaymentStatus,
+  adminPaymentMethods,
+  adminPaymentStatuses,
 } from "./admin-payments";
 
 export const parentFeeTypes = adminInvoiceTypes;
@@ -56,10 +56,18 @@ export interface ParentFeePayment {
   method: ParentFeePaymentMethod;
   status: ParentFeePaymentStatus;
   gateway_ref: string | null;
+  provider: import("./payments").PaymentProviderId | null;
+  provider_payment_id: string | null;
+  refund_amount: number;
+  refund_reason: string | null;
+  refund_provider_id: string | null;
+  checkout_url: string | null;
   processed_at: string | null;
+  refunded_at: string | null;
   is_autopay: number;
   school_id: string;
   created_at: string;
+  updated_at: string | null;
 }
 
 export interface ParentFeesListResponse {

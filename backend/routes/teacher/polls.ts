@@ -1,7 +1,7 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface PollRow {
@@ -93,7 +93,7 @@ router.post(
       type: "poll" | "exit-ticket" | "quiz";
       questions: unknown[];
     };
-    if (!class_id || !title || !type || !questions)
+    if (!(class_id && title && type && questions))
       throw new AppError("class_id, title, type, questions are required", 400);
     const validTypes = ["poll", "exit-ticket", "quiz"];
     if (!validTypes.includes(type)) throw new AppError("Invalid type", 400);
@@ -102,15 +102,7 @@ router.post(
     db.prepare(
       `INSERT INTO classroom_polls (id, teacher_id, class_id, title, type, questions_json, status, school_id)
        VALUES (?, ?, ?, ?, ?, ?, 'draft', ?)`,
-    ).run(
-      id,
-      req.user.id,
-      class_id,
-      title,
-      type,
-      JSON.stringify(questions),
-      req.user.school_id,
-    );
+    ).run(id, req.user.id, class_id, title, type, JSON.stringify(questions), req.user.school_id);
 
     const poll = db
       .prepare(
@@ -130,9 +122,7 @@ router.patch(
     if (!valid.includes(status)) throw new AppError("Invalid status", 400);
 
     const poll = db
-      .prepare(
-        `SELECT id FROM classroom_polls WHERE id = ? AND teacher_id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT id FROM classroom_polls WHERE id = ? AND teacher_id = ? AND school_id = ?`)
       .get(req.params.id, req.user.id, req.user.school_id);
     if (!poll) throw new AppError("Poll not found", 404);
 
@@ -148,9 +138,7 @@ router.delete(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const poll = db
-      .prepare(
-        `SELECT id FROM classroom_polls WHERE id = ? AND teacher_id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT id FROM classroom_polls WHERE id = ? AND teacher_id = ? AND school_id = ?`)
       .get(req.params.id, req.user.id, req.user.school_id);
     if (!poll) throw new AppError("Poll not found", 404);
     db.prepare(`DELETE FROM classroom_polls WHERE id = ?`).run(req.params.id);

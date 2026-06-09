@@ -1,4 +1,4 @@
-import db from "../db";
+import { qGet } from "../db-query";
 import type { AuthUser } from "../middleware/auth";
 
 export type PlatformRole =
@@ -53,8 +53,7 @@ export interface IndividualAccountRow {
   updated_at: string;
 }
 
-const prefixColumn = (column: string, alias?: string) =>
-  alias ? `${alias}.${column}` : column;
+const prefixColumn = (column: string, alias?: string) => (alias ? `${alias}.${column}` : column);
 
 export function isProviderRole(role?: string | null): role is "provider" {
   return role === "provider";
@@ -138,10 +137,9 @@ export function buildOwnershipWhere(
   };
 }
 
-export function getIndividualAccountById(accountId: string) {
-  return db
-    .prepare(
-      `SELECT
+export async function getIndividualAccountById(accountId: string) {
+  return qGet<IndividualAccountRow>(
+    `SELECT
          id,
          user_id,
          slug,
@@ -155,14 +153,13 @@ export function getIndividualAccountById(accountId: string) {
          updated_at
        FROM individual_accounts
        WHERE id = ?`,
-    )
-    .get(accountId) as IndividualAccountRow | undefined;
+    [accountId],
+  );
 }
 
-export function getIndividualAccountForUser(userId: string) {
-  return db
-    .prepare(
-      `SELECT
+export async function getIndividualAccountForUser(userId: string) {
+  return qGet<IndividualAccountRow>(
+    `SELECT
          id,
          user_id,
          slug,
@@ -176,14 +173,13 @@ export function getIndividualAccountForUser(userId: string) {
          updated_at
        FROM individual_accounts
        WHERE user_id = ?`,
-    )
-    .get(userId) as IndividualAccountRow | undefined;
+    [userId],
+  );
 }
 
-export function getIndividualProfile(userId: string) {
-  return db
-    .prepare(
-      `SELECT
+export async function getIndividualProfile(userId: string) {
+  return qGet<IndividualProfileRow>(
+    `SELECT
          user_id,
          individual_account_id,
          display_name,
@@ -194,14 +190,13 @@ export function getIndividualProfile(userId: string) {
          updated_at
        FROM individual_profiles
        WHERE user_id = ?`,
-    )
-    .get(userId) as IndividualProfileRow | undefined;
+    [userId],
+  );
 }
 
-export function getProviderProfile(userId: string) {
-  return db
-    .prepare(
-      `SELECT
+export async function getProviderProfile(userId: string) {
+  return qGet<ProviderProfileRow>(
+    `SELECT
          user_id,
          display_name,
          company_name,
@@ -210,6 +205,6 @@ export function getProviderProfile(userId: string) {
          updated_at
        FROM provider_profiles
        WHERE user_id = ?`,
-    )
-    .get(userId) as ProviderProfileRow | undefined;
+    [userId],
+  );
 }

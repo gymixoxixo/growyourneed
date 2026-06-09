@@ -2,8 +2,7 @@ export const studentGradePublishStatuses = ["published", "finalized"] as const;
 
 export const studentGradeSemesterMaxLength = 80;
 
-export type StudentGradePublishStatus =
-  (typeof studentGradePublishStatuses)[number];
+export type StudentGradePublishStatus = (typeof studentGradePublishStatuses)[number];
 
 export interface StudentGrade {
   id: string;

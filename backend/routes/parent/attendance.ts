@@ -1,14 +1,14 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import type {
   ParentAttendanceListResponse,
   ParentAttendanceSummary,
   ParentChildAttendance,
 } from "../../../shared/parent-attendance";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { qAll } from "../../db-query";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
-  AttendanceQueryFilters,
+  type AttendanceQueryFilters,
   buildAttendanceQueryFilter,
   calculateAttendanceSummary,
   parseAttendanceStatusFilter,
@@ -38,10 +38,8 @@ const EMPTY_PARENT_ATTENDANCE_SUMMARY: ParentAttendanceSummary = {
 function getAttendanceFilters(req: AuthRequest): AttendanceQueryFilters {
   return {
     date: typeof req.query.date === "string" ? req.query.date : undefined,
-    date_from:
-      typeof req.query.date_from === "string" ? req.query.date_from : undefined,
-    date_to:
-      typeof req.query.date_to === "string" ? req.query.date_to : undefined,
+    date_from: typeof req.query.date_from === "string" ? req.query.date_from : undefined,
+    date_to: typeof req.query.date_to === "string" ? req.query.date_to : undefined,
     status: parseAttendanceStatusFilter(
       typeof req.query.status === "string" ? req.query.status : undefined,
     ),
@@ -52,46 +50,41 @@ function getAttendanceFilters(req: AuthRequest): AttendanceQueryFilters {
 router.get(
   "/",
   validate(parentAttendanceListQuerySchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<ParentAttendanceListResponse>) => {
-      const schoolId = requireAttendanceSchoolId(req.user);
-      const ids = listGuardianChildIds(req.user, "attendance");
+  catchAsync(async (req: AuthRequest, res: Response<ParentAttendanceListResponse>) => {
+    const schoolId = requireAttendanceSchoolId(req.user);
+    const ids = await listGuardianChildIds(req.user, "attendance");
 
-      if (ids.length === 0) {
-        res.json({
-          status: "success",
-          data: [],
-          summary: EMPTY_PARENT_ATTENDANCE_SUMMARY,
-        });
-        return;
-      }
+    if (ids.length === 0) {
+      res.json({
+        status: "success",
+        data: [],
+        summary: EMPTY_PARENT_ATTENDANCE_SUMMARY,
+      });
+      return;
+    }
 
-      const studentIdMarkers = ids.map(() => "?").join(", ");
-      const filters = buildAttendanceQueryFilter(getAttendanceFilters(req), "at");
+    const studentIdMarkers = ids.map(() => "?").join(", ");
+    const filters = buildAttendanceQueryFilter(getAttendanceFilters(req), "at");
 
-      const attendance = db
-        .prepare(
-          `SELECT ${COLS}
+    const attendance = await qAll<ParentChildAttendance>(
+      `SELECT ${COLS}
          FROM attendance at
          LEFT JOIN students s
            ON at.student_id = s.id
           AND at.school_id = s.school_id
          WHERE at.student_id IN (${studentIdMarkers}) AND at.school_id = ?${filters.sql}
          ORDER BY at.date DESC`,
-        )
-        .all(...ids, schoolId, ...filters.params) as ParentChildAttendance[];
+      [...ids, schoolId, ...filters.params],
+    );
 
-      const summary = toLegacyAttendanceSummary(
-        calculateAttendanceSummary(attendance),
-      );
+    const summary = toLegacyAttendanceSummary(calculateAttendanceSummary(attendance));
 
-      res.json({
-        status: "success",
-        data: attendance,
-        summary,
-      });
-    },
-  ),
+    res.json({
+      status: "success",
+      data: attendance,
+      summary,
+    });
+  }),
 );
 
 export default router;

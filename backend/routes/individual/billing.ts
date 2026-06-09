@@ -1,23 +1,58 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import { AuthRequest } from "../../middleware/auth";
+import { type Response, Router } from "express";
+import { qAll, qGet } from "../../db-query";
+import type { AuthRequest } from "../../middleware/auth";
 import { listBillingPlans } from "../../services/billing/catalog";
-import { getIndividualAccountById } from "../../utils/ownership";
-import { AppError, catchAsync } from "../../utils/error-handler";
 import type {
   IndividualAccountRow,
+  IndividualBillingEventRow,
   IndividualBillingInvoiceRow,
   IndividualBillingPaymentMethodRow,
-  IndividualBillingEventRow,
-  IndividualBillingSummary,
   IndividualBillingSubscriptionRow,
+  IndividualBillingSummary,
   IndividualUsageRow,
 } from "../../types/individual";
+import { AppError, catchAsync } from "../../utils/error-handler";
+import { getIndividualAccountById } from "../../utils/ownership";
 
 const router = Router();
 
-const getAccount = (accountId: string) =>
-  getIndividualAccountById(accountId) as IndividualAccountRow | undefined;
+const getAccount = async (accountId: string) =>
+  (await getIndividualAccountById(accountId)) as IndividualAccountRow | undefined;
+
+type NumericRowValue = number | string | null;
+
+type BooleanFlagRowValue = boolean | number | string | null;
+
+type IndividualUsageStorageRow = {
+  [Key in keyof IndividualUsageRow]: NumericRowValue;
+};
+
+type BillingSubscriptionStorageRow = Omit<
+  IndividualBillingSubscriptionRow,
+  "cancel_at_period_end"
+> & {
+  cancel_at_period_end: BooleanFlagRowValue;
+};
+
+const toFiniteNumber = (value: NumericRowValue | undefined) => {
+  if (value == null) {
+    return 0;
+  }
+
+  const numeric = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(numeric) ? numeric : 0;
+};
+
+const toBooleanFlag = (value: BooleanFlagRowValue | undefined) =>
+  value === true || value === 1 || value === "1";
+
+const mapUsageRow = (row: IndividualUsageStorageRow | undefined): IndividualUsageRow => ({
+  documents: toFiniteNumber(row?.documents),
+  conversations: toFiniteNumber(row?.conversations),
+  tickets: toFiniteNumber(row?.tickets),
+  training_sources: toFiniteNumber(row?.training_sources),
+  notifications: toFiniteNumber(row?.notifications),
+});
 
 router.get(
   "/billing",
@@ -27,32 +62,22 @@ router.get(
       throw new AppError("Individual account not found.", 404);
     }
 
-    const account = getAccount(accountId);
+    const account = await getAccount(accountId);
     if (!account) {
       throw new AppError("Individual account not found.", 404);
     }
 
-    const usage = db
-      .prepare(
+    const [usageRow, history, subscription, paymentMethod, invoices] = await Promise.all([
+      qGet<IndividualUsageStorageRow>(
         `SELECT
            (SELECT COUNT(*) FROM documents WHERE individual_account_id = ?) AS documents,
            (SELECT COUNT(*) FROM conversations WHERE individual_account_id = ? AND user_id = ?) AS conversations,
            (SELECT COUNT(*) FROM support_tickets WHERE individual_account_id = ? AND status IN ('open', 'in-progress')) AS tickets,
            (SELECT COUNT(*) FROM training_sources WHERE individual_account_id = ?) AS training_sources,
            (SELECT COUNT(*) FROM notifications WHERE individual_account_id = ? AND (user_id = ? OR user_id IS NULL)) AS notifications`,
-      )
-      .get(
-        accountId,
-        accountId,
-        req.user.id,
-        accountId,
-        accountId,
-        accountId,
-        req.user.id,
-      ) as IndividualUsageRow;
-
-    const history = db
-      .prepare(
+        [accountId, accountId, req.user.id, accountId, accountId, accountId, req.user.id],
+      ),
+      qAll<IndividualBillingEventRow>(
         `SELECT
            id,
            event_type,
@@ -65,11 +90,9 @@ router.get(
          FROM account_billing_events
          WHERE individual_account_id = ?
          ORDER BY created_at DESC`,
-      )
-      .all(accountId) as IndividualBillingEventRow[];
-
-    const subscription = db
-      .prepare(
+        [accountId],
+      ),
+      qGet<BillingSubscriptionStorageRow>(
         `SELECT
            id,
            provider_subscription_id,
@@ -93,14 +116,11 @@ router.get(
            COALESCE(current_period_end, updated_at) DESC,
            updated_at DESC
          LIMIT 1`,
-      )
-      .get(accountId) as
-      | IndividualBillingSubscriptionRow
-      | undefined;
-
-    const paymentMethod = db
-      .prepare(
+        [accountId],
+      ),
+      qGet<IndividualBillingPaymentMethodRow>(
         `SELECT
+           id,
            brand,
            last4,
            exp_month,
@@ -112,11 +132,9 @@ router.get(
          WHERE individual_account_id = ?
          ORDER BY is_default DESC, updated_at DESC
          LIMIT 1`,
-      )
-      .get(accountId) as IndividualBillingPaymentMethodRow | undefined;
-
-    const invoices = db
-      .prepare(
+        [accountId],
+      ),
+      qAll<IndividualBillingInvoiceRow>(
         `SELECT
            id,
            provider_invoice_id,
@@ -137,17 +155,18 @@ router.get(
          WHERE individual_account_id = ?
          ORDER BY created_at DESC
          LIMIT 8`,
-      )
-      .all(accountId) as IndividualBillingInvoiceRow[];
+        [accountId],
+      ),
+    ]);
 
     const summary: IndividualBillingSummary = {
       account,
-      usage,
+      usage: mapUsageRow(usageRow),
       history,
       subscription: subscription
         ? {
             ...subscription,
-            cancel_at_period_end: subscription.cancel_at_period_end === 1,
+            cancel_at_period_end: toBooleanFlag(subscription.cancel_at_period_end),
           }
         : null,
       payment_method: paymentMethod ?? null,
@@ -169,7 +188,7 @@ router.get(
       throw new AppError("Individual account not found.", 404);
     }
 
-    const account = getAccount(accountId);
+    const account = await getAccount(accountId);
     if (!account) {
       throw new AppError("Individual account not found.", 404);
     }

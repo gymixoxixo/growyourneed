@@ -154,13 +154,9 @@ describe("student messages wires", () => {
   });
 
   it("lists only the signed-in active student's school-scoped messages", async () => {
-    const { user } = createStudentWorkspace(
-      `messages-list-${uuidv4()}@example.com`,
-    );
+    const { user } = createStudentWorkspace(`messages-list-${uuidv4()}@example.com`);
     const teacher = createSchoolUser("teacher");
-    const otherStudent = createStudentWorkspace(
-      `messages-list-other-${uuidv4()}@example.com`,
-    );
+    const otherStudent = createStudentWorkspace(`messages-list-other-${uuidv4()}@example.com`);
     const inboundId = seedMessage({
       schoolId: SCHOOL,
       senderId: teacher.id,
@@ -195,9 +191,7 @@ describe("student messages wires", () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("success");
     const messages = (res.body as { data: StudentMessage[] }).data;
-    expect(messages.map((message) => message.id).sort()).toEqual(
-      [inboundId, outboundId].sort(),
-    );
+    expect(messages.map((message) => message.id).sort()).toEqual([inboundId, outboundId].sort());
     expect(messages).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -250,13 +244,9 @@ describe("student messages wires", () => {
   });
 
   it("sends real direct messages through the shared thread service with strict validation", async () => {
-    const { user } = createStudentWorkspace(
-      `messages-send-${uuidv4()}@example.com`,
-    );
+    const { user } = createStudentWorkspace(`messages-send-${uuidv4()}@example.com`);
     const teacher = createSchoolUser("teacher");
-    const classmate = createStudentWorkspace(
-      `messages-send-classmate-${uuidv4()}@example.com`,
-    );
+    const classmate = createStudentWorkspace(`messages-send-classmate-${uuidv4()}@example.com`);
     const otherSchoolTeacher = createSchoolUser("teacher", OTHER_SCHOOL);
 
     const invalidReceiver = await request(app)
@@ -391,13 +381,9 @@ describe("student messages wires", () => {
   });
 
   it("marks only owned received messages as read", async () => {
-    const { user } = createStudentWorkspace(
-      `messages-read-${uuidv4()}@example.com`,
-    );
+    const { user } = createStudentWorkspace(`messages-read-${uuidv4()}@example.com`);
     const teacher = createSchoolUser("teacher");
-    const otherStudent = createStudentWorkspace(
-      `messages-read-other-${uuidv4()}@example.com`,
-    );
+    const otherStudent = createStudentWorkspace(`messages-read-other-${uuidv4()}@example.com`);
     const inboundId = seedMessage({
       schoolId: SCHOOL,
       senderId: teacher.id,

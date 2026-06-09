@@ -1,19 +1,10 @@
-export const adminGradePublishStatuses = [
-  "draft",
-  "published",
-  "finalized",
-] as const;
+export const adminGradePublishStatuses = ["draft", "published", "finalized"] as const;
 
-export const adminGradeWritablePublishStatuses = [
-  "draft",
-  "published",
-] as const;
+export const adminGradeWritablePublishStatuses = ["draft", "published"] as const;
 
-export type AdminGradePublishStatus =
-  (typeof adminGradePublishStatuses)[number];
+export type AdminGradePublishStatus = (typeof adminGradePublishStatuses)[number];
 
-export type AdminGradeWritablePublishStatus =
-  (typeof adminGradeWritablePublishStatuses)[number];
+export type AdminGradeWritablePublishStatus = (typeof adminGradeWritablePublishStatuses)[number];
 
 export const adminGradeMaxScore = 100;
 export const adminGradeMaxWeight = 100;
@@ -79,8 +70,7 @@ export interface AdminGradeCreatePayload {
   comments?: string;
 }
 
-export interface AdminGradeUpdatePayload
-  extends Partial<AdminGradeCreatePayload> {
+export interface AdminGradeUpdatePayload extends Partial<AdminGradeCreatePayload> {
   id: string;
 }
 
@@ -101,17 +91,13 @@ export interface AdminStudentGradeSummary {
   categories: AdminGradeCategorySummary[];
 }
 
-export type AdminGradeListResponse = AdminGradesSuccessResponse<
-  AdminGradeRecord[]
-> & {
+export type AdminGradeListResponse = AdminGradesSuccessResponse<AdminGradeRecord[]> & {
   pagination: AdminGradesPagination;
 };
 
 export type AdminGradeResponse = AdminGradesSuccessResponse<AdminGradeRecord>;
 
-export type AdminGradeSummaryResponse = AdminGradesSuccessResponse<
-  AdminStudentGradeSummary[]
->;
+export type AdminGradeSummaryResponse = AdminGradesSuccessResponse<AdminStudentGradeSummary[]>;
 
 export type AdminGradeDeleteResponse = AdminGradesSuccessResponse<{
   id: string;

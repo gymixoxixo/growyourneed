@@ -15,8 +15,7 @@ export const adminCertificateTemplateTypes = [
   "merit",
   "award",
 ] as const;
-export type AdminCertificateTemplateType =
-  (typeof adminCertificateTemplateTypes)[number];
+export type AdminCertificateTemplateType = (typeof adminCertificateTemplateTypes)[number];
 
 export interface AdminCredentialSuccessResponse<T> {
   status: "success";
@@ -49,8 +48,7 @@ export interface AdminBadgeCreatePayload {
   criteria?: string;
 }
 
-export interface AdminBadgeUpdatePayload
-  extends Partial<AdminBadgeCreatePayload> {
+export interface AdminBadgeUpdatePayload extends Partial<AdminBadgeCreatePayload> {
   id: string;
 }
 
@@ -111,8 +109,7 @@ export interface AdminCertificateCreatePayload {
   status?: AdminCertificateStatus;
 }
 
-export interface AdminCertificateUpdatePayload
-  extends Partial<AdminCertificateCreatePayload> {
+export interface AdminCertificateUpdatePayload extends Partial<AdminCertificateCreatePayload> {
   id: string;
 }
 
@@ -153,31 +150,28 @@ export interface AdminCertificateVerificationResult {
   verification_status: "valid" | "expired_or_revoked";
 }
 
-export type AdminBadgeListResponse =
-  AdminCredentialSuccessResponse<AdminBadge[]>;
+export type AdminBadgeListResponse = AdminCredentialSuccessResponse<AdminBadge[]>;
 export type AdminBadgeResponse = AdminCredentialSuccessResponse<AdminBadge>;
-export type AdminBadgeDeleteResponse =
-  AdminCredentialSuccessResponse<AdminCredentialDeleteResult>;
-export type AdminBadgeAwardListResponse =
-  AdminCredentialSuccessResponse<AdminBadgeAward[]>;
-export type AdminBadgeAwardResponse =
-  AdminCredentialSuccessResponse<AdminBadgeAwardResult>;
-export type AdminBadgeLeaderboardResponse =
-  AdminCredentialSuccessResponse<AdminBadgeLeaderboardEntry[]>;
+export type AdminBadgeDeleteResponse = AdminCredentialSuccessResponse<AdminCredentialDeleteResult>;
+export type AdminBadgeAwardListResponse = AdminCredentialSuccessResponse<AdminBadgeAward[]>;
+export type AdminBadgeAwardResponse = AdminCredentialSuccessResponse<AdminBadgeAwardResult>;
+export type AdminBadgeLeaderboardResponse = AdminCredentialSuccessResponse<
+  AdminBadgeLeaderboardEntry[]
+>;
 
-export type AdminCertificateListResponse =
-  AdminCredentialSuccessResponse<AdminCertificate[]>;
-export type AdminCertificateResponse =
-  AdminCredentialSuccessResponse<AdminCertificate>;
+export type AdminCertificateListResponse = AdminCredentialSuccessResponse<AdminCertificate[]>;
+export type AdminCertificateResponse = AdminCredentialSuccessResponse<AdminCertificate>;
 export type AdminCertificateDeleteResponse =
   AdminCredentialSuccessResponse<AdminCredentialDeleteResult>;
-export type AdminCertificateTemplateListResponse =
-  AdminCredentialSuccessResponse<AdminCertificateTemplate[]>;
+export type AdminCertificateTemplateListResponse = AdminCredentialSuccessResponse<
+  AdminCertificateTemplate[]
+>;
 export type AdminCertificateTemplateResponse =
   AdminCredentialSuccessResponse<AdminCertificateTemplate>;
 export type AdminCertificateTemplateDeleteResponse =
   AdminCredentialSuccessResponse<AdminCredentialDeleteResult>;
-export type AdminVerifiedCertificateListResponse =
-  AdminCredentialSuccessResponse<AdminVerifiedCertificate[]>;
+export type AdminVerifiedCertificateListResponse = AdminCredentialSuccessResponse<
+  AdminVerifiedCertificate[]
+>;
 export type AdminCertificateVerificationResponse =
   AdminCredentialSuccessResponse<AdminCertificateVerificationResult>;

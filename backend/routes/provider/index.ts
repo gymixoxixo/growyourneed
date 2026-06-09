@@ -1,15 +1,11 @@
-import { Router, type Request, type Response } from "express";
+import { type Request, type Response, Router } from "express";
 import { isProviderActivityEntityFilter } from "../../../shared/provider";
-import {
-  protect,
-  restrictToSuperAdmin,
-  type AuthRequest,
-} from "../../middleware/auth";
+import { type AuthRequest, protect, restrictToSuperAdmin } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
   getProviderAlerts,
-  getProviderOwnerCommandCenter,
   getProviderOverviewStats,
+  getProviderOwnerCommandCenter,
   listProviderActivity,
 } from "../../services/provider-console";
 import { catchAsync } from "../../utils/error-handler";
@@ -48,12 +44,8 @@ router.get(
           isProviderActivityEntityFilter(req.query.entity_type)
             ? req.query.entity_type
             : undefined,
-        page:
-          typeof req.query.page === "string" ? Number(req.query.page) : undefined,
-        limit:
-          typeof req.query.limit === "string"
-            ? Number(req.query.limit)
-            : undefined,
+        page: typeof req.query.page === "string" ? Number(req.query.page) : undefined,
+        limit: typeof req.query.limit === "string" ? Number(req.query.limit) : undefined,
       }),
     });
   }),
@@ -76,7 +68,7 @@ router.get(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: getProviderOwnerCommandCenter(req.user.id),
+      data: await getProviderOwnerCommandCenter(req.user.id),
     });
   }),
 );

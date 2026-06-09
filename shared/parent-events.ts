@@ -1,12 +1,6 @@
-import type {
-  AdminEventTargetAudience,
-  AdminEventType,
-} from "./admin-events";
+import type { AdminEventTargetAudience, AdminEventType } from "./admin-events";
 
-export type ParentEventTargetAudience = Extract<
-  AdminEventTargetAudience,
-  "all" | "parents"
->;
+export type ParentEventTargetAudience = Extract<AdminEventTargetAudience, "all" | "parents">;
 
 export interface ParentEvent {
   id: string;

@@ -3,12 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import payrollRouter from "../backend/routes/payroll";
-import {
-  buildApp,
-  cleanTable,
-  cleanupSchoolWorkspace,
-  createTestUser,
-} from "./helpers";
+import { buildApp, cleanTable, cleanupSchoolWorkspace, createTestUser } from "./helpers";
 
 const RUN_ID = uuidv4().slice(0, 8);
 const SCHOOL = `test-admin-payroll-${RUN_ID}`;
@@ -144,9 +139,7 @@ describe("admin payroll APIs", () => {
   });
 
   it("allows school admins to create, list, filter, read, update, and delete payroll records", async () => {
-    const emptyRes = await request(app)
-      .get("/api/payroll")
-      .set(authHeader(adminToken));
+    const emptyRes = await request(app).get("/api/payroll").set(authHeader(adminToken));
 
     expect(emptyRes.status).toBe(200);
     expect(emptyRes.body).toEqual({
@@ -189,9 +182,7 @@ describe("admin payroll APIs", () => {
       pagination: { page: 1, limit: 5, total: 1, totalPages: 1 },
     });
 
-    const getRes = await request(app)
-      .get(`/api/payroll/${id}`)
-      .set(authHeader(adminToken));
+    const getRes = await request(app).get(`/api/payroll/${id}`).set(authHeader(adminToken));
     expect(getRes.status).toBe(200);
     expect(getRes.body.data).toEqual(
       expect.objectContaining({ id, employee_name: "Payroll Employee" }),
@@ -244,24 +235,18 @@ describe("admin payroll APIs", () => {
       }),
     });
 
-    const deleteRes = await request(app)
-      .delete(`/api/payroll/${id}`)
-      .set(authHeader(adminToken));
+    const deleteRes = await request(app).delete(`/api/payroll/${id}`).set(authHeader(adminToken));
 
     expect(deleteRes.status).toBe(200);
     expect(deleteRes.body).toEqual({ status: "success", data: { id } });
 
-    const getDeletedRes = await request(app)
-      .get(`/api/payroll/${id}`)
-      .set(authHeader(adminToken));
+    const getDeletedRes = await request(app).get(`/api/payroll/${id}`).set(authHeader(adminToken));
     expect(getDeletedRes.status).toBe(404);
   });
 
   it("allows only school admins and denies schoolless admins", async () => {
     for (const token of [teacherToken, studentToken, parentToken, providerToken]) {
-      const res = await request(app)
-        .get("/api/payroll")
-        .set(authHeader(token));
+      const res = await request(app).get("/api/payroll").set(authHeader(token));
       expect(res.status).toBe(403);
     }
 

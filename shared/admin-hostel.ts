@@ -7,12 +7,7 @@ export interface AdminHostelMutationResult {
   id: string;
 }
 
-export const adminHostelRoomTypes = [
-  "single",
-  "double",
-  "shared",
-  "dormitory",
-] as const;
+export const adminHostelRoomTypes = ["single", "double", "shared", "dormitory"] as const;
 
 export type AdminHostelRoomType = (typeof adminHostelRoomTypes)[number];
 
@@ -20,29 +15,15 @@ export const adminHostelRoomGenders = ["male", "female", "any"] as const;
 
 export type AdminHostelRoomGender = (typeof adminHostelRoomGenders)[number];
 
-export const adminHostelRoomStatuses = [
-  "available",
-  "full",
-  "maintenance",
-  "closed",
-] as const;
+export const adminHostelRoomStatuses = ["available", "full", "maintenance", "closed"] as const;
 
 export type AdminHostelRoomStatus = (typeof adminHostelRoomStatuses)[number];
 
-export const adminHostelAllocationStatuses = [
-  "active",
-  "vacated",
-  "transferred",
-] as const;
+export const adminHostelAllocationStatuses = ["active", "vacated", "transferred"] as const;
 
-export type AdminHostelAllocationStatus =
-  (typeof adminHostelAllocationStatuses)[number];
+export type AdminHostelAllocationStatus = (typeof adminHostelAllocationStatuses)[number];
 
-export const adminHostelMealPlans = [
-  "full",
-  "breakfast-only",
-  "none",
-] as const;
+export const adminHostelMealPlans = ["full", "breakfast-only", "none"] as const;
 
 export type AdminHostelMealPlan = (typeof adminHostelMealPlans)[number];
 
@@ -85,8 +66,7 @@ export interface AdminHostelRoomCreatePayload {
   status?: AdminHostelRoomStatus;
 }
 
-export interface AdminHostelRoomUpdatePayload
-  extends Partial<AdminHostelRoomCreatePayload> {
+export interface AdminHostelRoomUpdatePayload extends Partial<AdminHostelRoomCreatePayload> {
   id: string;
 }
 
@@ -128,20 +108,14 @@ export interface AdminHostelStats {
   active_allocations: number;
 }
 
-export type AdminHostelRoomListResponse =
-  AdminHostelSuccessResponse<AdminHostelRoom[]>;
+export type AdminHostelRoomListResponse = AdminHostelSuccessResponse<AdminHostelRoom[]>;
 
-export type AdminHostelRoomResponse =
-  AdminHostelSuccessResponse<AdminHostelRoom>;
+export type AdminHostelRoomResponse = AdminHostelSuccessResponse<AdminHostelRoom>;
 
-export type AdminHostelRoomDeleteResponse =
-  AdminHostelSuccessResponse<AdminHostelMutationResult>;
+export type AdminHostelRoomDeleteResponse = AdminHostelSuccessResponse<AdminHostelMutationResult>;
 
-export type AdminHostelAllocationListResponse =
-  AdminHostelSuccessResponse<AdminHostelAllocation[]>;
+export type AdminHostelAllocationListResponse = AdminHostelSuccessResponse<AdminHostelAllocation[]>;
 
-export type AdminHostelAllocationResponse =
-  AdminHostelSuccessResponse<AdminHostelAllocation>;
+export type AdminHostelAllocationResponse = AdminHostelSuccessResponse<AdminHostelAllocation>;
 
-export type AdminHostelStatsResponse =
-  AdminHostelSuccessResponse<AdminHostelStats>;
+export type AdminHostelStatsResponse = AdminHostelSuccessResponse<AdminHostelStats>;

@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   STUDENT_EXAM_LIVE_EVENTS,
   STUDENT_EXAM_RESULT_LIVE_EVENTS,
-} from "../src/hooks/student/useStudentExams";
-import { STUDENT_TODAY_LIVE_EVENTS } from "../src/hooks/student/useStudentToday";
+} from "../apps/web/src/hooks/student/useStudentExams";
+import { STUDENT_TODAY_LIVE_EVENTS } from "../apps/web/src/hooks/student/useStudentToday";
 
 describe("student live hook wires", () => {
   it("refreshes student exam schedules when attendees or exams change", () => {
@@ -30,8 +30,6 @@ describe("student live hook wires", () => {
   });
 
   it("refreshes the today dashboard when exam attendee visibility changes", () => {
-    expect(Array.from(STUDENT_TODAY_LIVE_EVENTS)).toContain(
-      "exam-attendees:updated",
-    );
+    expect(Array.from(STUDENT_TODAY_LIVE_EVENTS)).toContain("exam-attendees:updated");
   });
 });

@@ -236,9 +236,7 @@ describe("student exam wires", () => {
   });
 
   it("lists only exams visible to the signed-in active student", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `exam-list-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`exam-list-${uuidv4()}@example.com`);
     const { studentId: otherStudentId } = createStudentWorkspace(
       `exam-other-${uuidv4()}@example.com`,
     );
@@ -367,9 +365,7 @@ describe("student exam wires", () => {
   });
 
   it("returns only published results for the signed-in active student", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `exam-results-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`exam-results-${uuidv4()}@example.com`);
     const { studentId: otherStudentId } = createStudentWorkspace(
       `exam-results-other-${uuidv4()}@example.com`,
     );

@@ -1,9 +1,9 @@
 import {
-  individualSupportPriorities,
-  supportTicketStatuses,
   type IndividualSupportPriority,
+  individualSupportPriorities,
   type SupportTicketPagination,
   type SupportTicketStatus,
+  supportTicketStatuses,
 } from "./individual";
 
 export const studentSupportCategories = [
@@ -16,16 +16,14 @@ export const studentSupportCategories = [
   "other",
 ] as const;
 
-export type StudentSupportCategory =
-  (typeof studentSupportCategories)[number];
+export type StudentSupportCategory = (typeof studentSupportCategories)[number];
 
 export const studentSupportPriorities = individualSupportPriorities;
 
 export type StudentSupportPriority = IndividualSupportPriority;
 
-export { supportTicketStatuses };
-
 export type { SupportTicketPagination, SupportTicketStatus };
+export { supportTicketStatuses };
 
 export const studentSupportTicketSubjectMaxLength = 200;
 export const studentSupportTicketMessageMaxLength = 5000;

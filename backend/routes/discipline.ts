@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminDisciplineCategoryCount,
@@ -7,7 +7,7 @@ import type {
   AdminDisciplineUpdatePayload,
 } from "../../shared/admin-discipline";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -96,15 +96,10 @@ router.get(
   validate(adminDisciplineListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const studentId =
-      typeof req.query.student_id === "string" ? req.query.student_id : "";
-    const category =
-      typeof req.query.category === "string" ? req.query.category : "";
+    const studentId = typeof req.query.student_id === "string" ? req.query.student_id : "";
+    const category = typeof req.query.category === "string" ? req.query.category : "";
     const status = typeof req.query.status === "string" ? req.query.status : "";
-    const incidentType =
-      typeof req.query.incident_type === "string"
-        ? req.query.incident_type
-        : "";
+    const incidentType = typeof req.query.incident_type === "string" ? req.query.incident_type : "";
 
     let sql = `SELECT ${DISCIPLINE_COLUMNS}
                FROM discipline_records dr
@@ -147,9 +142,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const total = db
-      .prepare(
-        "SELECT COUNT(*) as count FROM discipline_records WHERE school_id = ?",
-      )
+      .prepare("SELECT COUNT(*) as count FROM discipline_records WHERE school_id = ?")
       .get(schoolId) as CountRow;
     const open = db
       .prepare(
@@ -300,11 +293,7 @@ router.put(
         : normalizeOptionalText(body.action_taken),
       reporterId,
       body.date ?? existing.date,
-      body.parent_notified === undefined
-        ? existing.parent_notified
-        : body.parent_notified
-          ? 1
-          : 0,
+      body.parent_notified === undefined ? existing.parent_notified : body.parent_notified ? 1 : 0,
       body.status ?? existing.status,
       req.params.id,
       schoolId,
@@ -328,9 +317,10 @@ router.delete(
       throw new AppError("Discipline record not found", 404);
     }
 
-    db.prepare(
-      "DELETE FROM discipline_records WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, schoolId);
+    db.prepare("DELETE FROM discipline_records WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      schoolId,
+    );
     res.json({
       status: "success",
       data: { id: req.params.id, student_id: existing.student_id },

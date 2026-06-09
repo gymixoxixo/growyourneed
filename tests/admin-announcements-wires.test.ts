@@ -11,10 +11,10 @@ function read(relativePath: string) {
 describe("admin announcements wires", () => {
   it("uses shared announcement contracts in hooks and edit-capable page wiring", () => {
     const shared = read("shared/admin-announcements.ts");
-    const hook = read("src/hooks/admin-school/useAdminOps.ts");
-    const page = read("src/pages/admin-school/AdminOps/Announcements/index.tsx");
+    const hook = read("apps/web/src/hooks/admin-school/useAdminOps.ts");
+    const page = read("apps/web/src/pages/admin-school/AdminOps/Announcements/index.tsx");
     const modal = read(
-      "src/pages/admin-school/AdminOps/Announcements/CreateAnnouncementModal.tsx",
+      "apps/web/src/pages/admin-school/AdminOps/Announcements/CreateAnnouncementModal.tsx",
     );
 
     expect(shared).toContain("AdminAnnouncementSuccessResponse");
@@ -38,9 +38,9 @@ describe("admin announcements wires", () => {
     expect(page).toContain("adminAnnouncementPriorities");
     expect(page).toContain("type AnnouncementFilters");
     expect(page).toContain("type Announcement");
-    expect(page).toContain("activeAnnouncementFilters");
-    expect(page).toContain("useAnnouncements(activeAnnouncementFilters)");
-    expect(page).toContain("allAnnouncements");
+    expect(page).toContain("queryFilters");
+    expect(page).toContain("useAnnouncements(queryFilters)");
+    expect(page).toContain("allQuery");
     expect(page).toContain("audienceFilter");
     expect(page).toContain("priorityFilter");
     expect(page).toContain("isAnnouncementAudience");
@@ -49,10 +49,10 @@ describe("admin announcements wires", () => {
     expect(page).toContain("openEdit");
     expect(page).toContain("editingItem");
     expect(page).toContain("Edit2");
-    expect(page).toContain("announcement={editingItem}");
+    expect(page).toContain("announcement={model.modals.editingItem}");
     expect(page).not.toContain("AUDIENCE_ICONS");
     expect(page).not.toContain("sent:");
-    expect(page).not.toContain("â€”");
+    expect(page).not.toContain("Ã¢â‚¬â€");
 
     expect(modal).toContain("useUpdateAnnouncement");
     expect(modal).toContain("announcement?: Announcement | null");

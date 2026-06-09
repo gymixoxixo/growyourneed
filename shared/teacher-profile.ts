@@ -5,10 +5,7 @@ export const teacherProfilePreferenceLanguages = [
   "Arabic",
 ] as const;
 
-export const teacherProfilePreferenceThemes = [
-  "Light",
-  "System Default",
-] as const;
+export const teacherProfilePreferenceThemes = ["Light", "System Default"] as const;
 
 export const teacherProfilePreferenceTimezones = [
   "UTC",
@@ -25,12 +22,9 @@ export const teacherProfilePreferenceDateFormats = [
   "YYYY-MM-DD",
 ] as const;
 
-export type TeacherProfilePreferenceLanguage =
-  (typeof teacherProfilePreferenceLanguages)[number];
-export type TeacherProfilePreferenceTheme =
-  (typeof teacherProfilePreferenceThemes)[number];
-export type TeacherProfilePreferenceTimezone =
-  (typeof teacherProfilePreferenceTimezones)[number];
+export type TeacherProfilePreferenceLanguage = (typeof teacherProfilePreferenceLanguages)[number];
+export type TeacherProfilePreferenceTheme = (typeof teacherProfilePreferenceThemes)[number];
+export type TeacherProfilePreferenceTimezone = (typeof teacherProfilePreferenceTimezones)[number];
 export type TeacherProfilePreferenceDateFormat =
   (typeof teacherProfilePreferenceDateFormats)[number];
 
@@ -63,17 +57,16 @@ export const teacherProfilePreferenceDefaults: TeacherProfilePreferences = {
   showAvatars: true,
 };
 
-export const teacherNotificationPreferenceDefaults: TeacherNotificationPreferences =
-  {
-    newMessage: true,
-    gradeAlert: true,
-    attendanceAlert: true,
-    assignmentDue: true,
-    announcements: false,
-    systemUpdates: false,
-    emailDigest: true,
-    pushEnabled: false,
-  };
+export const teacherNotificationPreferenceDefaults: TeacherNotificationPreferences = {
+  newMessage: true,
+  gradeAlert: true,
+  attendanceAlert: true,
+  assignmentDue: true,
+  announcements: false,
+  systemUpdates: false,
+  emailDigest: true,
+  pushEnabled: false,
+};
 
 export interface TeacherProfile {
   id: string;

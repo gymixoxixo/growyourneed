@@ -1,21 +1,18 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import {
-  studentCareerGoalCreateSchema,
-  studentCareerGoalListQuerySchema,
-  studentCareerGoalUpdateSchema,
-} from "../backend/validations";
-import {
   STUDENT_CAREER_QUERY_KEY,
   type StudentCareerGoalEmptyResponse,
   type StudentCareerGoalListResponse,
   type StudentCareerGoalMutationResponse,
   type StudentCareerGoalResponse,
-} from "../src/hooks/student/useStudentCareer";
+} from "../apps/web/src/hooks/student/useStudentCareer";
 import {
-  studentCareerMaxSteps,
-  studentCareerStatuses,
-} from "../shared/student-career";
+  studentCareerGoalCreateSchema,
+  studentCareerGoalListQuerySchema,
+  studentCareerGoalUpdateSchema,
+} from "../backend/validations";
+import { studentCareerMaxSteps, studentCareerStatuses } from "../shared/student-career";
 
 describe("student career contracts", () => {
   it("uses the student-specific career query key", () => {
@@ -83,10 +80,7 @@ describe("student career contracts", () => {
   });
 
   it("returns the typed delete success envelope from the career hook", () => {
-    const hookSource = readFileSync(
-      "src/hooks/student/useStudentCareer.ts",
-      "utf8",
-    );
+    const hookSource = readFileSync("apps/web/src/hooks/student/useStudentCareer.ts", "utf8");
 
     expect(hookSource).toContain(
       "return useMutation<StudentCareerGoalEmptyResponse, Error, string>",

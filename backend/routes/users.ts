@@ -1,35 +1,33 @@
 import bcrypt from "bcryptjs";
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import {
-  AdminSchoolUser,
-  AdminSchoolUserCreatePayload,
-  AdminSchoolRolePermissionsData,
-  AdminSchoolUserUpdatePayload,
+  type AdminSchoolRolePermissionsData,
+  type AdminSchoolUser,
+  type AdminSchoolUserCreatePayload,
+  type AdminSchoolUserUpdatePayload,
   adminSchoolPermissionGroups,
   adminSchoolRolePermissions,
   adminSchoolUserRoles,
 } from "../../shared/admin-users";
 import { qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
-import { assertPasswordMeetsPolicy } from "../services/security-policy";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import { assertPasswordMeetsPolicy } from "../services/security-policy";
 import type { CountRow, EmailRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
   resetUserPasswordSchema,
-  userRolePermissionsSchema,
-  userIdSchema,
   updateUserSchema,
+  userIdSchema,
   userListQuerySchema,
+  userRolePermissionsSchema,
   userSchema,
 } from "../validations";
 
 const USER_COLUMNS =
   "id, email, role, name, phone, school_id, email_verified, created_at, updated_at";
-const SCHOOL_MANAGED_ROLE_LIST = adminSchoolUserRoles
-  .map((role) => `'${role}'`)
-  .join(", ");
+const SCHOOL_MANAGED_ROLE_LIST = adminSchoolUserRoles.map((role) => `'${role}'`).join(", ");
 
 const USER_SORT_COLUMNS = {
   name: "name",
@@ -40,16 +38,11 @@ const USER_SORT_COLUMNS = {
 type SortColumn = keyof typeof USER_SORT_COLUMNS;
 
 function isUserSortColumn(value: unknown): value is SortColumn {
-  return (
-    typeof value === "string" &&
-    Object.prototype.hasOwnProperty.call(USER_SORT_COLUMNS, value)
-  );
+  return typeof value === "string" && Object.hasOwn(USER_SORT_COLUMNS, value);
 }
 
 function resolveUserSortColumn(sortBy: unknown): (typeof USER_SORT_COLUMNS)[SortColumn] {
-  return isUserSortColumn(sortBy)
-    ? USER_SORT_COLUMNS[sortBy]
-    : USER_SORT_COLUMNS.created_at;
+  return isUserSortColumn(sortBy) ? USER_SORT_COLUMNS[sortBy] : USER_SORT_COLUMNS.created_at;
 }
 
 function requireSchoolId(req: AuthRequest): string {
@@ -66,11 +59,8 @@ function normalizeOptionalText(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function hasOwnField<T extends object>(
-  value: T,
-  key: keyof T,
-): boolean {
-  return Object.prototype.hasOwnProperty.call(value, key);
+function hasOwnField<T extends object>(value: T, key: keyof T): boolean {
+  return Object.hasOwn(value, key);
 }
 
 async function getManagedSchoolUser(
@@ -95,8 +85,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const role = req.query.role as AdminSchoolUser["role"] | undefined;
-    const search =
-      typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     const page = Number(req.query.page) || 1;
     const limit = Number(req.query.limit) || 25;
     const sortBy = resolveUserSortColumn(req.query.sortBy);
@@ -171,14 +160,10 @@ router.post(
   validate(userSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireSchoolId(req);
-    const { email, password, role, name, phone } =
-      req.body as AdminSchoolUserCreatePayload;
+    const { email, password, role, name, phone } = req.body as AdminSchoolUserCreatePayload;
     const normalizedPhone = normalizeOptionalText(phone);
 
-    const existing = await qGet<EmailRow>(
-      "SELECT email FROM users WHERE email = ?",
-      [email],
-    );
+    const existing = await qGet<EmailRow>("SELECT email FROM users WHERE email = ?", [email]);
     if (existing) {
       return next(new AppError("A user with this email already exists", 409));
     }
@@ -189,15 +174,7 @@ router.post(
 
     await qRun(
       "INSERT INTO users (id, email, password, role, name, phone, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [
-        id,
-        email,
-        hashedPassword,
-        role,
-        name,
-        normalizedPhone,
-        schoolId,
-      ],
+      [id, email, hashedPassword, role, name, normalizedPhone, schoolId],
     );
 
     await qRun(
@@ -252,14 +229,7 @@ router.put(
       `UPDATE users
        SET email = ?, role = ?, name = ?, phone = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ? AND role IN (${SCHOOL_MANAGED_ROLE_LIST})`,
-      [
-        nextEmail,
-        nextRole,
-        nextName,
-        nextPhone,
-        req.params.id,
-        schoolId,
-      ],
+      [nextEmail, nextRole, nextName, nextPhone, req.params.id, schoolId],
     );
 
     await qRun(

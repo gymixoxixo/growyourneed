@@ -22,7 +22,7 @@ describe("admin custom forms wires", () => {
   });
 
   it("uses shared contracts in hooks without local duplicate row types or casts", () => {
-    const hook = read("src/hooks/admin-school/useCustomForms.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useCustomForms.ts");
 
     expect(hook).toContain("../../../shared/admin-custom-forms");
     expect(hook).toContain("AdminCustomFormListResponse");
@@ -62,13 +62,14 @@ describe("admin custom forms wires", () => {
   });
 
   it("wires the admin custom forms page to real detail and shared options", () => {
-    const page = read("src/pages/admin-school/CustomForms/Forms.tsx");
+    const page = read("apps/web/src/pages/admin-school/CustomForms/Forms.tsx");
 
     expect(page).toContain("../../../../shared/admin-custom-forms");
     expect(page).toContain("useCustomForm");
     expect(page).toContain("FormDetailModal");
-    expect(page).toContain("setViewFormId(form.id)");
-    expect(page).toContain("loading={deleteForm.isPending}");
+    expect(page).toContain("onView={setViewFormId}");
+    expect(page).toContain("isDeleting: deleteForm.isPending");
+    expect(page).toContain("loading={deleteState.isDeleting}");
     expect(page).toContain("adminCustomFormFieldTypes.map");
     expect(page).toContain("metadata: field.metadata");
     expect(page).not.toContain("JSON.parse");

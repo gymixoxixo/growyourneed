@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminBuilding,
@@ -6,7 +6,7 @@ import type {
   AdminBuildingUpdatePayload,
 } from "../../shared/admin-physical-ops";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -31,7 +31,7 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function normalizeOptionalText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -56,12 +56,8 @@ router.get(
   validate(buildingListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const buildingType =
-      typeof req.query.building_type === "string"
-        ? req.query.building_type
-        : "";
-    const status =
-      typeof req.query.status === "string" ? req.query.status : "";
+    const buildingType = typeof req.query.building_type === "string" ? req.query.building_type : "";
+    const status = typeof req.query.status === "string" ? req.query.status : "";
 
     let query = `SELECT ${COLS} FROM buildings WHERE school_id = ?`;
     const params: (string | number)[] = [schoolId];
@@ -212,10 +208,7 @@ router.delete(
     const existing = getBuilding(req.params.id, schoolId);
     if (!existing) throw new AppError("Building not found", 404);
 
-    db.prepare("DELETE FROM buildings WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM buildings WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

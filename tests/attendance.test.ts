@@ -8,7 +8,6 @@ import { buildApp, cleanTable, createTestUser } from "./helpers";
 const SCHOOL = "test-attendance-school";
 let app: ReturnType<typeof buildApp>;
 let token: string;
-let userId: string;
 let studentId: string;
 let attendanceId: string;
 
@@ -20,7 +19,6 @@ describe("GET /api/attendance", () => {
 
     const user = createTestUser({ role: "admin", school_id: SCHOOL });
     token = user.token;
-    userId = user.id;
 
     // Seed a student
     studentId = uuidv4();
@@ -43,9 +41,7 @@ describe("GET /api/attendance", () => {
   });
 
   it("returns empty list initially", async () => {
-    const res = await request(app)
-      .get("/api/attendance")
-      .set("Authorization", `Bearer ${token}`);
+    const res = await request(app).get("/api/attendance").set("Authorization", `Bearer ${token}`);
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("success");
     expect(Array.isArray(res.body.data)).toBe(true);
@@ -69,9 +65,7 @@ describe("GET /api/attendance", () => {
   });
 
   it("lists created records", async () => {
-    const res = await request(app)
-      .get("/api/attendance")
-      .set("Authorization", `Bearer ${token}`);
+    const res = await request(app).get("/api/attendance").set("Authorization", `Bearer ${token}`);
     expect(res.status).toBe(200);
     expect(res.body.data.length).toBeGreaterThanOrEqual(1);
   });
@@ -101,8 +95,7 @@ describe("GET /api/attendance", () => {
     expect(res.body.data).toHaveLength(2);
     expect(
       res.body.data.every(
-        (record: { student_name: string | null }) =>
-          record.student_name === "Alice",
+        (record: { student_name: string | null }) => record.student_name === "Alice",
       ),
     ).toBe(true);
   });
@@ -144,27 +137,21 @@ describe("GET /api/attendance", () => {
       .set("Authorization", `Bearer ${token}`);
 
     expect(badRangeRes.status).toBe(400);
-    expect(String(badRangeRes.body.message)).toContain(
-      "date_from must be on or before date_to",
-    );
+    expect(String(badRangeRes.body.message)).toContain("date_from must be on or before date_to");
 
     const impossibleDateQueryRes = await request(app)
       .get("/api/attendance?date=2026-02-31")
       .set("Authorization", `Bearer ${token}`);
 
     expect(impossibleDateQueryRes.status).toBe(400);
-    expect(String(impossibleDateQueryRes.body.message)).toContain(
-      "Invalid attendance date",
-    );
+    expect(String(impossibleDateQueryRes.body.message)).toContain("Invalid attendance date");
 
     const badParamRes = await request(app)
       .get("/api/attendance/not-a-uuid")
       .set("Authorization", `Bearer ${token}`);
 
     expect(badParamRes.status).toBe(400);
-    expect(String(badParamRes.body.message)).toContain(
-      "Invalid attendance record ID",
-    );
+    expect(String(badParamRes.body.message)).toContain("Invalid attendance record ID");
 
     const badBodyRes = await request(app)
       .post("/api/attendance")
@@ -189,9 +176,7 @@ describe("GET /api/attendance", () => {
       });
 
     expect(impossibleDateCreateRes.status).toBe(400);
-    expect(String(impossibleDateCreateRes.body.message)).toContain(
-      "Invalid attendance date",
-    );
+    expect(String(impossibleDateCreateRes.body.message)).toContain("Invalid attendance date");
 
     const impossibleDateUpdateRes = await request(app)
       .put(`/api/attendance/${attendanceId}`)
@@ -203,9 +188,7 @@ describe("GET /api/attendance", () => {
       });
 
     expect(impossibleDateUpdateRes.status).toBe(400);
-    expect(String(impossibleDateUpdateRes.body.message)).toContain(
-      "Invalid attendance date",
-    );
+    expect(String(impossibleDateUpdateRes.body.message)).toContain("Invalid attendance date");
 
     const badBulkRes = await request(app)
       .post("/api/attendance/bulk")
@@ -213,9 +196,7 @@ describe("GET /api/attendance", () => {
       .send({ records: [], extra: "not allowed" });
 
     expect(badBulkRes.status).toBe(400);
-    expect(String(badBulkRes.body.message)).toContain(
-      "At least one attendance record is required",
-    );
+    expect(String(badBulkRes.body.message)).toContain("At least one attendance record is required");
     expect(String(badBulkRes.body.message)).toContain("Unrecognized key");
   });
 

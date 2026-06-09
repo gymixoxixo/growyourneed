@@ -3,12 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import leaveRouter from "../backend/routes/leave";
-import {
-  buildApp,
-  cleanTable,
-  cleanupSchoolWorkspace,
-  createTestUser,
-} from "./helpers";
+import { buildApp, cleanTable, cleanupSchoolWorkspace, createTestUser } from "./helpers";
 
 const RUN_ID = uuidv4().slice(0, 8);
 const SCHOOL = `test-admin-leave-${RUN_ID}`;
@@ -130,9 +125,7 @@ describe("admin leave APIs", () => {
   });
 
   it("allows school admins to create, list, filter, read, update, approve, and delete leave requests", async () => {
-    const emptyRes = await request(app)
-      .get("/api/leave")
-      .set(authHeader(adminToken));
+    const emptyRes = await request(app).get("/api/leave").set(authHeader(adminToken));
 
     expect(emptyRes.status).toBe(200);
     expect(emptyRes.body).toEqual({ status: "success", data: [] });
@@ -167,9 +160,7 @@ describe("admin leave APIs", () => {
       data: [expect.objectContaining({ id })],
     });
 
-    const getRes = await request(app)
-      .get(`/api/leave/${id}`)
-      .set(authHeader(adminToken));
+    const getRes = await request(app).get(`/api/leave/${id}`).set(authHeader(adminToken));
 
     expect(getRes.status).toBe(200);
     expect(getRes.body).toEqual({
@@ -213,9 +204,7 @@ describe("admin leave APIs", () => {
       data: expect.objectContaining({ id, status: "approved" }),
     });
 
-    const deleteRes = await request(app)
-      .delete(`/api/leave/${id}`)
-      .set(authHeader(adminToken));
+    const deleteRes = await request(app).delete(`/api/leave/${id}`).set(authHeader(adminToken));
 
     expect(deleteRes.status).toBe(200);
     expect(deleteRes.body).toEqual({ status: "success", data: { id } });
@@ -233,9 +222,7 @@ describe("admin leave APIs", () => {
     expect(createRes.status).toBe(201);
     const teacherLeaveId = String(createRes.body.data.id);
 
-    const ownListRes = await request(app)
-      .get("/api/leave")
-      .set(authHeader(teacherToken));
+    const ownListRes = await request(app).get("/api/leave").set(authHeader(teacherToken));
 
     expect(ownListRes.status).toBe(200);
     expect(ownListRes.body.data).toEqual([
@@ -279,9 +266,7 @@ describe("admin leave APIs", () => {
 
   it("requires school context and rejects schoolless users", async () => {
     for (const token of [adminNoSchoolToken, providerToken]) {
-      const listRes = await request(app)
-        .get("/api/leave")
-        .set(authHeader(token));
+      const listRes = await request(app).get("/api/leave").set(authHeader(token));
       expect(listRes.status).toBe(403);
 
       const createRes = await request(app)
@@ -333,9 +318,7 @@ describe("admin leave APIs", () => {
         }),
       );
     expect(impossibleCreateDateRes.status).toBe(400);
-    expect(String(impossibleCreateDateRes.body.message)).toContain(
-      "Invalid leave date",
-    );
+    expect(String(impossibleCreateDateRes.body.message)).toContain("Invalid leave date");
 
     const impossibleUpdateDateRes = await request(app)
       .put(`/api/leave/${uuidv4()}`)
@@ -347,9 +330,7 @@ describe("admin leave APIs", () => {
         }),
       );
     expect(impossibleUpdateDateRes.status).toBe(400);
-    expect(String(impossibleUpdateDateRes.body.message)).toContain(
-      "Invalid leave date",
-    );
+    expect(String(impossibleUpdateDateRes.body.message)).toContain("Invalid leave date");
 
     const badDecisionRes = await request(app)
       .patch(`/api/leave/${uuidv4()}/status`)

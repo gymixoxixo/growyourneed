@@ -1,8 +1,5 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
 import type {
   StudentCollaborationEmptyResponse,
   StudentCollaborationGroup,
@@ -17,12 +14,12 @@ import type {
   StudentCollaborationTaskStatusPayload,
   StudentCollaborationTaskUpdatePayload,
 } from "../../../shared/student-collaboration";
+import db from "../../db";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import type { ActiveStudentIdentity } from "../../utils/student-identity";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import {
   studentCollaborationGroupCreateSchema,
   studentCollaborationGroupJoinSchema,
@@ -115,11 +112,7 @@ function ensureGroupMember(
   }
 }
 
-function ensureGroupOwner(
-  groupId: string,
-  student: ActiveStudentIdentity,
-  schoolId: string,
-): void {
+function ensureGroupOwner(groupId: string, student: ActiveStudentIdentity, schoolId: string): void {
   const group = getGroup(groupId, schoolId);
   if (!group) {
     throw new AppError("Collaboration group not found", 404);
@@ -206,10 +199,7 @@ function ensureAssignedStudentIsGroupMember(
   }
 }
 
-function getCollaborationTask(
-  taskId: string,
-  schoolId: string,
-): CollabTaskOwnerRow | null {
+function getCollaborationTask(taskId: string, schoolId: string): CollabTaskOwnerRow | null {
   const task = db
     .prepare(
       `SELECT id, group_id
@@ -365,8 +355,7 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationGroupResponse>) => {
     const schoolId = requireStudentSchoolId(req);
     const student = requireActiveStudent(req);
-    const { name, description, course_id } =
-      req.body as StudentCollaborationGroupCreatePayload;
+    const { name, description, course_id } = req.body as StudentCollaborationGroupCreatePayload;
 
     if (course_id) {
       ensureCourseInSchool(course_id, schoolId);
@@ -447,11 +436,7 @@ router.post(
     });
     joinGroup();
 
-    const joinedGroup = getCollaborationGroupById(
-      req.params.id,
-      schoolId,
-      student.id,
-    );
+    const joinedGroup = getCollaborationGroupById(req.params.id, schoolId, student.id);
     if (!joinedGroup) {
       throw new AppError("Joined collaboration group could not be loaded", 500);
     }
@@ -473,20 +458,12 @@ router.patch(
     ensureGroupOwner(req.params.id, student, schoolId);
 
     const payload = req.body as StudentCollaborationGroupUpdatePayload;
-    const nameProvided = Object.prototype.hasOwnProperty.call(payload, "name");
-    const descriptionProvided = Object.prototype.hasOwnProperty.call(
-      payload,
-      "description",
-    );
-    const courseIdProvided = Object.prototype.hasOwnProperty.call(
-      payload,
-      "course_id",
-    );
+    const nameProvided = Object.hasOwn(payload, "name");
+    const descriptionProvided = Object.hasOwn(payload, "description");
+    const courseIdProvided = Object.hasOwn(payload, "course_id");
 
-    const name = nameProvided ? payload.name?.trim() ?? "" : null;
-    const description = descriptionProvided
-      ? clearableTrimmed(payload.description)
-      : null;
+    const name = nameProvided ? (payload.name?.trim() ?? "") : null;
+    const description = descriptionProvided ? clearableTrimmed(payload.description) : null;
     const courseId = courseIdProvided ? clearableTrimmed(payload.course_id) : null;
 
     if (courseId) {
@@ -511,11 +488,7 @@ router.patch(
       schoolId,
     );
 
-    const updatedGroup = getCollaborationGroupById(
-      req.params.id,
-      schoolId,
-      student.id,
-    );
+    const updatedGroup = getCollaborationGroupById(req.params.id, schoolId, student.id);
     if (!updatedGroup) {
       throw new AppError("Collaboration group not found", 404);
     }
@@ -721,30 +694,17 @@ router.patch(
     ensureGroupMember(task.group_id, student, schoolId);
 
     const payload = req.body as StudentCollaborationTaskUpdatePayload;
-    const titleProvided = Object.prototype.hasOwnProperty.call(payload, "title");
-    const descriptionProvided = Object.prototype.hasOwnProperty.call(
-      payload,
-      "description",
-    );
-    const assignedToProvided = Object.prototype.hasOwnProperty.call(
-      payload,
-      "assigned_to",
-    );
-    const dueDateProvided = Object.prototype.hasOwnProperty.call(
-      payload,
-      "due_date",
-    );
-    const statusProvided = Object.prototype.hasOwnProperty.call(payload, "status");
+    const titleProvided = Object.hasOwn(payload, "title");
+    const descriptionProvided = Object.hasOwn(payload, "description");
+    const assignedToProvided = Object.hasOwn(payload, "assigned_to");
+    const dueDateProvided = Object.hasOwn(payload, "due_date");
+    const statusProvided = Object.hasOwn(payload, "status");
 
-    const title = titleProvided ? payload.title?.trim() ?? "" : null;
-    const description = descriptionProvided
-      ? clearableTrimmed(payload.description)
-      : null;
-    const assignedTo = assignedToProvided
-      ? clearableTrimmed(payload.assigned_to)
-      : null;
+    const title = titleProvided ? (payload.title?.trim() ?? "") : null;
+    const description = descriptionProvided ? clearableTrimmed(payload.description) : null;
+    const assignedTo = assignedToProvided ? clearableTrimmed(payload.assigned_to) : null;
     const dueDate = dueDateProvided ? clearableTrimmed(payload.due_date) : null;
-    const status = statusProvided ? payload.status ?? null : null;
+    const status = statusProvided ? (payload.status ?? null) : null;
 
     if (assignedTo) {
       ensureAssignedStudentIsGroupMember(assignedTo, task.group_id, schoolId);

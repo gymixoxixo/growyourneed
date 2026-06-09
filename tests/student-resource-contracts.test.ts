@@ -1,5 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  STUDENT_HELP_QUERY_KEY,
+  type StudentHelpArticleListResponse,
+  type StudentHelpCategoriesResponse,
+} from "../apps/web/src/hooks/student/useStudentHelp";
+import {
+  STUDENT_LIBRARY_QUERY_KEY,
+  type StudentLibraryBookListResponse,
+  type StudentLibraryTransactionListResponse,
+} from "../apps/web/src/hooks/student/useStudentLibrary";
+import {
+  studentHelpArticleQuerySchema,
+  studentLibraryBooksQuerySchema,
+} from "../backend/validations";
+import {
   studentHelpArticleCategoryMaxLength,
   studentHelpArticleQueryMaxLength,
 } from "../shared/student-help";
@@ -7,20 +21,6 @@ import {
   studentLibraryBookStatuses,
   studentLibraryTransactionStatuses,
 } from "../shared/student-library";
-import {
-  STUDENT_HELP_QUERY_KEY,
-  type StudentHelpArticleListResponse,
-  type StudentHelpCategoriesResponse,
-} from "../src/hooks/student/useStudentHelp";
-import {
-  STUDENT_LIBRARY_QUERY_KEY,
-  type StudentLibraryBookListResponse,
-  type StudentLibraryTransactionListResponse,
-} from "../src/hooks/student/useStudentLibrary";
-import {
-  studentHelpArticleQuerySchema,
-  studentLibraryBooksQuerySchema,
-} from "../backend/validations";
 
 describe("student resource contracts", () => {
   it("keeps student library statuses shared between validation and DTOs", () => {

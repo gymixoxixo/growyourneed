@@ -1,26 +1,22 @@
 import { describe, expect, it } from "vitest";
-import {
-  studentAssignmentStatuses,
-  studentAssignmentSubmissionTextMaxLength,
-  studentSubmissionStatuses,
-  type StudentAssignmentListResponse,
-  type StudentSubmissionResponse,
-} from "../shared/student-assignments";
-import { STUDENT_ASSIGNMENTS_QUERY_KEY } from "../src/hooks/student/useStudentAssignments";
+import { STUDENT_ASSIGNMENTS_QUERY_KEY } from "../apps/web/src/hooks/student/useStudentAssignments";
 import {
   studentAssignmentListQuerySchema,
   studentAssignmentSubmissionCreateSchema,
   studentAssignmentSubmissionParamsSchema,
 } from "../backend/validations";
+import {
+  type StudentAssignmentListResponse,
+  type StudentSubmissionResponse,
+  studentAssignmentStatuses,
+  studentAssignmentSubmissionTextMaxLength,
+  studentSubmissionStatuses,
+} from "../shared/student-assignments";
 
 describe("student assignment contracts", () => {
   it("keeps assignment status unions and response envelopes shared", () => {
     expect(STUDENT_ASSIGNMENTS_QUERY_KEY).toEqual(["student-assignments"]);
-    expect(Array.from(studentAssignmentStatuses)).toEqual([
-      "active",
-      "closed",
-      "draft",
-    ]);
+    expect(Array.from(studentAssignmentStatuses)).toEqual(["active", "closed", "draft"]);
     expect(Array.from(studentSubmissionStatuses)).toEqual([
       "submitted",
       "graded",

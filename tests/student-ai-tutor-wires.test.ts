@@ -1,5 +1,5 @@
-import request from "supertest";
 import { readFileSync } from "fs";
+import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import config from "../backend/config";
@@ -319,9 +319,7 @@ describe("student AI tutor wires", () => {
     expect(invalid.status).toBe(400);
 
     const unsupportedQuery = await request(app)
-      .get(
-        `/api/student/ai-tutor/conversations/${ownedId}/messages?unexpected=true`,
-      )
+      .get(`/api/student/ai-tutor/conversations/${ownedId}/messages?unexpected=true`)
       .set("Authorization", `Bearer ${user.token}`);
 
     expect(unsupportedQuery.status).toBe(400);
@@ -517,9 +515,7 @@ describe("student AI tutor wires", () => {
     expect(tooLong.status).toBe(400);
 
     const unsupportedQuery = await request(app)
-      .post(
-        `/api/student/ai-tutor/conversations/${conversationId}/chat?unexpected=true`,
-      )
+      .post(`/api/student/ai-tutor/conversations/${conversationId}/chat?unexpected=true`)
       .set("Authorization", `Bearer ${user.token}`)
       .send({ message: "Explain photosynthesis" });
 
@@ -602,8 +598,8 @@ describe("student AI tutor wires", () => {
 
   it("wires conversation rename through the student hook and AI Tutor UI", () => {
     const route = readFileSync("backend/routes/student/ai-tutor.ts", "utf8");
-    const hook = readFileSync("src/hooks/student/useStudentAITutor.ts", "utf8");
-    const page = readFileSync("src/pages/student/AITutor/index.tsx", "utf8");
+    const hook = readFileSync("apps/web/src/hooks/student/useStudentAITutor.ts", "utf8");
+    const page = readFileSync("apps/web/src/pages/student/AITutor/index.tsx", "utf8");
     const validations = readFileSync("backend/validations/index.ts", "utf8");
 
     expect(validations).toContain("studentAiTutorConversationUpdateSchema");
@@ -617,7 +613,7 @@ describe("student AI tutor wires", () => {
   });
 
   it("wires AI tutor mutation responses into conversation and message caches", () => {
-    const hook = readFileSync("src/hooks/student/useStudentAITutor.ts", "utf8");
+    const hook = readFileSync("apps/web/src/hooks/student/useStudentAITutor.ts", "utf8");
 
     expect(hook).toContain("STUDENT_AI_TUTOR_CONVERSATIONS_QUERY_KEY");
     expect(hook).toContain("function upsertStudentTutorConversation");
@@ -626,9 +622,7 @@ describe("student AI tutor wires", () => {
     expect(hook).toContain("onSuccess: (conversation)");
     expect(hook).toContain("onSuccess: (chatReply, { conversationId })");
     expect(hook).toContain("queryClient.setQueryData<StudentAiTutorMessage[]>");
-    expect(hook).toContain(
-      "queryClient.setQueryData<StudentAiTutorConversation[]>",
-    );
+    expect(hook).toContain("queryClient.setQueryData<StudentAiTutorConversation[]>");
     expect(hook).toContain("chatReply.conversation");
   });
 });

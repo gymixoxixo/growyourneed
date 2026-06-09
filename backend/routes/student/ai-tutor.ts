@@ -1,9 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
-  StudentAiTutorChatResponse,
   StudentAiTutorChatReply,
+  StudentAiTutorChatResponse,
   StudentAiTutorConversation,
   StudentAiTutorConversationCreatePayload,
   StudentAiTutorConversationListResponse,
@@ -17,14 +17,11 @@ import type {
 import { studentAiTutorDefaultConversationTitle } from "../../../shared/student-ai-tutor";
 import config from "../../config";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import type { ActiveStudentIdentity } from "../../utils/student-identity";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import {
   studentAiTutorChatSchema,
   studentAiTutorConversationCreateSchema,
@@ -67,9 +64,7 @@ function requireOwnedConversation(
        WHERE id = ? AND user_id = ? AND school_id = ?
        LIMIT 1`,
     )
-    .get(conversationId, userId, schoolId) as
-    | ConversationIdentityRow
-    | undefined;
+    .get(conversationId, userId, schoolId) as ConversationIdentityRow | undefined;
 
   if (!conversation) {
     throw new AppError("Conversation not found", 404);
@@ -90,9 +85,7 @@ function getConversationDto(
        WHERE id = ? AND user_id = ? AND school_id = ?
        LIMIT 1`,
     )
-    .get(conversationId, userId, schoolId) as
-    | StudentAiTutorConversation
-    | undefined;
+    .get(conversationId, userId, schoolId) as StudentAiTutorConversation | undefined;
 
   if (!conversation) {
     throw new AppError("Conversation not found", 404);
@@ -115,9 +108,7 @@ function getMessageDto(
          AND school_id = ?
        LIMIT 1`,
     )
-    .get(messageId, conversationId, schoolId) as
-    | StudentAiTutorMessage
-    | undefined;
+    .get(messageId, conversationId, schoolId) as StudentAiTutorMessage | undefined;
 
   if (!message) {
     throw new AppError("Tutor message could not be loaded", 500);
@@ -248,12 +239,14 @@ router.post(
     requireActiveStudent(req);
 
     const payload = req.body as StudentAiTutorConversationCreatePayload;
-    const title =
-      payload.title?.trim() || studentAiTutorDefaultConversationTitle;
+    const title = payload.title?.trim() || studentAiTutorDefaultConversationTitle;
     const id = uuidv4();
-    db.prepare(
-      `INSERT INTO conversations (id, user_id, title, school_id) VALUES (?, ?, ?, ?)`,
-    ).run(id, req.user.id, title, schoolId);
+    db.prepare(`INSERT INTO conversations (id, user_id, title, school_id) VALUES (?, ?, ?, ?)`).run(
+      id,
+      req.user.id,
+      title,
+      schoolId,
+    );
 
     const conversation = db
       .prepare(
@@ -295,9 +288,7 @@ router.patch(
          WHERE id = ? AND user_id = ? AND school_id = ?
          LIMIT 1`,
       )
-      .get(req.params.id, req.user.id, schoolId) as
-      | StudentAiTutorConversation
-      | undefined;
+      .get(req.params.id, req.user.id, schoolId) as StudentAiTutorConversation | undefined;
 
     if (!conversation) {
       throw new AppError("Conversation not found", 404);

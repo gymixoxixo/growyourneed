@@ -1,16 +1,17 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import type { AdminGradeRecord } from "../../shared/admin-grades";
+import { knex, qAll, qGet } from "../db-query";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
-  GRADE_JOIN_COLS,
-  GRADE_JOINS,
   assertCanGradeStudentInCourse,
   assertCanManageCourse,
   assertCategoryBelongsToCourse,
   assertGradePublishStatus,
   assertGradeWeight,
+  GRADE_JOIN_COLS,
+  GRADE_JOINS,
   requireGradeSchoolId,
 } from "../services/gradebook";
 import { catchAsync } from "../utils/error-handler";
@@ -25,6 +26,20 @@ interface BulkGradeEntry {
   comments?: string;
 }
 
+interface BulkGradeResult {
+  id: string;
+  student_id: string;
+  grade: string;
+  publish_status: "draft" | "published";
+}
+
+interface GradeStatsRow {
+  total_grades: number | string;
+  average: number | string | null;
+  min_grade: number | string | null;
+  max_grade: number | string | null;
+}
+
 const router = Router();
 router.use(protect);
 router.use(restrictTo("admin", "teacher"));
@@ -34,18 +49,11 @@ router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireGradeSchoolId(req.user);
-    const course_id =
-      typeof req.query.course_id === "string" ? req.query.course_id : undefined;
-    const student_id =
-      typeof req.query.student_id === "string"
-        ? req.query.student_id
-        : undefined;
-    const semester =
-      typeof req.query.semester === "string" ? req.query.semester : undefined;
+    const course_id = typeof req.query.course_id === "string" ? req.query.course_id : undefined;
+    const student_id = typeof req.query.student_id === "string" ? req.query.student_id : undefined;
+    const semester = typeof req.query.semester === "string" ? req.query.semester : undefined;
     const publish_status =
-      typeof req.query.publish_status === "string"
-        ? req.query.publish_status
-        : undefined;
+      typeof req.query.publish_status === "string" ? req.query.publish_status : undefined;
     if (publish_status) {
       assertGradePublishStatus(publish_status);
     }
@@ -60,7 +68,7 @@ router.get(
       params.push(req.user.id);
     }
     if (course_id) {
-      assertCanManageCourse(req.user, course_id);
+      await assertCanManageCourse(req.user, course_id);
       query += " AND g.course_id = ?";
       params.push(course_id);
     }
@@ -77,7 +85,7 @@ router.get(
       params.push(publish_status);
     }
     query += " ORDER BY s.name, c.name";
-    const data = db.prepare(query).all(...params);
+    const data = await qAll<AdminGradeRecord>(query, params);
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -104,15 +112,15 @@ router.post(
       weight?: number;
       publish_status?: "draft" | "published";
     };
-    assertCanManageCourse(req.user, course_id);
-    assertCategoryBelongsToCourse(req.user, grade_category_id, course_id);
+    await assertCanManageCourse(req.user, course_id);
+    await assertCategoryBelongsToCourse(req.user, grade_category_id, course_id);
     assertGradeWeight(weight);
     const nextStatus = publish_status ?? "draft";
     assertGradePublishStatus(nextStatus);
 
     for (const entry of gradeEntries) {
-      assertCanGradeStudentInCourse(req.user, entry.student_id, course_id);
-      assertCategoryBelongsToCourse(
+      await assertCanGradeStudentInCourse(req.user, entry.student_id, course_id);
+      await assertCategoryBelongsToCourse(
         req.user,
         entry.grade_category_id ?? grade_category_id,
         course_id,
@@ -120,43 +128,41 @@ router.post(
       assertGradeWeight(entry.weight ?? weight);
     }
 
-    const insert = db.prepare(
-      `INSERT INTO grades (
-        id, student_id, course_id, grade_category_id, grade, score, weight,
-        semester, comments, publish_status, published_at, school_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
-    const results: Record<string, string | number | null>[] = [];
     const now = new Date().toISOString();
-    const runBulk = db.transaction(() => {
+    const results = await knex.transaction(async (trx) => {
+      const rows: BulkGradeResult[] = [];
       for (const entry of gradeEntries) {
         const id = uuidv4();
-        insert.run(
-          id,
-          entry.student_id,
-          course_id,
-          entry.grade_category_id ?? grade_category_id ?? null,
-          entry.grade,
-          entry.score ?? null,
-          entry.weight ?? weight ?? 1,
-          semester ?? null,
-          entry.comments ?? null,
-          nextStatus,
-          nextStatus === "published" ? now : null,
-          schoolId,
+        await trx.raw(
+          `INSERT INTO grades (
+             id, student_id, course_id, grade_category_id, grade, score, weight,
+             semester, comments, publish_status, published_at, school_id
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            entry.student_id,
+            course_id,
+            entry.grade_category_id ?? grade_category_id ?? null,
+            entry.grade,
+            entry.score ?? null,
+            entry.weight ?? weight ?? 1,
+            semester ?? null,
+            entry.comments ?? null,
+            nextStatus,
+            nextStatus === "published" ? now : null,
+            schoolId,
+          ],
         );
-        results.push({
+        rows.push({
           id,
           student_id: entry.student_id,
           grade: entry.grade,
           publish_status: nextStatus,
         });
       }
+      return rows;
     });
-    runBulk();
-    res
-      .status(201)
-      .json({ status: "success", results: results.length, data: results });
+    res.status(201).json({ status: "success", results: results.length, data: results });
   }),
 );
 
@@ -165,10 +171,9 @@ router.get(
   "/stats/:course_id",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireGradeSchoolId(req.user);
-    assertCanManageCourse(req.user, req.params.course_id);
-    const stats = db
-      .prepare(
-        `
+    await assertCanManageCourse(req.user, req.params.course_id);
+    const stats = await qGet<GradeStatsRow>(
+      `
     SELECT 
       COUNT(*) as total_grades,
       AVG(COALESCE(score, CAST(grade AS REAL))) as average,
@@ -176,8 +181,8 @@ router.get(
       MAX(COALESCE(score, CAST(grade AS REAL))) as max_grade
     FROM grades WHERE course_id = ? AND school_id = ?
   `,
-      )
-      .get(req.params.course_id, schoolId);
+      [req.params.course_id, schoolId],
+    );
     res.json({ status: "success", data: stats });
   }),
 );

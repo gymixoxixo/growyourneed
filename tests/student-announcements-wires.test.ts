@@ -62,31 +62,23 @@ function createStudentWorkspace(
          status,
          school_id
        ) VALUES (?, ?, ?, 'Grade 10', ?, ?)`,
-    ).run(
-      uuidv4(),
-      user.name,
-      email,
-      options.studentStatus ?? "active",
-      schoolId,
-    );
+    ).run(uuidv4(), user.name, email, options.studentStatus ?? "active", schoolId);
   }
 
   return user;
 }
 
-function seedAnnouncement(
-  overrides: {
-    schoolId?: string;
-    title: string;
-    content?: string;
-    authorId?: string | null;
-    targetAudience?: "all" | "teachers" | "parents" | "students" | "staff";
-    priority?: "low" | "normal" | "high" | "urgent";
-    status?: "draft" | "published" | "archived";
-    expiresAt?: string | null;
-    createdAt?: string;
-  },
-) {
+function seedAnnouncement(overrides: {
+  schoolId?: string;
+  title: string;
+  content?: string;
+  authorId?: string | null;
+  targetAudience?: "all" | "teachers" | "parents" | "students" | "staff";
+  priority?: "low" | "normal" | "high" | "urgent";
+  status?: "draft" | "published" | "archived";
+  expiresAt?: string | null;
+  createdAt?: string;
+}) {
   const id = uuidv4();
   const schoolId = overrides.schoolId ?? SCHOOL;
   const createdAt = overrides.createdAt ?? "2026-06-01 09:00:00";
@@ -193,10 +185,7 @@ describe("student announcement wires", () => {
 
     expect(res.status).toBe(200);
     const announcements = res.body.data as StudentAnnouncementResponse[];
-    expect(announcements.map((announcement) => announcement.id)).toEqual([
-      studentId,
-      schoolwideId,
-    ]);
+    expect(announcements.map((announcement) => announcement.id)).toEqual([studentId, schoolwideId]);
     expect(announcements[0]).toEqual(
       expect.objectContaining({
         id: studentId,
@@ -213,9 +202,7 @@ describe("student announcement wires", () => {
 
   it("applies strict search, audience, and priority validation", async () => {
     cleanStudentAnnouncementTables();
-    const student = createStudentWorkspace(
-      "announcements-filter-student@test.edu",
-    );
+    const student = createStudentWorkspace("announcements-filter-student@test.edu");
     const author = createTestUser({
       role: "teacher",
       school_id: SCHOOL,
@@ -240,9 +227,7 @@ describe("student announcement wires", () => {
     });
 
     const filteredRes = await request(app)
-      .get(
-        "/api/student/announcements?target_audience=students&priority=urgent&q=chemistry",
-      )
+      .get("/api/student/announcements?target_audience=students&priority=urgent&q=chemistry")
       .set("Authorization", `Bearer ${student.token}`);
 
     expect(filteredRes.status).toBe(200);
@@ -282,18 +267,12 @@ describe("student announcement wires", () => {
       email: "announcements-admin@test.edu",
       name: "Announcement Admin",
     });
-    const missingProfile = createStudentWorkspace(
-      "announcements-missing-profile@test.edu",
-      {
-        seedStudent: false,
-      },
-    );
-    const inactiveProfile = createStudentWorkspace(
-      "announcements-inactive-profile@test.edu",
-      {
-        studentStatus: "inactive",
-      },
-    );
+    const missingProfile = createStudentWorkspace("announcements-missing-profile@test.edu", {
+      seedStudent: false,
+    });
+    const inactiveProfile = createStudentWorkspace("announcements-inactive-profile@test.edu", {
+      studentStatus: "inactive",
+    });
 
     seedAnnouncement({
       title: "Published Student Update",

@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminInventoryCreatePayload,
@@ -7,7 +7,7 @@ import type {
   AdminInventoryUpdatePayload,
 } from "../../shared/admin-physical-ops";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -32,7 +32,7 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function normalizeOptionalText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -46,10 +46,7 @@ function nextRequiredText(value: string | undefined, fallback: string) {
   return value === undefined ? fallback : value.trim();
 }
 
-function deriveInventoryStatus(
-  quantity: number,
-  minimumQuantity: number,
-): AdminInventoryStatus {
+function deriveInventoryStatus(quantity: number, minimumQuantity: number): AdminInventoryStatus {
   if (quantity <= minimumQuantity) {
     return quantity === 0 ? "out-of-stock" : "low-stock";
   }
@@ -67,12 +64,9 @@ router.get(
   validate(inventoryListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const category =
-      typeof req.query.category === "string" ? req.query.category.trim() : "";
-    const status =
-      typeof req.query.status === "string" ? req.query.status : "";
-    const search =
-      typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const category = typeof req.query.category === "string" ? req.query.category.trim() : "";
+    const status = typeof req.query.status === "string" ? req.query.status : "";
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
 
     let query = `SELECT ${COLS} FROM inventory WHERE school_id = ?`;
     const params: (string | number)[] = [schoolId];
@@ -113,21 +107,13 @@ router.post(
   validate(inventoryCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const {
-      item_name,
-      category,
-      quantity,
-      minimum_quantity,
-      unit,
-      location,
-      status,
-    } = req.body as AdminInventoryCreatePayload;
+    const { item_name, category, quantity, minimum_quantity, unit, location, status } =
+      req.body as AdminInventoryCreatePayload;
 
     const id = uuidv4();
     const nextQuantity = quantity ?? 0;
     const nextMinimumQuantity = minimum_quantity ?? 0;
-    const nextStatus =
-      status ?? deriveInventoryStatus(nextQuantity, nextMinimumQuantity);
+    const nextStatus = status ?? deriveInventoryStatus(nextQuantity, nextMinimumQuantity);
 
     db.prepare(
       `INSERT INTO inventory (
@@ -160,26 +146,15 @@ router.put(
     const existing = getInventoryItem(req.params.id, schoolId);
     if (!existing) throw new AppError("Inventory item not found", 404);
 
-    const {
-      item_name,
-      category,
-      quantity,
-      minimum_quantity,
-      unit,
-      location,
-      status,
-    } = req.body as Omit<AdminInventoryUpdatePayload, "id">;
+    const { item_name, category, quantity, minimum_quantity, unit, location, status } =
+      req.body as Omit<AdminInventoryUpdatePayload, "id">;
 
     const nextQuantity = quantity ?? existing.quantity;
-    const nextMinimumQuantity =
-      minimum_quantity ?? existing.minimum_quantity;
-    const stockChanged =
-      quantity !== undefined || minimum_quantity !== undefined;
+    const nextMinimumQuantity = minimum_quantity ?? existing.minimum_quantity;
+    const stockChanged = quantity !== undefined || minimum_quantity !== undefined;
     const nextStatus =
       status ??
-      (stockChanged
-        ? deriveInventoryStatus(nextQuantity, nextMinimumQuantity)
-        : existing.status);
+      (stockChanged ? deriveInventoryStatus(nextQuantity, nextMinimumQuantity) : existing.status);
 
     db.prepare(
       `UPDATE inventory SET
@@ -218,10 +193,7 @@ router.delete(
     const existing = getInventoryItem(req.params.id, schoolId);
     if (!existing) throw new AppError("Inventory item not found", 404);
 
-    db.prepare("DELETE FROM inventory WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM inventory WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

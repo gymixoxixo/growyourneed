@@ -222,7 +222,7 @@ describe("student health wires", () => {
     ]);
     expect(record.has_immunization_record).toBe(true);
 
-    const page = readFileSync("src/pages/student/Health/index.tsx", "utf8");
+    const page = readFileSync("apps/web/src/pages/student/Health/index.tsx", "utf8");
     expect(page).toContain("record?.immunizations ?? []");
     expect(page).toContain("record?.has_immunization_record ?? false");
     expect(page).not.toContain("parseImmunizationEntries(record");

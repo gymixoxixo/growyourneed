@@ -23,10 +23,8 @@ export const teacherAiPreferenceHistoryRetentions = [
   "Never",
 ] as const;
 
-export type TeacherAiPreferenceLanguage =
-  (typeof teacherAiPreferenceLanguages)[number];
-export type TeacherAiPreferenceTone =
-  (typeof teacherAiPreferenceTones)[number];
+export type TeacherAiPreferenceLanguage = (typeof teacherAiPreferenceLanguages)[number];
+export type TeacherAiPreferenceTone = (typeof teacherAiPreferenceTones)[number];
 export type TeacherAiPreferenceHistoryRetention =
   (typeof teacherAiPreferenceHistoryRetentions)[number];
 

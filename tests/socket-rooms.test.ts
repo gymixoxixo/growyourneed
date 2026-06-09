@@ -10,11 +10,7 @@ describe("socket room resolution", () => {
         school_id: null,
         individual_account_id: "individual-account",
       }),
-    ).toEqual([
-      "user:individual-user",
-      "role:individual",
-      "individual:individual-account",
-    ]);
+    ).toEqual(["user:individual-user", "role:individual", "individual:individual-account"]);
   });
 
   it("does not join stale school rooms for individual users", () => {
@@ -25,11 +21,7 @@ describe("socket room resolution", () => {
         school_id: "legacy-school",
         individual_account_id: "legacy-account",
       }),
-    ).toEqual([
-      "user:legacy-individual-user",
-      "role:individual",
-      "individual:legacy-account",
-    ]);
+    ).toEqual(["user:legacy-individual-user", "role:individual", "individual:legacy-account"]);
   });
 
   it("keeps school users on the tenant broadcast room", () => {

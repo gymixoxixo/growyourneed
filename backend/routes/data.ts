@@ -1,28 +1,7 @@
-import { Response, Router } from "express";
-import fs from "fs";
+import fs from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
-import { validate } from "../middleware/validate";
-import {
-  createSchoolDataBackup,
-  resolveBackupPath,
-  serializeSchoolDataSnapshot,
-  buildSchoolDataSnapshot,
-} from "../services/school-data-export";
-import type {
-  BackupRow,
-  CountCntRow,
-  DbSizeRow,
-  JournalModeRow,
-} from "../types/db-rows";
-import { AppError, catchAsync } from "../utils/error-handler";
-import logger from "../utils/logger";
-import {
-  dataBackupParamsSchema,
-  dataEmptyRequestSchema,
-  dataKeyValueSchema,
-} from "../validations";
 import type {
   BackupCreateResponse,
   BackupDeleteResponse,
@@ -31,15 +10,39 @@ import type {
   DbStats,
   IntegrationStatus,
   IntegrationStatusListResponse,
-  SchoolDataSettingRow,
   SchoolDataSettingInput,
+  SchoolDataSettingRow,
   SchoolDataSettingsResponse,
   SchoolDataSettingUpsertResponse,
 } from "../../shared/data-management";
+import { knex, qAll, qGet } from "../db-query";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { validate } from "../middleware/validate";
+import {
+  getDatabaseEngine,
+  getDatabaseJournalMode,
+  getDatabaseSizeBytes,
+  getDatabaseTableCount,
+} from "../services/database-metadata";
+import {
+  buildSchoolDataSnapshot,
+  createSchoolDataBackup,
+  resolveBackupPath,
+  serializeSchoolDataSnapshot,
+} from "../services/school-data-export";
+import { listSchoolSettings, upsertSchoolSetting } from "../services/school-settings";
+import type { BackupRow } from "../types/db-rows";
+import { AppError, catchAsync } from "../utils/error-handler";
+import logger from "../utils/logger";
+import { dataBackupParamsSchema, dataEmptyRequestSchema, dataKeyValueSchema } from "../validations";
 
 const router = Router();
 router.use(protect);
 router.use(restrictTo("admin"));
+
+interface CountValueRow {
+  cnt: number | string;
+}
 
 function requireSchoolId(req: AuthRequest): string {
   if (!req.user.school_id) {
@@ -47,6 +50,43 @@ function requireSchoolId(req: AuthRequest): string {
   }
 
   return req.user.school_id;
+}
+
+async function getSchoolSettingsCount(schoolId: string): Promise<number> {
+  const row = await qGet<CountValueRow>(
+    "SELECT count(*) as cnt FROM settings WHERE school_id = ?",
+    [schoolId],
+  );
+  return Number(row?.cnt ?? 0);
+}
+
+function isMissingFileError(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    await fs.promises.access(filePath, fs.constants.R_OK);
+    return true;
+  } catch (error) {
+    if (isMissingFileError(error)) {
+      return false;
+    }
+
+    throw error;
+  }
+}
+
+async function deleteFileIfPresent(filePath: string): Promise<void> {
+  try {
+    await fs.promises.unlink(filePath);
+  } catch (error) {
+    if (isMissingFileError(error)) {
+      return;
+    }
+
+    throw error;
+  }
 }
 
 async function checkOllamaIntegration(): Promise<boolean> {
@@ -72,9 +112,7 @@ router.get(
   validate(dataEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = db
-      .prepare("SELECT key, value, school_id FROM settings WHERE school_id = ?")
-      .all(schoolId) as SchoolDataSettingRow[];
+    const data: SchoolDataSettingRow[] = await listSchoolSettings(schoolId);
     const response: SchoolDataSettingsResponse = { status: "success", data };
     res.json(response);
   }),
@@ -86,9 +124,7 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const { key, value } = req.body as SchoolDataSettingInput;
-    db.prepare(
-      "INSERT OR REPLACE INTO settings (key, value, school_id) VALUES (?, ?, ?)",
-    ).run(key, value, schoolId);
+    await upsertSchoolSetting(schoolId, key, value);
     const response: SchoolDataSettingUpsertResponse = {
       status: "success",
       data: { key, school_id: schoolId },
@@ -102,36 +138,13 @@ router.get(
   validate(dataEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const tableCount =
-      (
-        db
-          .prepare(
-            "SELECT count(*) as cnt FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
-          )
-          .get() as CountCntRow | undefined
-      )?.cnt || 0;
-    const settingsCount =
-      (
-        db
-          .prepare("SELECT count(*) as cnt FROM settings WHERE school_id = ?")
-          .get(schoolId) as CountCntRow | undefined
-      )?.cnt || 0;
-    const journalMode =
-      (db.prepare("PRAGMA journal_mode").get() as JournalModeRow | undefined)
-        ?.journal_mode || "unavailable";
-    const dbSizeResult = db
-      .prepare(
-        "SELECT page_count * page_size as size FROM pragma_page_count(), pragma_page_size()",
-      )
-      .get() as DbSizeRow | undefined;
-    const dbSize = dbSizeResult?.size || 0;
 
     const stats: DbStats = {
-      engine: "SQLite",
-      journal_mode: journalMode.toUpperCase(),
-      table_count: tableCount,
-      settings_count: settingsCount,
-      db_size_bytes: dbSize,
+      engine: getDatabaseEngine(),
+      journal_mode: await getDatabaseJournalMode(),
+      table_count: await getDatabaseTableCount(),
+      settings_count: await getSchoolSettingsCount(schoolId),
+      db_size_bytes: await getDatabaseSizeBytes(),
       multi_tenant: true,
     };
 
@@ -148,11 +161,10 @@ router.get(
   validate(dataEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const backups = db
-      .prepare(
-        "SELECT id, name, type, file_path, size_bytes, status, school_id, created_at FROM backups WHERE school_id = ? ORDER BY created_at DESC",
-      )
-      .all(schoolId) as BackupRow[];
+    const backups = await qAll<BackupRow>(
+      "SELECT id, name, type, file_path, size_bytes, status, school_id, created_at FROM backups WHERE school_id = ? ORDER BY created_at DESC",
+      [schoolId],
+    );
     const response: BackupListResponse = { status: "success", data: backups };
     res.json(response);
   }),
@@ -163,7 +175,7 @@ router.post(
   validate(dataEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const backup = createSchoolDataBackup({
+    const backup = await createSchoolDataBackup({
       schoolId,
       userId: req.user.id,
     });
@@ -177,26 +189,22 @@ router.get(
   validate(dataBackupParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const backup = db
-      .prepare(
-        "SELECT id, name, type, file_path, size_bytes, status, school_id, created_at FROM backups WHERE id = ? AND school_id = ?",
-      )
-      .get(req.params.id, schoolId) as BackupRow | undefined;
+    const backup = await qGet<BackupRow>(
+      "SELECT id, name, type, file_path, size_bytes, status, school_id, created_at FROM backups WHERE id = ? AND school_id = ?",
+      [req.params.id, schoolId],
+    );
     if (!backup) {
       throw new AppError("Backup not found", 404);
     }
 
     const filePath = resolveBackupPath(backup.file_path);
-    if (!fs.existsSync(filePath)) {
+    if (!(await fileExists(filePath))) {
       throw new AppError("Backup file missing", 404);
     }
 
     res.setHeader("Content-Type", "application/json");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="${backup.file_path}"`,
-    );
-    fs.createReadStream(filePath).pipe(res);
+    res.setHeader("Content-Disposition", `attachment; filename="${backup.file_path}"`);
+    await pipeline(fs.createReadStream(filePath), res);
   }),
 );
 
@@ -205,37 +213,28 @@ router.delete(
   validate(dataBackupParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const backup = db
-      .prepare(
-        "SELECT id, file_path FROM backups WHERE id = ? AND school_id = ?",
-      )
-      .get(req.params.id, schoolId) as
-      | Pick<BackupRow, "id" | "file_path">
-      | undefined;
+    const backup = await qGet<Pick<BackupRow, "id" | "file_path">>(
+      "SELECT id, file_path FROM backups WHERE id = ? AND school_id = ?",
+      [req.params.id, schoolId],
+    );
     if (!backup) {
       throw new AppError("Backup not found", 404);
     }
 
     const filePath = resolveBackupPath(backup.file_path);
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
+    await deleteFileIfPresent(filePath);
 
-    db.prepare("DELETE FROM backups WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
-
-    db.prepare(
-      "INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, school_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(
-      uuidv4(),
-      req.user.id,
-      "BACKUP_DELETED",
-      "BACKUP",
-      req.params.id,
-      schoolId,
-    );
+    await knex.transaction(async (trx) => {
+      await trx("backups").where({ id: req.params.id, school_id: schoolId }).delete();
+      await trx("audit_logs").insert({
+        id: uuidv4(),
+        user_id: req.user.id,
+        action: "BACKUP_DELETED",
+        entity_type: "BACKUP",
+        entity_id: req.params.id,
+        school_id: schoolId,
+      });
+    });
 
     const response: BackupDeleteResponse = {
       status: "success",
@@ -250,24 +249,19 @@ router.get(
   validate(dataEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const snapshot = buildSchoolDataSnapshot(schoolId);
+    const snapshot = await buildSchoolDataSnapshot(schoolId);
 
-    db.prepare(
-      "INSERT INTO audit_logs (id, user_id, action, entity_type, details, school_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(
-      uuidv4(),
-      req.user.id,
-      "EXPORT",
-      "ALL",
-      `Full school data export with ${snapshot.table_count} tables and ${snapshot.row_count} rows`,
-      schoolId,
-    );
+    await knex("audit_logs").insert({
+      id: uuidv4(),
+      user_id: req.user.id,
+      action: "EXPORT",
+      entity_type: "ALL",
+      details: `Full school data export with ${snapshot.table_count} tables and ${snapshot.row_count} rows`,
+      school_id: schoolId,
+    });
 
     res.setHeader("Content-Type", "application/json");
-    res.setHeader(
-      "Content-Disposition",
-      'attachment; filename="school-data-export.json"',
-    );
+    res.setHeader("Content-Disposition", 'attachment; filename="school-data-export.json"');
     res.send(serializeSchoolDataSnapshot(snapshot));
   }),
 );
@@ -292,23 +286,16 @@ router.get(
       lastSync: ollamaConnected ? "Online" : "Offline",
     });
 
-    const geminiConfigured = !!process.env.GEMINI_API_KEY;
+    const geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
     integrations.push({
       name: "Gemini AI",
       connected: geminiConfigured,
       lastSync: geminiConfigured ? "Active" : "Not configured",
     });
 
-    const tableCount =
-      (
-        db
-          .prepare(
-            "SELECT count(*) as cnt FROM sqlite_master WHERE type='table'",
-          )
-          .get() as CountCntRow | undefined
-      )?.cnt || 0;
+    const tableCount = await getDatabaseTableCount();
     integrations.push({
-      name: "SQLite Database",
+      name: `${getDatabaseEngine()} Database`,
       connected: true,
       lastSync: `${tableCount} tables`,
     });

@@ -1,19 +1,12 @@
 export const studentAnnouncementAudiences = ["all", "students"] as const;
 
-export const studentAnnouncementPriorities = [
-  "low",
-  "normal",
-  "high",
-  "urgent",
-] as const;
+export const studentAnnouncementPriorities = ["low", "normal", "high", "urgent"] as const;
 
 export const studentAnnouncementSearchMaxLength = 120;
 
-export type StudentAnnouncementAudience =
-  (typeof studentAnnouncementAudiences)[number];
+export type StudentAnnouncementAudience = (typeof studentAnnouncementAudiences)[number];
 
-export type StudentAnnouncementPriority =
-  (typeof studentAnnouncementPriorities)[number];
+export type StudentAnnouncementPriority = (typeof studentAnnouncementPriorities)[number];
 
 export interface StudentAnnouncement {
   id: string;

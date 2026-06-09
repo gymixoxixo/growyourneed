@@ -1,20 +1,10 @@
-export const adminAlumniEngagementLevels = [
-  "active",
-  "moderate",
-  "inactive",
-] as const;
+export const adminAlumniEngagementLevels = ["active", "moderate", "inactive"] as const;
 
-export type AdminAlumniEngagementLevel =
-  (typeof adminAlumniEngagementLevels)[number];
+export type AdminAlumniEngagementLevel = (typeof adminAlumniEngagementLevels)[number];
 
-export const adminAlumniDonationStatuses = [
-  "pledged",
-  "completed",
-  "cancelled",
-] as const;
+export const adminAlumniDonationStatuses = ["pledged", "completed", "cancelled"] as const;
 
-export type AdminAlumniDonationStatus =
-  (typeof adminAlumniDonationStatuses)[number];
+export type AdminAlumniDonationStatus = (typeof adminAlumniDonationStatuses)[number];
 
 export const adminAlumniPaymentMethods = [
   "bank_transfer",
@@ -24,8 +14,7 @@ export const adminAlumniPaymentMethods = [
   "online",
 ] as const;
 
-export type AdminAlumniPaymentMethod =
-  (typeof adminAlumniPaymentMethods)[number];
+export type AdminAlumniPaymentMethod = (typeof adminAlumniPaymentMethods)[number];
 
 export const adminAlumniNameMaxLength = 160;
 export const adminAlumniEmailMaxLength = 320;
@@ -128,16 +117,10 @@ export interface AdminAlumniSuccessResponse<T> {
   data: T;
 }
 
-export type AdminAlumniListResponse =
-  AdminAlumniSuccessResponse<AdminAlumni[]>;
-export type AdminAlumniDetailResponse =
-  AdminAlumniSuccessResponse<AdminAlumniDetail>;
+export type AdminAlumniListResponse = AdminAlumniSuccessResponse<AdminAlumni[]>;
+export type AdminAlumniDetailResponse = AdminAlumniSuccessResponse<AdminAlumniDetail>;
 export type AdminAlumniResponse = AdminAlumniSuccessResponse<AdminAlumni>;
-export type AdminAlumniDeleteResponse =
-  AdminAlumniSuccessResponse<AdminAlumniMutationResult>;
-export type AdminAlumniStatsResponse =
-  AdminAlumniSuccessResponse<AdminAlumniStats>;
-export type AdminAlumniDonationListResponse =
-  AdminAlumniSuccessResponse<AdminAlumniDonation[]>;
-export type AdminAlumniDonationResponse =
-  AdminAlumniSuccessResponse<AdminAlumniDonation>;
+export type AdminAlumniDeleteResponse = AdminAlumniSuccessResponse<AdminAlumniMutationResult>;
+export type AdminAlumniStatsResponse = AdminAlumniSuccessResponse<AdminAlumniStats>;
+export type AdminAlumniDonationListResponse = AdminAlumniSuccessResponse<AdminAlumniDonation[]>;
+export type AdminAlumniDonationResponse = AdminAlumniSuccessResponse<AdminAlumniDonation>;

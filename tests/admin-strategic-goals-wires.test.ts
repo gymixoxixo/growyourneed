@@ -11,23 +11,21 @@ function read(relativePath: string) {
 describe("admin strategic goals wires", () => {
   it("uses shared strategic-goals contracts in types, hooks, and pages", () => {
     const shared = read("shared/admin-strategic-goals.ts");
-    const srcTypes = read("src/types/index.ts");
-    const objectivesHook = read("src/hooks/admin-school/useObjectives.ts");
-    const kpisHook = read("src/hooks/admin-school/useKPIs.ts");
-    const strategicHook = read("src/hooks/admin-school/useStrategic.ts");
+    const srcTypes = read("apps/web/src/types/index.ts");
+    const objectivesHook = read("apps/web/src/hooks/admin-school/useObjectives.ts");
+    const kpisHook = read("apps/web/src/hooks/admin-school/useKPIs.ts");
+    const strategicHook = read("apps/web/src/hooks/admin-school/useStrategic.ts");
     const objectivesPage = read(
-      "src/pages/admin-school/StrategicGoals/Objectives/index.tsx",
+      "apps/web/src/pages/admin-school/StrategicGoals/Objectives/index.tsx",
     );
-    const kpisPage = read("src/pages/admin-school/StrategicGoals/KPIs/index.tsx");
+    const kpisPage = read("apps/web/src/pages/admin-school/StrategicGoals/KPIs/index.tsx");
     const milestonesPage = read(
-      "src/pages/admin-school/StrategicGoals/Milestones/index.tsx",
+      "apps/web/src/pages/admin-school/StrategicGoals/Milestones/index.tsx",
     );
     const createMilestoneModal = read(
-      "src/pages/admin-school/StrategicGoals/Milestones/CreateMilestoneModal.tsx",
+      "apps/web/src/pages/admin-school/StrategicGoals/Milestones/CreateMilestoneModal.tsx",
     );
-    const progressPage = read(
-      "src/pages/admin-school/StrategicGoals/Progress/index.tsx",
-    );
+    const progressPage = read("apps/web/src/pages/admin-school/StrategicGoals/Progress/index.tsx");
 
     expect(shared).toContain("AdminStrategicSuccessResponse");
     expect(shared).toContain("AdminObjective");
@@ -77,7 +75,7 @@ describe("admin strategic goals wires", () => {
     expect(kpisPage).toContain("categoryOptions");
     expect(kpisPage).toContain('formValue !== ""');
     expect(kpisPage).toContain("kpis_load_failed");
-    expect(kpisPage).not.toContain('"—"');
+    expect(kpisPage).not.toContain('"â€”"');
     expect(milestonesPage).toContain("statusFilter");
     expect(milestonesPage).toContain("useMilestones(listFilters)");
     expect(milestonesPage).toContain("refetchMilestones");
@@ -89,12 +87,7 @@ describe("admin strategic goals wires", () => {
     expect(kpisPage).toContain("firstInputRef.current?.focus()");
     expect(milestonesPage).toContain("firstInputRef.current?.focus()");
     expect(createMilestoneModal).toContain("titleRef.current?.focus()");
-    for (const file of [
-      objectivesPage,
-      kpisPage,
-      milestonesPage,
-      createMilestoneModal,
-    ]) {
+    for (const file of [objectivesPage, kpisPage, milestonesPage, createMilestoneModal]) {
       expect(file).not.toContain("setTimeout");
       expect(file).not.toContain("window.clearTimeout");
     }
@@ -103,22 +96,17 @@ describe("admin strategic goals wires", () => {
     expect(progressPage).toContain("AdminObjectiveProgress");
     expect(progressPage).toContain("onRetry={() => void refetch()}");
     expect(progressPage).not.toContain("in_progress");
-    for (const page of [
-      objectivesPage,
-      kpisPage,
-      milestonesPage,
-      progressPage,
-    ]) {
+    for (const page of [objectivesPage, kpisPage, milestonesPage, progressPage]) {
       expect(page).not.toContain("<ErrorState />");
     }
   });
 
   it("wires milestone create and edit forms to real objective selectors", () => {
     const milestonesPage = read(
-      "src/pages/admin-school/StrategicGoals/Milestones/index.tsx",
+      "apps/web/src/pages/admin-school/StrategicGoals/Milestones/index.tsx",
     );
     const createModal = read(
-      "src/pages/admin-school/StrategicGoals/Milestones/CreateMilestoneModal.tsx",
+      "apps/web/src/pages/admin-school/StrategicGoals/Milestones/CreateMilestoneModal.tsx",
     );
 
     for (const file of [milestonesPage, createModal]) {
@@ -142,12 +130,7 @@ describe("admin strategic goals wires", () => {
     const progressRoute = read("backend/routes/progress.ts");
     const validations = read("backend/validations/index.ts");
 
-    for (const route of [
-      objectivesRoute,
-      kpisRoute,
-      milestonesRoute,
-      progressRoute,
-    ]) {
+    for (const route of [objectivesRoute, kpisRoute, milestonesRoute, progressRoute]) {
       expect(route).toContain('router.use(restrictTo("admin"))');
       expect(route).toContain("School-scoped admin access required");
       expect(route).toContain('status: "success"');

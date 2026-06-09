@@ -1,33 +1,15 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
+import type {
+  TeacherMessageReadRow,
+  TeacherMessageRow,
+} from "../../../shared/teacher-communication";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { createDirectThreadFromMessage } from "../../services/messaging";
 import { emitMessageRead } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import { messageSchema } from "../../validations";
-
-interface MessageRow {
-  id: string;
-  sender_id: string;
-  receiver_id: string;
-  subject: string | null;
-  content: string;
-  read: number;
-  school_id: string;
-  sender_name: string | null;
-  sender_email: string | null;
-  receiver_name: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-interface MessageReadRow {
-  id: string;
-  thread_id: string | null;
-  sender_id: string;
-  read: number;
-}
 
 const COLS = `m.id, m.sender_id, m.receiver_id, m.subject, m.content, m.read,
   m.school_id,
@@ -42,21 +24,15 @@ router.use(protect);
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const read =
-      typeof req.query.read === "string" ? req.query.read : undefined;
-    const search =
-      typeof req.query.search === "string" ? req.query.search : undefined;
+    const read = typeof req.query.read === "string" ? req.query.read : undefined;
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
 
     let query = `SELECT ${COLS}
       FROM messages m
       LEFT JOIN users sender ON m.sender_id = sender.id
       LEFT JOIN users receiver ON m.receiver_id = receiver.id
       WHERE m.school_id = ? AND (m.sender_id = ? OR m.receiver_id = ?)`;
-    const params: (string | number)[] = [
-      req.user.school_id,
-      req.user.id,
-      req.user.id,
-    ];
+    const params: (string | number)[] = [req.user.school_id, req.user.id, req.user.id];
 
     if (read !== undefined) {
       query += " AND m.read = ?";
@@ -69,7 +45,7 @@ router.get(
     }
     query += " ORDER BY m.created_at DESC";
 
-    const data = db.prepare(query).all(...params) as MessageRow[];
+    const data = db.prepare(query).all(...params) as TeacherMessageRow[];
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -87,7 +63,7 @@ router.get(
          WHERE m.school_id = ? AND m.receiver_id = ?
          ORDER BY m.created_at DESC`,
       )
-      .all(req.user.school_id, req.user.id) as MessageRow[];
+      .all(req.user.school_id, req.user.id) as TeacherMessageRow[];
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -105,7 +81,7 @@ router.get(
          WHERE m.school_id = ? AND m.sender_id = ?
          ORDER BY m.created_at DESC`,
       )
-      .all(req.user.school_id, req.user.id) as MessageRow[];
+      .all(req.user.school_id, req.user.id) as TeacherMessageRow[];
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -124,7 +100,7 @@ router.get(
            AND (m.sender_id = ? OR m.receiver_id = ?)`,
       )
       .get(req.params.id, req.user.school_id, req.user.id, req.user.id) as
-      | MessageRow
+      | TeacherMessageRow
       | undefined;
     if (!data) return next(new AppError("Message not found", 404));
     res.json({ status: "success", data });
@@ -155,7 +131,7 @@ router.post(
          LEFT JOIN users receiver ON m.receiver_id = receiver.id
          WHERE m.id = ? AND m.school_id = ?`,
       )
-      .get(latestMessageId, req.user.school_id) as MessageRow;
+      .get(latestMessageId, req.user.school_id) as TeacherMessageRow;
     res.status(201).json({ status: "success", data: message });
   }),
 );
@@ -168,9 +144,7 @@ router.put(
       .prepare(
         "SELECT id, thread_id, sender_id, read FROM messages WHERE id = ? AND school_id = ? AND receiver_id = ?",
       )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | MessageReadRow
-      | undefined;
+      .get(req.params.id, req.user.school_id, req.user.id) as TeacherMessageReadRow | undefined;
     if (!existing) return next(new AppError("Message not found", 404));
 
     const readAt = new Date().toISOString();
@@ -194,7 +168,7 @@ router.put(
          LEFT JOIN users receiver ON m.receiver_id = receiver.id
          WHERE m.id = ? AND m.school_id = ?`,
       )
-      .get(req.params.id, req.user.school_id) as MessageRow;
+      .get(req.params.id, req.user.school_id) as TeacherMessageRow;
     res.json({ status: "success", data: updated });
   }),
 );
@@ -204,12 +178,8 @@ router.delete(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const existing = db
-      .prepare(
-        "SELECT id FROM messages WHERE id = ? AND school_id = ? AND sender_id = ?",
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | { id: string }
-      | undefined;
+      .prepare("SELECT id FROM messages WHERE id = ? AND school_id = ? AND sender_id = ?")
+      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
     if (!existing) return next(new AppError("Message not found", 404));
 
     db.prepare("DELETE FROM messages WHERE id = ? AND school_id = ?").run(

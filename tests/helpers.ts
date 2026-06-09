@@ -2,7 +2,7 @@
  * Test helpers — creates a minimal Express app with chosen routers
  * and generates valid JWT tokens for authenticated requests.
  */
-import express, { Router } from "express";
+import express, { type Router } from "express";
 import jwt from "jsonwebtoken";
 import { v4 as uuidv4 } from "uuid";
 import config from "../backend/config";
@@ -56,9 +56,7 @@ export function createTestUser(
         : "test-school-1"
       : overrides.school_id;
   const individual_account_id =
-    overrides.individual_account_id === undefined
-      ? null
-      : overrides.individual_account_id;
+    overrides.individual_account_id === undefined ? null : overrides.individual_account_id;
   const email = overrides.email || `test-${id.slice(0, 8)}@school.edu`;
   const name = overrides.name || "Test User";
   const is_super_admin = overrides.is_super_admin ?? 0;
@@ -78,16 +76,7 @@ export function createTestUser(
        is_active
      )
      VALUES (?, ?, 'not-used', ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    id,
-    email,
-    name,
-    role,
-    school_id,
-    individual_account_id,
-    is_super_admin,
-    is_active,
-  );
+  ).run(id, email, name, role, school_id, individual_account_id, is_super_admin, is_active);
 
   const token = jwt.sign({ id }, config.jwtSecret, { expiresIn: "1h" });
   return {
@@ -133,52 +122,38 @@ export function cleanupIndividualWorkspace(accountId: string) {
      )`,
   ).run(accountId);
 
-  db.prepare(
-    "DELETE FROM finance_invoice_payments WHERE individual_account_id = ?",
-  ).run(accountId);
-  db.prepare(
-    "DELETE FROM finance_invoice_deliveries WHERE individual_account_id = ?",
-  ).run(accountId);
-  db.prepare(
-    "DELETE FROM finance_client_import_runs WHERE individual_account_id = ?",
-  ).run(accountId);
+  db.prepare("DELETE FROM finance_invoice_payments WHERE individual_account_id = ?").run(accountId);
+  db.prepare("DELETE FROM finance_invoice_deliveries WHERE individual_account_id = ?").run(
+    accountId,
+  );
+  db.prepare("DELETE FROM finance_client_import_runs WHERE individual_account_id = ?").run(
+    accountId,
+  );
   db.prepare(
     "DELETE FROM finance_invoice_line_items WHERE invoice_id IN (SELECT id FROM finance_invoices WHERE individual_account_id = ?)",
   ).run(accountId);
-  db.prepare("DELETE FROM finance_invoices WHERE individual_account_id = ?").run(
+  db.prepare("DELETE FROM finance_invoices WHERE individual_account_id = ?").run(accountId);
+  db.prepare("DELETE FROM finance_clients WHERE individual_account_id = ?").run(accountId);
+  db.prepare("DELETE FROM finance_templates WHERE individual_account_id = ?").run(accountId);
+  db.prepare("DELETE FROM individual_footer_saved_items WHERE individual_account_id = ?").run(
     accountId,
   );
-  db.prepare("DELETE FROM finance_clients WHERE individual_account_id = ?").run(
+  db.prepare("DELETE FROM individual_footer_app_preferences WHERE individual_account_id = ?").run(
     accountId,
   );
-  db.prepare(
-    "DELETE FROM finance_templates WHERE individual_account_id = ?",
-  ).run(accountId);
-  db.prepare(
-    "DELETE FROM individual_footer_saved_items WHERE individual_account_id = ?",
-  ).run(accountId);
-  db.prepare(
-    "DELETE FROM individual_footer_app_preferences WHERE individual_account_id = ?",
-  ).run(accountId);
 
   for (const table of dualOwnedWorkspaceTables) {
-    db.prepare(
-      `DELETE FROM ${table} WHERE individual_account_id = ?`,
-    ).run(accountId);
+    db.prepare(`DELETE FROM ${table} WHERE individual_account_id = ?`).run(accountId);
   }
 
-  db.prepare(
-    "DELETE FROM individual_profiles WHERE individual_account_id = ?",
-  ).run(accountId);
+  db.prepare("DELETE FROM individual_profiles WHERE individual_account_id = ?").run(accountId);
   db.prepare("DELETE FROM individual_accounts WHERE id = ?").run(accountId);
   db.prepare("DELETE FROM users WHERE individual_account_id = ?").run(accountId);
 }
 
 export function cleanupUser(userId: string) {
   db.prepare("DELETE FROM role_footer_saved_items WHERE user_id = ?").run(userId);
-  db.prepare("DELETE FROM role_footer_app_preferences WHERE user_id = ?").run(
-    userId,
-  );
+  db.prepare("DELETE FROM role_footer_app_preferences WHERE user_id = ?").run(userId);
   db.prepare("DELETE FROM users WHERE id = ?").run(userId);
 }
 
@@ -198,36 +173,24 @@ export function cleanupSchoolWorkspace(schoolId: string) {
      )`,
   ).run(schoolId);
 
-  db.prepare("DELETE FROM role_footer_saved_items WHERE school_id = ?").run(
-    schoolId,
-  );
-  db.prepare("DELETE FROM role_footer_app_preferences WHERE school_id = ?").run(
-    schoolId,
-  );
+  db.prepare("DELETE FROM role_footer_saved_items WHERE school_id = ?").run(schoolId);
+  db.prepare("DELETE FROM role_footer_app_preferences WHERE school_id = ?").run(schoolId);
 
   for (const table of dualOwnedWorkspaceTables) {
     db.prepare(`DELETE FROM ${table} WHERE school_id = ?`).run(schoolId);
   }
 
-  db.prepare("DELETE FROM school_billing_events WHERE school_id = ?").run(
-    schoolId,
-  );
+  db.prepare("DELETE FROM school_billing_events WHERE school_id = ?").run(schoolId);
   db.prepare("DELETE FROM compliance_exports WHERE school_id = ?").run(schoolId);
   db.prepare("DELETE FROM users WHERE school_id = ?").run(schoolId);
   db.prepare("DELETE FROM schools WHERE id = ?").run(schoolId);
 }
 
 export function createIndividualTestWorkspace(
-  overrides: {
-    email?: string;
-    name?: string;
-    accountId?: string;
-    accountName?: string;
-  } = {},
+  overrides: { email?: string; name?: string; accountId?: string; accountName?: string } = {},
 ) {
   const id = uuidv4();
-  const individual_account_id =
-    overrides.accountId || `test-individual-account-${id.slice(0, 8)}`;
+  const individual_account_id = overrides.accountId || `test-individual-account-${id.slice(0, 8)}`;
   const email = overrides.email || `individual-${id.slice(0, 8)}@example.com`;
   const name = overrides.name || "Individual Test User";
   const accountName = overrides.accountName || `${name} Account`;

@@ -15,14 +15,7 @@ export type AdminJsonValue =
   | AdminJsonValue[]
   | { [key: string]: AdminJsonValue };
 
-export const adminIepProgramTypes = [
-  "IEP",
-  "504",
-  "ELL",
-  "Gifted",
-  "RTI",
-  "Other",
-] as const;
+export const adminIepProgramTypes = ["IEP", "504", "ELL", "Gifted", "RTI", "Other"] as const;
 
 export type AdminIepProgramType = (typeof adminIepProgramTypes)[number];
 
@@ -30,20 +23,11 @@ export const adminIepStatuses = ["active", "completed", "expired"] as const;
 
 export type AdminIepStatus = (typeof adminIepStatuses)[number];
 
-export const adminAtRiskLevels = [
-  "low",
-  "medium",
-  "high",
-  "critical",
-] as const;
+export const adminAtRiskLevels = ["low", "medium", "high", "critical"] as const;
 
 export type AdminAtRiskLevel = (typeof adminAtRiskLevels)[number];
 
-export const adminAtRiskStatuses = [
-  "open",
-  "resolved",
-  "dismissed",
-] as const;
+export const adminAtRiskStatuses = ["open", "resolved", "dismissed"] as const;
 
 export type AdminAtRiskStatus = (typeof adminAtRiskStatuses)[number];
 
@@ -88,21 +72,19 @@ export interface AdminMedicalRecordPayload {
   notes?: string;
 }
 
-export interface AdminMedicalRecordCreatePayload
-  extends AdminMedicalRecordPayload {
+export interface AdminMedicalRecordCreatePayload extends AdminMedicalRecordPayload {
   student_id: string;
 }
 
-export interface AdminMedicalRecordUpdatePayload
-  extends AdminMedicalRecordPayload {
+export interface AdminMedicalRecordUpdatePayload extends AdminMedicalRecordPayload {
   id: string;
 }
 
-export type AdminMedicalRecordListResponse =
-  AdminStudentSupportSuccessResponse<AdminMedicalRecord[]>;
+export type AdminMedicalRecordListResponse = AdminStudentSupportSuccessResponse<
+  AdminMedicalRecord[]
+>;
 
-export type AdminMedicalRecordResponse =
-  AdminStudentSupportSuccessResponse<AdminMedicalRecord>;
+export type AdminMedicalRecordResponse = AdminStudentSupportSuccessResponse<AdminMedicalRecord>;
 
 export type AdminMedicalRecordStudentResponse =
   AdminStudentSupportSuccessResponse<AdminMedicalRecordBase | null>;
@@ -156,14 +138,13 @@ export interface AdminIepRecordUpdatePayload
   compliance_flag?: boolean;
 }
 
-export type AdminIepRecordListResponse =
-  AdminStudentSupportSuccessResponse<AdminIepRecord[]>;
+export type AdminIepRecordListResponse = AdminStudentSupportSuccessResponse<AdminIepRecord[]>;
 
-export type AdminIepRecordResponse =
-  AdminStudentSupportSuccessResponse<AdminIepRecord>;
+export type AdminIepRecordResponse = AdminStudentSupportSuccessResponse<AdminIepRecord>;
 
-export type AdminIepRecordStudentResponse =
-  AdminStudentSupportSuccessResponse<AdminIepRecordBase[]>;
+export type AdminIepRecordStudentResponse = AdminStudentSupportSuccessResponse<
+  AdminIepRecordBase[]
+>;
 
 export type AdminIepRecordDeleteResponse =
   AdminStudentSupportSuccessResponse<AdminStudentSupportDeleteResult>;
@@ -224,14 +205,11 @@ export interface AdminAtRiskFlagUpdatePayload {
   notes?: string;
 }
 
-export type AdminAtRiskFlagListResponse =
-  AdminStudentSupportSuccessResponse<AdminAtRiskFlag[]>;
+export type AdminAtRiskFlagListResponse = AdminStudentSupportSuccessResponse<AdminAtRiskFlag[]>;
 
-export type AdminAtRiskFlagResponse =
-  AdminStudentSupportSuccessResponse<AdminAtRiskFlag>;
+export type AdminAtRiskFlagResponse = AdminStudentSupportSuccessResponse<AdminAtRiskFlag>;
 
-export type AdminAtRiskStatsResponse =
-  AdminStudentSupportSuccessResponse<AdminAtRiskStats>;
+export type AdminAtRiskStatsResponse = AdminStudentSupportSuccessResponse<AdminAtRiskStats>;
 
 export type AdminAtRiskStudentContextResponse =
   AdminStudentSupportSuccessResponse<AdminAtRiskStudentContext>;

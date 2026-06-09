@@ -1,11 +1,11 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { parentAttendanceListQuerySchema } from "../backend/validations";
 import {
   PARENT_ATTENDANCE_QUERY_KEY,
-  useParentAttendance,
   type ParentAttendanceListResponse,
-} from "../src/hooks/parent";
+  useParentAttendance,
+} from "../apps/web/src/hooks/parent";
+import { parentAttendanceListQuerySchema } from "../backend/validations";
 
 describe("parent attendance contract wires", () => {
   it("models parent-visible attendance as a shared success envelope", () => {
@@ -68,13 +68,13 @@ describe("parent attendance contract wires", () => {
   it("keeps route, hook, page, and server wired to the shared contract", () => {
     const sharedContract = readFileSync("shared/parent-attendance.ts", "utf8");
     const route = readFileSync("backend/routes/parent/attendance.ts", "utf8");
-    const hook = readFileSync("src/hooks/parent/useParentAttendance.ts", "utf8");
-    const page = readFileSync("src/pages/parent/Attendance/index.tsx", "utf8");
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentAttendance.ts", "utf8");
+    const page = readFileSync("apps/web/src/pages/parent/Attendance/index.tsx", "utf8");
     const server = readFileSync("backend/server.ts", "utf8");
 
     expect(sharedContract).toContain("interface ParentChildAttendance");
     expect(sharedContract).not.toContain("class_name");
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentAttendanceListQuerySchema)");
     expect(route).toContain("ParentAttendanceListResponse");
     expect(hook).toContain("ParentAttendanceListResponse");
@@ -82,8 +82,6 @@ describe("parent attendance contract wires", () => {
     expect(hook).not.toContain("status: string");
     expect(page).toContain("Attendance History");
     expect(page).not.toContain("r.class_name");
-    expect(server).toContain(
-      'app.use("/api/parent/attendance", parentAttendanceRouter)',
-    );
+    expect(server).toContain('app.use("/api/parent/attendance", parentAttendanceRouter)');
   });
 });

@@ -13,8 +13,7 @@ db.pragma("busy_timeout = 10000");
 db.pragma("foreign_keys = ON");
 
 const shouldSeedCanonicalDemoIdentities = () =>
-  process.env.SEED_DEMO_ACCOUNTS === "true" ||
-  process.env.NODE_ENV !== "production";
+  process.env.SEED_DEMO_ACCOUNTS === "true" || process.env.NODE_ENV !== "production";
 
 const DEFAULT_SCHOOL_ID = "school_1";
 const DEFAULT_SCHOOL_ADMIN = {
@@ -25,6 +24,40 @@ const DEFAULT_SCHOOL_ADMIN = {
   role: "admin" as const,
   schoolId: DEFAULT_SCHOOL_ID,
   isSuperAdmin: 0,
+};
+const DEFAULT_SCHOOL_ROLE_USERS = [
+  {
+    id: "default-school-teacher-1",
+    email: "teacher@school.edu",
+    password: "teacher123",
+    name: "Demo Teacher",
+    role: "teacher" as const,
+    schoolId: DEFAULT_SCHOOL_ID,
+  },
+  {
+    id: "default-school-student-user-1",
+    email: "student@school.edu",
+    password: "student123",
+    name: "Demo Student",
+    role: "student" as const,
+    schoolId: DEFAULT_SCHOOL_ID,
+  },
+  {
+    id: "default-school-parent-1",
+    email: "parent@school.edu",
+    password: "parent123",
+    name: "Demo Parent",
+    role: "parent" as const,
+    schoolId: DEFAULT_SCHOOL_ID,
+  },
+] as const;
+const DEFAULT_STUDENT_RECORD = {
+  id: "default-school-student-record-1",
+  name: "Demo Student",
+  email: "student@school.edu",
+  grade: "10",
+  status: "active",
+  schoolId: DEFAULT_SCHOOL_ID,
 };
 const DEFAULT_PROVIDER = {
   id: "super-admin-platform-1",
@@ -266,7 +299,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS role_footer_app_preferences (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
-    workspace_role TEXT NOT NULL CHECK(workspace_role IN ('provider','teacher','student','admin')),
+    workspace_role TEXT NOT NULL CHECK(workspace_role IN ('provider','teacher','student','parent','admin')),
     school_id TEXT,
     app_id TEXT NOT NULL,
     last_tab_id TEXT,
@@ -278,7 +311,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS role_footer_saved_items (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
-    workspace_role TEXT NOT NULL CHECK(workspace_role IN ('provider','teacher','student','admin')),
+    workspace_role TEXT NOT NULL CHECK(workspace_role IN ('provider','teacher','student','parent','admin')),
     school_id TEXT,
     app_id TEXT NOT NULL,
     tab_id TEXT NOT NULL,
@@ -2030,9 +2063,7 @@ const seedNewModules = db.transaction(() => {
     .prepare("SELECT id, name FROM courses WHERE school_id = ? LIMIT 6")
     .all(schoolId) as IdNameRow[];
   const teacherRows = db
-    .prepare(
-      "SELECT id, name FROM users WHERE school_id = ? AND role = 'teacher' LIMIT 4",
-    )
+    .prepare("SELECT id, name FROM users WHERE school_id = ? AND role = 'teacher' LIMIT 4")
     .all(schoolId) as IdNameRow[];
 
   const examTypes = ["midterm", "final", "quiz", "practical", "mock"];
@@ -2156,9 +2187,7 @@ const seedNewModules = db.transaction(() => {
     const due = new Date(d);
     due.setDate(due.getDate() + 14);
     const isReturned = Math.random() > 0.5;
-    const retDate = isReturned
-      ? new Date(d.getTime() + Math.random() * 86400000 * 12)
-      : null;
+    const retDate = isReturned ? new Date(d.getTime() + Math.random() * 86400000 * 12) : null;
     const isOverdue = !isReturned && due < new Date();
     db.prepare(
       `INSERT OR IGNORE INTO library_transactions (id, book_id, borrower_id, borrower_type, issue_date, due_date, return_date, status, school_id) VALUES (?,?,?,?,?,?,?,?,?)`,
@@ -2176,14 +2205,7 @@ const seedNewModules = db.transaction(() => {
   }
 
   // Seed school events
-  const eventTypes = [
-    "academic",
-    "cultural",
-    "sports",
-    "holiday",
-    "meeting",
-    "exam",
-  ];
+  const eventTypes = ["academic", "cultural", "sports", "holiday", "meeting", "exam"];
   const eventTitles = [
     "Parent-Teacher Conference",
     "Annual Sports Day",
@@ -2218,13 +2240,7 @@ const seedNewModules = db.transaction(() => {
       eventTypes[i % eventTypes.length],
       d.toISOString().split("T")[0],
       end.toISOString().split("T")[0],
-      [
-        "Main Hall",
-        "Auditorium",
-        "Sports Ground",
-        "Library",
-        "Conference Room",
-      ][i % 5],
+      ["Main Hall", "Auditorium", "Sports Ground", "Library", "Conference Room"][i % 5],
       "all",
       title.includes("Break") ? 1 : 0,
       eventColors[i],
@@ -2234,13 +2250,7 @@ const seedNewModules = db.transaction(() => {
 
   // Seed discipline records
   const incidentTypes = ["minor", "moderate", "major", "minor", "moderate"];
-  const categories = [
-    "behavioral",
-    "attendance",
-    "academic",
-    "bullying",
-    "other",
-  ];
+  const categories = ["behavioral", "attendance", "academic", "bullying", "other"];
   const titles = [
     "Late to class",
     "Disruptive behavior",
@@ -2277,13 +2287,7 @@ const seedNewModules = db.transaction(() => {
     "Sarah Wilson",
     "Robert Chen",
   ];
-  const purposes = [
-    "Parent meeting",
-    "Vendor delivery",
-    "Interview",
-    "Campus tour",
-    "Maintenance",
-  ];
+  const purposes = ["Parent meeting", "Vendor delivery", "Interview", "Campus tour", "Maintenance"];
   visitorNames.forEach((name, i) => {
     const d = new Date();
     d.setDate(d.getDate() - Math.floor(Math.random() * 7));
@@ -2332,16 +2336,7 @@ const seedNewModules = db.transaction(() => {
   fees.forEach((f) => {
     db.prepare(
       `INSERT OR IGNORE INTO fee_structures (id, name, amount, frequency, category, academic_year, status, school_id) VALUES (?,?,?,?,?,?,?,?)`,
-    ).run(
-      uuid(),
-      f.name,
-      f.amount,
-      f.freq,
-      f.cat,
-      "2025-2026",
-      "active",
-      schoolId,
-    );
+    ).run(uuid(), f.name, f.amount, f.freq, f.cat, "2025-2026", "active", schoolId);
   });
 
   // Seed substitutions
@@ -2377,9 +2372,7 @@ try {
 const seedWave2 = db.transaction(() => {
   const schoolId = "school_1";
   const existing = db
-    .prepare(
-      "SELECT COUNT(*) as cnt FROM bulk_notifications WHERE school_id = ?",
-    )
+    .prepare("SELECT COUNT(*) as cnt FROM bulk_notifications WHERE school_id = ?")
     .get(schoolId) as CountRow;
   if (existing.cnt > 0) return;
   const uuid = uuidv4;
@@ -2433,18 +2426,7 @@ const seedWave2 = db.transaction(() => {
   notifs.forEach((n) => {
     db.prepare(
       `INSERT OR IGNORE INTO bulk_notifications (id, title, message, channel, target_audience, recipient_count, delivered_count, failed_count, status, school_id) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-    ).run(
-      uuid(),
-      n.title,
-      n.msg,
-      n.ch,
-      n.aud,
-      n.rc,
-      n.dc,
-      n.fc,
-      n.status,
-      schoolId,
-    );
+    ).run(uuid(), n.title, n.msg, n.ch, n.aud, n.rc, n.dc, n.fc, n.status, schoolId);
   });
 
   // Hostel Rooms
@@ -2584,17 +2566,7 @@ const seedWave2 = db.transaction(() => {
   forms.forEach((f) => {
     db.prepare(
       `INSERT OR IGNORE INTO custom_forms (id, title, description, form_type, fields, target_audience, is_active, response_count, school_id) VALUES (?,?,?,?,?,?,?,?,?)`,
-    ).run(
-      uuid(),
-      f.title,
-      f.desc,
-      f.type,
-      f.fields,
-      f.aud,
-      f.active,
-      f.resp,
-      schoolId,
-    );
+    ).run(uuid(), f.title, f.desc, f.type, f.fields, f.aud, f.active, f.resp, schoolId);
   });
 
   // Alumni
@@ -2890,11 +2862,7 @@ addColumnIfNotExists("uploaded_files", "owner_type", "TEXT DEFAULT 'school'");
 addColumnIfNotExists("uploaded_files", "owner_id", "TEXT");
 addColumnIfNotExists("uploaded_files", "thread_id", "TEXT");
 addColumnIfNotExists("uploaded_files", "message_id", "TEXT");
-addColumnIfNotExists(
-  "uploaded_files",
-  "file_purpose",
-  "TEXT DEFAULT 'general'",
-);
+addColumnIfNotExists("uploaded_files", "file_purpose", "TEXT DEFAULT 'general'");
 
 const getTableCreateSql = (table: string): string => {
   const row = db
@@ -2909,6 +2877,92 @@ const tableExists = (table: string): boolean => {
     .get(table) as { 1?: number } | undefined;
   return !!row;
 };
+
+const ensureParentFooterWorkspaceRole = () => {
+  const preferenceSql = getTableCreateSql("role_footer_app_preferences");
+  const savedItemsSql = getTableCreateSql("role_footer_saved_items");
+  if (
+    !(
+      tableExists("role_footer_app_preferences") &&
+      tableExists("role_footer_saved_items") &&
+      !(preferenceSql.includes("'parent'") && savedItemsSql.includes("'parent'"))
+    )
+  ) {
+    return;
+  }
+
+  db.pragma("foreign_keys = OFF");
+  try {
+    db.exec(`
+      BEGIN;
+
+      DROP TABLE IF EXISTS role_footer_app_preferences_parent_rebuilt;
+      CREATE TABLE role_footer_app_preferences_parent_rebuilt (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        workspace_role TEXT NOT NULL CHECK(workspace_role IN ('provider','teacher','student','parent','admin')),
+        school_id TEXT,
+        app_id TEXT NOT NULL,
+        last_tab_id TEXT,
+        preferences_json TEXT NOT NULL DEFAULT '{}',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      INSERT INTO role_footer_app_preferences_parent_rebuilt (
+        id, user_id, workspace_role, school_id, app_id, last_tab_id,
+        preferences_json, created_at, updated_at
+      )
+      SELECT
+        id, user_id, workspace_role, school_id, app_id, last_tab_id,
+        preferences_json, created_at, updated_at
+      FROM role_footer_app_preferences;
+      DROP TABLE role_footer_app_preferences;
+      ALTER TABLE role_footer_app_preferences_parent_rebuilt RENAME TO role_footer_app_preferences;
+
+      DROP TABLE IF EXISTS role_footer_saved_items_parent_rebuilt;
+      CREATE TABLE role_footer_saved_items_parent_rebuilt (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        workspace_role TEXT NOT NULL CHECK(workspace_role IN ('provider','teacher','student','parent','admin')),
+        school_id TEXT,
+        app_id TEXT NOT NULL,
+        tab_id TEXT NOT NULL,
+        external_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        subtitle TEXT,
+        image_url TEXT,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      INSERT INTO role_footer_saved_items_parent_rebuilt (
+        id, user_id, workspace_role, school_id, app_id, tab_id, external_id,
+        title, subtitle, image_url, metadata_json, created_at, updated_at
+      )
+      SELECT
+        id, user_id, workspace_role, school_id, app_id, tab_id, external_id,
+        title, subtitle, image_url, metadata_json, created_at, updated_at
+      FROM role_footer_saved_items;
+      DROP TABLE role_footer_saved_items;
+      ALTER TABLE role_footer_saved_items_parent_rebuilt RENAME TO role_footer_saved_items;
+
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_role_footer_app_preferences_user_role_app ON role_footer_app_preferences(user_id, workspace_role, app_id);
+      CREATE INDEX IF NOT EXISTS idx_role_footer_app_preferences_school ON role_footer_app_preferences(school_id, workspace_role, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_role_footer_saved_items_user_tab ON role_footer_saved_items(user_id, workspace_role, app_id, tab_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_role_footer_saved_items_unique ON role_footer_saved_items(user_id, workspace_role, app_id, external_id);
+      CREATE INDEX IF NOT EXISTS idx_role_footer_saved_items_school ON role_footer_saved_items(school_id, workspace_role, updated_at DESC);
+
+      COMMIT;
+    `);
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  } finally {
+    db.pragma("foreign_keys = ON");
+  }
+};
+
+ensureParentFooterWorkspaceRole();
 
 interface TableInfoRow {
   name: string;
@@ -3010,20 +3064,18 @@ const legacyUsersTableNeedsRebuild = (): boolean => {
   if (!createSql) return true;
 
   return (
-    !createSql.includes("'provider'") ||
-    !createSql.includes("'individual'") ||
-    !createSql.includes("avatar_url") ||
-    !createSql.includes("is_super_admin") ||
-    !createSql.includes("individual_account_id") ||
-    createSql.includes("school_id text not null")
+    !(
+      createSql.includes("'provider'") &&
+      createSql.includes("'individual'") &&
+      createSql.includes("avatar_url") &&
+      createSql.includes("is_super_admin") &&
+      createSql.includes("individual_account_id")
+    ) || createSql.includes("school_id text not null")
   );
 };
 
 const ensureUsersLegacyCompatibility = () => {
-  if (
-    !tableExists("users") ||
-    (!tableExists("users_legacy_roles") && !hasLegacyUserReferences())
-  ) {
+  if (!tableExists("users") || !(tableExists("users_legacy_roles") || hasLegacyUserReferences())) {
     return;
   }
 
@@ -3031,8 +3083,7 @@ const ensureUsersLegacyCompatibility = () => {
   try {
     db.exec("BEGIN IMMEDIATE");
 
-    const needsRebuild =
-      !tableExists("users_legacy_roles") || legacyUsersTableNeedsRebuild();
+    const needsRebuild = !tableExists("users_legacy_roles") || legacyUsersTableNeedsRebuild();
 
     db.exec(`
       DROP TRIGGER IF EXISTS sync_users_legacy_insert;
@@ -3065,32 +3116,12 @@ const ensureUsersLegacyCompatibility = () => {
       `);
     } else {
       addColumnIfNotExists("users_legacy_roles", "avatar_url", "TEXT");
-      addColumnIfNotExists(
-        "users_legacy_roles",
-        "individual_account_id",
-        "TEXT",
-      );
-      addColumnIfNotExists(
-        "users_legacy_roles",
-        "is_super_admin",
-        "INTEGER DEFAULT 0",
-      );
-      addColumnIfNotExists(
-        "users_legacy_roles",
-        "email_verified",
-        "INTEGER DEFAULT 0",
-      );
+      addColumnIfNotExists("users_legacy_roles", "individual_account_id", "TEXT");
+      addColumnIfNotExists("users_legacy_roles", "is_super_admin", "INTEGER DEFAULT 0");
+      addColumnIfNotExists("users_legacy_roles", "email_verified", "INTEGER DEFAULT 0");
       addColumnIfNotExists("users_legacy_roles", "refresh_token", "TEXT");
-      addColumnIfNotExists(
-        "users_legacy_roles",
-        "password_reset_token",
-        "TEXT",
-      );
-      addColumnIfNotExists(
-        "users_legacy_roles",
-        "password_reset_expires",
-        "DATETIME",
-      );
+      addColumnIfNotExists("users_legacy_roles", "password_reset_token", "TEXT");
+      addColumnIfNotExists("users_legacy_roles", "password_reset_expires", "DATETIME");
     }
 
     db.exec(`
@@ -3322,9 +3353,7 @@ const rebuildIdentityAwareWorkspaceTables = () => {
   }
 
   const tableRequiresNullableSchoolId = (table: string) =>
-    getTableInfo(table).some(
-      (column) => column.name === "school_id" && column.notnull === 1,
-    );
+    getTableInfo(table).some((column) => column.name === "school_id" && column.notnull === 1);
 
   if (!tables.some(tableRequiresNullableSchoolId)) {
     return;
@@ -3777,25 +3806,21 @@ const rebuildIdentityAwareWorkspaceTables = () => {
 
 const rebuildIdentityAwareBillingTables = () => {
   if (
-    !tableExists("billing_customers") ||
-    !tableExists("billing_subscriptions") ||
-    !tableExists("billing_invoices") ||
-    !tableExists("billing_payment_methods") ||
-    !tableExists("billing_webhook_events")
+    !(
+      tableExists("billing_customers") &&
+      tableExists("billing_subscriptions") &&
+      tableExists("billing_invoices") &&
+      tableExists("billing_payment_methods") &&
+      tableExists("billing_webhook_events")
+    )
   ) {
     return;
   }
 
   const tableRequiresNullableSchoolId = (table: string) =>
-    getTableInfo(table).some(
-      (column) => column.name === "school_id" && column.notnull === 1,
-    );
+    getTableInfo(table).some((column) => column.name === "school_id" && column.notnull === 1);
 
-  const tableHasForeignKey = (
-    table: string,
-    from: string,
-    target: string,
-  ): boolean =>
+  const tableHasForeignKey = (table: string, from: string, target: string): boolean =>
     getForeignKeys(table).some(
       (foreignKey) => foreignKey.from === from && foreignKey.table === target,
     );
@@ -3805,31 +3830,15 @@ const rebuildIdentityAwareBillingTables = () => {
     tableRequiresNullableSchoolId("billing_subscriptions") ||
     tableRequiresNullableSchoolId("billing_invoices") ||
     tableRequiresNullableSchoolId("billing_payment_methods") ||
-    !tableHasForeignKey(
-      "billing_customers",
-      "individual_account_id",
-      "individual_accounts",
-    ) ||
-    !tableHasForeignKey(
-      "billing_subscriptions",
-      "individual_account_id",
-      "individual_accounts",
-    ) ||
-    !tableHasForeignKey(
-      "billing_invoices",
-      "individual_account_id",
-      "individual_accounts",
-    ) ||
+    !tableHasForeignKey("billing_customers", "individual_account_id", "individual_accounts") ||
+    !tableHasForeignKey("billing_subscriptions", "individual_account_id", "individual_accounts") ||
+    !tableHasForeignKey("billing_invoices", "individual_account_id", "individual_accounts") ||
     !tableHasForeignKey(
       "billing_payment_methods",
       "individual_account_id",
       "individual_accounts",
     ) ||
-    !tableHasForeignKey(
-      "billing_webhook_events",
-      "individual_account_id",
-      "individual_accounts",
-    );
+    !tableHasForeignKey("billing_webhook_events", "individual_account_id", "individual_accounts");
 
   if (!needsRebuild) {
     return;
@@ -3967,6 +3976,7 @@ const rebuildIdentityAwareBillingTables = () => {
         individual_account_id TEXT,
         customer_id TEXT,
         subscription_id TEXT,
+        provider TEXT NOT NULL DEFAULT 'stripe',
         provider_invoice_id TEXT NOT NULL UNIQUE,
         provider_customer_id TEXT,
         provider_subscription_id TEXT,
@@ -3996,6 +4006,7 @@ const rebuildIdentityAwareBillingTables = () => {
         individual_account_id,
         customer_id,
         subscription_id,
+        provider,
         provider_invoice_id,
         provider_customer_id,
         provider_subscription_id,
@@ -4021,6 +4032,7 @@ const rebuildIdentityAwareBillingTables = () => {
         individual_account_id,
         customer_id,
         subscription_id,
+        COALESCE(provider, 'stripe'),
         provider_invoice_id,
         provider_customer_id,
         provider_subscription_id,
@@ -4049,6 +4061,7 @@ const rebuildIdentityAwareBillingTables = () => {
         school_id TEXT,
         individual_account_id TEXT,
         customer_id TEXT,
+        provider TEXT NOT NULL DEFAULT 'stripe',
         provider_payment_method_id TEXT NOT NULL UNIQUE,
         provider_customer_id TEXT,
         type TEXT,
@@ -4071,6 +4084,7 @@ const rebuildIdentityAwareBillingTables = () => {
         school_id,
         individual_account_id,
         customer_id,
+        provider,
         provider_payment_method_id,
         provider_customer_id,
         type,
@@ -4090,6 +4104,7 @@ const rebuildIdentityAwareBillingTables = () => {
         school_id,
         individual_account_id,
         customer_id,
+        COALESCE(provider, 'stripe'),
         provider_payment_method_id,
         provider_customer_id,
         type,
@@ -4641,10 +4656,20 @@ db.exec(`
     method TEXT NOT NULL CHECK(method IN ('card','ach','cash','check','other')),
     status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','completed','failed','refunded')),
     gateway_ref TEXT,
+    provider TEXT,
+    provider_payment_id TEXT,
+    refund_amount REAL NOT NULL DEFAULT 0,
+    refund_reason TEXT,
+    refund_provider_id TEXT,
+    checkout_url TEXT,
+    provider_payload TEXT,
+    refund_payload TEXT,
     processed_at DATETIME,
+    refunded_at DATETIME,
     is_autopay INTEGER DEFAULT 0,
     school_id TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME,
     FOREIGN KEY (student_id) REFERENCES students(id)
   );
   CREATE INDEX IF NOT EXISTS idx_payment_student ON payment_transactions(student_id, school_id);
@@ -4864,11 +4889,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_schools_status ON schools(status);
 `);
 
-addColumnIfNotExists(
-  "schools",
-  "tenant_type",
-  "TEXT NOT NULL DEFAULT 'school'",
-);
+addColumnIfNotExists("schools", "tenant_type", "TEXT NOT NULL DEFAULT 'school'");
 addColumnIfNotExists("schools", "email", "TEXT");
 addColumnIfNotExists("schools", "phone", "TEXT");
 addColumnIfNotExists("schools", "address", "TEXT");
@@ -4922,9 +4943,7 @@ db.exec(`
 
 // Seed default school so existing school_1 data is represented
 (() => {
-  const existing = db
-    .prepare("SELECT id FROM schools WHERE id = ?")
-    .get("school_1");
+  const existing = db.prepare("SELECT id FROM schools WHERE id = ?").get("school_1");
   if (!existing) {
     db.prepare(
       `INSERT INTO schools (id, name, slug, tenant_type, plan, status, max_students, max_teachers, admin_email, timezone, country)
@@ -4950,11 +4969,7 @@ addColumnIfNotExists("account_billing_events", "individual_account_id", "TEXT");
 addColumnIfNotExists("billing_customers", "individual_account_id", "TEXT");
 addColumnIfNotExists("billing_subscriptions", "individual_account_id", "TEXT");
 addColumnIfNotExists("billing_invoices", "individual_account_id", "TEXT");
-addColumnIfNotExists(
-  "billing_payment_methods",
-  "individual_account_id",
-  "TEXT",
-);
+addColumnIfNotExists("billing_payment_methods", "individual_account_id", "TEXT");
 addColumnIfNotExists("billing_webhook_events", "individual_account_id", "TEXT");
 
 rebuildIdentityAwareBillingTables();
@@ -5090,6 +5105,7 @@ db.exec(`
     individual_account_id TEXT,
     customer_id TEXT,
     subscription_id TEXT,
+    provider TEXT NOT NULL DEFAULT 'stripe',
     provider_invoice_id TEXT NOT NULL UNIQUE,
     provider_customer_id TEXT,
     provider_subscription_id TEXT,
@@ -5122,6 +5138,7 @@ db.exec(`
     school_id TEXT,
     individual_account_id TEXT,
     customer_id TEXT,
+    provider TEXT NOT NULL DEFAULT 'stripe',
     provider_payment_method_id TEXT NOT NULL UNIQUE,
     provider_customer_id TEXT,
     type TEXT,
@@ -5216,8 +5233,7 @@ const billingPlanSeed = [
   {
     id: "enterprise",
     name: "Enterprise",
-    description:
-      "High-touch control for advanced individuals and concierge-heavy workflows.",
+    description: "High-touch control for advanced individuals and concierge-heavy workflows.",
     tagline: "Flagship self-service tier",
     accent: "amber",
     features: JSON.stringify([
@@ -5338,22 +5354,14 @@ for (const price of billingPriceSeed) {
        is_active = 1,
        is_default = excluded.is_default,
        updated_at = CURRENT_TIMESTAMP`,
-  ).run(
-    price.id,
-    price.planId,
-    price.interval,
-    price.amount,
-    price.stripePriceId,
-    price.isDefault,
-  );
+  ).run(price.id, price.planId, price.interval, price.amount, price.stripePriceId, price.isDefault);
 }
 
 const helpArticleSeed = [
   {
     slug: "upload-your-first-file",
     title: "Upload your first knowledge file",
-    summary:
-      "Send documents into your personal AI workspace so answers can use your own material.",
+    summary: "Send documents into your personal AI workspace so answers can use your own material.",
     category: "documents",
     icon: "upload",
     sortOrder: 1,
@@ -5406,8 +5414,7 @@ const helpArticleSeed = [
   {
     slug: "contact-support",
     title: "Contact support with a real ticket",
-    summary:
-      "Create a support request that stays attached to your workspace and billing history.",
+    summary: "Create a support request that stays attached to your workspace and billing history.",
     category: "support",
     icon: "life-buoy",
     sortOrder: 4,
@@ -5566,12 +5573,20 @@ addColumnIfNotExists("audit_logs", "individual_account_id", "TEXT");
 addColumnIfNotExists("billing_customers", "individual_account_id", "TEXT");
 addColumnIfNotExists("billing_subscriptions", "individual_account_id", "TEXT");
 addColumnIfNotExists("billing_invoices", "individual_account_id", "TEXT");
-addColumnIfNotExists(
-  "billing_payment_methods",
-  "individual_account_id",
-  "TEXT",
-);
+addColumnIfNotExists("billing_invoices", "provider", "TEXT NOT NULL DEFAULT 'stripe'");
+addColumnIfNotExists("billing_payment_methods", "individual_account_id", "TEXT");
+addColumnIfNotExists("billing_payment_methods", "provider", "TEXT NOT NULL DEFAULT 'stripe'");
 addColumnIfNotExists("billing_webhook_events", "individual_account_id", "TEXT");
+addColumnIfNotExists("payment_transactions", "provider", "TEXT");
+addColumnIfNotExists("payment_transactions", "provider_payment_id", "TEXT");
+addColumnIfNotExists("payment_transactions", "refund_amount", "REAL NOT NULL DEFAULT 0");
+addColumnIfNotExists("payment_transactions", "refund_reason", "TEXT");
+addColumnIfNotExists("payment_transactions", "refund_provider_id", "TEXT");
+addColumnIfNotExists("payment_transactions", "checkout_url", "TEXT");
+addColumnIfNotExists("payment_transactions", "provider_payload", "TEXT");
+addColumnIfNotExists("payment_transactions", "refund_payload", "TEXT");
+addColumnIfNotExists("payment_transactions", "refunded_at", "DATETIME");
+addColumnIfNotExists("payment_transactions", "updated_at", "DATETIME");
 
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_documents_individual ON documents(individual_account_id);
@@ -5596,6 +5611,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_uploaded_files_message ON uploaded_files(message_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_uploaded_files_owner ON uploaded_files(owner_type, owner_id, created_at DESC);
   CREATE UNIQUE INDEX IF NOT EXISTS idx_billing_customers_individual_unique ON billing_customers(individual_account_id) WHERE individual_account_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_payment_provider ON payment_transactions(provider, status, school_id);
+  CREATE INDEX IF NOT EXISTS idx_billing_invoices_provider ON billing_invoices(provider, provider_invoice_id);
+  CREATE INDEX IF NOT EXISTS idx_billing_pm_provider ON billing_payment_methods(provider, provider_payment_method_id);
 `);
 
 rebuildIdentityAwareWorkspaceTables();
@@ -5620,9 +5638,7 @@ const ensureUniqueIndividualAccountSlug = (baseValue: string) => {
   let slug = baseSlug;
   let attempt = 1;
 
-  while (
-    db.prepare("SELECT id FROM individual_accounts WHERE slug = ?").get(slug)
-  ) {
+  while (db.prepare("SELECT id FROM individual_accounts WHERE slug = ?").get(slug)) {
     attempt += 1;
     slug = `${baseSlug}-${attempt}`;
   }
@@ -5738,9 +5754,7 @@ const migrateIdentityOwnership = () => {
         individual.name?.trim() ||
         individual.legacy_school_name?.trim() ||
         individual.email.split("@")[0];
-      const slug = ensureUniqueIndividualAccountSlug(
-        `${displayName}-${individual.email}`,
-      );
+      const slug = ensureUniqueIndividualAccountSlug(`${displayName}-${individual.email}`);
 
       try {
         db.prepare(
@@ -5773,14 +5787,11 @@ const migrateIdentityOwnership = () => {
       } catch (err) {
         // Defensive: log and continue if a foreign key or other transient
         // constraint prevents inserting an individual account for this user.
-        logger.error(
-          "migrateIdentityOwnership: failed to insert individual_account",
-          {
-            error: (err as Error).message,
-            accountId,
-            userId: individual.id,
-          },
-        );
+        logger.error("migrateIdentityOwnership: failed to insert individual_account", {
+          error: (err as Error).message,
+          accountId,
+          userId: individual.id,
+        });
       }
     } else {
       db.prepare(
@@ -5952,11 +5963,7 @@ const normalizeDirectIndividualIsolation = () => {
   }
 };
 
-const createLegacyThreadId = (
-  schoolId: string | null,
-  senderId: string,
-  receiverId: string,
-) => {
+const createLegacyThreadId = (schoolId: string | null, senderId: string, receiverId: string) => {
   const [firstUserId, secondUserId] = [senderId, receiverId].sort();
   const scope = schoolId ?? "no-school";
   return `thread_${crypto
@@ -6168,10 +6175,76 @@ const normalizeCanonicalDemoIdentities = () => {
     .prepare("SELECT id FROM users WHERE email = ?")
     .get(DEFAULT_SCHOOL_ADMIN.email) as { id: string } | undefined;
   if (schoolAdmin) {
-    db.prepare("DELETE FROM provider_profiles WHERE user_id = ?").run(
-      schoolAdmin.id,
-    );
+    db.prepare("DELETE FROM provider_profiles WHERE user_id = ?").run(schoolAdmin.id);
   }
+
+  for (const demoUser of DEFAULT_SCHOOL_ROLE_USERS) {
+    const passwordHash = bcrypt.hashSync(demoUser.password, 12);
+
+    db.prepare(
+      `INSERT OR IGNORE INTO users (
+         id,
+         email,
+         password,
+         role,
+         name,
+         school_id,
+         is_super_admin
+       ) VALUES (?, ?, ?, ?, ?, ?, 0)`,
+    ).run(
+      demoUser.id,
+      demoUser.email,
+      passwordHash,
+      demoUser.role,
+      demoUser.name,
+      demoUser.schoolId,
+    );
+
+    db.prepare(
+      `UPDATE users
+       SET password = ?,
+           role = ?,
+           name = ?,
+           school_id = ?,
+           individual_account_id = NULL,
+           is_super_admin = 0,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE email = ?`,
+    ).run(passwordHash, demoUser.role, demoUser.name, demoUser.schoolId, demoUser.email);
+  }
+
+  db.prepare(
+    `INSERT OR IGNORE INTO students (
+       id,
+       name,
+       email,
+       grade,
+       status,
+       school_id
+     ) VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(
+    DEFAULT_STUDENT_RECORD.id,
+    DEFAULT_STUDENT_RECORD.name,
+    DEFAULT_STUDENT_RECORD.email,
+    DEFAULT_STUDENT_RECORD.grade,
+    DEFAULT_STUDENT_RECORD.status,
+    DEFAULT_STUDENT_RECORD.schoolId,
+  );
+
+  db.prepare(
+    `UPDATE students
+     SET name = ?,
+         grade = ?,
+         status = ?,
+         school_id = ?
+     WHERE email = ?`,
+  ).run(
+    DEFAULT_STUDENT_RECORD.name,
+    DEFAULT_STUDENT_RECORD.grade,
+    DEFAULT_STUDENT_RECORD.status,
+    DEFAULT_STUDENT_RECORD.schoolId,
+    DEFAULT_STUDENT_RECORD.email,
+  );
 
   db.prepare(
     `INSERT OR IGNORE INTO users (id, email, password, role, name, school_id, is_super_admin)

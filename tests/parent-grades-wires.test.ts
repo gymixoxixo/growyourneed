@@ -1,11 +1,11 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { parentGradesListSchema } from "../backend/validations";
 import {
   PARENT_GRADES_QUERY_KEY,
-  useParentGrades,
   type ParentGradesListResponse,
-} from "../src/hooks/parent";
+  useParentGrades,
+} from "../apps/web/src/hooks/parent";
+import { parentGradesListSchema } from "../backend/validations";
 
 describe("parent grades contract wires", () => {
   it("models parent-visible grades as a shared success envelope", () => {
@@ -67,12 +67,12 @@ describe("parent grades contract wires", () => {
   it("keeps route, hook, page, and server wired to the shared contract", () => {
     const sharedContract = readFileSync("shared/parent-grades.ts", "utf8");
     const route = readFileSync("backend/routes/parent/grades.ts", "utf8");
-    const hook = readFileSync("src/hooks/parent/useParentGrades.ts", "utf8");
-    const page = readFileSync("src/pages/parent/Grades/index.tsx", "utf8");
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentGrades.ts", "utf8");
+    const page = readFileSync("apps/web/src/pages/parent/Grades/index.tsx", "utf8");
     const server = readFileSync("backend/server.ts", "utf8");
 
     expect(sharedContract).toContain("interface ParentChildGrade");
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentGradesListSchema)");
     expect(route).toContain("ParentGradesListResponse");
     expect(hook).toContain("ParentGradesListResponse");

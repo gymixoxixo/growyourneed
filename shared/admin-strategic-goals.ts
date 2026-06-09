@@ -7,21 +7,11 @@ export interface AdminStrategicDeleteResult {
   id: string;
 }
 
-export const adminObjectiveStatuses = [
-  "active",
-  "completed",
-  "cancelled",
-  "on-hold",
-] as const;
+export const adminObjectiveStatuses = ["active", "completed", "cancelled", "on-hold"] as const;
 
 export type AdminObjectiveStatus = (typeof adminObjectiveStatuses)[number];
 
-export const adminMilestoneStatuses = [
-  "pending",
-  "in-progress",
-  "completed",
-  "cancelled",
-] as const;
+export const adminMilestoneStatuses = ["pending", "in-progress", "completed", "cancelled"] as const;
 
 export type AdminMilestoneStatus = (typeof adminMilestoneStatuses)[number];
 
@@ -56,8 +46,7 @@ export interface AdminObjectiveCreatePayload {
   owner_id?: string;
 }
 
-export interface AdminObjectiveUpdatePayload
-  extends Partial<AdminObjectiveCreatePayload> {
+export interface AdminObjectiveUpdatePayload extends Partial<AdminObjectiveCreatePayload> {
   id: string;
 }
 
@@ -188,26 +177,19 @@ export interface AdminProgressFilters {
   student_id?: string;
 }
 
-export type AdminObjectiveListResponse =
-  AdminStrategicSuccessResponse<AdminObjective[]>;
-export type AdminObjectiveResponse =
-  AdminStrategicSuccessResponse<AdminObjective>;
+export type AdminObjectiveListResponse = AdminStrategicSuccessResponse<AdminObjective[]>;
+export type AdminObjectiveResponse = AdminStrategicSuccessResponse<AdminObjective>;
 export type AdminObjectiveDeleteResponse =
   AdminStrategicSuccessResponse<AdminStrategicDeleteResult>;
 
 export type AdminKpiListResponse = AdminStrategicSuccessResponse<AdminKpi[]>;
 export type AdminKpiResponse = AdminStrategicSuccessResponse<AdminKpi>;
-export type AdminKpiDeleteResponse =
-  AdminStrategicSuccessResponse<AdminStrategicDeleteResult>;
+export type AdminKpiDeleteResponse = AdminStrategicSuccessResponse<AdminStrategicDeleteResult>;
 
-export type AdminMilestoneListResponse =
-  AdminStrategicSuccessResponse<AdminMilestone[]>;
-export type AdminMilestoneResponse =
-  AdminStrategicSuccessResponse<AdminMilestone>;
+export type AdminMilestoneListResponse = AdminStrategicSuccessResponse<AdminMilestone[]>;
+export type AdminMilestoneResponse = AdminStrategicSuccessResponse<AdminMilestone>;
 export type AdminMilestoneDeleteResponse =
   AdminStrategicSuccessResponse<AdminStrategicDeleteResult>;
 
-export type AdminSchoolProgressResponse =
-  AdminStrategicSuccessResponse<AdminSchoolProgressData>;
-export type AdminStudentProgressResponse =
-  AdminStrategicSuccessResponse<AdminStudentProgressData>;
+export type AdminSchoolProgressResponse = AdminStrategicSuccessResponse<AdminSchoolProgressData>;
+export type AdminStudentProgressResponse = AdminStrategicSuccessResponse<AdminStudentProgressData>;

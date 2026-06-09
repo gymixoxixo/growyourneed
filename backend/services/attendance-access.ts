@@ -1,8 +1,8 @@
-import type { AuthUser } from "../middleware/auth";
 import {
-  studentAttendanceStatuses,
   type StudentAttendanceStatus,
+  studentAttendanceStatuses,
 } from "../../shared/student-attendance";
+import type { AuthUser } from "../middleware/auth";
 import { AppError } from "../utils/error-handler";
 
 export type AttendanceStatus = StudentAttendanceStatus;
@@ -48,9 +48,7 @@ export interface StudentAttendanceSummary extends AttendanceSummary {
   student_name: string | null;
 }
 
-export const ATTENDANCE_STATUSES: AttendanceStatus[] = [
-  ...studentAttendanceStatuses,
-];
+export const ATTENDANCE_STATUSES: AttendanceStatus[] = [...studentAttendanceStatuses];
 
 export function requireAttendanceSchoolId(user: AuthUser): string {
   if (!user.school_id) {
@@ -67,7 +65,7 @@ export function parseAttendanceStatusFilter(
   value: string | undefined,
 ): AttendanceStatus | undefined {
   if (value === undefined) {
-    return undefined;
+    return;
   }
 
   if (!isAttendanceStatus(value)) {
@@ -117,10 +115,7 @@ export function buildAttendanceRecordAccessFilter(
   throw new AppError("Attendance access denied", 403);
 }
 
-export function buildManageableStudentAccessFilter(
-  user: AuthUser,
-  studentAlias = "s",
-): SqlFilter {
+export function buildManageableStudentAccessFilter(user: AuthUser, studentAlias = "s"): SqlFilter {
   const schoolId = requireAttendanceSchoolId(user);
 
   if (user.role === "admin") {
@@ -151,10 +146,7 @@ export function buildManageableStudentAccessFilter(
   throw new AppError("Attendance write access denied", 403);
 }
 
-export function buildStudentSelfAttendanceFilter(
-  user: AuthUser,
-  attendanceAlias = "a",
-): SqlFilter {
+export function buildStudentSelfAttendanceFilter(user: AuthUser, attendanceAlias = "a"): SqlFilter {
   const schoolId = requireAttendanceSchoolId(user);
 
   if (user.role !== "student") {
@@ -218,9 +210,7 @@ export function buildAttendanceQueryFilter(
   };
 }
 
-export function calculateAttendanceSummary(
-  records: AttendanceStatusRow[],
-): AttendanceSummary {
+export function calculateAttendanceSummary(records: AttendanceStatusRow[]): AttendanceSummary {
   const present = records.filter((record) => record.status === "present").length;
   const absent = records.filter((record) => record.status === "absent").length;
   const late = records.filter((record) => record.status === "late").length;
@@ -241,9 +231,7 @@ export function toLegacyAttendanceSummary(summary: AttendanceSummary) {
   };
 }
 
-export function buildAttendanceStatusCounts(
-  summary: AttendanceSummary,
-): AttendanceStatusCount[] {
+export function buildAttendanceStatusCounts(summary: AttendanceSummary): AttendanceStatusCount[] {
   return ATTENDANCE_STATUSES.map((status) => ({
     status,
     count: summary[status],
@@ -256,10 +244,7 @@ export function buildStudentAttendanceSummaries(
   const grouped = new Map<string, AttendanceReportRecord[]>();
 
   for (const record of records) {
-    grouped.set(record.student_id, [
-      ...(grouped.get(record.student_id) ?? []),
-      record,
-    ]);
+    grouped.set(record.student_id, [...(grouped.get(record.student_id) ?? []), record]);
   }
 
   return Array.from(grouped.entries())
@@ -271,7 +256,5 @@ export function buildStudentAttendanceSummaries(
         ...summary,
       };
     })
-    .sort((left, right) =>
-      (left.student_name ?? "").localeCompare(right.student_name ?? ""),
-    );
+    .sort((left, right) => (left.student_name ?? "").localeCompare(right.student_name ?? ""));
 }

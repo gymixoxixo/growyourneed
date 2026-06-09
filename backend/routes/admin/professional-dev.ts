@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminProfessionalDevCreatePayload,
@@ -7,7 +7,7 @@ import type {
   AdminProfessionalDevUpdatePayload,
 } from "../../../shared/admin-hr-performance";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import {
@@ -36,7 +36,7 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function normalizeOptionalText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -52,9 +52,7 @@ function nextRequiredText(value: string | undefined, fallback: string) {
 
 function assertTeacherBelongsToSchool(teacherId: string, schoolId: string) {
   const teacher = db
-    .prepare(
-      "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
-    )
+    .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'")
     .get(teacherId, schoolId) as { id: string } | undefined;
   if (!teacher) {
     throw new AppError("Teacher not found", 404);
@@ -79,8 +77,7 @@ router.get(
   validate(professionalDevListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const teacherId =
-      typeof req.query.teacher_id === "string" ? req.query.teacher_id : "";
+    const teacherId = typeof req.query.teacher_id === "string" ? req.query.teacher_id : "";
     const status = typeof req.query.status === "string" ? req.query.status : "";
     const pdType = typeof req.query.pd_type === "string" ? req.query.pd_type : "";
 
@@ -106,9 +103,7 @@ router.get(
     }
 
     sql += " ORDER BY p.created_at DESC";
-    const records = db
-      .prepare(sql)
-      .all(...params) as AdminProfessionalDevRecord[];
+    const records = db.prepare(sql).all(...params) as AdminProfessionalDevRecord[];
     res.json({ status: "success", data: records });
   }),
 );
@@ -193,16 +188,8 @@ router.put(
     const existing = getProfessionalDevRecord(req.params.id, schoolId);
     if (!existing) throw new AppError("PD record not found", 404);
 
-    const {
-      title,
-      pd_type,
-      provider,
-      hours,
-      completed_date,
-      certificate_url,
-      status,
-      notes,
-    } = req.body as Omit<AdminProfessionalDevUpdatePayload, "id">;
+    const { title, pd_type, provider, hours, completed_date, certificate_url, status, notes } =
+      req.body as Omit<AdminProfessionalDevUpdatePayload, "id">;
 
     db.prepare(
       `UPDATE professional_development SET
@@ -245,9 +232,10 @@ router.delete(
     const existing = getProfessionalDevRecord(req.params.id, schoolId);
     if (!existing) throw new AppError("PD record not found", 404);
 
-    db.prepare(
-      "DELETE FROM professional_development WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, schoolId);
+    db.prepare("DELETE FROM professional_development WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      schoolId,
+    );
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

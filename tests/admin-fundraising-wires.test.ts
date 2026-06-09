@@ -11,7 +11,7 @@ function read(relativePath: string) {
 describe("admin fundraising wires", () => {
   it("uses shared fundraising contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-fundraising.ts");
-    const hook = read("src/hooks/admin-school/useAdminFundraising.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useAdminFundraising.ts");
 
     expect(shared).toContain("AdminFundraisingCampaign");
     expect(shared).toContain("AdminFundraisingDonation");
@@ -36,19 +36,20 @@ describe("admin fundraising wires", () => {
   });
 
   it("wires the fundraising page to shared statuses and real mutation states", () => {
-    const page = read("src/pages/admin-school/Finance/Fundraising/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/Finance/Fundraising/index.tsx");
 
     expect(page).toContain("../../../../../shared/admin-fundraising");
     expect(page).toContain("adminFundraisingCampaignStatuses");
     expect(page).toContain("useFundraisingCampaigns(campaignFilters)");
     expect(page).toContain("statusLabel(campaign.status)");
-    expect(page).toContain("isCampaignStatus(event.target.value)");
-    expect(page).toContain("loading={deleteCampaign.isPending}");
+    expect(page).toContain("isCampaignStatus(value)");
+    expect(page).toContain("isDeleting: deleteCampaign.isPending");
+    expect(page).toContain("loading={actions.isDeleting}");
     expect(page).toContain("ErrorState");
     expect(page).not.toContain("interface FundraisingCampaign");
     expect(page).not.toContain("campaigns as FundraisingCampaign");
     expect(page).not.toContain("as typeof status");
-    expect(page).not.toContain("â€”");
+    expect(page).not.toContain("Ã¢â‚¬â€");
   });
 
   it("hardens fundraising routes with admin-only protection and strict validation", () => {
@@ -75,8 +76,6 @@ describe("admin fundraising wires", () => {
     expect(validations).toContain("export const fundraisingDonationListSchema");
     expect(validations).toContain("export const fundraisingDonationSchema");
     expect(validations).toContain("adminFundraisingCampaignStatuses");
-    expect(validations).toContain(
-      "At least one fundraising campaign field is required",
-    );
+    expect(validations).toContain("At least one fundraising campaign field is required");
   });
 });

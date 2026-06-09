@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { adminHeaderButtonsConfig } from "../src/App";
-import { getCommandItemsForRole } from "../src/components/CommandPalette";
-import { adminPageToPathMap } from "../src/lib/admin-module-navigation";
-import { individualHeaderButtonsConfig } from "../src/pages/individual/IndividualApp";
-import { parentHeaderButtonsConfig } from "../src/pages/parent/ParentApp";
-import { providerHeaderButtonsConfig } from "../src/pages/provider/ProviderApp";
-import { studentHeaderButtonsConfig } from "../src/pages/student/StudentApp";
-import { teacherHeaderButtonsConfig } from "../src/pages/teacher/TeacherApp";
-import { footerAppIds, footerAppTabIds } from "../src/types/footer-apps";
+import { adminHeaderButtonsConfig } from "../apps/web/src/App";
+import { getCommandItemsForRole } from "../apps/web/src/components/CommandPalette";
+import { adminPageToPathMap } from "../apps/web/src/lib/admin-module-navigation";
+import { individualHeaderButtonsConfig } from "../apps/web/src/pages/individual/IndividualApp";
+import { parentHeaderButtonsConfig } from "../apps/web/src/pages/parent/ParentApp";
+import { providerHeaderButtonsConfig } from "../apps/web/src/pages/provider/ProviderApp";
+import { studentHeaderButtonsConfig } from "../apps/web/src/pages/student/StudentApp";
+import { teacherHeaderButtonsConfig } from "../apps/web/src/pages/teacher/TeacherApp";
+import { footerAppIds, footerAppTabIds } from "../apps/web/src/types/footer-apps";
 
 const footerRoutePrefixes = {
   admin: "/admin",
@@ -25,28 +25,19 @@ function buildFooterAppPaths(prefix: string) {
 
 function buildSchoolAdminShellPaths() {
   return schoolAdminShellPages.flatMap((page) =>
-    adminHeaderButtonsConfig[page].map(
-      (tab) => `/${adminPageToPathMap[page]}/${tab.key}`,
-    ),
+    adminHeaderButtonsConfig[page].map((tab) => `/${adminPageToPathMap[page]}/${tab.key}`),
   );
 }
 
-const individualFooterAppPaths = buildFooterAppPaths(
-  footerRoutePrefixes.individual,
-);
+const individualFooterAppPaths = buildFooterAppPaths(footerRoutePrefixes.individual);
 const studentFooterAppPaths = buildFooterAppPaths(footerRoutePrefixes.student);
-type SchoolAdminShellPage = Exclude<
-  keyof typeof adminHeaderButtonsConfig,
-  "SaaS Admin"
->;
+type SchoolAdminShellPage = Exclude<keyof typeof adminHeaderButtonsConfig, "SaaS Admin">;
 
 function isSchoolAdminShellPage(page: string): page is SchoolAdminShellPage {
   return page in adminHeaderButtonsConfig && page !== "SaaS Admin";
 }
 
-const schoolAdminShellPages = Object.keys(adminHeaderButtonsConfig).filter(
-  isSchoolAdminShellPage,
-);
+const schoolAdminShellPages = Object.keys(adminHeaderButtonsConfig).filter(isSchoolAdminShellPage);
 const parentShellRouteBaseByPage = {
   Dashboard: "dashboard",
   "My Children": "my-children",
@@ -125,6 +116,7 @@ const providerShellRouteBaseByPage = {
   Broadcasts: "broadcasts",
   Support: "support",
   Compliance: "compliance",
+  Jarvis: "jarvis",
   Marketplace: "marketplace",
   Settings: "settings",
 } satisfies Record<keyof typeof providerHeaderButtonsConfig, string>;
@@ -139,59 +131,50 @@ const individualShellRouteBaseByPage = {
 } satisfies Record<keyof typeof individualHeaderButtonsConfig, string>;
 
 function buildIndividualShellPaths() {
-  return Object.entries(individualShellRouteBaseByPage).flatMap(
-    ([page, routeBase]) =>
-      individualHeaderButtonsConfig[
-        page as keyof typeof individualHeaderButtonsConfig
-      ].map((tab) => `/i/${routeBase}/${tab.key}`),
+  return Object.entries(individualShellRouteBaseByPage).flatMap(([page, routeBase]) =>
+    individualHeaderButtonsConfig[page as keyof typeof individualHeaderButtonsConfig].map(
+      (tab) => `/i/${routeBase}/${tab.key}`,
+    ),
   );
 }
 
 function buildStudentShellPaths() {
-  return Object.entries(studentShellRouteBaseByPage).flatMap(
-    ([page, routeBase]) =>
-      studentHeaderButtonsConfig[
-        page as keyof typeof studentHeaderButtonsConfig
-      ].map((tab) => `/s/${routeBase}/${tab.key}`),
+  return Object.entries(studentShellRouteBaseByPage).flatMap(([page, routeBase]) =>
+    studentHeaderButtonsConfig[page as keyof typeof studentHeaderButtonsConfig].map(
+      (tab) => `/s/${routeBase}/${tab.key}`,
+    ),
   );
 }
 
 function buildParentShellPaths() {
-  return Object.entries(parentShellRouteBaseByPage).flatMap(
-    ([page, routeBase]) =>
-      parentHeaderButtonsConfig[
-        page as keyof typeof parentHeaderButtonsConfig
-      ].map((tab) => `/p/${routeBase}/${tab.key}`),
+  return Object.entries(parentShellRouteBaseByPage).flatMap(([page, routeBase]) =>
+    parentHeaderButtonsConfig[page as keyof typeof parentHeaderButtonsConfig].map(
+      (tab) => `/p/${routeBase}/${tab.key}`,
+    ),
   );
 }
 
 function buildTeacherShellPaths() {
-  return Object.entries(teacherShellRouteBaseByPage).flatMap(
-    ([page, routeBase]) =>
-      teacherHeaderButtonsConfig[
-        page as keyof typeof teacherHeaderButtonsConfig
-      ].map((tab) => `/t/${routeBase}/${tab.key}`),
+  return Object.entries(teacherShellRouteBaseByPage).flatMap(([page, routeBase]) =>
+    teacherHeaderButtonsConfig[page as keyof typeof teacherHeaderButtonsConfig].map(
+      (tab) => `/t/${routeBase}/${tab.key}`,
+    ),
   );
 }
 
 function buildProviderShellPaths() {
-  return Object.entries(providerShellRouteBaseByPage).flatMap(
-    ([page, routeBase]) =>
-      providerHeaderButtonsConfig[
-        page as keyof typeof providerHeaderButtonsConfig
-      ].map((tab) => `/pv/${routeBase}/${tab.key}`),
+  return Object.entries(providerShellRouteBaseByPage).flatMap(([page, routeBase]) =>
+    providerHeaderButtonsConfig[page as keyof typeof providerHeaderButtonsConfig].map(
+      (tab) => `/pv/${routeBase}/${tab.key}`,
+    ),
   );
 }
 
 describe("CommandPalette role routes", () => {
   it("exposes every route-backed Individual footer app tab", () => {
-    const individualPaths = getCommandItemsForRole("individual").map(
-      (command) => command.path,
-    );
+    const individualPaths = getCommandItemsForRole("individual").map((command) => command.path);
 
-    expect(individualPaths).toEqual(
-      expect.arrayContaining(individualFooterAppPaths),
-    );
+    expect(individualPaths).toEqual(expect.arrayContaining(individualFooterAppPaths));
   });
 
   it("keeps Individual footer app commands aligned with the shared tab contract", () => {
@@ -199,9 +182,7 @@ describe("CommandPalette role routes", () => {
       .map((command) => command.path)
       .filter((path) => path.startsWith("/i/apps/"));
 
-    expect([...footerCommandPaths].sort()).toEqual(
-      [...individualFooterAppPaths].sort(),
-    );
+    expect([...footerCommandPaths].sort()).toEqual([...individualFooterAppPaths].sort());
     expect(new Set(footerCommandPaths).size).toBe(footerCommandPaths.length);
   });
 
@@ -209,9 +190,7 @@ describe("CommandPalette role routes", () => {
     const individualCommands = getCommandItemsForRole("individual");
     const individualPaths = individualCommands.map((command) => command.path);
 
-    expect(individualPaths).toEqual(
-      expect.arrayContaining(buildIndividualShellPaths()),
-    );
+    expect(individualPaths).toEqual(expect.arrayContaining(buildIndividualShellPaths()));
     expect(new Set(individualCommands.map((command) => command.id)).size).toBe(
       individualCommands.length,
     );
@@ -227,32 +206,20 @@ describe("CommandPalette role routes", () => {
   });
 
   it("does not leak Individual app commands into provider commands", () => {
-    const providerPaths = getCommandItemsForRole("provider").map(
-      (command) => command.path,
-    );
+    const providerPaths = getCommandItemsForRole("provider").map((command) => command.path);
 
-    expect(
-      providerPaths.some((path) => path.startsWith("/i/apps/")),
-    ).toBe(false);
+    expect(providerPaths.some((path) => path.startsWith("/i/apps/"))).toBe(false);
   });
 
   it("keeps school Admin commands aligned with the real admin shell routes", () => {
     const expectedAdminShellPaths = buildSchoolAdminShellPaths();
     const adminCommands = getCommandItemsForRole("admin");
     const adminPaths = adminCommands.map((command) => command.path);
-    const staffPaths = getCommandItemsForRole("staff").map(
-      (command) => command.path,
-    );
+    const staffPaths = getCommandItemsForRole("staff").map((command) => command.path);
 
-    expect(adminPaths).toEqual(
-      expect.arrayContaining(expectedAdminShellPaths),
-    );
-    expect(staffPaths).toEqual(
-      expect.arrayContaining(expectedAdminShellPaths),
-    );
-    expect(new Set(adminCommands.map((command) => command.id)).size).toBe(
-      adminCommands.length,
-    );
+    expect(adminPaths).toEqual(expect.arrayContaining(expectedAdminShellPaths));
+    expect(staffPaths).toEqual(expect.arrayContaining(expectedAdminShellPaths));
+    expect(new Set(adminCommands.map((command) => command.id)).size).toBe(adminCommands.length);
     expect(new Set(adminPaths).size).toBe(adminPaths.length);
     expect(adminPaths.some((path) => path.startsWith("/saas/"))).toBe(false);
   });
@@ -261,9 +228,7 @@ describe("CommandPalette role routes", () => {
     const providerCommands = getCommandItemsForRole("provider");
     const providerPaths = providerCommands.map((command) => command.path);
 
-    expect(providerPaths).toEqual(
-      expect.arrayContaining(buildProviderShellPaths()),
-    );
+    expect(providerPaths).toEqual(expect.arrayContaining(buildProviderShellPaths()));
     expect(new Set(providerCommands.map((command) => command.id)).size).toBe(
       providerCommands.length,
     );
@@ -274,12 +239,8 @@ describe("CommandPalette role routes", () => {
     const studentCommands = getCommandItemsForRole("student");
     const studentPaths = studentCommands.map((command) => command.path);
 
-    expect(studentPaths).toEqual(
-      expect.arrayContaining(buildStudentShellPaths()),
-    );
-    expect(new Set(studentCommands.map((command) => command.id)).size).toBe(
-      studentCommands.length,
-    );
+    expect(studentPaths).toEqual(expect.arrayContaining(buildStudentShellPaths()));
+    expect(new Set(studentCommands.map((command) => command.id)).size).toBe(studentCommands.length);
     expect(new Set(studentPaths).size).toBe(studentPaths.length);
     expect(studentPaths).not.toEqual(
       expect.arrayContaining([
@@ -296,32 +257,22 @@ describe("CommandPalette role routes", () => {
       .map((command) => command.path)
       .filter((path) => path.startsWith("/s/apps/"));
 
-    expect([...footerCommandPaths].sort()).toEqual(
-      [...studentFooterAppPaths].sort(),
-    );
+    expect([...footerCommandPaths].sort()).toEqual([...studentFooterAppPaths].sort());
     expect(new Set(footerCommandPaths).size).toBe(footerCommandPaths.length);
   });
 
   it("does not leak Individual app commands into student commands", () => {
-    const studentPaths = getCommandItemsForRole("student").map(
-      (command) => command.path,
-    );
+    const studentPaths = getCommandItemsForRole("student").map((command) => command.path);
 
-    expect(studentPaths.some((path) => path.startsWith("/i/apps/"))).toBe(
-      false,
-    );
+    expect(studentPaths.some((path) => path.startsWith("/i/apps/"))).toBe(false);
   });
 
   it("keeps Parent commands aligned with the real parent shell routes", () => {
     const parentCommands = getCommandItemsForRole("parent");
     const parentPaths = parentCommands.map((command) => command.path);
 
-    expect(parentPaths).toEqual(
-      expect.arrayContaining(buildParentShellPaths()),
-    );
-    expect(new Set(parentCommands.map((command) => command.id)).size).toBe(
-      parentCommands.length,
-    );
+    expect(parentPaths).toEqual(expect.arrayContaining(buildParentShellPaths()));
+    expect(new Set(parentCommands.map((command) => command.id)).size).toBe(parentCommands.length);
     expect(new Set(parentPaths).size).toBe(parentPaths.length);
     expect(parentPaths).not.toEqual(
       expect.arrayContaining([
@@ -336,12 +287,8 @@ describe("CommandPalette role routes", () => {
     const teacherCommands = getCommandItemsForRole("teacher");
     const teacherPaths = teacherCommands.map((command) => command.path);
 
-    expect(teacherPaths).toEqual(
-      expect.arrayContaining(buildTeacherShellPaths()),
-    );
-    expect(new Set(teacherCommands.map((command) => command.id)).size).toBe(
-      teacherCommands.length,
-    );
+    expect(teacherPaths).toEqual(expect.arrayContaining(buildTeacherShellPaths()));
+    expect(new Set(teacherCommands.map((command) => command.id)).size).toBe(teacherCommands.length);
     expect(new Set(teacherPaths).size).toBe(teacherPaths.length);
     expect(teacherPaths).not.toEqual(
       expect.arrayContaining([
@@ -370,9 +317,7 @@ describe("CommandPalette role routes", () => {
         .map((command) => command.path)
         .filter((path) => path.includes("/apps/"));
 
-      expect([...footerCommandPaths].sort()).toEqual(
-        [...buildFooterAppPaths(prefix)].sort(),
-      );
+      expect([...footerCommandPaths].sort()).toEqual([...buildFooterAppPaths(prefix)].sort());
     }
   });
 });

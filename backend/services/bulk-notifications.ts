@@ -8,8 +8,8 @@ import type {
 } from "../../shared/bulk-notifications";
 import db from "../db";
 import { emitBroadcastProgress } from "../socket";
-import { AppError } from "../utils/error-handler";
 import { announcementEmail, sendEmail } from "../utils/email";
+import { AppError } from "../utils/error-handler";
 import logger from "../utils/logger";
 import { sendSms } from "../utils/sms";
 
@@ -117,16 +117,13 @@ function selectRecipients(
 }
 
 function getSchoolName(schoolId: string): string {
-  const school = db
-    .prepare("SELECT name FROM schools WHERE id = ?")
-    .get(schoolId) as SchoolNameRow | undefined;
+  const school = db.prepare("SELECT name FROM schools WHERE id = ?").get(schoolId) as
+    | SchoolNameRow
+    | undefined;
   return school?.name ?? "Your school";
 }
 
-function getBulkNotification(
-  id: string,
-  schoolId: string,
-): BulkNotificationRow | undefined {
+function getBulkNotification(id: string, schoolId: string): BulkNotificationRow | undefined {
   return db
     .prepare(
       `SELECT ${BULK_NOTIFICATION_COLUMNS}
@@ -222,12 +219,7 @@ function persistBulkNotificationDelivery(
            sent_at = CURRENT_TIMESTAMP,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      recipients.length,
-      recipients.length,
-      notification.id,
-      notification.school_id,
-    );
+    ).run(recipients.length, recipients.length, notification.id, notification.school_id);
 
     return {
       id: notification.id,
@@ -240,10 +232,7 @@ function persistBulkNotificationDelivery(
   })();
 }
 
-function markScheduledNotificationFailed(
-  notification: BulkNotificationRow,
-  message: string,
-): void {
+function markScheduledNotificationFailed(notification: BulkNotificationRow, message: string): void {
   db.prepare(
     `UPDATE bulk_notifications
      SET status = 'failed',
@@ -272,11 +261,7 @@ function fanOutExternalDeliveries(
       void sendEmail({
         to: recipient.email,
         subject: `[EduFlow] ${notification.title}`,
-        html: announcementEmail(
-          notification.title,
-          notification.message,
-          schoolName,
-        ),
+        html: announcementEmail(notification.title, notification.message, schoolName),
         text: `${notification.title}\n\n${notification.message}`,
       }).catch((error: Error) => {
         logger.warn("Bulk notification email delivery failed", {
@@ -295,16 +280,15 @@ function fanOutExternalDeliveries(
         continue;
       }
 
-      void sendSms(
-        phone,
-        `EduFlow Pro: ${notification.title}\n${notification.message}`,
-      ).catch((error: Error) => {
-        logger.warn("Bulk notification SMS delivery failed", {
-          bulk_notification_id: notification.id,
-          recipient_id: recipient.id,
-          error: error.message,
-        });
-      });
+      void sendSms(phone, `EduFlow Pro: ${notification.title}\n${notification.message}`).catch(
+        (error: Error) => {
+          logger.warn("Bulk notification SMS delivery failed", {
+            bulk_notification_id: notification.id,
+            recipient_id: recipient.id,
+            error: error.message,
+          });
+        },
+      );
     }
   }
 }
@@ -319,19 +303,12 @@ export function sendBulkNotificationById(
 
   ensureSendable(notification, input.source);
 
-  const recipients = selectRecipients(
-    input.schoolId,
-    notification.target_audience,
-  );
+  const recipients = selectRecipients(input.schoolId, notification.target_audience);
   if (recipients.length === 0) {
     throw new AppError("No active recipients found for this audience.", 409);
   }
 
-  const result = persistBulkNotificationDelivery(
-    notification,
-    recipients,
-    input.source,
-  );
+  const result = persistBulkNotificationDelivery(notification, recipients, input.source);
   fanOutExternalDeliveries(notification, recipients, getSchoolName(input.schoolId));
   emitBroadcastProgress(input.schoolId, {
     broadcast_id: notification.id,
@@ -373,8 +350,7 @@ export function processDueBulkNotifications(
       sent += 1;
     } catch (error) {
       failed += 1;
-      const message =
-        error instanceof Error ? error.message : "Scheduled send failed";
+      const message = error instanceof Error ? error.message : "Scheduled send failed";
       markScheduledNotificationFailed(notification, message);
     }
   }
@@ -386,9 +362,7 @@ export function processDueBulkNotifications(
   };
 }
 
-export function startBulkNotificationScheduler(
-  intervalMs = 60_000,
-): BulkNotificationScheduler {
+export function startBulkNotificationScheduler(intervalMs = 60_000): BulkNotificationScheduler {
   let running = false;
 
   const tick = () => {

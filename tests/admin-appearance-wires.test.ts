@@ -1,5 +1,5 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
@@ -18,15 +18,13 @@ describe("admin appearance wires", () => {
     expect(shared).toContain("AppearanceThemeImportPayload");
     expect(shared).toContain("AppearanceThemeImportResponse");
     expect(shared).toContain("AppearanceThemeExportDownloadResult");
-    expect(shared).not.toContain("logo_url\" | \"favicon_url");
+    expect(shared).not.toContain('logo_url" | "favicon_url');
   });
 
   it("uses strict Zod schemas and school context for admin appearance mutations", () => {
     const route = read("backend/routes/appearance.ts");
     const validations = read("backend/validations/index.ts");
-    const appearanceValidationStart = validations.indexOf(
-      "const appearanceEmptyParamsSchema",
-    );
+    const appearanceValidationStart = validations.indexOf("const appearanceEmptyParamsSchema");
     const appearanceValidationEnd = validations.indexOf(
       "export const preferencesSchema",
       appearanceValidationStart,
@@ -38,6 +36,13 @@ describe("admin appearance wires", () => {
 
     expect(route).toContain("requireSchoolId");
     expect(route).toContain('restrictTo("admin")');
+    expect(route).toContain('import { knex, qAll, qRun } from "../db-query";');
+    expect(route).toContain("uploadAppearanceAsset.single");
+    expect(route).toContain('uploadMulterFile(input.file, "general")');
+    expect(route).toContain('.onConflict(["key", "school_id"])');
+    expect(route).toContain('category: "general"');
+    expect(route).toContain('owner_type: "school"');
+    expect(route).toContain('file_purpose: "general"');
     expect(route).toContain("validate(appearanceSchema)");
     expect(route).toContain("validate(appearanceAssetUploadSchema)");
     expect(route).toContain("validate(appearanceExportSchema)");
@@ -45,31 +50,23 @@ describe("admin appearance wires", () => {
     expect(route).toContain("validate(appearanceDeleteLogoSchema)");
     expect(route).toContain("validate(appearanceResetSchema)");
     expect(route).toContain("AppearanceThemeImportPayload");
+    expect(route).not.toContain('import db from "../db"');
+    expect(route).not.toContain("INSERT OR REPLACE INTO settings");
+    expect(route).not.toContain(["db", "prepare"].join("."));
+    expect(route).not.toContain("category, file_url, uploaded_by, school_id) VALUES");
     expect(route).not.toContain(`is${"StringRecord"}`);
     expect(route).not.toContain("req.user.school_id,");
 
-    expect(appearanceValidationBlock).toContain(
-      "z.enum(appearanceSettingKeys)",
-    );
-    expect(appearanceValidationBlock).toContain(
-      "z.enum(appearanceThemeImportKeys)",
-    );
-    expect(appearanceValidationBlock).toContain(
-      "At least one appearance setting is required",
-    );
-    expect(appearanceValidationBlock).toContain(
-      "At least one theme setting is required",
-    );
-    expect(appearanceValidationBlock).not.toContain(
-      "z.record(z.string(), z.string().max(200))",
-    );
+    expect(appearanceValidationBlock).toContain("z.enum(appearanceSettingKeys)");
+    expect(appearanceValidationBlock).toContain("z.enum(appearanceThemeImportKeys)");
+    expect(appearanceValidationBlock).toContain("At least one appearance setting is required");
+    expect(appearanceValidationBlock).toContain("At least one theme setting is required");
+    expect(appearanceValidationBlock).not.toContain("z.record(z.string(), z.string().max(200))");
   });
 
   it("moves theme export download behavior into the typed hook", () => {
-    const hook = read("src/hooks/admin-school/useSettings.ts");
-    const page = read(
-      "src/pages/admin-school/SettingsPage/Appearance/index.tsx",
-    );
+    const hook = read("apps/web/src/hooks/admin-school/useSettings.ts");
+    const page = read("apps/web/src/pages/admin-school/SettingsPage/Appearance/index.tsx");
 
     expect(hook).toContain("downloadBlob(blob, filename)");
     expect(hook).toContain("getFilenameFromContentDisposition");

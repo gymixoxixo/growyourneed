@@ -1,6 +1,7 @@
 import type { Knex } from "knex";
 import { AccessToken } from "livekit-server-sdk";
 import { v4 as uuidv4 } from "uuid";
+import { isParentMessageAllowedRecipientRole } from "../../shared/parent-messages";
 import type {
   MessageAttachment,
   MessageCallSession,
@@ -13,7 +14,6 @@ import type {
   StartCallRequest,
 } from "../../shared/platform";
 import { getSafeMessageAttachmentUrl } from "../../shared/platform";
-import { isParentMessageAllowedRecipientRole } from "../../shared/parent-messages";
 import { isStudentMessageAllowedRecipientRole } from "../../shared/student-messages";
 import config from "../config";
 import { knex } from "../db-query";
@@ -26,10 +26,10 @@ import {
   notifyUser,
 } from "../socket";
 import { sendEmail } from "../utils/email";
+import { getErrorMessage, getErrorStack } from "../utils/error-details";
 import { AppError } from "../utils/error-handler";
 import logger from "../utils/logger";
 import { trackAnalyticsEvent } from "./analytics";
-import { getErrorMessage, getErrorStack } from "../utils/error-details";
 
 interface ThreadRow {
   id: string;
@@ -98,11 +98,7 @@ interface AttachmentRow {
   message_id: string | null;
   owner_type: "school" | "individual" | "provider";
   owner_id: string | null;
-  file_purpose:
-    | "general"
-    | "message-attachment"
-    | "broadcast-attachment"
-    | "profile-avatar";
+  file_purpose: "general" | "message-attachment" | "broadcast-attachment" | "profile-avatar";
   created_at: string;
 }
 
@@ -141,10 +137,7 @@ function currentTimestamp(): string {
 
 function requireSchoolId(user: AuthUser): string {
   if (!user.school_id) {
-    throw new AppError(
-      "This messaging surface is only available for school-based accounts.",
-      400,
-    );
+    throw new AppError("This messaging surface is only available for school-based accounts.", 400);
   }
   return user.school_id;
 }
@@ -167,10 +160,7 @@ function assertMessagePeerRole(user: AuthUser, role: string): void {
   }
 
   if (user.role === "parent") {
-    throw new AppError(
-      "Parents can message school administrators, teachers, and staff only.",
-      403,
-    );
+    throw new AppError("Parents can message school administrators, teachers, and staff only.", 403);
   }
 
   throw new AppError(
@@ -183,41 +173,28 @@ function findDirectThreadPeer(
   user: AuthUser,
   membership: ThreadMembership,
 ): MessageThreadParticipant | undefined {
-  return membership.participants.find(
-    (participant) => participant.user_id !== user.id,
-  );
+  return membership.participants.find((participant) => participant.user_id !== user.id);
 }
 
-function assertDirectThreadPeerAllowed(
-  user: AuthUser,
-  membership: ThreadMembership,
-): void {
+function assertDirectThreadPeerAllowed(user: AuthUser, membership: ThreadMembership): void {
   if (user.role !== "student" || membership.thread.thread_type !== "direct") {
     return;
   }
 
   const peer = findDirectThreadPeer(user, membership);
   if (!peer) {
-    throw new AppError(
-      "A direct conversation requires another participant.",
-      400,
-    );
+    throw new AppError("A direct conversation requires another participant.", 400);
   }
 
   assertMessagePeerRole(user, peer.role);
 }
 
-function canAccessThreadSummary(
-  user: AuthUser,
-  summary: MessageThreadSummary,
-): boolean {
+function canAccessThreadSummary(user: AuthUser, summary: MessageThreadSummary): boolean {
   if (user.role !== "student" || summary.thread_type !== "direct") {
     return true;
   }
 
-  const peer = summary.participants.find(
-    (participant) => participant.user_id !== user.id,
-  );
+  const peer = summary.participants.find((participant) => participant.user_id !== user.id);
   return Boolean(peer && canMessageRole(user, peer.role));
 }
 
@@ -256,10 +233,7 @@ function mapParticipant(row: ParticipantRow): MessageThreadParticipant {
   };
 }
 
-function mapMessage(
-  row: MessageRow,
-  attachments: MessageAttachment[],
-): MessageItem {
+function mapMessage(row: MessageRow, attachments: MessageAttachment[]): MessageItem {
   return {
     id: row.id,
     thread_id: row.thread_id,
@@ -304,9 +278,17 @@ async function findThreadRowsForUser(
     .join("message_thread_participants as mtp", "mtp.thread_id", "mt.id")
     .where("mtp.user_id", user.id)
     .andWhere("mt.school_id", schoolId)
-    .select<
-      ThreadRow[]
-    >("mt.id", "mt.thread_type", "mt.topic", "mt.school_id", "mt.individual_account_id", "mt.created_by", "mt.last_message_at", "mt.created_at", "mt.updated_at")
+    .select<ThreadRow[]>(
+      "mt.id",
+      "mt.thread_type",
+      "mt.topic",
+      "mt.school_id",
+      "mt.individual_account_id",
+      "mt.created_by",
+      "mt.last_message_at",
+      "mt.created_at",
+      "mt.updated_at",
+    )
     .orderBy("mt.last_message_at", "desc")) as ThreadRow[];
 }
 
@@ -321,9 +303,16 @@ async function loadParticipantsForThreads(
   const rows = (await dbExecutor("message_thread_participants as mtp")
     .join("users as u", "u.id", "mtp.user_id")
     .whereIn("mtp.thread_id", threadIds)
-    .select<
-      ParticipantRow[]
-    >("mtp.thread_id", "mtp.user_id", "mtp.joined_at", "mtp.last_read_message_id", "mtp.last_read_at", "u.name", "u.email", "u.role")
+    .select<ParticipantRow[]>(
+      "mtp.thread_id",
+      "mtp.user_id",
+      "mtp.joined_at",
+      "mtp.last_read_message_id",
+      "mtp.last_read_at",
+      "u.name",
+      "u.email",
+      "u.role",
+    )
     .orderBy("mtp.joined_at", "asc")) as ParticipantRow[];
 
   const map = new Map<string, MessageThreadParticipant[]>();
@@ -346,9 +335,22 @@ async function loadLatestMessagesForThreads(
   const rows = (await dbExecutor("messages as m")
     .leftJoin("users as sender", "sender.id", "m.sender_id")
     .whereIn("m.thread_id", threadIds)
-    .select<
-      MessageRow[]
-    >("m.id", "m.thread_id", "m.sender_id", "m.receiver_id", "m.subject", "m.content", "m.read", "m.read_at", "m.delivery_status", "m.school_id", "m.created_at", "m.updated_at", "sender.name as sender_name", "sender.email as sender_email")
+    .select<MessageRow[]>(
+      "m.id",
+      "m.thread_id",
+      "m.sender_id",
+      "m.receiver_id",
+      "m.subject",
+      "m.content",
+      "m.read",
+      "m.read_at",
+      "m.delivery_status",
+      "m.school_id",
+      "m.created_at",
+      "m.updated_at",
+      "sender.name as sender_name",
+      "sender.email as sender_email",
+    )
     .orderBy("m.thread_id", "asc")
     .orderBy("m.created_at", "desc")) as MessageRow[];
 
@@ -376,9 +378,7 @@ async function loadUnreadCountsForThreads(
     .andWhereNot("sender_id", userId)
     .groupBy("thread_id")
     .select<UnreadCountRow[]>("thread_id")
-    .count<
-      { unread_count: string | number }[]
-    >("id as unread_count")) as UnreadCountRow[];
+    .count<{ unread_count: string | number }[]>("id as unread_count")) as UnreadCountRow[];
 
   const map = new Map<string, number>();
   for (const row of rows) {
@@ -399,9 +399,19 @@ async function loadActiveCallsForThreads(
     .leftJoin("users as initiator", "initiator.id", "cs.initiated_by")
     .whereIn("cs.thread_id", threadIds)
     .whereIn("cs.status", ["scheduled", "ringing", "active"])
-    .select<
-      CallRow[]
-    >("cs.id", "cs.thread_id", "cs.room_name", "cs.provider", "cs.mode", "cs.status", "cs.initiated_by", "cs.started_at", "cs.ended_at", "cs.created_at", "initiator.name as initiated_by_name")
+    .select<CallRow[]>(
+      "cs.id",
+      "cs.thread_id",
+      "cs.room_name",
+      "cs.provider",
+      "cs.mode",
+      "cs.status",
+      "cs.initiated_by",
+      "cs.started_at",
+      "cs.ended_at",
+      "cs.created_at",
+      "initiator.name as initiated_by_name",
+    )
     .orderBy("cs.thread_id", "asc")
     .orderBy("cs.created_at", "desc")) as CallRow[];
 
@@ -421,13 +431,12 @@ async function buildThreadSummaries(
 ): Promise<MessageThreadSummary[]> {
   const rows = threadRows ?? (await findThreadRowsForUser(dbExecutor, user));
   const threadIds = rows.map((row) => row.id);
-  const [participantsByThread, latestByThread, unreadByThread, callsByThread] =
-    await Promise.all([
-      loadParticipantsForThreads(dbExecutor, threadIds),
-      loadLatestMessagesForThreads(dbExecutor, threadIds),
-      loadUnreadCountsForThreads(dbExecutor, threadIds, user.id),
-      loadActiveCallsForThreads(dbExecutor, threadIds),
-    ]);
+  const [participantsByThread, latestByThread, unreadByThread, callsByThread] = await Promise.all([
+    loadParticipantsForThreads(dbExecutor, threadIds),
+    loadLatestMessagesForThreads(dbExecutor, threadIds),
+    loadUnreadCountsForThreads(dbExecutor, threadIds, user.id),
+    loadActiveCallsForThreads(dbExecutor, threadIds),
+  ]);
 
   return rows.map((row) => {
     const participants = participantsByThread.get(row.id) ?? [];
@@ -486,9 +495,7 @@ async function assertDirectThreadMembership(
     throw new AppError("Conversation not found.", 404);
   }
 
-  const participantsMap = await loadParticipantsForThreads(dbExecutor, [
-    threadId,
-  ]);
+  const participantsMap = await loadParticipantsForThreads(dbExecutor, [threadId]);
   const participants = participantsMap.get(threadId) ?? [];
   return { thread, participants };
 }
@@ -501,20 +508,12 @@ async function findOrCreateDirectThread(
   const schoolId = requireSchoolId(user);
   const participant = (await dbExecutor("users")
     .where({ id: participantId, school_id: schoolId })
-    .first<UserRow>(
-      "id",
-      "name",
-      "email",
-      "role",
-      "school_id",
-      "individual_account_id",
-    )) as UserRow | undefined;
+    .first<UserRow>("id", "name", "email", "role", "school_id", "individual_account_id")) as
+    | UserRow
+    | undefined;
 
   if (!participant) {
-    throw new AppError(
-      "Recipient was not found in your school workspace.",
-      404,
-    );
+    throw new AppError("Recipient was not found in your school workspace.", 404);
   }
   assertMessagePeerRole(user, participant.role);
 
@@ -525,9 +524,7 @@ async function findOrCreateDirectThread(
     .andWhere("mt.school_id", schoolId)
     .andWhere("me.user_id", user.id)
     .andWhere("peer.user_id", participantId)
-    .whereRaw(
-      "(SELECT COUNT(*) FROM message_thread_participants p WHERE p.thread_id = mt.id) = 2",
-    )
+    .whereRaw("(SELECT COUNT(*) FROM message_thread_participants p WHERE p.thread_id = mt.id) = 2")
     .first<ThreadRow>(
       "mt.id",
       "mt.thread_type",
@@ -593,8 +590,7 @@ async function withTransactionRetry<T>(
       return result;
     } catch (err: unknown) {
       const msg = getErrorMessage(err);
-      const isBusy =
-        msg.includes("database is locked") || msg.includes("SQLITE_BUSY");
+      const isBusy = msg.includes("database is locked") || msg.includes("SQLITE_BUSY");
       logger.warn("withTransactionRetry: error", {
         attempt,
         message: msg,
@@ -609,7 +605,7 @@ async function withTransactionRetry<T>(
         throw err;
       }
 
-      const backoffMs = baseBackoff * Math.pow(2, attempt - 1);
+      const backoffMs = baseBackoff * 2 ** (attempt - 1);
       const jitter = Math.floor(Math.random() * 25);
       const waitMs = backoffMs + jitter;
       logger.info("withTransactionRetry: backing off before retry", {
@@ -639,17 +635,28 @@ async function attachPendingFiles(
     .whereIn("id", attachmentIds)
     .andWhere("uploaded_by", user.id)
     .andWhere("school_id", schoolId)
-    .select<
-      AttachmentRow[]
-    >("id", "original_name", "mime_type", "size", "category", "file_url", "storage_key", "uploaded_by", "thread_id", "message_id", "owner_type", "owner_id", "file_purpose", "created_at")) as AttachmentRow[];
+    .select<AttachmentRow[]>(
+      "id",
+      "original_name",
+      "mime_type",
+      "size",
+      "category",
+      "file_url",
+      "storage_key",
+      "uploaded_by",
+      "thread_id",
+      "message_id",
+      "owner_type",
+      "owner_id",
+      "file_purpose",
+      "created_at",
+    )) as AttachmentRow[];
 
   if (files.length !== attachmentIds.length) {
     throw new AppError("One or more attachments could not be linked.", 400);
   }
 
-  if (
-    files.some((file) => file.message_id !== null || file.thread_id !== null)
-  ) {
+  if (files.some((file) => file.message_id !== null || file.thread_id !== null)) {
     throw new AppError("One or more attachments are already linked.", 400);
   }
 
@@ -670,9 +677,22 @@ async function loadAttachmentsForMessages(
 
   const rows = (await dbExecutor("uploaded_files")
     .whereIn("message_id", messageIds)
-    .select<
-      AttachmentRow[]
-    >("id", "original_name", "mime_type", "size", "category", "file_url", "storage_key", "uploaded_by", "thread_id", "message_id", "owner_type", "owner_id", "file_purpose", "created_at")
+    .select<AttachmentRow[]>(
+      "id",
+      "original_name",
+      "mime_type",
+      "size",
+      "category",
+      "file_url",
+      "storage_key",
+      "uploaded_by",
+      "thread_id",
+      "message_id",
+      "owner_type",
+      "owner_id",
+      "file_purpose",
+      "created_at",
+    )
     .orderBy("created_at", "asc")) as AttachmentRow[];
 
   const map = new Map<string, MessageAttachment[]>();
@@ -692,9 +712,22 @@ async function loadThreadMessages(
   const rows = (await dbExecutor("messages as m")
     .leftJoin("users as sender", "sender.id", "m.sender_id")
     .where("m.thread_id", threadId)
-    .select<
-      MessageRow[]
-    >("m.id", "m.thread_id", "m.sender_id", "m.receiver_id", "m.subject", "m.content", "m.read", "m.read_at", "m.delivery_status", "m.school_id", "m.created_at", "m.updated_at", "sender.name as sender_name", "sender.email as sender_email")
+    .select<MessageRow[]>(
+      "m.id",
+      "m.thread_id",
+      "m.sender_id",
+      "m.receiver_id",
+      "m.subject",
+      "m.content",
+      "m.read",
+      "m.read_at",
+      "m.delivery_status",
+      "m.school_id",
+      "m.created_at",
+      "m.updated_at",
+      "sender.name as sender_name",
+      "sender.email as sender_email",
+    )
     .orderBy("m.created_at", "asc")) as MessageRow[];
 
   const attachmentsByMessage = await loadAttachmentsForMessages(
@@ -702,9 +735,7 @@ async function loadThreadMessages(
     rows.map((row) => row.id),
   );
 
-  return rows.map((row) =>
-    mapMessage(row, attachmentsByMessage.get(row.id) ?? []),
-  );
+  return rows.map((row) => mapMessage(row, attachmentsByMessage.get(row.id) ?? []));
 }
 
 async function buildSingleThreadSummary(
@@ -749,11 +780,8 @@ async function sendMessageNotification(
   }
 }
 
-async function issueLiveKitToken(
-  user: AuthUser,
-  roomName: string,
-): Promise<string> {
-  if (!config.livekitApiKey || !config.livekitApiSecret || !config.livekitUrl) {
+async function issueLiveKitToken(user: AuthUser, roomName: string): Promise<string> {
+  if (!(config.livekitApiKey && config.livekitApiSecret && config.livekitUrl)) {
     throw new AppError("LiveKit is not configured for this environment.", 503);
   }
 
@@ -781,9 +809,7 @@ async function emitReadReceipts(
     .where("thread_id", threadId)
     .andWhere("read", 0)
     .andWhereNot("sender_id", user.id)
-    .select<
-      Array<{ id: string; sender_id: string }>
-    >("id", "sender_id")) as Array<{
+    .select<Array<{ id: string; sender_id: string }>>("id", "sender_id")) as Array<{
     id: string;
     sender_id: string;
   }>;
@@ -846,15 +872,10 @@ async function sendThreadMessageInternal(
 ): Promise<SentMessageResult> {
   const schoolId = requireSchoolId(user);
   assertDirectThreadPeerAllowed(user, membership);
-  const peer = membership.participants.find(
-    (participant) => participant.user_id !== user.id,
-  );
+  const peer = membership.participants.find((participant) => participant.user_id !== user.id);
 
   if (!peer) {
-    throw new AppError(
-      "A direct conversation requires another participant.",
-      400,
-    );
+    throw new AppError("A direct conversation requires another participant.", 400);
   }
 
   const now = currentTimestamp();
@@ -948,13 +969,7 @@ async function deliverSentMessageSideEffects(
     message: result.message,
   });
 
-  await sendMessageNotification(
-    user,
-    result.schoolId,
-    result.peer,
-    result.subject,
-    result.content,
-  );
+  await sendMessageNotification(user, result.schoolId, result.peer, result.subject, result.content);
 
   try {
     await trackAnalyticsEvent({
@@ -975,53 +990,47 @@ async function deliverSentMessageSideEffects(
   }
 }
 
-export async function listMessageThreads(
-  user: AuthUser,
-): Promise<MessageThreadSummary[]> {
+export async function listMessageThreads(user: AuthUser): Promise<MessageThreadSummary[]> {
   const threadRows = await findThreadRowsForUser(knex, user);
   const summaries = await buildThreadSummaries(knex, user, threadRows);
   return summaries.filter((summary) => canAccessThreadSummary(user, summary));
 }
 
-export async function listMessageContacts(
-  user: AuthUser,
-): Promise<MessageContact[]> {
+export async function listMessageContacts(user: AuthUser): Promise<MessageContact[]> {
   const schoolId = requireSchoolId(user);
   const [users, threads] = await Promise.all([
     knex("users")
       .where({ school_id: schoolId })
       .whereNot({ id: user.id })
-      .select<
-        UserRow[]
-      >("id", "name", "email", "role", "school_id", "individual_account_id"),
+      .select<UserRow[]>("id", "name", "email", "role", "school_id", "individual_account_id"),
     listMessageThreads(user),
   ]);
 
   const threadByPeer = new Map<string, MessageThreadSummary>();
   for (const thread of threads) {
-    const peer = thread.participants.find(
-      (participant) => participant.user_id !== user.id,
-    );
+    const peer = thread.participants.find((participant) => participant.user_id !== user.id);
     if (peer) {
       threadByPeer.set(peer.user_id, thread);
     }
   }
 
-  return users.filter((row) => canMessageRole(user, row.role)).map((row) => {
-    const thread = threadByPeer.get(row.id);
-    return {
-      id: row.id,
-      name: row.name,
-      email: row.email,
-      role: row.role,
-      school_id: row.school_id,
-      individual_account_id: row.individual_account_id,
-      thread_id: thread?.id ?? null,
-      last_message_at: thread?.last_message_at ?? null,
-      last_message_preview: thread?.latest_message?.content ?? null,
-      unread_count: thread?.unread_count ?? 0,
-    };
-  });
+  return users
+    .filter((row) => canMessageRole(user, row.role))
+    .map((row) => {
+      const thread = threadByPeer.get(row.id);
+      return {
+        id: row.id,
+        name: row.name,
+        email: row.email,
+        role: row.role,
+        school_id: row.school_id,
+        individual_account_id: row.individual_account_id,
+        thread_id: thread?.id ?? null,
+        last_message_at: thread?.last_message_at ?? null,
+        last_message_preview: thread?.latest_message?.content ?? null,
+        unread_count: thread?.unread_count ?? 0,
+      };
+    });
 }
 
 export async function getMessageThread(
@@ -1050,11 +1059,7 @@ export async function createDirectThreadFromMessage(
   },
 ): Promise<MessageThreadMessagesResponse> {
   const data = await withTransactionRetry(async (trx) => {
-    const membership = await findOrCreateDirectThread(
-      trx,
-      user,
-      payload.participant_id,
-    );
+    const membership = await findOrCreateDirectThread(trx, user, payload.participant_id);
     const result = await sendThreadMessageInternal(trx, user, membership, {
       content: payload.content,
       subject: payload.subject,
@@ -1092,9 +1097,22 @@ export async function listThreadAttachments(
   assertDirectThreadPeerAllowed(user, membership);
   const rows = (await knex("uploaded_files")
     .where({ thread_id: threadId })
-    .select<
-      AttachmentRow[]
-    >("id", "original_name", "mime_type", "size", "category", "file_url", "storage_key", "uploaded_by", "thread_id", "message_id", "owner_type", "owner_id", "file_purpose", "created_at")
+    .select<AttachmentRow[]>(
+      "id",
+      "original_name",
+      "mime_type",
+      "size",
+      "category",
+      "file_url",
+      "storage_key",
+      "uploaded_by",
+      "thread_id",
+      "message_id",
+      "owner_type",
+      "owner_id",
+      "file_purpose",
+      "created_at",
+    )
     .orderBy("created_at", "desc")) as AttachmentRow[];
   return rows.map(mapAttachment);
 }
@@ -1178,10 +1196,7 @@ export async function startThreadCall(
   });
 }
 
-export async function joinThreadCall(
-  user: AuthUser,
-  callId: string,
-): Promise<MessageCallSession> {
+export async function joinThreadCall(user: AuthUser, callId: string): Promise<MessageCallSession> {
   return knex.transaction(async (trx) => {
     const callRow = (await trx("call_sessions as cs")
       .leftJoin("users as initiator", "initiator.id", "cs.initiated_by")
@@ -1204,11 +1219,7 @@ export async function joinThreadCall(
       throw new AppError("Call not found.", 404);
     }
 
-    const membership = await assertDirectThreadMembership(
-      trx,
-      user,
-      callRow.thread_id,
-    );
+    const membership = await assertDirectThreadMembership(trx, user, callRow.thread_id);
     assertDirectThreadPeerAllowed(user, membership);
 
     if (callRow.status === "ended") {
@@ -1248,10 +1259,7 @@ export async function joinThreadCall(
   });
 }
 
-export async function endThreadCall(
-  user: AuthUser,
-  callId: string,
-): Promise<MessageCallSession> {
+export async function endThreadCall(user: AuthUser, callId: string): Promise<MessageCallSession> {
   return knex.transaction(async (trx) => {
     const callRow = (await trx("call_sessions as cs")
       .leftJoin("users as initiator", "initiator.id", "cs.initiated_by")
@@ -1274,11 +1282,7 @@ export async function endThreadCall(
       throw new AppError("Call not found.", 404);
     }
 
-    const membership = await assertDirectThreadMembership(
-      trx,
-      user,
-      callRow.thread_id,
-    );
+    const membership = await assertDirectThreadMembership(trx, user, callRow.thread_id);
     assertDirectThreadPeerAllowed(user, membership);
     const endedAt = currentTimestamp();
 

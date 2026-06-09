@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  customFormResponseSchema,
-  customFormSchema,
-} from "../backend/validations";
+import { customFormResponseSchema, customFormSchema } from "../backend/validations";
 
 const validFields = [
   {

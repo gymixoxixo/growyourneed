@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminAlumni,
@@ -11,7 +11,7 @@ import type {
   AdminAlumniUpdatePayload,
 } from "../../shared/admin-alumni";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import type { CountCntRow, TotalRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -50,10 +50,7 @@ function nullableText(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function textOrExisting(
-  value: string | undefined,
-  existing: string | null,
-): string | null {
+function textOrExisting(value: string | undefined, existing: string | null): string | null {
   return value === undefined ? existing : nullableText(value);
 }
 
@@ -71,10 +68,7 @@ function getAlumniOrThrow(id: string, schoolId: string): AdminAlumni {
   return alumni;
 }
 
-function selectAlumniDonations(
-  alumniId: string,
-  schoolId: string,
-): AdminAlumniDonation[] {
+function selectAlumniDonations(alumniId: string, schoolId: string): AdminAlumniDonation[] {
   return db
     .prepare(
       `SELECT ${DONATION_COLS}
@@ -86,10 +80,7 @@ function selectAlumniDonations(
     .all(alumniId, schoolId) as AdminAlumniDonation[];
 }
 
-function selectDonationById(
-  id: string,
-  schoolId: string,
-): AdminAlumniDonation | undefined {
+function selectDonationById(id: string, schoolId: string): AdminAlumniDonation | undefined {
   return db
     .prepare(
       `SELECT ${DONATION_COLS}
@@ -146,9 +137,7 @@ router.get(
       )
       .get(schoolId) as CountCntRow;
     const totalDonations = db
-      .prepare(
-        "SELECT COALESCE(SUM(total_donations), 0) as total FROM alumni WHERE school_id = ?",
-      )
+      .prepare("SELECT COALESCE(SUM(total_donations), 0) as total FROM alumni WHERE school_id = ?")
       .get(schoolId) as TotalRow;
     const byYear = db
       .prepare(
@@ -274,13 +263,11 @@ router.delete(
     getAlumniOrThrow(req.params.id, schoolId);
 
     const deleteAlumni = db.transaction(() => {
-      db.prepare(
-        "DELETE FROM alumni_donations WHERE alumni_id = ? AND school_id = ?",
-      ).run(req.params.id, schoolId);
-      db.prepare("DELETE FROM alumni WHERE id = ? AND school_id = ?").run(
+      db.prepare("DELETE FROM alumni_donations WHERE alumni_id = ? AND school_id = ?").run(
         req.params.id,
         schoolId,
       );
+      db.prepare("DELETE FROM alumni WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     });
     deleteAlumni();
 

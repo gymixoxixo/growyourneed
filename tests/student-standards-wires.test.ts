@@ -53,13 +53,7 @@ function createStudentWorkspace(
          status,
          school_id
        ) VALUES (?, ?, ?, 'Grade 10', ?, ?)`,
-    ).run(
-      studentId,
-      user.name,
-      email,
-      options.studentStatus ?? "active",
-      schoolId,
-    );
+    ).run(studentId, user.name, email, options.studentStatus ?? "active", schoolId);
   }
 
   return { user, studentId };
@@ -152,10 +146,9 @@ afterEach(() => {
 describe("student standards wires", () => {
   it("derives mastery only from the signed-in student's visible grades in school scope", async () => {
     cleanStudentStandardsTables();
-    const { user, studentId } = createStudentWorkspace(
-      "student-standards-primary@test.edu",
-      { name: "Primary Standards Student" },
-    );
+    const { user, studentId } = createStudentWorkspace("student-standards-primary@test.edu", {
+      name: "Primary Standards Student",
+    });
     const { studentId: classmateId } = createStudentWorkspace(
       "student-standards-classmate@test.edu",
       { name: "Classmate Standards Student" },
@@ -278,9 +271,7 @@ describe("student standards wires", () => {
 
   it("applies strict query validation", async () => {
     cleanStudentStandardsTables();
-    const { user } = createStudentWorkspace(
-      "student-standards-validation@test.edu",
-    );
+    const { user } = createStudentWorkspace("student-standards-validation@test.edu");
 
     const courseFilterRes = await request(app)
       .get(`/api/student/standards?course_id=${uuidv4()}`)
@@ -307,18 +298,12 @@ describe("student standards wires", () => {
       email: "student-standards-admin@test.edu",
       name: "Student Standards Admin",
     });
-    const missingProfile = createStudentWorkspace(
-      "student-standards-missing-profile@test.edu",
-      {
-        seedStudent: false,
-      },
-    );
-    const inactiveProfile = createStudentWorkspace(
-      "student-standards-inactive-profile@test.edu",
-      {
-        studentStatus: "inactive",
-      },
-    );
+    const missingProfile = createStudentWorkspace("student-standards-missing-profile@test.edu", {
+      seedStudent: false,
+    });
+    const inactiveProfile = createStudentWorkspace("student-standards-inactive-profile@test.edu", {
+      studentStatus: "inactive",
+    });
 
     const adminRes = await request(app)
       .get("/api/student/standards")

@@ -1,3 +1,5 @@
+import type { PaymentProviderId } from "../../shared/payments";
+
 export type BillingPlan = "starter" | "professional" | "enterprise";
 export type BillingInterval = "monthly" | "annual";
 export type SubscriptionStatus =
@@ -41,7 +43,7 @@ export interface BillingCustomerRow {
   id: string;
   school_id: string | null;
   individual_account_id: string | null;
-  provider: "stripe";
+  provider: PaymentProviderId;
   provider_customer_id: string;
   email: string | null;
   name: string | null;
@@ -55,7 +57,7 @@ export interface BillingSubscriptionRow {
   school_id: string | null;
   individual_account_id: string | null;
   customer_id: string | null;
-  provider: "stripe";
+  provider: PaymentProviderId;
   provider_subscription_id: string;
   provider_customer_id: string;
   plan_id: BillingPlan | null;
@@ -80,6 +82,7 @@ export interface BillingInvoiceRow {
   individual_account_id: string | null;
   customer_id: string | null;
   subscription_id: string | null;
+  provider: PaymentProviderId;
   provider_invoice_id: string;
   provider_customer_id: string | null;
   provider_subscription_id: string | null;
@@ -105,6 +108,7 @@ export interface BillingPaymentMethodRow {
   school_id: string | null;
   individual_account_id: string | null;
   customer_id: string | null;
+  provider: PaymentProviderId;
   provider_payment_method_id: string;
   provider_customer_id: string | null;
   type: string | null;
@@ -122,7 +126,7 @@ export interface BillingPaymentMethodRow {
 
 export interface BillingWebhookEventRow {
   id: string;
-  provider: "stripe";
+  provider: PaymentProviderId;
   provider_event_id: string;
   school_id: string | null;
   individual_account_id: string | null;

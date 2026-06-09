@@ -6,8 +6,7 @@ export const studentPortfolioCategories = [
   "other",
 ] as const;
 
-export type StudentPortfolioCategory =
-  (typeof studentPortfolioCategories)[number];
+export type StudentPortfolioCategory = (typeof studentPortfolioCategories)[number];
 
 export const studentPortfolioTitleMaxLength = 180;
 export const studentPortfolioDescriptionMaxLength = 2000;
@@ -62,9 +61,7 @@ export interface StudentPortfolioEmptyResponse {
   data: null;
 }
 
-export function getSafeStudentPortfolioFileUrl(
-  url: string | null | undefined,
-): string | null {
+export function getSafeStudentPortfolioFileUrl(url: string | null | undefined): string | null {
   const trimmed = url?.trim();
   if (!trimmed) {
     return null;

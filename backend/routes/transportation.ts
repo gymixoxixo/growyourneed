@@ -1,27 +1,25 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminTransportationAssignmentCreatePayload,
+  AdminTransportationAssignmentStatus,
   AdminTransportationAssignmentUpdateBody,
   AdminTransportationLocationBody,
   AdminTransportationRoute,
   AdminTransportationRouteCreatePayload,
   AdminTransportationRouteUpdateBody,
 } from "../../shared/admin-transportation";
-import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { knex, qAll, qGet, qRun } from "../db-query";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import {
-  listTransportAssignmentsForSchool,
-  type StudentTransportAssignmentRow,
-} from "../services/school-transport";
+import { listTransportAssignmentsForSchool } from "../services/school-transport";
 import { emitToSchool, emitTransportLocationUpdated } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
-  transportationAssignmentSchema,
-  transportationAssignmentUpdateSchema,
   transportationAssignmentIdSchema,
   transportationAssignmentQuerySchema,
+  transportationAssignmentSchema,
+  transportationAssignmentUpdateSchema,
   transportationIdSchema,
   transportationListQuerySchema,
   transportationLocationSchema,
@@ -29,14 +27,34 @@ import {
   transportationUpdateSchema,
 } from "../validations";
 
-const COLS =
-  `id, route_name, driver_name, driver_phone, vehicle_number, capacity, stops,
+const COLS = `id, route_name, driver_name, driver_phone, vehicle_number, capacity, stops,
    current_latitude, current_longitude, location_accuracy_meters, location_source,
    location_updated_at, status, school_id, created_at, updated_at`;
 
 const router = Router();
 router.use(protect);
 router.use(restrictTo("admin"));
+
+interface IdRow {
+  id: string;
+}
+
+interface ExistingAssignmentRow {
+  id: string;
+  student_id: string;
+  transport_id: string;
+  pickup_stop: string | null;
+  dropoff_stop: string | null;
+  pickup_time: string | null;
+  dropoff_time: string | null;
+  status: AdminTransportationAssignmentStatus | null;
+}
+
+interface AssignmentIdentityRow {
+  id: string;
+  student_id: string;
+  transport_id: string;
+}
 
 function requireSchoolId(req: AuthRequest) {
   if (!req.user.school_id) {
@@ -45,21 +63,23 @@ function requireSchoolId(req: AuthRequest) {
   return req.user.school_id;
 }
 
-function assertStudentAndRouteBelongToSchool(
+async function assertStudentAndRouteBelongToSchool(
   schoolId: string,
   studentId: string,
   transportId: string,
 ) {
-  const student = db
-    .prepare("SELECT id FROM students WHERE id = ? AND school_id = ?")
-    .get(studentId, schoolId) as { id: string } | undefined;
+  const student = await qGet<IdRow>("SELECT id FROM students WHERE id = ? AND school_id = ?", [
+    studentId,
+    schoolId,
+  ]);
   if (!student) {
     throw new AppError("Student not found", 404);
   }
 
-  const route = db
-    .prepare("SELECT id FROM transportation WHERE id = ? AND school_id = ?")
-    .get(transportId, schoolId) as { id: string } | undefined;
+  const route = await qGet<IdRow>("SELECT id FROM transportation WHERE id = ? AND school_id = ?", [
+    transportId,
+    schoolId,
+  ]);
   if (!route) {
     throw new AppError("Transportation route not found", 404);
   }
@@ -70,7 +90,7 @@ function normalizeRequiredText(value: string) {
 }
 
 function normalizeOptionalText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -80,31 +100,28 @@ function nextOptionalText(value: string | undefined, fallback: string | null) {
   return normalizeOptionalText(value);
 }
 
-function getRouteById(id: string, schoolId: string) {
-  return db
-    .prepare(`SELECT ${COLS} FROM transportation WHERE id = ? AND school_id = ?`)
-    .get(id, schoolId) as AdminTransportationRoute | undefined;
+async function getRouteById(id: string, schoolId: string) {
+  return qGet<AdminTransportationRoute>(
+    `SELECT ${COLS} FROM transportation WHERE id = ? AND school_id = ?`,
+    [id, schoolId],
+  );
 }
 
-const deleteRouteWithAssignments = db.transaction(
-  (id: string, schoolId: string) => {
-    db.prepare(
-      "DELETE FROM student_transport_assignments WHERE transport_id = ? AND school_id = ?",
-    ).run(id, schoolId);
-    db.prepare("DELETE FROM transportation WHERE id = ? AND school_id = ?").run(
-      id,
-      schoolId,
-    );
-  },
-);
+async function deleteRouteWithAssignments(id: string, schoolId: string) {
+  await knex.transaction(async (trx) => {
+    await trx("student_transport_assignments")
+      .where({ transport_id: id, school_id: schoolId })
+      .del();
+    await trx("transportation").where({ id, school_id: schoolId }).del();
+  });
+}
 
 router.get(
   "/",
   validate(transportationListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const status =
-      typeof req.query.status === "string" ? req.query.status : undefined;
+    const status = typeof req.query.status === "string" ? req.query.status : undefined;
     let query = `SELECT ${COLS} FROM transportation WHERE school_id = ?`;
     const params: (string | number)[] = [schoolId];
     if (status) {
@@ -112,7 +129,7 @@ router.get(
       params.push(status);
     }
     query += " ORDER BY route_name ASC";
-    const data = db.prepare(query).all(...params) as AdminTransportationRoute[];
+    const data = await qAll<AdminTransportationRoute>(query, params);
     res.json({ status: "success", data });
   }),
 );
@@ -122,13 +139,10 @@ router.get(
   validate(transportationAssignmentQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const studentId =
-      typeof req.query.student_id === "string" ? req.query.student_id : undefined;
+    const studentId = typeof req.query.student_id === "string" ? req.query.student_id : undefined;
     const transportId =
-      typeof req.query.transport_id === "string"
-        ? req.query.transport_id
-        : undefined;
-    const data = listTransportAssignmentsForSchool(schoolId, {
+      typeof req.query.transport_id === "string" ? req.query.transport_id : undefined;
+    const data = await listTransportAssignmentsForSchool(schoolId, {
       studentId,
       transportId,
     });
@@ -151,39 +165,41 @@ router.post(
       status,
     } = req.body as AdminTransportationAssignmentCreatePayload;
 
-    assertStudentAndRouteBelongToSchool(schoolId, student_id, transport_id);
+    await assertStudentAndRouteBelongToSchool(schoolId, student_id, transport_id);
 
-    const existing = db
-      .prepare(
-        "SELECT id FROM student_transport_assignments WHERE student_id = ? AND school_id = ?",
-      )
-      .get(student_id, schoolId) as { id: string } | undefined;
+    const existing = await qGet<IdRow>(
+      "SELECT id FROM student_transport_assignments WHERE student_id = ? AND school_id = ?",
+      [student_id, schoolId],
+    );
     if (existing) {
       throw new AppError("Student already has a transport assignment", 409);
     }
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO student_transport_assignments (
          id, student_id, transport_id, pickup_stop, dropoff_stop,
          pickup_time, dropoff_time, status, school_id
        )
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      student_id,
-      transport_id,
-      normalizeOptionalText(pickup_stop) ?? null,
-      normalizeOptionalText(dropoff_stop) ?? null,
-      normalizeOptionalText(pickup_time) ?? null,
-      normalizeOptionalText(dropoff_time) ?? null,
-      status ?? "active",
-      schoolId,
+      [
+        id,
+        student_id,
+        transport_id,
+        normalizeOptionalText(pickup_stop) ?? null,
+        normalizeOptionalText(dropoff_stop) ?? null,
+        normalizeOptionalText(pickup_time) ?? null,
+        normalizeOptionalText(dropoff_time) ?? null,
+        status ?? "active",
+        schoolId,
+      ],
     );
 
-    const data = listTransportAssignmentsForSchool(schoolId, {
-      studentId: student_id,
-    })[0];
+    const data = (
+      await listTransportAssignmentsForSchool(schoolId, {
+        studentId: student_id,
+      })
+    )[0];
     if (!data) {
       throw new AppError("Transport assignment could not be loaded", 500);
     }
@@ -202,16 +218,13 @@ router.put(
   validate(transportationAssignmentUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare(
-        `SELECT id, student_id, transport_id, pickup_stop, dropoff_stop,
-                pickup_time, dropoff_time, status
-         FROM student_transport_assignments
-         WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.assignmentId, schoolId) as
-      | (AdminTransportationAssignmentCreatePayload & { id: string })
-      | undefined;
+    const existing = await qGet<ExistingAssignmentRow>(
+      `SELECT id, student_id, transport_id, pickup_stop, dropoff_stop,
+              pickup_time, dropoff_time, status
+       FROM student_transport_assignments
+       WHERE id = ? AND school_id = ?`,
+      [req.params.assignmentId, schoolId],
+    );
     if (!existing) {
       throw new AppError("Transport assignment not found", 404);
     }
@@ -219,20 +232,19 @@ router.put(
     const payload = req.body as AdminTransportationAssignmentUpdateBody;
     const nextStudentId = payload.student_id ?? existing.student_id;
     const nextTransportId = payload.transport_id ?? existing.transport_id;
-    assertStudentAndRouteBelongToSchool(schoolId, nextStudentId, nextTransportId);
+    await assertStudentAndRouteBelongToSchool(schoolId, nextStudentId, nextTransportId);
 
     if (nextStudentId !== existing.student_id) {
-      const conflict = db
-        .prepare(
-          "SELECT id FROM student_transport_assignments WHERE student_id = ? AND school_id = ? AND id != ?",
-        )
-        .get(nextStudentId, schoolId, existing.id) as { id: string } | undefined;
+      const conflict = await qGet<IdRow>(
+        "SELECT id FROM student_transport_assignments WHERE student_id = ? AND school_id = ? AND id != ?",
+        [nextStudentId, schoolId, existing.id],
+      );
       if (conflict) {
         throw new AppError("Student already has a transport assignment", 409);
       }
     }
 
-    db.prepare(
+    await qRun(
       `UPDATE student_transport_assignments
        SET student_id = ?,
            transport_id = ?,
@@ -243,23 +255,24 @@ router.put(
            status = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      nextStudentId,
-      nextTransportId,
-      nextOptionalText(payload.pickup_stop, existing.pickup_stop ?? null),
-      nextOptionalText(payload.dropoff_stop, existing.dropoff_stop ?? null),
-      nextOptionalText(payload.pickup_time, existing.pickup_time ?? null),
-      nextOptionalText(payload.dropoff_time, existing.dropoff_time ?? null),
-      payload.status ?? existing.status ?? "active",
-      existing.id,
-      schoolId,
+      [
+        nextStudentId,
+        nextTransportId,
+        nextOptionalText(payload.pickup_stop, existing.pickup_stop),
+        nextOptionalText(payload.dropoff_stop, existing.dropoff_stop),
+        nextOptionalText(payload.pickup_time, existing.pickup_time),
+        nextOptionalText(payload.dropoff_time, existing.dropoff_time),
+        payload.status ?? existing.status ?? "active",
+        existing.id,
+        schoolId,
+      ],
     );
 
-    const data = listTransportAssignmentsForSchool(schoolId, {
-      studentId: nextStudentId,
-    }).find((item) => item.assignment_id === existing.id) as
-      | StudentTransportAssignmentRow
-      | undefined;
+    const data = (
+      await listTransportAssignmentsForSchool(schoolId, {
+        studentId: nextStudentId,
+      })
+    ).find((item) => item.assignment_id === existing.id);
     if (!data) {
       throw new AppError("Transport assignment could not be loaded", 500);
     }
@@ -278,19 +291,17 @@ router.delete(
   validate(transportationAssignmentIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare(
-        "SELECT id, student_id, transport_id FROM student_transport_assignments WHERE id = ? AND school_id = ?",
-      )
-      .get(req.params.assignmentId, schoolId) as
-      | { id: string; student_id: string; transport_id: string }
-      | undefined;
+    const existing = await qGet<AssignmentIdentityRow>(
+      "SELECT id, student_id, transport_id FROM student_transport_assignments WHERE id = ? AND school_id = ?",
+      [req.params.assignmentId, schoolId],
+    );
     if (!existing) {
       throw new AppError("Transport assignment not found", 404);
     }
-    db.prepare(
-      "DELETE FROM student_transport_assignments WHERE id = ? AND school_id = ?",
-    ).run(req.params.assignmentId, schoolId);
+    await qRun("DELETE FROM student_transport_assignments WHERE id = ? AND school_id = ?", [
+      req.params.assignmentId,
+      schoolId,
+    ]);
     emitToSchool(schoolId, "transport.assignment.updated", {
       id: existing.id,
       student_id: existing.student_id,
@@ -306,7 +317,7 @@ router.get(
   validate(transportationIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = getRouteById(req.params.id, schoolId);
+    const data = await getRouteById(req.params.id, schoolId);
     if (!data) throw new AppError("Transportation route not found", 404);
     res.json({ status: "success", data });
   }),
@@ -317,33 +328,27 @@ router.post(
   validate(transportationSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const {
-      route_name,
-      driver_name,
-      driver_phone,
-      vehicle_number,
-      capacity,
-      stops,
-      status,
-    } = req.body as AdminTransportationRouteCreatePayload;
+    const { route_name, driver_name, driver_phone, vehicle_number, capacity, stops, status } =
+      req.body as AdminTransportationRouteCreatePayload;
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO transportation (
          id, route_name, driver_name, driver_phone, vehicle_number, capacity,
          stops, status, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      normalizeRequiredText(route_name),
-      normalizeOptionalText(driver_name) ?? null,
-      normalizeOptionalText(driver_phone) ?? null,
-      normalizeOptionalText(vehicle_number) ?? null,
-      capacity ?? 0,
-      normalizeOptionalText(stops) ?? null,
-      status ?? "active",
-      schoolId,
+      [
+        id,
+        normalizeRequiredText(route_name),
+        normalizeOptionalText(driver_name) ?? null,
+        normalizeOptionalText(driver_phone) ?? null,
+        normalizeOptionalText(vehicle_number) ?? null,
+        capacity ?? 0,
+        normalizeOptionalText(stops) ?? null,
+        status ?? "active",
+        schoolId,
+      ],
     );
-    const record = getRouteById(id, schoolId);
+    const record = await getRouteById(id, schoolId);
     if (!record) throw new AppError("Transportation route could not be loaded", 500);
     emitToSchool(schoolId, "transport.route.updated", {
       id,
@@ -358,9 +363,10 @@ router.put(
   validate(transportationLocationSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare("SELECT id FROM transportation WHERE id = ? AND school_id = ?")
-      .get(req.params.id, schoolId);
+    const existing = await qGet<IdRow>(
+      "SELECT id FROM transportation WHERE id = ? AND school_id = ?",
+      [req.params.id, schoolId],
+    );
     if (!existing) {
       throw new AppError("Transportation route not found", 404);
     }
@@ -379,7 +385,7 @@ router.put(
         : new Date().toISOString();
     const normalizedSource = location_source?.trim() || "manual";
 
-    db.prepare(
+    await qRun(
       `UPDATE transportation
        SET current_latitude = ?,
            current_longitude = ?,
@@ -388,17 +394,18 @@ router.put(
            location_updated_at = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      current_latitude,
-      current_longitude,
-      location_accuracy_meters ?? null,
-      normalizedSource,
-      reportedAt,
-      req.params.id,
-      schoolId,
+      [
+        current_latitude,
+        current_longitude,
+        location_accuracy_meters ?? null,
+        normalizedSource,
+        reportedAt,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const data = getRouteById(req.params.id, schoolId);
+    const data = await getRouteById(req.params.id, schoolId);
     if (!data) throw new AppError("Transportation route could not be loaded", 500);
     emitTransportLocationUpdated(schoolId, {
       school_id: schoolId,
@@ -420,19 +427,11 @@ router.put(
   validate(transportationUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getRouteById(req.params.id, schoolId);
-    if (!existing)
-      throw new AppError("Transportation route not found", 404);
-    const {
-      route_name,
-      driver_name,
-      driver_phone,
-      vehicle_number,
-      capacity,
-      stops,
-      status,
-    } = req.body as AdminTransportationRouteUpdateBody;
-    db.prepare(
+    const existing = await getRouteById(req.params.id, schoolId);
+    if (!existing) throw new AppError("Transportation route not found", 404);
+    const { route_name, driver_name, driver_phone, vehicle_number, capacity, stops, status } =
+      req.body as AdminTransportationRouteUpdateBody;
+    await qRun(
       `UPDATE transportation
        SET route_name = ?,
            driver_name = ?,
@@ -443,20 +442,19 @@ router.put(
            status = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      route_name === undefined
-        ? existing.route_name
-        : normalizeRequiredText(route_name),
-      nextOptionalText(driver_name, existing.driver_name),
-      nextOptionalText(driver_phone, existing.driver_phone),
-      nextOptionalText(vehicle_number, existing.vehicle_number),
-      capacity ?? existing.capacity ?? 0,
-      nextOptionalText(stops, existing.stops),
-      status ?? existing.status,
-      req.params.id,
-      schoolId,
+      [
+        route_name === undefined ? existing.route_name : normalizeRequiredText(route_name),
+        nextOptionalText(driver_name, existing.driver_name),
+        nextOptionalText(driver_phone, existing.driver_phone),
+        nextOptionalText(vehicle_number, existing.vehicle_number),
+        capacity ?? existing.capacity ?? 0,
+        nextOptionalText(stops, existing.stops),
+        status ?? existing.status,
+        req.params.id,
+        schoolId,
+      ],
     );
-    const data = getRouteById(req.params.id, schoolId);
+    const data = await getRouteById(req.params.id, schoolId);
     if (!data) throw new AppError("Transportation route could not be loaded", 500);
     emitToSchool(schoolId, "transport.route.updated", {
       id: req.params.id,
@@ -471,12 +469,12 @@ router.delete(
   validate(transportationIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare("SELECT id FROM transportation WHERE id = ? AND school_id = ?")
-      .get(req.params.id, schoolId);
-    if (!existing)
-      throw new AppError("Transportation route not found", 404);
-    deleteRouteWithAssignments(req.params.id, schoolId);
+    const existing = await qGet<IdRow>(
+      "SELECT id FROM transportation WHERE id = ? AND school_id = ?",
+      [req.params.id, schoolId],
+    );
+    if (!existing) throw new AppError("Transportation route not found", 404);
+    await deleteRouteWithAssignments(req.params.id, schoolId);
     emitToSchool(schoolId, "transport.route.updated", {
       id: req.params.id,
       action: "deleted",

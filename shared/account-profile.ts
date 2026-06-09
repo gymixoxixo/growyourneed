@@ -1,11 +1,14 @@
-export type AccountProfileRole =
-  | "provider"
-  | "admin"
-  | "teacher"
-  | "parent"
-  | "student"
-  | "staff"
-  | "individual";
+export const accountProfileRoles = [
+  "provider",
+  "admin",
+  "teacher",
+  "parent",
+  "student",
+  "staff",
+  "individual",
+] as const;
+
+export type AccountProfileRole = (typeof accountProfileRoles)[number];
 
 export interface AccountProfile {
   id: string;
@@ -46,11 +49,8 @@ export interface AccountProfileSuccessResponse<T> {
   data: T;
 }
 
-export type AccountProfileResponse =
-  AccountProfileSuccessResponse<AccountProfile>;
+export type AccountProfileResponse = AccountProfileSuccessResponse<AccountProfile>;
 
-export type AccountProfileStatsResponse =
-  AccountProfileSuccessResponse<AccountProfileStats>;
+export type AccountProfileStatsResponse = AccountProfileSuccessResponse<AccountProfileStats>;
 
-export type AvatarUploadResponse =
-  AccountProfileSuccessResponse<AvatarUploadResult>;
+export type AvatarUploadResponse = AccountProfileSuccessResponse<AvatarUploadResult>;

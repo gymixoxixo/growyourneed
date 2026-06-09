@@ -300,9 +300,7 @@ describe("admin hostel APIs", () => {
       expect.objectContaining({ id: allocationId, status: "active" }),
     ]);
 
-    const activeStatsRes = await request(app)
-      .get("/api/hostel/stats")
-      .set(authHeader(adminToken));
+    const activeStatsRes = await request(app).get("/api/hostel/stats").set(authHeader(adminToken));
 
     expect(activeStatsRes.status).toBe(200);
     expect(activeStatsRes.body.data).toEqual(
@@ -328,9 +326,7 @@ describe("admin hostel APIs", () => {
       }),
     );
 
-    const finalStatsRes = await request(app)
-      .get("/api/hostel/stats")
-      .set(authHeader(adminToken));
+    const finalStatsRes = await request(app).get("/api/hostel/stats").set(authHeader(adminToken));
 
     expect(finalStatsRes.body.data).toEqual(
       expect.objectContaining({
@@ -341,13 +337,7 @@ describe("admin hostel APIs", () => {
   });
 
   it("denies hostel routes to non-admin roles, schoolless admins, and anonymous users", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       const [roomsRes, allocationsRes, createRes] = await Promise.all([
         request(app).get("/api/hostel/rooms").set(authHeader(token)),
         request(app).get("/api/hostel/allocations").set(authHeader(token)),
@@ -366,9 +356,7 @@ describe("admin hostel APIs", () => {
       .set(authHeader(adminNoSchoolToken));
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toBe(
-      "School-scoped hostel access required",
-    );
+    expect(schoollessRes.body.message).toBe("School-scoped hostel access required");
 
     const anonymousRes = await request(app).get("/api/hostel/rooms");
     expect(anonymousRes.status).toBe(401);

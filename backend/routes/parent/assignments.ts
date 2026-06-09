@@ -1,15 +1,15 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
-import { listGuardianChildIds } from "../../services/guardian-access";
+import { type Response, Router } from "express";
 import {
   getSafeParentAssignmentSubmissionFileUrl,
   type ParentAssignmentsListResponse,
   type ParentChildAssignment,
 } from "../../../shared/parent-assignments";
-import { parentAssignmentsListSchema } from "../../validations";
+import { qAll } from "../../db-query";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { listGuardianChildIds } from "../../services/guardian-access";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import { parentAssignmentsListSchema } from "../../validations";
 
 const COLS = `a.id, a.title, a.description, a.course_id, c.name AS course_name,
   e.student_id, s.name AS student_name, a.due_date, a.status, a.max_score,
@@ -23,14 +23,10 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("parent"));
 
-function serializeParentChildAssignment(
-  assignment: ParentChildAssignment,
-): ParentChildAssignment {
+function serializeParentChildAssignment(assignment: ParentChildAssignment): ParentChildAssignment {
   return {
     ...assignment,
-    submission_file_url: getSafeParentAssignmentSubmissionFileUrl(
-      assignment.submission_file_url,
-    ),
+    submission_file_url: getSafeParentAssignmentSubmissionFileUrl(assignment.submission_file_url),
   };
 }
 
@@ -38,24 +34,22 @@ function serializeParentChildAssignment(
 router.get(
   "/",
   validate(parentAssignmentsListSchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<ParentAssignmentsListResponse>) => {
-      if (!req.user.school_id) {
-        throw new AppError("Parent school scope is required.", 403);
-      }
+  catchAsync(async (req: AuthRequest, res: Response<ParentAssignmentsListResponse>) => {
+    if (!req.user.school_id) {
+      throw new AppError("Parent school scope is required.", 403);
+    }
 
-      const ids = listGuardianChildIds(req.user, "assignments");
+    const ids = await listGuardianChildIds(req.user, "assignments");
 
-      if (ids.length === 0) {
-        res.json({ status: "success", data: [] });
-        return;
-      }
+    if (ids.length === 0) {
+      res.json({ status: "success", data: [] });
+      return;
+    }
 
-      const childIdMarkers = ids.map(() => "?").join(", ");
+    const childIdMarkers = ids.map(() => "?").join(", ");
 
-      const assignments = db
-        .prepare(
-          `SELECT DISTINCT ${COLS}
+    const assignments = await qAll<ParentChildAssignment>(
+      `SELECT DISTINCT ${COLS}
          FROM assignments a
          LEFT JOIN courses c ON a.course_id = c.id AND c.school_id = a.school_id
          INNER JOIN enrollments e ON e.course_id = a.course_id AND e.school_id = a.school_id AND e.status = 'active'
@@ -73,15 +67,14 @@ router.get(
            AND a.status != 'draft'
            AND e.student_id IN (${childIdMarkers})
          ORDER BY a.due_date ASC`,
-        )
-        .all(req.user.school_id, ...ids) as ParentChildAssignment[];
+      [req.user.school_id, ...ids],
+    );
 
-      res.json({
-        status: "success",
-        data: assignments.map(serializeParentChildAssignment),
-      });
-    },
-  ),
+    res.json({
+      status: "success",
+      data: assignments.map(serializeParentChildAssignment),
+    });
+  }),
 );
 
 export default router;

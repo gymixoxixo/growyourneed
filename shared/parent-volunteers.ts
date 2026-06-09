@@ -1,21 +1,10 @@
-export const parentVolunteerOpportunityStatuses = [
-  "open",
-  "full",
-  "closed",
-  "cancelled",
-] as const;
+export const parentVolunteerOpportunityStatuses = ["open", "full", "closed", "cancelled"] as const;
 
-export type ParentVolunteerOpportunityStatus =
-  (typeof parentVolunteerOpportunityStatuses)[number];
+export type ParentVolunteerOpportunityStatus = (typeof parentVolunteerOpportunityStatuses)[number];
 
-export const parentVolunteerSignupStatuses = [
-  "confirmed",
-  "cancelled",
-  "waitlisted",
-] as const;
+export const parentVolunteerSignupStatuses = ["confirmed", "cancelled", "waitlisted"] as const;
 
-export type ParentVolunteerSignupStatus =
-  (typeof parentVolunteerSignupStatuses)[number];
+export type ParentVolunteerSignupStatus = (typeof parentVolunteerSignupStatuses)[number];
 
 export const parentVolunteerSignupNotesMaxLength = 300;
 

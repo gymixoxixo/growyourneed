@@ -1,6 +1,6 @@
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { v4 as uuidv4 } from "uuid";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import individualRouter from "../backend/routes/individual";
 import { buildApp, cleanupIndividualWorkspace, createIndividualTestWorkspace } from "./helpers";
@@ -271,9 +271,7 @@ describe("Individual footer apps", () => {
     expect(res.body.data.cards[0].title.toLowerCase()).toContain("4242");
     expect(res.body.data.cards[0].saved).toBe(true);
     expect(res.body.data.saved_items).toHaveLength(1);
-    expect(res.body.data.saved_items[0].external_id).toBe(
-      "wallet-card-payment-method",
-    );
+    expect(res.body.data.saved_items[0].external_id).toBe("wallet-card-payment-method");
     expect(res.body.data.bills).toHaveLength(1);
     expect(
       res.body.data.history.some((row: { title: string }) =>

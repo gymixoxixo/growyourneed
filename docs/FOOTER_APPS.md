@@ -7,6 +7,7 @@ The footer app system is a shared workspace platform used by:
 - `Provider`
 - `Teacher`
 - `Student`
+- `Parent`
 - school `Admin`
 
 It provides the same eight app ids across all supported roles:
@@ -29,10 +30,10 @@ The footer is not a static shortcut bar. Opening a footer app changes the active
 
 The shared implementation lives in:
 
-- [platform.tsx](/c:/Users/Gymix/Desktop/growyourneed/src/footer-apps/platform.tsx)
-- [FooterAppsPanel.tsx](/c:/Users/Gymix/Desktop/growyourneed/src/footer-apps/FooterAppsPanel.tsx)
-- [FooterAppWindows.tsx](/c:/Users/Gymix/Desktop/growyourneed/src/components/workspace-shell/FooterAppWindows.tsx)
-- [ActionToolbar.tsx](/c:/Users/Gymix/Desktop/growyourneed/src/components/workspace-shell/ActionToolbar.tsx)
+- [platform.tsx](/c:/Users/Gymix/Desktop/growyourneed/apps/web/src/footer-apps/platform.tsx)
+- [FooterAppsPanel.tsx](/c:/Users/Gymix/Desktop/growyourneed/apps/web/src/footer-apps/FooterAppsPanel.tsx)
+- [FooterAppWindows.tsx](/c:/Users/Gymix/Desktop/growyourneed/apps/web/src/components/workspace-shell/FooterAppWindows.tsx)
+- [ActionToolbar.tsx](/c:/Users/Gymix/Desktop/growyourneed/apps/web/src/components/workspace-shell/ActionToolbar.tsx)
 - [footer-apps.ts](/c:/Users/Gymix/Desktop/growyourneed/shared/footer-apps.ts)
 
 ## App Tabs
@@ -101,10 +102,11 @@ The platform is route-backed for every supported role.
 - `Provider`: `/pv/apps/:appId/:tabId`
 - `Teacher`: `/t/apps/:appId/:tabId`
 - `Student`: `/s/apps/:appId/:tabId`
+- `Parent`: `/p/apps/:appId/:tabId`
 - `Admin`: `/admin/apps/:appId/:tabId`
 
 ### Runtime mapping
-Role runtime resolution is centralized in [platform.tsx](/c:/Users/Gymix/Desktop/growyourneed/src/footer-apps/platform.tsx). That file is the source of truth for:
+Role runtime resolution is centralized in [platform.tsx](/c:/Users/Gymix/Desktop/growyourneed/apps/web/src/footer-apps/platform.tsx). That file is the source of truth for:
 
 - workspace role
 - API role
@@ -114,10 +116,10 @@ Role runtime resolution is centralized in [platform.tsx](/c:/Users/Gymix/Desktop
 Do not hardcode footer route prefixes inside page modules when the shared runtime already provides them.
 
 ## Frontend Architecture
-Footer app rendering is shared, even though most app config files still live under [src/pages/individual/footer-apps](/c:/Users/Gymix/Desktop/growyourneed/src/pages/individual/footer-apps).
+Footer app rendering is shared, even though most app config files still live under [apps/web/src/pages/individual/footer-apps](/c:/Users/Gymix/Desktop/growyourneed/apps/web/src/pages/individual/footer-apps).
 
 ### Shared pieces
-- [platform.tsx](/c:/Users/Gymix/Desktop/growyourneed/src/footer-apps/platform.tsx)
+- [platform.tsx](/c:/Users/Gymix/Desktop/growyourneed/apps/web/src/footer-apps/platform.tsx)
   Resolves role runtime, builds app config maps, builds dock items, and resolves active app/tab state.
 - [FooterAppsPanel.tsx](/c:/Users/Gymix/Desktop/growyourneed/src/footer-apps/FooterAppsPanel.tsx)
   Renders the active app component from the shared config registry.

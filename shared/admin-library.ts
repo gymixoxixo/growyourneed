@@ -7,33 +7,17 @@ export interface AdminLibraryDeleteResult {
   id: string;
 }
 
-export const adminLibraryBookStatuses = [
-  "available",
-  "low-stock",
-  "unavailable",
-] as const;
+export const adminLibraryBookStatuses = ["available", "low-stock", "unavailable"] as const;
 
-export type AdminLibraryBookStatus =
-  (typeof adminLibraryBookStatuses)[number];
+export type AdminLibraryBookStatus = (typeof adminLibraryBookStatuses)[number];
 
-export const adminLibraryBorrowerTypes = [
-  "student",
-  "teacher",
-  "staff",
-] as const;
+export const adminLibraryBorrowerTypes = ["student", "teacher", "staff"] as const;
 
-export type AdminLibraryBorrowerType =
-  (typeof adminLibraryBorrowerTypes)[number];
+export type AdminLibraryBorrowerType = (typeof adminLibraryBorrowerTypes)[number];
 
-export const adminLibraryTransactionStatuses = [
-  "issued",
-  "returned",
-  "overdue",
-  "lost",
-] as const;
+export const adminLibraryTransactionStatuses = ["issued", "returned", "overdue", "lost"] as const;
 
-export type AdminLibraryTransactionStatus =
-  (typeof adminLibraryTransactionStatuses)[number];
+export type AdminLibraryTransactionStatus = (typeof adminLibraryTransactionStatuses)[number];
 
 export const adminLibrarySearchMaxLength = 120;
 export const adminLibraryTextMaxLength = 255;
@@ -107,8 +91,7 @@ export interface AdminLibraryBookCreatePayload {
   status?: AdminLibraryBookStatus;
 }
 
-export interface AdminLibraryBookUpdatePayload
-  extends Partial<AdminLibraryBookCreatePayload> {
+export interface AdminLibraryBookUpdatePayload extends Partial<AdminLibraryBookCreatePayload> {
   id: string;
 }
 
@@ -119,15 +102,11 @@ export interface AdminLibraryIssuePayload {
   due_date?: string;
 }
 
-export type AdminLibraryBookListResponse =
-  AdminLibrarySuccessResponse<AdminLibraryBook[]>;
-export type AdminLibraryBookResponse =
-  AdminLibrarySuccessResponse<AdminLibraryBook>;
-export type AdminLibraryBookDeleteResponse =
-  AdminLibrarySuccessResponse<AdminLibraryDeleteResult>;
-export type AdminLibraryTransactionListResponse =
-  AdminLibrarySuccessResponse<AdminLibraryTransaction[]>;
-export type AdminLibraryTransactionResponse =
-  AdminLibrarySuccessResponse<AdminLibraryTransaction>;
-export type AdminLibraryStatsResponse =
-  AdminLibrarySuccessResponse<AdminLibraryStats>;
+export type AdminLibraryBookListResponse = AdminLibrarySuccessResponse<AdminLibraryBook[]>;
+export type AdminLibraryBookResponse = AdminLibrarySuccessResponse<AdminLibraryBook>;
+export type AdminLibraryBookDeleteResponse = AdminLibrarySuccessResponse<AdminLibraryDeleteResult>;
+export type AdminLibraryTransactionListResponse = AdminLibrarySuccessResponse<
+  AdminLibraryTransaction[]
+>;
+export type AdminLibraryTransactionResponse = AdminLibrarySuccessResponse<AdminLibraryTransaction>;
+export type AdminLibraryStatsResponse = AdminLibrarySuccessResponse<AdminLibraryStats>;

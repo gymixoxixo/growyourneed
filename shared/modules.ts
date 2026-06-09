@@ -143,9 +143,10 @@ export const platformModuleCatalog = [
 
 export type PlatformModuleKey = (typeof platformModuleCatalog)[number]["key"];
 
-export const platformModuleKeys = platformModuleCatalog.map(
-  (module) => module.key,
-) as [PlatformModuleKey, ...PlatformModuleKey[]];
+export const platformModuleKeys = platformModuleCatalog.map((module) => module.key) as [
+  PlatformModuleKey,
+  ...PlatformModuleKey[],
+];
 
 const platformModuleKeySet: ReadonlySet<string> = new Set(platformModuleKeys);
 
@@ -182,9 +183,7 @@ export interface ModuleConfigSuccessResponse<T> {
   data: T;
 }
 
-export type ModuleConfigListResponse = ModuleConfigSuccessResponse<
-  ModuleConfig[]
->;
+export type ModuleConfigListResponse = ModuleConfigSuccessResponse<ModuleConfig[]>;
 export type ModuleConfigResponse = ModuleConfigSuccessResponse<ModuleConfig>;
 
 export interface UpdateModuleConfigRequest {

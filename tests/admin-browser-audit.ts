@@ -1,18 +1,18 @@
 import {
-  chromium,
   type Browser,
   type BrowserContext,
   type ConsoleMessage,
+  chromium,
   type Page,
   type Request as PlaywrightRequest,
   type Response as PlaywrightResponse,
 } from "playwright";
-import { adminHeaderButtonsConfig } from "../src/App";
+import { adminHeaderButtonsConfig } from "../apps/web/src/App";
 import {
-  adminPageToPathMap,
   type AdminPageLabel,
-} from "../src/lib/admin-module-navigation";
-import { footerAppIds, footerAppTabIds } from "../src/types/footer-apps";
+  adminPageToPathMap,
+} from "../apps/web/src/lib/admin-module-navigation";
+import { footerAppIds, footerAppTabIds } from "../apps/web/src/types/footer-apps";
 import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
@@ -93,22 +93,18 @@ function isSuperAdmin(user: AdminAuditUser | null) {
   return user?.is_super_admin === true || user?.is_super_admin === 1;
 }
 
-function createSessionFromLoginResponse(
-  response: AdminLoginResponse,
-): AdminAuditSession {
+function createSessionFromLoginResponse(response: AdminLoginResponse): AdminAuditSession {
   const token = response.token ?? response.data?.token;
   const refreshToken = response.refreshToken ?? response.data?.refreshToken ?? null;
   const user = response.user ?? response.data?.user ?? null;
 
-  if (!token || !user) {
+  if (!(token && user)) {
     throw new Error("Admin login did not return a complete auth session");
   }
 
   if (user.role !== ADMIN_DEMO.role) {
     throw new Error(
-      `Admin login returned role ${user.role ?? "unknown"} instead of ${
-        ADMIN_DEMO.role
-      }`,
+      `Admin login returned role ${user.role ?? "unknown"} instead of ${ADMIN_DEMO.role}`,
     );
   }
 
@@ -120,9 +116,11 @@ function createSessionFromLoginResponse(
 }
 
 function createAdminShellRoutes(session: AdminAuditSession): AdminRouteConfig[] {
-  return (Object.entries(adminHeaderButtonsConfig) as Array<
-    [AdminPageLabel, (typeof adminHeaderButtonsConfig)[AdminPageLabel]]
-  >).flatMap(([section, buttons]) => {
+  return (
+    Object.entries(adminHeaderButtonsConfig) as Array<
+      [AdminPageLabel, (typeof adminHeaderButtonsConfig)[AdminPageLabel]]
+    >
+  ).flatMap(([section, buttons]) => {
     if (section === "SaaS Admin" && !isSuperAdmin(session.user)) {
       return [];
     }
@@ -145,10 +143,7 @@ function createAdminFooterAppRoutes(): AdminRouteConfig[] {
   );
 }
 
-async function seedAdminSession(
-  context: BrowserContext,
-  page: Page,
-): Promise<AdminAuditSession> {
+async function seedAdminSession(context: BrowserContext, page: Page): Promise<AdminAuditSession> {
   const response = await page.request.post(`${BASE_URL}/api/auth/login`, {
     data: getDemoLoginCredentials("admin"),
   });
@@ -157,9 +152,7 @@ async function seedAdminSession(
     throw new Error(`Admin login failed with status ${response.status()}`);
   }
 
-  const session = createSessionFromLoginResponse(
-    (await response.json()) as AdminLoginResponse,
-  );
+  const session = createSessionFromLoginResponse((await response.json()) as AdminLoginResponse);
 
   await context.addInitScript((authSession: AdminAuditSession) => {
     localStorage.setItem("auth_token", authSession.token);
@@ -204,7 +197,7 @@ async function auditRoute(
     const pageErrorHandler = (error: Error) => pageErrors.push(error.message);
     const responseHandler = (response: PlaywrightResponse) => {
       const url = response.url();
-      if (!isSameOrigin(url) || !url.includes("/api/")) return;
+      if (!(isSameOrigin(url) && url.includes("/api/"))) return;
       if (response.status() >= 400) {
         apiFailures.push(`${response.status()} ${url}`);
       }
@@ -254,17 +247,14 @@ async function auditRoute(
       }
     } catch (routeError) {
       error =
-        routeError instanceof Error
-          ? routeError.message
-          : "Admin route audit failed unexpectedly";
+        routeError instanceof Error ? routeError.message : "Admin route audit failed unexpectedly";
     } finally {
       page.removeListener("console", consoleHandler);
       page.removeListener("pageerror", pageErrorHandler);
       page.removeListener("response", responseHandler);
       page.removeListener("requestfailed", requestFailedHandler);
       await page.close().catch((closeError: unknown) => {
-        const message =
-          closeError instanceof Error ? closeError.message : String(closeError);
+        const message = closeError instanceof Error ? closeError.message : String(closeError);
         console.warn(`Failed to close admin audit page: ${message}`);
       });
     }
@@ -277,10 +267,7 @@ async function auditRoute(
       ...consoleErrors,
     ];
 
-    if (
-      attempt === 0 &&
-      issues.some((message) => isRetryableBrowserResourceIssue(message))
-    ) {
+    if (attempt === 0 && issues.some((message) => isRetryableBrowserResourceIssue(message))) {
       await new Promise((resolve) => setTimeout(resolve, 1200));
       continue;
     }
@@ -367,10 +354,7 @@ async function runAdminAudit(browser: Browser) {
   });
   const page = await context.newPage();
   const session = await seedAdminSession(context, page);
-  const adminRoutes = [
-    ...createAdminShellRoutes(session),
-    ...createAdminFooterAppRoutes(),
-  ];
+  const adminRoutes = [...createAdminShellRoutes(session), ...createAdminFooterAppRoutes()];
   const results: RouteAuditResult[] = [];
 
   console.log(`Routes: ${adminRoutes.length}`);
@@ -427,8 +411,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(
-    error instanceof Error ? error.message : "Admin browser audit failed",
-  );
+  console.error(error instanceof Error ? error.message : "Admin browser audit failed");
   process.exit(1);
 });

@@ -11,7 +11,7 @@ function read(relativePath: string) {
 describe("admin academics wires", () => {
   it("defines shared academics contracts and keeps legacy type aliases", () => {
     const shared = read("shared/admin-academics.ts");
-    const srcTypes = read("src/types/index.ts");
+    const srcTypes = read("apps/web/src/types/index.ts");
 
     expect(shared).toContain("AdminAcademicOverview");
     expect(shared).toContain("AdminStudentAcademicRecord");
@@ -20,12 +20,8 @@ describe("admin academics wires", () => {
     expect(shared).toContain("adminEnrollmentStatuses");
 
     expect(srcTypes).toContain("../../shared/admin-academics");
-    expect(srcTypes).toContain(
-      "AdminAcademicOverview as AcademicOverview",
-    );
-    expect(srcTypes).toContain(
-      "AdminStudentAcademicRecord as StudentAcademicRecord",
-    );
+    expect(srcTypes).toContain("AdminAcademicOverview as AcademicOverview");
+    expect(srcTypes).toContain("AdminStudentAcademicRecord as StudentAcademicRecord");
     expect(srcTypes).not.toContain("export interface AcademicOverview");
     expect(srcTypes).not.toContain("export interface StudentAcademicRecord");
   });
@@ -39,9 +35,7 @@ describe("admin academics wires", () => {
     expect(route).toContain("School-scoped admin access required");
     expect(route).toContain("validate(academicsOverviewSchema)");
     expect(route).toContain("validate(academicsStudentRecordSchema)");
-    expect(route).toContain(
-      "SELECT id FROM students WHERE id = ? AND school_id = ?",
-    );
+    expect(route).toContain("SELECT id FROM students WHERE id = ? AND school_id = ?");
     expect(route).toContain("Student not found");
     expect(route).toContain("e.school_id = c.school_id");
     expect(route).toContain("g.school_id = ?");
@@ -49,7 +43,7 @@ describe("admin academics wires", () => {
     expect(route).toContain("WHERE g.student_id = ? AND g.school_id = ?");
     expect(route).not.toContain("SELECT *");
     expect(route).not.toContain("req.params.student_id");
-    expect(route).not.toContain("restrictTo(\"admin\", \"staff\")");
+    expect(route).not.toContain('restrictTo("admin", "staff")');
 
     expect(validations).toContain("export const academicsOverviewSchema");
     expect(validations).toContain("export const academicsStudentRecordSchema");
@@ -59,7 +53,7 @@ describe("admin academics wires", () => {
   });
 
   it("types academics hooks through shared envelopes and stable query keys", () => {
-    const hooks = read("src/hooks/admin-school/useAcademics.ts");
+    const hooks = read("apps/web/src/hooks/admin-school/useAcademics.ts");
 
     expect(hooks).toContain("../../../shared/admin-academics");
     expect(hooks).toContain("AdminAcademicOverviewResponse");
@@ -72,9 +66,7 @@ describe("admin academics wires", () => {
   });
 
   it("wires the Academics page to real overview data and truthful resource state", () => {
-    const page = read(
-      "src/pages/admin-school/StudentPortal/Academics/index.tsx",
-    );
+    const page = read("apps/web/src/pages/admin-school/StudentPortal/Academics/index.tsx");
 
     expect(page).toContain("useAcademicsOverview");
     expect(page).toContain("overview?.courses");

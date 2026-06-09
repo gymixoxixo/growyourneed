@@ -1,4 +1,4 @@
-﻿import fs from "fs";
+import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
 
@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin substitute request wires", () => {
   it("uses shared substitute contracts in hooks and page wiring", () => {
     const shared = read("shared/admin-substitutes.ts");
-    const hook = read("src/hooks/admin-school/useAdminSubstitutes.ts");
-    const page = read("src/pages/admin-school/SchoolLife/Substitutes/index.tsx");
+    const hook = read("apps/web/src/hooks/admin-school/useAdminSubstitutes.ts");
+    const page = read("apps/web/src/pages/admin-school/SchoolLife/Substitutes/index.tsx");
 
     expect(shared).toContain("AdminSubstituteSuccessResponse");
     expect(shared).toContain("AdminSubstituteRequestRow");

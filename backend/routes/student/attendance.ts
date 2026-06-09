@@ -1,25 +1,21 @@
-import { Response, Router } from "express";
-import type { ParsedQs } from "qs";
+import { type Response, Router } from "express";
 import type {
   StudentAttendanceListResponse,
   StudentAttendanceRecord,
-  StudentAttendanceSummary,
   StudentAttendanceStatus,
+  StudentAttendanceSummary,
 } from "../../../shared/student-attendance";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
-  AttendanceQueryFilters,
+  type AttendanceQueryFilters,
   buildAttendanceQueryFilter,
   calculateAttendanceSummary,
   parseAttendanceStatusFilter,
 } from "../../services/attendance-access";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import { studentAttendanceListQuerySchema } from "../../validations";
 
 interface StudentAttendanceRow {
@@ -50,19 +46,14 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("student"));
 
-type StudentAttendanceQueryValue =
-  | string
-  | string[]
-  | ParsedQs
-  | ParsedQs[]
-  | undefined;
+type StudentAttendanceQueryValue = AuthRequest["query"][string];
 
 function getOptionalQueryString(
   value: StudentAttendanceQueryValue,
   label: string,
 ): string | undefined {
   if (value === undefined) {
-    return undefined;
+    return;
   }
 
   if (typeof value !== "string") {
@@ -87,9 +78,7 @@ function getAttendanceFilters(req: AuthRequest): AttendanceQueryFilters {
   };
 }
 
-function serializeAttendance(
-  attendance: StudentAttendanceRow,
-): StudentAttendanceRecord {
+function serializeAttendance(attendance: StudentAttendanceRow): StudentAttendanceRecord {
   return {
     id: attendance.id,
     student_id: attendance.student_id,

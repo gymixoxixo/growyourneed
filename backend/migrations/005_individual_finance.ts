@@ -34,20 +34,17 @@ export async function up(knex: Knex): Promise<void> {
   }
 
   if (!(await knex.schema.hasTable("finance_invoice_line_items"))) {
-    await knex.schema.createTable(
-      "finance_invoice_line_items",
-      (tableBuilder) => {
-        tableBuilder.text("id").primary();
-        tableBuilder.text("invoice_id").notNullable();
-        tableBuilder.text("description").notNullable();
-        tableBuilder.decimal("quantity", 14, 4).notNullable().defaultTo(1);
-        tableBuilder.decimal("unit_amount", 14, 2).notNullable().defaultTo(0);
-        tableBuilder.decimal("tax_amount", 14, 2).notNullable().defaultTo(0);
-        tableBuilder.decimal("line_total", 14, 2).notNullable().defaultTo(0);
-        tableBuilder.timestamp("created_at").defaultTo(knex.fn.now());
-        tableBuilder.index(["invoice_id"]);
-      },
-    );
+    await knex.schema.createTable("finance_invoice_line_items", (tableBuilder) => {
+      tableBuilder.text("id").primary();
+      tableBuilder.text("invoice_id").notNullable();
+      tableBuilder.text("description").notNullable();
+      tableBuilder.decimal("quantity", 14, 4).notNullable().defaultTo(1);
+      tableBuilder.decimal("unit_amount", 14, 2).notNullable().defaultTo(0);
+      tableBuilder.decimal("tax_amount", 14, 2).notNullable().defaultTo(0);
+      tableBuilder.decimal("line_total", 14, 2).notNullable().defaultTo(0);
+      tableBuilder.timestamp("created_at").defaultTo(knex.fn.now());
+      tableBuilder.index(["invoice_id"]);
+    });
   }
 
   if (!(await knex.schema.hasTable("finance_templates"))) {

@@ -26,11 +26,8 @@ export async function up(knex: Knex): Promise<void> {
   await safeAddColumn(knex, "uploaded_files", "storage_key", (tableBuilder) =>
     tableBuilder.text("storage_key").nullable(),
   );
-  await safeAddColumn(
-    knex,
-    "uploaded_files",
-    "individual_account_id",
-    (tableBuilder) => tableBuilder.text("individual_account_id").nullable(),
+  await safeAddColumn(knex, "uploaded_files", "individual_account_id", (tableBuilder) =>
+    tableBuilder.text("individual_account_id").nullable(),
   );
   await safeAddColumn(knex, "uploaded_files", "owner_type", (tableBuilder) =>
     tableBuilder.text("owner_type").notNullable().defaultTo("school"),

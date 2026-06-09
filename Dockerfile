@@ -3,10 +3,16 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 
 # Install pnpm
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable && corepack prepare pnpm@10.28.2 --activate
 
 # Install ALL dependencies (including tsx for dev+build)
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/web/package.json ./apps/web/package.json
+COPY mobile/package.json ./mobile/package.json
+COPY packages/config/package.json ./packages/config/package.json
+COPY packages/ui/package.json ./packages/ui/package.json
+COPY packages/utils/package.json ./packages/utils/package.json
+COPY tests/e2e/package.json ./tests/e2e/package.json
 RUN pnpm install --frozen-lockfile
 
 # Build frontend
@@ -29,15 +35,23 @@ RUN apk add --no-cache \
 ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true \
     PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+RUN corepack enable && corepack prepare pnpm@10.28.2 --activate
 
 # Install production dependencies (tsx is in dependencies for runtime)
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/web/package.json ./apps/web/package.json
+COPY mobile/package.json ./mobile/package.json
+COPY packages/config/package.json ./packages/config/package.json
+COPY packages/ui/package.json ./packages/ui/package.json
+COPY packages/utils/package.json ./packages/utils/package.json
+COPY tests/e2e/package.json ./tests/e2e/package.json
 RUN pnpm install --frozen-lockfile --prod
 
 # Copy built frontend and backend source
-COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/apps/web/dist ./apps/web/dist
+COPY --from=builder /app/apps/web/public ./apps/web/public
 COPY backend ./backend
+COPY shared ./shared
 
 # Create uploads and data directories
 RUN mkdir -p uploads/documents uploads/avatars uploads/general data
@@ -50,7 +64,7 @@ USER appuser
 
 ENV NODE_ENV=production
 ENV PORT=5000
-ENV DB_PATH=/app/data/school.db
+ENV DB_CLIENT=pg
 
 EXPOSE 5000
 

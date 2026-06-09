@@ -26,9 +26,11 @@ function seedSchool(id: string) {
 
 function seedAppearanceSetting(schoolId: string, key: string, value: string) {
   seedSchool(schoolId);
-  db.prepare(
-    "INSERT OR REPLACE INTO settings (key, value, school_id) VALUES (?, ?, ?)",
-  ).run(`appearance_${key}`, value, schoolId);
+  db.prepare("INSERT OR REPLACE INTO settings (key, value, school_id) VALUES (?, ?, ?)").run(
+    `appearance_${key}`,
+    value,
+    schoolId,
+  );
 }
 
 describe("student appearance wires", () => {

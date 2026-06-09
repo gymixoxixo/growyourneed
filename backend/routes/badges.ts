@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminBadge,
@@ -9,7 +9,7 @@ import type {
   AdminBadgeUpdatePayload,
 } from "../../shared/admin-credentials";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -23,8 +23,7 @@ import {
   badgeUpdateSchema,
 } from "../validations";
 
-const BADGE_COLUMNS =
-  "id, name, description, icon, criteria, school_id, created_at, updated_at";
+const BADGE_COLUMNS = "id, name, description, icon, criteria, school_id, created_at, updated_at";
 
 interface BadgeIdentityRow {
   id: string;
@@ -53,7 +52,7 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function nullableText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -84,8 +83,7 @@ router.get(
   validate(badgeListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const search =
-      typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     let query = `SELECT ${BADGE_COLUMNS} FROM badges WHERE school_id = ?`;
     const params: string[] = [schoolId];
     if (search.length > 0) {
@@ -141,8 +139,7 @@ router.post(
   validate(badgeCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const { name, description, icon, criteria } =
-      req.body as AdminBadgeCreatePayload;
+    const { name, description, icon, criteria } = req.body as AdminBadgeCreatePayload;
     const id = uuidv4();
     db.prepare(
       `INSERT INTO badges (
@@ -221,10 +218,7 @@ router.delete(
     if (awardCount.count > 0) {
       throw new AppError("Badge has awards and cannot be deleted", 409);
     }
-    db.prepare("DELETE FROM badges WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM badges WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     emitToSchool(schoolId, "badge:deleted", {
       id: req.params.id,
       action: "deleted",

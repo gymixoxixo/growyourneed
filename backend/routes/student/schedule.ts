@@ -1,17 +1,14 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
-import { catchAsync } from "../../utils/error-handler";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
-import { studentScheduleListQuerySchema } from "../../validations";
+import { type Response, Router } from "express";
 import type {
   StudentScheduleListResponse,
   StudentTimetableSlot,
 } from "../../../shared/student-schedule";
+import db from "../../db";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { catchAsync } from "../../utils/error-handler";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
+import { studentScheduleListQuerySchema } from "../../validations";
 
 const TIMETABLE_COLS = `tt.id,
   tt.course_id,
@@ -35,18 +32,17 @@ router.use(restrictTo("student"));
 router.get(
   "/",
   validate(studentScheduleListQuerySchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<StudentScheduleListResponse>) => {
-      const schoolId = requireStudentSchoolId(req);
-      const student = getActiveStudentIdentity(req);
-      if (!student) {
-        res.json({ status: "success", data: [] });
-        return;
-      }
+  catchAsync(async (req: AuthRequest, res: Response<StudentScheduleListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+    if (!student) {
+      res.json({ status: "success", data: [] });
+      return;
+    }
 
-      const schedule = db
-        .prepare(
-          `SELECT ${TIMETABLE_COLS}
+    const schedule = db
+      .prepare(
+        `SELECT ${TIMETABLE_COLS}
          FROM timetable_slots tt
          INNER JOIN courses c
            ON c.id = tt.course_id
@@ -75,12 +71,11 @@ router.get(
                   END,
                   tt.period ASC,
                   tt.start_time ASC`,
-        )
-        .all(schoolId, student.id) as StudentTimetableSlot[];
+      )
+      .all(schoolId, student.id) as StudentTimetableSlot[];
 
-      res.json({ status: "success", data: schedule });
-    },
-  ),
+    res.json({ status: "success", data: schedule });
+  }),
 );
 
 export default router;

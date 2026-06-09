@@ -91,20 +91,14 @@ async function login(): Promise<string> {
   });
 
   if (!response.ok) {
-    throw new Error(
-      `Login failed: ${response.status} ${await response.text()}`,
-    );
+    throw new Error(`Login failed: ${response.status} ${await response.text()}`);
   }
 
   const data = await response.json();
   return data.token;
 }
 
-async function testEndpoint(
-  token: string,
-  method: string,
-  path: string,
-): Promise<ApiResult> {
+async function testEndpoint(token: string, method: string, path: string): Promise<ApiResult> {
   const result: ApiResult = {
     endpoint: path,
     method,
@@ -189,15 +183,11 @@ async function main() {
   console.log(`Total Endpoints: ${results.length}`);
   console.log(`✅ Passed: ${passed.length}`);
   console.log(`❌ Failed: ${failed.length}`);
-  console.log(
-    `Pass Rate: ${((passed.length / results.length) * 100).toFixed(1)}%\n`,
-  );
+  console.log(`Pass Rate: ${((passed.length / results.length) * 100).toFixed(1)}%\n`);
 
   if (failed.length > 0) {
     console.log("FAILED ENDPOINTS:");
-    console.log(
-      "─────────────────────────────────────────────────────────────",
-    );
+    console.log("─────────────────────────────────────────────────────────────");
     for (const r of failed) {
       console.log(`\n❌ ${r.method} ${r.endpoint} → ${r.status}`);
       if (r.error) {

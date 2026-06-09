@@ -1,13 +1,13 @@
-import { Router, Response } from "express";
+import { type Response, Router } from "express";
 import type {
   PluginListResponse,
   PluginToggleApiResponse,
   PluginToggleRequest,
 } from "../../shared/plugins";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import { AppError, catchAsync } from "../utils/error-handler";
 import { PluginManager } from "../services/plugin-manager";
+import { AppError, catchAsync } from "../utils/error-handler";
 import { pluginListSchema, pluginToggleSchema } from "../validations";
 
 const router = Router();

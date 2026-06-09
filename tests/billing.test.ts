@@ -1,16 +1,12 @@
 import crypto from "crypto";
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { v4 as uuidv4 } from "uuid";
-import billingRouter from "../backend/routes/billing";
-import individualRouter from "../backend/routes/individual";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import config from "../backend/config";
 import db from "../backend/db";
-import {
-  buildApp,
-  cleanupSchoolWorkspace,
-  createIndividualTestWorkspace,
-} from "./helpers";
+import billingRouter from "../backend/routes/billing";
+import individualRouter from "../backend/routes/individual";
+import { buildApp, cleanupSchoolWorkspace, createIndividualTestWorkspace } from "./helpers";
 
 let app: ReturnType<typeof buildApp>;
 const createdAccountIds = new Set<string>();
@@ -85,20 +81,13 @@ describe("Individual billing", () => {
     expect(res.body.data.id).toBe("cs_test_individual");
     expect(res.body.data.url).toBe("https://checkout.stripe.test/session");
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
-      "/v1/checkout/sessions",
-    );
-    const checkoutBody = new URLSearchParams(
-      String(fetchMock.mock.calls[0]?.[1]?.body),
-    );
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/v1/checkout/sessions");
+    const checkoutBody = new URLSearchParams(String(fetchMock.mock.calls[0]?.[1]?.body));
     expect(checkoutBody.get("success_url")).toBe(
       new URL("/i/billing/plan?checkout=success", config.frontendUrl).toString(),
     );
     expect(checkoutBody.get("cancel_url")).toBe(
-      new URL(
-        "/i/billing/plan?checkout=cancelled",
-        config.frontendUrl,
-      ).toString(),
+      new URL("/i/billing/plan?checkout=cancelled", config.frontendUrl).toString(),
     );
   });
 
@@ -115,12 +104,7 @@ describe("Individual billing", () => {
       `INSERT INTO billing_customers
         (id, school_id, individual_account_id, provider, provider_customer_id, email, name, default_payment_method_id)
        VALUES (?, NULL, ?, 'stripe', 'cus_portal_customer', ?, ?, 'pm_portal_default')`,
-    ).run(
-      uuidv4(),
-      workspace.individual_account_id,
-      workspace.email,
-      workspace.name,
-    );
+    ).run(uuidv4(), workspace.individual_account_id, workspace.email, workspace.name);
 
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -140,12 +124,8 @@ describe("Individual billing", () => {
     expect(res.body.status).toBe("success");
     expect(res.body.data.url).toBe("https://billing.stripe.test/session");
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
-      "/v1/billing_portal/sessions",
-    );
-    const portalBody = new URLSearchParams(
-      String(fetchMock.mock.calls[0]?.[1]?.body),
-    );
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/v1/billing_portal/sessions");
+    const portalBody = new URLSearchParams(String(fetchMock.mock.calls[0]?.[1]?.body));
     expect(portalBody.get("return_url")).toBe(
       new URL("/i/billing/plan", config.frontendUrl).toString(),
     );
@@ -166,12 +146,7 @@ describe("Individual billing", () => {
       `INSERT INTO billing_customers
         (id, school_id, individual_account_id, provider, provider_customer_id, email, name, default_payment_method_id)
        VALUES (?, NULL, ?, 'stripe', 'cus_external_path_customer', ?, ?, 'pm_external_path_default')`,
-    ).run(
-      uuidv4(),
-      workspace.individual_account_id,
-      workspace.email,
-      workspace.name,
-    );
+    ).run(uuidv4(), workspace.individual_account_id, workspace.email, workspace.name);
 
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -192,9 +167,7 @@ describe("Individual billing", () => {
       });
 
     expect(checkoutRes.status).toBe(400);
-    expect(checkoutRes.body.message).toContain(
-      "Billing return path must stay on this application",
-    );
+    expect(checkoutRes.body.message).toContain("Billing return path must stay on this application");
 
     const portalRes = await request(app)
       .post("/api/individual/billing/portal-session")
@@ -202,9 +175,7 @@ describe("Individual billing", () => {
       .send({ return_path: "//evil.example/billing" });
 
     expect(portalRes.status).toBe(400);
-    expect(portalRes.body.message).toContain(
-      "Billing return path must stay on this application",
-    );
+    expect(portalRes.body.message).toContain("Billing return path must stay on this application");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -326,9 +297,7 @@ describe("Individual billing", () => {
 
     const syncedSchool = db
       .prepare("SELECT plan, status FROM individual_accounts WHERE id = ?")
-      .get(workspace.individual_account_id) as
-      | { plan: string; status: string }
-      | undefined;
+      .get(workspace.individual_account_id) as { plan: string; status: string } | undefined;
     expect(syncedSchool?.plan).toBe("starter");
     expect(syncedSchool?.status).toBe("active");
 
@@ -381,18 +350,13 @@ describe("Individual billing", () => {
 
     const billingEventCountBefore = (
       db
-        .prepare(
-          "SELECT COUNT(*) as count FROM billing_webhook_events WHERE provider_event_id = ?",
-        )
+        .prepare("SELECT COUNT(*) as count FROM billing_webhook_events WHERE provider_event_id = ?")
         .get("evt_subscription_sync") as { count: number } | undefined
     )?.count;
     expect(billingEventCountBefore).toBe(1);
 
     const replayPayload = JSON.stringify(subscriptionEvent);
-    const replaySignature = signStripePayload(
-      replayPayload,
-      config.stripeWebhookSecret,
-    );
+    const replaySignature = signStripePayload(replayPayload, config.stripeWebhookSecret);
 
     const replayRes = await request(app)
       .post("/api/billing/stripe/webhook")
@@ -404,9 +368,7 @@ describe("Individual billing", () => {
 
     const billingEventCountAfter = (
       db
-        .prepare(
-          "SELECT COUNT(*) as count FROM billing_webhook_events WHERE provider_event_id = ?",
-        )
+        .prepare("SELECT COUNT(*) as count FROM billing_webhook_events WHERE provider_event_id = ?")
         .get("evt_subscription_sync") as { count: number } | undefined
     )?.count;
     expect(billingEventCountAfter).toBe(1);

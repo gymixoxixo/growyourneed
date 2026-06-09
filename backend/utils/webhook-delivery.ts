@@ -1,6 +1,5 @@
 import crypto from "crypto";
 import { v4 as uuidv4 } from "uuid";
-import db from "../db";
 import type {
   WebhookEvent,
   WebhookPayload,
@@ -8,10 +7,8 @@ import type {
   WebhookPingResult,
   WebhookSubscriptionEvent,
 } from "../../shared/webhooks";
-import {
-  isWebhookSubscriptionEvent,
-  resolveWebhookPingEvent,
-} from "../../shared/webhooks";
+import { isWebhookSubscriptionEvent, resolveWebhookPingEvent } from "../../shared/webhooks";
+import db from "../db";
 import logger from "./logger";
 
 export interface WebhookDeliveryTarget {
@@ -34,10 +31,7 @@ function signPayload(secret: string, body: string): string {
   return `sha256=${crypto.createHmac("sha256", secret).update(body).digest("hex")}`;
 }
 
-function parseSubscriptionEvents(
-  rawEvents: string,
-  webhookId: string,
-): WebhookSubscriptionEvent[] {
+function parseSubscriptionEvents(rawEvents: string, webhookId: string): WebhookSubscriptionEvent[] {
   try {
     const parsedEvents = JSON.parse(rawEvents) as WebhookPayloadValue;
     if (!Array.isArray(parsedEvents)) {
@@ -60,10 +54,7 @@ function parseSubscriptionEvents(
   }
 }
 
-function buildWebhookBody(
-  event: WebhookEvent,
-  payload: WebhookPayload,
-): string {
+function buildWebhookBody(event: WebhookEvent, payload: WebhookPayload): string {
   return JSON.stringify({
     event,
     data: payload,
@@ -139,13 +130,7 @@ export async function deliverWebhookToHook(
     `UPDATE webhook_deliveries
      SET status = ?, response_status = ?, response_body = ?, error_message = ?, delivered_at = CURRENT_TIMESTAMP
      WHERE id = ?`,
-  ).run(
-    result.status,
-    result.responseStatus,
-    result.responseBody,
-    result.errorMessage,
-    deliveryId,
-  );
+  ).run(result.status, result.responseStatus, result.responseBody, result.errorMessage, deliveryId);
 
   return {
     webhook_id: hook.id,
@@ -179,9 +164,7 @@ export async function dispatchWebhook(
     return events.includes(event) || events.includes("*");
   });
 
-  await Promise.allSettled(
-    subscribed.map((hook) => deliverWebhookToHook(hook, event, payload)),
-  );
+  await Promise.allSettled(subscribed.map((hook) => deliverWebhookToHook(hook, event, payload)));
 }
 
 export async function pingWebhook(

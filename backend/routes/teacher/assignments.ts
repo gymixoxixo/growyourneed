@@ -1,7 +1,7 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { emitToSchool } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -101,16 +101,10 @@ router.use(protect);
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const course_id =
-      typeof req.query.course_id === "string" ? req.query.course_id : undefined;
-    const status =
-      typeof req.query.status === "string" ? req.query.status : undefined;
-    const due_before =
-      typeof req.query.due_before === "string"
-        ? req.query.due_before
-        : undefined;
-    const due_after =
-      typeof req.query.due_after === "string" ? req.query.due_after : undefined;
+    const course_id = typeof req.query.course_id === "string" ? req.query.course_id : undefined;
+    const status = typeof req.query.status === "string" ? req.query.status : undefined;
+    const due_before = typeof req.query.due_before === "string" ? req.query.due_before : undefined;
+    const due_after = typeof req.query.due_after === "string" ? req.query.due_after : undefined;
 
     let query = `SELECT ${COLS}
       FROM assignments a
@@ -153,9 +147,7 @@ router.get(
          JOIN courses c ON a.course_id = c.id
          WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
       )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | { course_id: string }
-      | undefined;
+      .get(req.params.id, req.user.school_id, req.user.id) as { course_id: string } | undefined;
 
     if (!assignment) return next(new AppError("Assignment not found", 404));
 
@@ -190,9 +182,7 @@ router.get(
          ${STATS_JOINS}
          WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
       )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | AssignmentRow
-      | undefined;
+      .get(req.params.id, req.user.school_id, req.user.id) as AssignmentRow | undefined;
     if (!data) return next(new AppError("Assignment not found", 404));
     res.json({ status: "success", data });
   }),
@@ -204,26 +194,20 @@ router.post(
   restrictTo("teacher", "admin"),
   validate(assignmentSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const { course_id, title, description, due_date, max_score, status } =
-      req.body as {
-        course_id: string;
-        title: string;
-        description?: string;
-        due_date?: string;
-        max_score?: number;
-        status?: "active" | "closed" | "draft";
-      };
+    const { course_id, title, description, due_date, max_score, status } = req.body as {
+      course_id: string;
+      title: string;
+      description?: string;
+      due_date?: string;
+      max_score?: number;
+      status?: "active" | "closed" | "draft";
+    };
 
     // Verify course belongs to this teacher
     const course = db
-      .prepare(
-        "SELECT id FROM courses WHERE id = ? AND school_id = ? AND teacher_id = ?",
-      )
-      .get(course_id, req.user.school_id, req.user.id) as
-      | { id: string }
-      | undefined;
-    if (!course)
-      return next(new AppError("Course not found or not yours", 403));
+      .prepare("SELECT id FROM courses WHERE id = ? AND school_id = ? AND teacher_id = ?")
+      .get(course_id, req.user.school_id, req.user.id) as { id: string } | undefined;
+    if (!course) return next(new AppError("Course not found or not yours", 403));
 
     const id = uuidv4();
     db.prepare(
@@ -270,9 +254,7 @@ router.put(
          JOIN courses c ON a.course_id = c.id
          WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
       )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | { id: string }
-      | undefined;
+      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
     if (!existing) return next(new AppError("Assignment not found", 404));
 
     const { title, description, due_date, max_score, status } = req.body as {
@@ -330,9 +312,7 @@ router.put(
          JOIN courses c ON a.course_id = c.id
          WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
       )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | { id: string }
-      | undefined;
+      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
     if (!existing) return next(new AppError("Assignment not found", 404));
 
     db.prepare(
@@ -368,9 +348,7 @@ router.put(
          JOIN courses c ON a.course_id = c.id
          WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
       )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | { id: string }
-      | undefined;
+      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
     if (!existing) return next(new AppError("Assignment not found", 404));
 
     db.prepare(
@@ -406,9 +384,7 @@ router.delete(
          JOIN courses c ON a.course_id = c.id
          WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
       )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | { id: string }
-      | undefined;
+      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
     if (!existing) return next(new AppError("Assignment not found", 404));
 
     db.prepare("DELETE FROM assignments WHERE id = ? AND school_id = ?").run(

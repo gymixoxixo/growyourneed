@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   BulkNotificationFilters,
@@ -6,12 +6,12 @@ import type {
   UpdateBulkNotificationPayload,
 } from "../../shared/bulk-notifications";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
   BULK_NOTIFICATION_COLUMNS,
-  sendBulkNotificationById,
   type BulkNotificationRow,
+  sendBulkNotificationById,
 } from "../services/bulk-notifications";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -120,14 +120,8 @@ router.put(
   validate(bulkNotificationUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const {
-      title,
-      message,
-      channel,
-      target_audience,
-      scheduled_at,
-      status,
-    } = req.body as UpdateBulkNotificationPayload;
+    const { title, message, channel, target_audience, scheduled_at, status } =
+      req.body as UpdateBulkNotificationPayload;
     const existing = db
       .prepare(
         `SELECT ${BULK_NOTIFICATION_COLUMNS}
@@ -142,10 +136,7 @@ router.put(
       throw new AppError("Notifications already sent or sending cannot be edited.", 409);
     }
 
-    const hasScheduledAt = Object.prototype.hasOwnProperty.call(
-      req.body,
-      "scheduled_at",
-    );
+    const hasScheduledAt = Object.hasOwn(req.body, "scheduled_at");
 
     db.prepare(
       `UPDATE bulk_notifications
@@ -191,16 +182,15 @@ router.delete(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const existing = db
-      .prepare(
-        "SELECT id FROM bulk_notifications WHERE id = ? AND school_id = ?",
-      )
+      .prepare("SELECT id FROM bulk_notifications WHERE id = ? AND school_id = ?")
       .get(req.params.id, schoolId) as { id: string } | undefined;
     if (!existing) {
       throw new AppError("Notification not found", 404);
     }
-    db.prepare(
-      "DELETE FROM bulk_notifications WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, schoolId);
+    db.prepare("DELETE FROM bulk_notifications WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      schoolId,
+    );
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

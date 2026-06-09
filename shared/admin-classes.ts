@@ -29,8 +29,7 @@ export interface AdminClassCreatePayload {
   capacity?: number;
 }
 
-export interface AdminClassUpdatePayload
-  extends Partial<AdminClassCreatePayload> {
+export interface AdminClassUpdatePayload extends Partial<AdminClassCreatePayload> {
   id: string;
 }
 
@@ -38,11 +37,8 @@ export interface AdminClassDeleteResult {
   id: string;
 }
 
-export type AdminClassListResponse =
-  AdminClassesSuccessResponse<AdminClassRecord[]>;
+export type AdminClassListResponse = AdminClassesSuccessResponse<AdminClassRecord[]>;
 
-export type AdminClassResponse =
-  AdminClassesSuccessResponse<AdminClassRecord>;
+export type AdminClassResponse = AdminClassesSuccessResponse<AdminClassRecord>;
 
-export type AdminClassDeleteResponse =
-  AdminClassesSuccessResponse<AdminClassDeleteResult>;
+export type AdminClassDeleteResponse = AdminClassesSuccessResponse<AdminClassDeleteResult>;

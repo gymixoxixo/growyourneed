@@ -1,23 +1,17 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
-import { VISIBLE_EXAM_RESULT_SQL } from "../../services/exam-access";
-import { catchAsync } from "../../utils/error-handler";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
-import {
-  studentExamListQuerySchema,
-  studentExamResultsQuerySchema,
-} from "../../validations";
+import { type Response, Router } from "express";
 import type {
   StudentExam,
   StudentExamListResponse,
   StudentExamResult,
   StudentExamResultListResponse,
 } from "../../../shared/student-exams";
+import db from "../../db";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { VISIBLE_EXAM_RESULT_SQL } from "../../services/exam-access";
+import { catchAsync } from "../../utils/error-handler";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
+import { studentExamListQuerySchema, studentExamResultsQuerySchema } from "../../validations";
 
 const EXAM_COLS = `e.id,
   e.course_id,
@@ -122,18 +116,17 @@ router.get(
 router.get(
   "/results",
   validate(studentExamResultsQuerySchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<StudentExamResultListResponse>) => {
-      const schoolId = requireStudentSchoolId(req);
-      const student = getActiveStudentIdentity(req);
-      if (!student) {
-        res.json({ status: "success", data: [] });
-        return;
-      }
+  catchAsync(async (req: AuthRequest, res: Response<StudentExamResultListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+    if (!student) {
+      res.json({ status: "success", data: [] });
+      return;
+    }
 
-      const results = db
-        .prepare(
-          `SELECT ${RESULT_COLS}
+    const results = db
+      .prepare(
+        `SELECT ${RESULT_COLS}
          FROM exam_results er
          INNER JOIN exams ex
            ON ex.id = er.exam_id
@@ -145,12 +138,11 @@ router.get(
            AND er.school_id = ?
            AND ${VISIBLE_EXAM_RESULT_SQL}
          ORDER BY er.created_at DESC, er.id DESC`,
-        )
-        .all(student.id, schoolId) as StudentExamResult[];
+      )
+      .all(student.id, schoolId) as StudentExamResult[];
 
-      res.json({ status: "success", data: results });
-    },
-  ),
+    res.json({ status: "success", data: results });
+  }),
 );
 
 export default router;

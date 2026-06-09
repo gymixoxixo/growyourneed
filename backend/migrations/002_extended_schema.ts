@@ -34,24 +34,14 @@ async function safeAddColumn(
 
 export async function up(knex: Knex): Promise<void> {
   // ── Column additions to existing tables ──────────────────────────────────
-  await safeAddColumn(knex, "documents", "file_url", (t) =>
-    t.text("file_url").nullable(),
-  );
-  await safeAddColumn(knex, "documents", "uploaded_by", (t) =>
-    t.text("uploaded_by").nullable(),
-  );
+  await safeAddColumn(knex, "documents", "file_url", (t) => t.text("file_url").nullable());
+  await safeAddColumn(knex, "documents", "uploaded_by", (t) => t.text("uploaded_by").nullable());
   await safeAddColumn(knex, "documents", "chunk_count", (t) =>
     t.integer("chunk_count").defaultTo(0),
   );
-  await safeAddColumn(knex, "documents", "embedded", (t) =>
-    t.integer("embedded").defaultTo(0),
-  );
-  await safeAddColumn(knex, "inquiries", "source", (t) =>
-    t.text("source").nullable(),
-  );
-  await safeAddColumn(knex, "users", "avatar_url", (t) =>
-    t.text("avatar_url").nullable(),
-  );
+  await safeAddColumn(knex, "documents", "embedded", (t) => t.integer("embedded").defaultTo(0));
+  await safeAddColumn(knex, "inquiries", "source", (t) => t.text("source").nullable());
+  await safeAddColumn(knex, "users", "avatar_url", (t) => t.text("avatar_url").nullable());
   await safeAddColumn(knex, "users", "password_reset_token", (t) =>
     t.text("password_reset_token").nullable(),
   );
@@ -61,21 +51,11 @@ export async function up(knex: Knex): Promise<void> {
   await safeAddColumn(knex, "users", "email_verified", (t) =>
     t.integer("email_verified").defaultTo(0),
   );
-  await safeAddColumn(knex, "users", "refresh_token", (t) =>
-    t.text("refresh_token").nullable(),
-  );
-  await safeAddColumn(knex, "notifications", "link", (t) =>
-    t.text("link").nullable(),
-  );
-  await safeAddColumn(knex, "invoices", "deleted_at", (t) =>
-    t.timestamp("deleted_at").nullable(),
-  );
-  await safeAddColumn(knex, "payroll", "deleted_at", (t) =>
-    t.timestamp("deleted_at").nullable(),
-  );
-  await safeAddColumn(knex, "training_jobs", "model_name", (t) =>
-    t.text("model_name").nullable(),
-  );
+  await safeAddColumn(knex, "users", "refresh_token", (t) => t.text("refresh_token").nullable());
+  await safeAddColumn(knex, "notifications", "link", (t) => t.text("link").nullable());
+  await safeAddColumn(knex, "invoices", "deleted_at", (t) => t.timestamp("deleted_at").nullable());
+  await safeAddColumn(knex, "payroll", "deleted_at", (t) => t.timestamp("deleted_at").nullable());
+  await safeAddColumn(knex, "training_jobs", "model_name", (t) => t.text("model_name").nullable());
   await safeAddColumn(knex, "chat_messages", "confidence_json", (t) =>
     t.text("confidence_json").nullable(),
   );
@@ -88,9 +68,7 @@ export async function up(knex: Knex): Promise<void> {
   await safeAddColumn(knex, "chat_messages", "attachment_json", (t) =>
     t.text("attachment_json").nullable(),
   );
-  await safeAddColumn(knex, "grades", "score", (t) =>
-    t.float("score").nullable(),
-  );
+  await safeAddColumn(knex, "grades", "score", (t) => t.float("score").nullable());
 
   // ═══════════════════════════════════════════════════════════════════════════
   // PHASE A – tables that only depend on migration-001 tables
@@ -222,11 +200,7 @@ export async function up(knex: Knex): Promise<void> {
   if (!(await knex.schema.hasTable("document_chunks"))) {
     await knex.schema.createTable("document_chunks", (t) => {
       t.text("id").primary();
-      t.text("document_id")
-        .notNullable()
-        .references("id")
-        .inTable("documents")
-        .onDelete("CASCADE");
+      t.text("document_id").notNullable().references("id").inTable("documents").onDelete("CASCADE");
       t.integer("chunk_index").notNullable();
       t.text("content").notNullable();
       t.text("embedding").nullable();
@@ -493,14 +467,8 @@ export async function up(knex: Knex): Promise<void> {
   if (!(await knex.schema.hasTable("substitutions"))) {
     await knex.schema.createTable("substitutions", (t) => {
       t.text("id").primary();
-      t.text("original_teacher_id")
-        .notNullable()
-        .references("id")
-        .inTable("users");
-      t.text("substitute_teacher_id")
-        .nullable()
-        .references("id")
-        .inTable("users");
+      t.text("original_teacher_id").notNullable().references("id").inTable("users");
+      t.text("substitute_teacher_id").nullable().references("id").inTable("users");
       t.text("course_id").nullable().references("id").inTable("courses");
       t.text("date").notNullable();
       t.text("start_time").nullable();
@@ -1292,10 +1260,7 @@ export async function up(knex: Knex): Promise<void> {
   if (!(await knex.schema.hasTable("conference_bookings"))) {
     await knex.schema.createTable("conference_bookings", (t) => {
       t.text("id").primary();
-      t.text("slot_id")
-        .notNullable()
-        .references("id")
-        .inTable("conference_slots");
+      t.text("slot_id").notNullable().references("id").inTable("conference_slots");
       t.text("parent_id").notNullable().references("id").inTable("users");
       t.text("student_id").nullable().references("id").inTable("students");
       t.text("notes").nullable();
@@ -1313,10 +1278,7 @@ export async function up(knex: Knex): Promise<void> {
   if (!(await knex.schema.hasTable("permission_form_responses"))) {
     await knex.schema.createTable("permission_form_responses", (t) => {
       t.text("id").primary();
-      t.text("form_id")
-        .notNullable()
-        .references("id")
-        .inTable("permission_forms");
+      t.text("form_id").notNullable().references("id").inTable("permission_forms");
       t.text("parent_id").notNullable().references("id").inTable("users");
       t.text("student_id").notNullable().references("id").inTable("students");
       t.text("response").notNullable();
@@ -1334,10 +1296,7 @@ export async function up(knex: Knex): Promise<void> {
   if (!(await knex.schema.hasTable("volunteer_signups"))) {
     await knex.schema.createTable("volunteer_signups", (t) => {
       t.text("id").primary();
-      t.text("opportunity_id")
-        .notNullable()
-        .references("id")
-        .inTable("volunteer_opportunities");
+      t.text("opportunity_id").notNullable().references("id").inTable("volunteer_opportunities");
       t.text("parent_id").notNullable().references("id").inTable("users");
       t.text("notes").nullable();
       t.text("status").defaultTo("confirmed");
@@ -1375,11 +1334,7 @@ export async function up(knex: Knex): Promise<void> {
   if (!(await knex.schema.hasTable("exam_results"))) {
     await knex.schema.createTable("exam_results", (t) => {
       t.text("id").primary();
-      t.text("exam_id")
-        .notNullable()
-        .references("id")
-        .inTable("exams")
-        .onDelete("CASCADE");
+      t.text("exam_id").notNullable().references("id").inTable("exams").onDelete("CASCADE");
       t.text("student_id").notNullable().references("id").inTable("students");
       t.float("marks_obtained").nullable();
       t.text("grade").nullable();
@@ -1419,14 +1374,8 @@ export async function up(knex: Knex): Promise<void> {
   if (!(await knex.schema.hasTable("rollover_logs"))) {
     await knex.schema.createTable("rollover_logs", (t) => {
       t.text("id").primary();
-      t.text("from_year_id")
-        .notNullable()
-        .references("id")
-        .inTable("academic_years");
-      t.text("to_year_id")
-        .notNullable()
-        .references("id")
-        .inTable("academic_years");
+      t.text("from_year_id").notNullable().references("id").inTable("academic_years");
+      t.text("to_year_id").notNullable().references("id").inTable("academic_years");
       t.text("action").notNullable();
       t.integer("affected_students").defaultTo(0);
       t.integer("affected_sections").defaultTo(0);
@@ -1551,11 +1500,7 @@ export async function up(knex: Knex): Promise<void> {
   if (!(await knex.schema.hasTable("rubric_criteria"))) {
     await knex.schema.createTable("rubric_criteria", (t) => {
       t.text("id").primary();
-      t.text("rubric_id")
-        .notNullable()
-        .references("id")
-        .inTable("rubrics")
-        .onDelete("CASCADE");
+      t.text("rubric_id").notNullable().references("id").inTable("rubrics").onDelete("CASCADE");
       t.text("criterion").notNullable();
       t.integer("weight").defaultTo(1);
       t.text("levels_json").notNullable();
@@ -1587,11 +1532,7 @@ export async function up(knex: Knex): Promise<void> {
   if (!(await knex.schema.hasTable("ptc_bookings"))) {
     await knex.schema.createTable("ptc_bookings", (t) => {
       t.text("id").primary();
-      t.text("slot_id")
-        .notNullable()
-        .references("id")
-        .inTable("ptc_slots")
-        .onDelete("CASCADE");
+      t.text("slot_id").notNullable().references("id").inTable("ptc_slots").onDelete("CASCADE");
       t.text("parent_id").notNullable();
       t.text("student_id").notNullable().references("id").inTable("students");
       t.text("notes").nullable();

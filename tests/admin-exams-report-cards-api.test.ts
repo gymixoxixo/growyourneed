@@ -31,12 +31,7 @@ function seedStudent(id: string, schoolId: string, name: string) {
   ).run(id, name, `${id}@${EMAIL_DOMAIN}`, `parent-${id}@${EMAIL_DOMAIN}`, schoolId);
 }
 
-function seedCourse(
-  id: string,
-  schoolId: string,
-  ownerTeacherId: string,
-  name: string,
-) {
+function seedCourse(id: string, schoolId: string, ownerTeacherId: string, name: string) {
   db.prepare(
     `INSERT INTO courses (
        id, name, code, teacher_id, description, credits, status, school_id
@@ -110,12 +105,7 @@ describe("admin exams and report card APIs", () => {
     seedStudent(studentId, SCHOOL, "Admin Exam Student");
     seedStudent(foreignStudentId, OTHER_SCHOOL, "Foreign Exam Student");
     seedCourse(courseId, SCHOOL, teacherId, "Admin Exam Algebra");
-    seedCourse(
-      foreignCourseId,
-      OTHER_SCHOOL,
-      foreignTeacherId,
-      "Foreign Exam Course",
-    );
+    seedCourse(foreignCourseId, OTHER_SCHOOL, foreignTeacherId, "Foreign Exam Course");
     seedEnrollment(studentId, courseId, SCHOOL);
     seedEnrollment(foreignStudentId, foreignCourseId, OTHER_SCHOOL);
   });
@@ -158,9 +148,7 @@ describe("admin exams and report card APIs", () => {
       .set("Authorization", `Bearer ${teacherToken}`);
     expect(teacherListRes.status).toBe(200);
     expect(teacherListRes.body.status).toBe("success");
-    expect(teacherListRes.body.data.map((exam: { id: string }) => exam.id)).toContain(
-      examId,
-    );
+    expect(teacherListRes.body.data.map((exam: { id: string }) => exam.id)).toContain(examId);
     expect(teacherListRes.body).not.toHaveProperty("results");
 
     const updateRes = await request(app)
@@ -180,9 +168,7 @@ describe("admin exams and report card APIs", () => {
       .get(`/api/exams/${examId}/attendees`)
       .set("Authorization", `Bearer ${adminToken}`);
     expect(attendeesRes.status).toBe(200);
-    expect(attendeesRes.body.data).toEqual([
-      expect.objectContaining({ student_id: studentId }),
-    ]);
+    expect(attendeesRes.body.data).toEqual([expect.objectContaining({ student_id: studentId })]);
     expect(attendeesRes.body).not.toHaveProperty("results");
 
     const resultRes = await request(app)
@@ -262,9 +248,7 @@ describe("admin exams and report card APIs", () => {
       .set("Authorization", `Bearer ${teacherToken}`);
     expect(listRes.status).toBe(200);
     expect(listRes.body.status).toBe("success");
-    expect(listRes.body.data.map((card: { id: string }) => card.id)).toContain(
-      cardId,
-    );
+    expect(listRes.body.data.map((card: { id: string }) => card.id)).toContain(cardId);
     expect(listRes.body).not.toHaveProperty("results");
 
     const updateRes = await request(app)
@@ -310,18 +294,10 @@ describe("admin exams and report card APIs", () => {
   it("denies non-manager and schoolless access, rejects invalid input, and blocks cross-school IDs", async () => {
     const [studentExamRes, studentCardRes, schoollessExamRes, schoollessCardRes] =
       await Promise.all([
-        request(app)
-          .get("/api/exams")
-          .set("Authorization", `Bearer ${studentToken}`),
-        request(app)
-          .get("/api/report-cards")
-          .set("Authorization", `Bearer ${studentToken}`),
-        request(app)
-          .get("/api/exams")
-          .set("Authorization", `Bearer ${adminNoSchoolToken}`),
-        request(app)
-          .get("/api/report-cards")
-          .set("Authorization", `Bearer ${adminNoSchoolToken}`),
+        request(app).get("/api/exams").set("Authorization", `Bearer ${studentToken}`),
+        request(app).get("/api/report-cards").set("Authorization", `Bearer ${studentToken}`),
+        request(app).get("/api/exams").set("Authorization", `Bearer ${adminNoSchoolToken}`),
+        request(app).get("/api/report-cards").set("Authorization", `Bearer ${adminNoSchoolToken}`),
       ]);
 
     expect(studentExamRes.status).toBe(403);
@@ -331,20 +307,15 @@ describe("admin exams and report card APIs", () => {
 
     const [invalidExamQuery, invalidExamBody, invalidCardQuery, emptyCardUpdate] =
       await Promise.all([
-        request(app)
-          .get("/api/exams?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .post("/api/exams")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            title: "Bad Exam",
-            date: "2026-09-10",
-            start_time: "09:00",
-            end_time: "10:00",
-            passing_marks: 101,
-            max_marks: 100,
-          }),
+        request(app).get("/api/exams?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
+        request(app).post("/api/exams").set("Authorization", `Bearer ${adminToken}`).send({
+          title: "Bad Exam",
+          date: "2026-09-10",
+          start_time: "09:00",
+          end_time: "10:00",
+          passing_marks: 101,
+          max_marks: 100,
+        }),
         request(app)
           .get("/api/report-cards?unexpected=1")
           .set("Authorization", `Bearer ${adminToken}`),
@@ -359,31 +330,24 @@ describe("admin exams and report card APIs", () => {
     expect(invalidCardQuery.status).toBe(400);
     expect(emptyCardUpdate.status).toBe(400);
 
-    const [foreignExamCourseRes, foreignCardStudentRes, foreignCardFilterRes] =
-      await Promise.all([
-        request(app)
-          .post("/api/exams")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            title: "Foreign Course Exam",
-            course_id: foreignCourseId,
-            exam_type: "quiz",
-            date: "2026-09-11",
-            start_time: "09:00",
-            end_time: "10:00",
-          }),
-        request(app)
-          .post("/api/report-cards")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            student_id: foreignStudentId,
-            term: "Term 1",
-            academic_year: "2026-2027",
-          }),
-        request(app)
-          .get(`/api/report-cards?student_id=${foreignStudentId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [foreignExamCourseRes, foreignCardStudentRes, foreignCardFilterRes] = await Promise.all([
+      request(app).post("/api/exams").set("Authorization", `Bearer ${adminToken}`).send({
+        title: "Foreign Course Exam",
+        course_id: foreignCourseId,
+        exam_type: "quiz",
+        date: "2026-09-11",
+        start_time: "09:00",
+        end_time: "10:00",
+      }),
+      request(app).post("/api/report-cards").set("Authorization", `Bearer ${adminToken}`).send({
+        student_id: foreignStudentId,
+        term: "Term 1",
+        academic_year: "2026-2027",
+      }),
+      request(app)
+        .get(`/api/report-cards?student_id=${foreignStudentId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(foreignExamCourseRes.status).toBe(404);
     expect(foreignCardStudentRes.status).toBe(404);

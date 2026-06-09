@@ -177,9 +177,7 @@ describe("student schedule wires", () => {
   });
 
   it("returns timetable slots only for active courses enrolled by the signed-in student", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `schedule-list-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`schedule-list-${uuidv4()}@example.com`);
     const { studentId: otherStudentId } = createStudentWorkspace(
       `schedule-other-${uuidv4()}@example.com`,
     );
@@ -289,11 +287,7 @@ describe("student schedule wires", () => {
 
     expect(res.status).toBe(200);
     const slots = (res.body as { data: StudentTimetableSlot[] }).data;
-    expect(slots.map((slot) => slot.id)).toEqual([
-      mondayFirstId,
-      mondaySecondId,
-      wednesdayId,
-    ]);
+    expect(slots.map((slot) => slot.id)).toEqual([mondayFirstId, mondaySecondId, wednesdayId]);
     expect(slots[0]).toEqual(
       expect.objectContaining({
         id: mondayFirstId,

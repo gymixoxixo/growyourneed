@@ -10,7 +10,7 @@ function read(relativePath: string) {
 
 describe("parent notification wires", () => {
   it("wires the Parent shell notification button to real parent notification data", () => {
-    const app = read("src/pages/parent/ParentApp.tsx");
+    const app = read("apps/web/src/pages/parent/ParentApp.tsx");
 
     expect(app).toContain("useParentNotifications");
     expect(app).toContain("useRealtimeParentNotifications");
@@ -18,12 +18,12 @@ describe("parent notification wires", () => {
     expect(app).toContain("unreadNotificationCount > 0");
     expect(app).toContain("aria-label={notificationButtonLabel}");
     expect(app).toContain("<ParentNotificationCenterPanel");
-    expect(app).toContain("variant=\"drawer\"");
+    expect(app).toContain('variant="drawer"');
     expect(app).not.toContain('aria-label="Open notifications"');
   });
 
   it("uses a parent-specific panel with shared notification view contracts and real delete confirmation", () => {
-    const panel = read("src/pages/parent/ParentNotificationCenterPanel.tsx");
+    const panel = read("apps/web/src/pages/parent/ParentNotificationCenterPanel.tsx");
     const nativeConfirmCall = ["window", "confirm"].join(".");
     const nativePromptCall = ["window", "prompt"].join(".");
 
@@ -42,8 +42,8 @@ describe("parent notification wires", () => {
   });
 
   it("keeps parent notification hooks on the shared notifications API contract", () => {
-    const hook = read("src/hooks/parent/useParentNotifications.ts");
-    const barrel = read("src/hooks/parent/index.ts");
+    const hook = read("apps/web/src/hooks/parent/useParentNotifications.ts");
+    const barrel = read("apps/web/src/hooks/parent/index.ts");
 
     expect(hook).toContain("../../../shared/notifications");
     expect(hook).toContain("NotificationListResponse");

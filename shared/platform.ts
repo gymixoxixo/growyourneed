@@ -8,13 +8,7 @@ export type MessageAttachmentPurpose =
   | "broadcast-attachment"
   | "profile-avatar";
 export type MessageCallMode = "audio" | "video";
-export type MessageCallStatus =
-  | "scheduled"
-  | "ringing"
-  | "active"
-  | "ended"
-  | "missed"
-  | "failed";
+export type MessageCallStatus = "scheduled" | "ringing" | "active" | "ended" | "missed" | "failed";
 export type AnalyticsEventName =
   | "page_view"
   | "search.performed"
@@ -49,9 +43,7 @@ export type SessionRegistryStatus = "active" | "expired" | "revoked";
 export const messageSubjectMaxLength = 200;
 export const safePhoneMaxLength = 40;
 
-export function getSafeInternalOrHttpUrl(
-  url: string | null | undefined,
-): string | null {
+export function getSafeInternalOrHttpUrl(url: string | null | undefined): string | null {
   const trimmed = url?.trim();
   if (!trimmed) {
     return null;
@@ -91,9 +83,7 @@ export function getSafeHttpUrl(url: string | null | undefined): string | null {
   return null;
 }
 
-export function getSafeTelephoneHref(
-  phone: string | null | undefined,
-): string | null {
+export function getSafeTelephoneHref(phone: string | null | undefined): string | null {
   const trimmed = phone?.trim();
   if (!trimmed || trimmed.length > safePhoneMaxLength) {
     return null;
@@ -112,9 +102,7 @@ export function getSafeTelephoneHref(
   return dialable ? `tel:${dialable}` : null;
 }
 
-export function getSafeMessageAttachmentUrl(
-  url: string | null | undefined,
-): string | null {
+export function getSafeMessageAttachmentUrl(url: string | null | undefined): string | null {
   return getSafeInternalOrHttpUrl(url);
 }
 
@@ -134,8 +122,7 @@ export interface PlatformPagination {
   totalPages: number;
 }
 
-export interface PlatformPaginatedSuccessResponse<T>
-  extends PlatformSuccessResponse<T[]> {
+export interface PlatformPaginatedSuccessResponse<T> extends PlatformSuccessResponse<T[]> {
   pagination: PlatformPagination;
 }
 
@@ -295,30 +282,23 @@ export interface StartCallRequest {
   mode: MessageCallMode;
 }
 
-export type MessageContactsResponse =
-  PlatformSuccessResponse<MessageContact[]>;
+export type MessageContactsResponse = PlatformSuccessResponse<MessageContact[]>;
 
-export type MessageThreadsResponse =
-  PlatformSuccessResponse<MessageThreadSummary[]>;
+export type MessageThreadsResponse = PlatformSuccessResponse<MessageThreadSummary[]>;
 
-export type MessageThreadResponse =
-  PlatformSuccessResponse<MessageThreadMessagesResponse>;
+export type MessageThreadResponse = PlatformSuccessResponse<MessageThreadMessagesResponse>;
 
 export type MessageItemResponse = PlatformSuccessResponse<MessageItem>;
 
-export type MessageAttachmentsResponse =
-  PlatformSuccessResponse<MessageAttachment[]>;
+export type MessageAttachmentsResponse = PlatformSuccessResponse<MessageAttachment[]>;
 
 export type MessageCallResponse = PlatformSuccessResponse<MessageCallSession>;
 
-export type LegacyMessageListResponse =
-  PlatformPaginatedSuccessResponse<LegacyMessageItem>;
+export type LegacyMessageListResponse = PlatformPaginatedSuccessResponse<LegacyMessageItem>;
 
-export type LegacyMessageResponse =
-  PlatformSuccessResponse<LegacyMessageItem>;
+export type LegacyMessageResponse = PlatformSuccessResponse<LegacyMessageItem>;
 
-export type LegacyMessageDeleteResponse =
-  PlatformSuccessResponse<PlatformDeleteResult>;
+export type LegacyMessageDeleteResponse = PlatformSuccessResponse<PlatformDeleteResult>;
 
 export interface MessageUploadAttachmentResult {
   id: string;
@@ -392,8 +372,7 @@ export interface SessionRegistryEntry {
   is_current_session: boolean;
 }
 
-export interface SocketNotificationCreatedEvent
-  extends NotificationRealtimePayload {}
+export interface SocketNotificationCreatedEvent extends NotificationRealtimePayload {}
 
 export interface SocketMessageCreatedEvent {
   thread_id: string;

@@ -1,5 +1,6 @@
+import type { Knex } from "knex";
 import { v4 as uuidv4 } from "uuid";
-import db from "../db";
+import { knex } from "../db-query";
 import type { BillingPlan } from "../types/billing";
 import { getErrorMessage, getErrorStack } from "../utils/error-details";
 import logger from "../utils/logger";
@@ -47,6 +48,31 @@ interface ProvisionIndividualAccountInput {
   initialNote?: string | null;
 }
 
+interface NormalizedProvisionIndividualAccountInput {
+  email: string;
+  name: string;
+  password: string;
+  emailVerified: number;
+  source: ProvisionIndividualAccountInput["source"];
+  plan: BillingPlan;
+  status: NonNullable<ProvisionIndividualAccountInput["status"]>;
+  billingEmail: string;
+  timezone: string;
+  country: string | null;
+  initialNote: string | null;
+}
+
+interface ExistingSlugRow {
+  id: string;
+}
+
+interface ProvisionWorkspaceIds {
+  userId: string;
+  accountId: string;
+  slug: string;
+  displayName: string;
+}
+
 const slugify = (value: string) =>
   value
     .toLowerCase()
@@ -63,15 +89,12 @@ const buildAccountName = (name: string) => {
   return `${firstName}'s Account`;
 };
 
-const ensureUniqueAccountSlug = (baseLabel: string) => {
+const ensureUniqueAccountSlug = async (trx: Knex.Transaction, baseLabel: string) => {
   const baseSlug = slugify(baseLabel) || "individual-account";
   let slug = baseSlug;
   let attempt = 1;
 
-  const existingStmt = db.prepare(
-    "SELECT id FROM individual_accounts WHERE slug = ?",
-  );
-  while (existingStmt.get(slug)) {
+  while (await trx<ExistingSlugRow>("individual_accounts").select("id").where({ slug }).first()) {
     attempt += 1;
     slug = `${baseSlug}-${attempt}`;
   }
@@ -79,257 +102,262 @@ const ensureUniqueAccountSlug = (baseLabel: string) => {
   return slug;
 };
 
+const buildProvisionWorkspaceIds = async (
+  trx: Knex.Transaction,
+  input: NormalizedProvisionIndividualAccountInput,
+): Promise<ProvisionWorkspaceIds> => ({
+  userId: uuidv4(),
+  accountId: uuidv4(),
+  displayName: buildAccountName(input.name),
+  slug: await ensureUniqueAccountSlug(trx, `${input.name} ${input.email.split("@")[0]}`),
+});
+
+const insertProvisionIdentityRows = async (
+  trx: Knex.Transaction,
+  input: NormalizedProvisionIndividualAccountInput,
+  ids: ProvisionWorkspaceIds,
+): Promise<void> => {
+  await trx("users").insert({
+    id: ids.userId,
+    email: input.email,
+    password: input.password,
+    role: "individual",
+    name: input.name,
+    school_id: null,
+    individual_account_id: ids.accountId,
+    email_verified: input.emailVerified,
+  });
+
+  await trx("individual_accounts").insert({
+    id: ids.accountId,
+    user_id: ids.userId,
+    slug: ids.slug,
+    display_name: ids.displayName,
+    status: input.status,
+    plan: input.plan,
+    billing_email: input.billingEmail,
+    timezone: input.timezone,
+    country: input.country,
+  });
+
+  await trx("individual_profiles").insert({
+    user_id: ids.userId,
+    individual_account_id: ids.accountId,
+    display_name: input.name,
+    timezone: input.timezone,
+    country: input.country,
+    marketing_opt_in: 0,
+  });
+};
+
+const insertProvisionAuditRows = async (
+  trx: Knex.Transaction,
+  input: NormalizedProvisionIndividualAccountInput,
+  ids: ProvisionWorkspaceIds,
+): Promise<void> => {
+  await trx("audit_logs").insert([
+    {
+      id: uuidv4(),
+      user_id: ids.userId,
+      action: "CREATE_ACCOUNT",
+      entity_type: "INDIVIDUAL_ACCOUNT",
+      entity_id: ids.accountId,
+      details: `Created personal account via ${input.source}`,
+      school_id: null,
+      individual_account_id: ids.accountId,
+    },
+    {
+      id: uuidv4(),
+      user_id: ids.userId,
+      action: input.source === "oauth" ? "OAUTH_REGISTER" : "REGISTER",
+      entity_type: "USER",
+      entity_id: ids.userId,
+      details: `Created individual account for ${input.email}`,
+      school_id: null,
+      individual_account_id: ids.accountId,
+    },
+  ]);
+};
+
+const insertProvisionWelcomeNotification = async (
+  trx: Knex.Transaction,
+  ids: ProvisionWorkspaceIds,
+): Promise<void> => {
+  await trx("notifications").insert({
+    id: uuidv4(),
+    user_id: ids.userId,
+    title: "Welcome to your account",
+    message:
+      "Your personal dashboard is ready. You can upload files, use AI, manage billing, and contact support from one place.",
+    type: "success",
+    school_id: null,
+    individual_account_id: ids.accountId,
+  });
+};
+
+const buildProvisionBillingNote = (input: NormalizedProvisionIndividualAccountInput) => {
+  if (input.initialNote) return input.initialNote;
+
+  if (input.source === "provider_invite") {
+    return `Provider created and invited ${input.email} to a ${input.plan} individual account.`;
+  }
+
+  if (input.source === "provider_temp_password") {
+    return `Provider created ${input.email} with a one-time temporary password on the ${input.plan} plan.`;
+  }
+
+  if (input.source === "oauth") {
+    return `Individual account activated from ${input.source} sign-in on the ${input.plan} plan.`;
+  }
+
+  return "Starter personal account activated for a new self-service individual.";
+};
+
+const insertProvisionBillingEvent = async (
+  trx: Knex.Transaction,
+  input: NormalizedProvisionIndividualAccountInput,
+  ids: ProvisionWorkspaceIds,
+): Promise<void> => {
+  await trx("account_billing_events").insert({
+    id: uuidv4(),
+    school_id: null,
+    individual_account_id: ids.accountId,
+    event_type: "note",
+    new_value: input.plan,
+    notes: buildProvisionBillingNote(input),
+    created_by: ids.userId,
+  });
+};
+
+const toProvisionResult = (
+  input: NormalizedProvisionIndividualAccountInput,
+  ids: ProvisionWorkspaceIds,
+): IndividualAccountUser => ({
+  id: ids.userId,
+  email: input.email,
+  name: input.name,
+  role: "individual",
+  school_id: null,
+  individual_account_id: ids.accountId,
+});
+
+const createIndividualWorkspaceInTransaction = async (
+  input: NormalizedProvisionIndividualAccountInput,
+): Promise<IndividualAccountUser> =>
+  knex.transaction(async (trx) => {
+    const ids = await buildProvisionWorkspaceIds(trx, input);
+    await insertProvisionIdentityRows(trx, input, ids);
+    await insertProvisionAuditRows(trx, input, ids);
+    await insertProvisionWelcomeNotification(trx, ids);
+    await insertProvisionBillingEvent(trx, input, ids);
+    return toProvisionResult(input, ids);
+  });
+
+const normalizeProvisionInput = (
+  input: ProvisionIndividualAccountInput,
+): NormalizedProvisionIndividualAccountInput => ({
+  email: input.email.trim().toLowerCase(),
+  name: input.name.trim(),
+  password: input.password,
+  emailVerified: input.emailVerified ? 1 : 0,
+  source: input.source,
+  plan: input.plan ?? "starter",
+  status: input.status ?? "active",
+  billingEmail: (input.billingEmail || input.email).trim().toLowerCase(),
+  timezone: input.timezone?.trim() || "UTC",
+  country: input.country?.trim() || "US",
+  initialNote: input.initialNote?.trim() || null,
+});
+
+const logProvisionAttempt = (
+  input: NormalizedProvisionIndividualAccountInput,
+  attempt: number,
+): void => {
+  logger.info("provisionIndividualWorkspace: attempt", {
+    attempt,
+    email: input.email,
+    source: input.source,
+  });
+};
+
+const logProvisionSuccess = (
+  input: NormalizedProvisionIndividualAccountInput,
+  result: IndividualAccountUser,
+): void => {
+  logger.info("provisionIndividualWorkspace: success", {
+    userId: result.id,
+    individual_account_id: result.individual_account_id,
+    email: input.email,
+    source: input.source,
+  });
+};
+
+const logProvisionError = (
+  input: NormalizedProvisionIndividualAccountInput,
+  error: unknown,
+  attempt: number,
+  maxAttempts: number,
+): boolean => {
+  const message = getErrorMessage(error);
+  const retrying =
+    (message.includes("database is locked") || message.includes("SQLITE_BUSY")) &&
+    attempt < maxAttempts;
+  const details = {
+    attempt,
+    email: input.email,
+    source: input.source,
+    message,
+    stack: getErrorStack(error),
+  };
+
+  logger.warn("provisionIndividualWorkspace: error", {
+    ...details,
+    retrying,
+  });
+
+  if (!retrying) {
+    logger.error("provisionIndividualWorkspace: failing permanently", details);
+  }
+
+  return retrying;
+};
+
+const waitBeforeProvisionRetry = async (
+  input: NormalizedProvisionIndividualAccountInput,
+  attempt: number,
+): Promise<void> => {
+  const waitMs = 50 * 2 ** (attempt - 1) + Math.floor(Math.random() * 25);
+  logger.info("provisionIndividualWorkspace: backing off before retry", {
+    attempt,
+    waitMs,
+    email: input.email,
+    source: input.source,
+  });
+  await new Promise((resolve) => setTimeout(resolve, waitMs));
+};
+
 export async function provisionIndividualWorkspace(
   input: ProvisionIndividualAccountInput,
 ): Promise<IndividualAccountUser> {
-  const transaction = db.transaction(
-    (
-      email: string,
-      name: string,
-      password: string,
-      emailVerified: number,
-      source:
-        | "register"
-        | "oauth"
-        | "provider_invite"
-        | "provider_temp_password",
-      plan: BillingPlan,
-      status: "trial" | "active" | "suspended" | "cancelled",
-      billingEmail: string,
-      timezone: string,
-      country: string | null,
-      initialNote: string | null,
-    ) => {
-      const userId = uuidv4();
-      const accountId = uuidv4();
-      const displayName = buildAccountName(name);
-      const slug = ensureUniqueAccountSlug(`${name} ${email.split("@")[0]}`);
-
-      db.prepare(
-        `INSERT INTO users (
-          id,
-          email,
-          password,
-          role,
-          name,
-          school_id,
-          individual_account_id,
-          email_verified
-        ) VALUES (?, ?, ?, 'individual', ?, NULL, ?, ?)`,
-      ).run(userId, email, password, name, accountId, emailVerified);
-
-      db.prepare(
-        `INSERT INTO individual_accounts (
-          id,
-          user_id,
-          slug,
-          display_name,
-          status,
-          plan,
-          billing_email,
-          timezone,
-          country
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        accountId,
-        userId,
-        slug,
-        displayName,
-        status,
-        plan,
-        billingEmail,
-        timezone,
-        country,
-      );
-
-      db.prepare(
-        `INSERT INTO individual_profiles (
-          user_id,
-          individual_account_id,
-          display_name,
-          timezone,
-          country,
-          marketing_opt_in
-        ) VALUES (?, ?, ?, ?, ?, 0)`,
-      ).run(userId, accountId, name, timezone, country);
-
-      db.prepare(
-        `INSERT INTO audit_logs (
-          id,
-          user_id,
-          action,
-          entity_type,
-          entity_id,
-          details,
-          school_id,
-          individual_account_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        uuidv4(),
-        userId,
-        "CREATE_ACCOUNT",
-        "INDIVIDUAL_ACCOUNT",
-        accountId,
-        `Created personal account via ${source}`,
-        null,
-        accountId,
-      );
-
-      db.prepare(
-        `INSERT INTO audit_logs (
-          id,
-          user_id,
-          action,
-          entity_type,
-          entity_id,
-          details,
-          school_id,
-          individual_account_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        uuidv4(),
-        userId,
-        source === "oauth" ? "OAUTH_REGISTER" : "REGISTER",
-        "USER",
-        userId,
-        `Created individual account for ${email}`,
-        null,
-        accountId,
-      );
-
-      db.prepare(
-        `INSERT INTO notifications (
-          id,
-          user_id,
-          title,
-          message,
-          type,
-          school_id,
-          individual_account_id
-        ) VALUES (?, ?, ?, ?, 'success', ?, ?)`,
-      ).run(
-        uuidv4(),
-        userId,
-        "Welcome to your account",
-        "Your personal dashboard is ready. You can upload files, use AI, manage billing, and contact support from one place.",
-        null,
-        accountId,
-      );
-
-      db.prepare(
-        `INSERT INTO account_billing_events (
-          id,
-          school_id,
-          individual_account_id,
-          event_type,
-          new_value,
-          notes,
-          created_by
-        ) VALUES (?, NULL, ?, 'note', ?, ?, ?)`,
-      ).run(
-        uuidv4(),
-        accountId,
-        plan,
-        initialNote ??
-          (source === "provider_invite"
-            ? `Provider created and invited ${email} to a ${plan} individual account.`
-            : source === "provider_temp_password"
-              ? `Provider created ${email} with a one-time temporary password on the ${plan} plan.`
-              : source === "oauth"
-                ? `Individual account activated from ${source} sign-in on the ${plan} plan.`
-                : `Starter personal account activated for a new self-service individual.`),
-        userId,
-      );
-
-      return {
-        id: userId,
-        email,
-        name,
-        role: "individual" as const,
-        school_id: null,
-        individual_account_id: accountId,
-      };
-    },
-  );
-
-  const args = [
-    input.email.trim().toLowerCase(),
-    input.name.trim(),
-    input.password,
-    input.emailVerified ? 1 : 0,
-    input.source,
-    input.plan ?? "starter",
-    input.status ?? "active",
-    (input.billingEmail || input.email).trim().toLowerCase(),
-    input.timezone?.trim() || "UTC",
-    input.country?.trim() || "US",
-    input.initialNote?.trim() || null,
-  ];
-
-  // Retry on transient SQLITE_BUSY / database locked errors to reduce test flakiness
+  const normalizedInput = normalizeProvisionInput(input);
   const maxAttempts = 3;
+
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      logger.info("provisionIndividualWorkspace: attempt", {
-        attempt,
-        email: args[0],
-        source: args[4],
-      });
-
+      logProvisionAttempt(normalizedInput, attempt);
       const result = await withLock("provision_individual", () =>
-        Promise.resolve(
-          transaction(...(args as Parameters<typeof transaction>)),
-        ),
+        createIndividualWorkspaceInTransaction(normalizedInput),
       );
-
-      logger.info("provisionIndividualWorkspace: success", {
-        userId: result.id,
-        individual_account_id: result.individual_account_id,
-        email: args[0],
-        source: args[4],
-      });
-
+      logProvisionSuccess(normalizedInput, result);
       return result;
     } catch (err: unknown) {
-      const msg = getErrorMessage(err);
-      const isBusy =
-        msg.includes("database is locked") || msg.includes("SQLITE_BUSY");
-      logger.warn("provisionIndividualWorkspace: error", {
-        attempt,
-        email: args[0],
-        source: args[4],
-        message: msg,
-        stack: getErrorStack(err),
-        retrying: isBusy && attempt < maxAttempts,
-      });
-
-      if (!isBusy || attempt === maxAttempts) {
-        logger.error("provisionIndividualWorkspace: failing permanently", {
-          attempt,
-          email: args[0],
-          source: args[4],
-          message: msg,
-          stack: getErrorStack(err),
-        });
+      if (!logProvisionError(normalizedInput, err, attempt, maxAttempts)) {
         throw err;
       }
-
-      // small exponential backoff with jitter to avoid thundering retries
-      const baseBackoff = 50;
-      const backoffMs = baseBackoff * Math.pow(2, attempt - 1);
-      const jitter = Math.floor(Math.random() * 25);
-      const waitMs = backoffMs + jitter;
-      logger.info("provisionIndividualWorkspace: backing off before retry", {
-        attempt,
-        waitMs,
-        email: args[0],
-        source: args[4],
-      });
-      await new Promise((res) => setTimeout(res, waitMs));
-      // retry
+      await waitBeforeProvisionRetry(normalizedInput, attempt);
     }
   }
-  // Should never reach here
+
   throw new Error("Failed to provision individual workspace after retries");
 }
 

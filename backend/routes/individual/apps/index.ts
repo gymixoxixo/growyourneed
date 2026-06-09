@@ -1,6 +1,6 @@
-import { protect, restrictTo, type AuthRequest } from "../../../middleware/auth";
-import { createFooterAppsRouter } from "../../footer-apps/create-router";
+import { type AuthRequest, protect, restrictTo } from "../../../middleware/auth";
 import { AppError } from "../../../utils/error-handler";
+import { createFooterAppsRouter } from "../../footer-apps/create-router";
 
 export default createFooterAppsRouter({
   middleware: [protect, restrictTo("individual")],

@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminFeeStructure,
@@ -7,7 +7,7 @@ import type {
   AdminFeeStructureUpdatePayload,
 } from "../../shared/admin-fee-structures";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -40,17 +40,11 @@ function nullableText(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function textOrExisting(
-  value: string | undefined,
-  existing: string | null,
-): string | null {
+function textOrExisting(value: string | undefined, existing: string | null): string | null {
   return value === undefined ? existing : nullableText(value);
 }
 
-function selectFeeStructureById(
-  id: string,
-  schoolId: string,
-): AdminFeeStructure | undefined {
+function selectFeeStructureById(id: string, schoolId: string): AdminFeeStructure | undefined {
   return db
     .prepare(
       `SELECT ${FEE_STRUCTURE_COLS}
@@ -60,10 +54,7 @@ function selectFeeStructureById(
     .get(id, schoolId) as AdminFeeStructure | undefined;
 }
 
-function getFeeStructureOrThrow(
-  id: string,
-  schoolId: string,
-): AdminFeeStructure {
+function getFeeStructureOrThrow(id: string, schoolId: string): AdminFeeStructure {
   const feeStructure = selectFeeStructureById(id, schoolId);
   if (!feeStructure) {
     throw new AppError("Fee structure not found", 404);

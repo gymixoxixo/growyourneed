@@ -1,10 +1,4 @@
-export const adminExamTypes = [
-  "midterm",
-  "final",
-  "quiz",
-  "practical",
-  "mock",
-] as const;
+export const adminExamTypes = ["midterm", "final", "quiz", "practical", "mock"] as const;
 
 export const adminExamStatuses = [
   "scheduled",
@@ -14,42 +8,20 @@ export const adminExamStatuses = [
   "postponed",
 ] as const;
 
-export const adminExamResultStatuses = [
-  "pending",
-  "graded",
-  "absent",
-  "disqualified",
-] as const;
+export const adminExamResultStatuses = ["pending", "graded", "absent", "disqualified"] as const;
 
-export const adminExamResultPublishStatuses = [
-  "draft",
-  "published",
-  "withheld",
-] as const;
+export const adminExamResultPublishStatuses = ["draft", "published", "withheld"] as const;
 
-export const adminExamAttendeeStatuses = [
-  "registered",
-  "checked_in",
-  "absent",
-  "excused",
-] as const;
+export const adminExamAttendeeStatuses = ["registered", "checked_in", "absent", "excused"] as const;
 
-export const adminReportCardStatuses = [
-  "draft",
-  "published",
-  "archived",
-] as const;
+export const adminReportCardStatuses = ["draft", "published", "archived"] as const;
 
 export type AdminExamType = (typeof adminExamTypes)[number];
 export type AdminExamStatus = (typeof adminExamStatuses)[number];
-export type AdminExamResultStatus =
-  (typeof adminExamResultStatuses)[number];
-export type AdminExamResultPublishStatus =
-  (typeof adminExamResultPublishStatuses)[number];
-export type AdminExamAttendeeStatus =
-  (typeof adminExamAttendeeStatuses)[number];
-export type AdminReportCardStatus =
-  (typeof adminReportCardStatuses)[number];
+export type AdminExamResultStatus = (typeof adminExamResultStatuses)[number];
+export type AdminExamResultPublishStatus = (typeof adminExamResultPublishStatuses)[number];
+export type AdminExamAttendeeStatus = (typeof adminExamAttendeeStatuses)[number];
+export type AdminReportCardStatus = (typeof adminReportCardStatuses)[number];
 
 export interface AdminExamSuccessResponse<T> {
   status: "success";
@@ -131,8 +103,7 @@ export interface AdminExamCreatePayload {
   status?: AdminExamStatus;
 }
 
-export interface AdminExamUpdatePayload
-  extends Partial<AdminExamCreatePayload> {
+export interface AdminExamUpdatePayload extends Partial<AdminExamCreatePayload> {
   id: string;
 }
 
@@ -145,8 +116,7 @@ export interface AdminExamResultCreatePayload {
   publish_status?: AdminExamResultPublishStatus;
 }
 
-export interface AdminExamResultUpdatePayload
-  extends Partial<AdminExamResultCreatePayload> {
+export interface AdminExamResultUpdatePayload extends Partial<AdminExamResultCreatePayload> {
   id: string;
 }
 
@@ -194,8 +164,7 @@ export interface AdminReportCardCreatePayload {
   status?: AdminReportCardStatus;
 }
 
-export interface AdminReportCardUpdatePayload
-  extends Partial<AdminReportCardCreatePayload> {
+export interface AdminReportCardUpdatePayload extends Partial<AdminReportCardCreatePayload> {
   id: string;
 }
 
@@ -224,19 +193,12 @@ export interface AdminReportCardPdfDownloadResult {
 export type AdminExamListResponse = AdminExamSuccessResponse<AdminExam[]>;
 export type AdminExamResponse = AdminExamSuccessResponse<AdminExam>;
 export type AdminExamDeleteResponse = AdminExamSuccessResponse<{ id: string }>;
-export type AdminExamResultListResponse =
-  AdminExamSuccessResponse<AdminExamResult[]>;
-export type AdminExamResultResponse =
-  AdminExamSuccessResponse<AdminExamResult>;
-export type AdminExamAttendeeListResponse =
-  AdminExamSuccessResponse<AdminExamAttendee[]>;
-export type AdminExamAttendeesResponse =
-  AdminExamSuccessResponse<AdminExamAttendeesPayload>;
-export type AdminReportCardListResponse =
-  AdminExamSuccessResponse<AdminReportCard[]>;
-export type AdminReportCardResponse =
-  AdminExamSuccessResponse<AdminReportCard>;
-export type AdminReportCardDeleteResponse =
-  AdminExamSuccessResponse<{ id: string }>;
+export type AdminExamResultListResponse = AdminExamSuccessResponse<AdminExamResult[]>;
+export type AdminExamResultResponse = AdminExamSuccessResponse<AdminExamResult>;
+export type AdminExamAttendeeListResponse = AdminExamSuccessResponse<AdminExamAttendee[]>;
+export type AdminExamAttendeesResponse = AdminExamSuccessResponse<AdminExamAttendeesPayload>;
+export type AdminReportCardListResponse = AdminExamSuccessResponse<AdminReportCard[]>;
+export type AdminReportCardResponse = AdminExamSuccessResponse<AdminReportCard>;
+export type AdminReportCardDeleteResponse = AdminExamSuccessResponse<{ id: string }>;
 export type AdminReportCardGenerateResponse =
   AdminExamSuccessResponse<AdminReportCardGenerateResult>;

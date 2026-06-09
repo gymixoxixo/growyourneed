@@ -1,17 +1,14 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import type {
   StudentTransportAssignment,
   StudentTransportResponse,
 } from "../../../shared/student-transport";
 import { getSafeStudentTransportDriverPhone } from "../../../shared/student-transport";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { getTransportAssignmentForStudent } from "../../services/school-transport";
 import { catchAsync } from "../../utils/error-handler";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import { studentTransportQuerySchema } from "../../validations";
 
 const router = Router();
@@ -33,20 +30,13 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response<StudentTransportResponse>) => {
     const schoolId = requireStudentSchoolId(req);
     const student = getActiveStudentIdentity(req);
+    const assignment = student
+      ? await getTransportAssignmentForStudent(schoolId, student.id)
+      : null;
 
     const response: StudentTransportResponse = {
       status: "success",
-      data: student
-        ? (() => {
-            const assignment = getTransportAssignmentForStudent(
-              schoolId,
-              student.id,
-            );
-            return assignment
-              ? serializeStudentTransportAssignment(assignment)
-              : null;
-          })()
-        : null,
+      data: assignment ? serializeStudentTransportAssignment(assignment) : null,
     };
 
     res.json(response);

@@ -1,6 +1,5 @@
 export const bulkNotificationChannels = ["email", "sms", "both"] as const;
-export type BulkNotificationChannel =
-  (typeof bulkNotificationChannels)[number];
+export type BulkNotificationChannel = (typeof bulkNotificationChannels)[number];
 
 export const bulkNotificationTitleMaxLength = 200;
 export const bulkNotificationMessageMaxLength = 5000;
@@ -12,8 +11,7 @@ export const bulkNotificationAudiences = [
   "parents",
   "staff",
 ] as const;
-export type BulkNotificationAudience =
-  (typeof bulkNotificationAudiences)[number];
+export type BulkNotificationAudience = (typeof bulkNotificationAudiences)[number];
 
 export const bulkNotificationStatuses = [
   "draft",
@@ -22,12 +20,8 @@ export const bulkNotificationStatuses = [
   "failed",
   "cancelled",
 ] as const;
-export type BulkNotificationStatus =
-  (typeof bulkNotificationStatuses)[number];
-export type BulkNotificationEditableStatus = Extract<
-  BulkNotificationStatus,
-  "draft" | "cancelled"
->;
+export type BulkNotificationStatus = (typeof bulkNotificationStatuses)[number];
+export type BulkNotificationEditableStatus = Extract<BulkNotificationStatus, "draft" | "cancelled">;
 
 export interface BulkNotificationSuccessResponse<T> {
   status: "success";
@@ -64,8 +58,7 @@ export interface CreateBulkNotificationPayload {
   scheduled_at?: string;
 }
 
-export interface UpdateBulkNotificationPayload
-  extends Partial<CreateBulkNotificationPayload> {
+export interface UpdateBulkNotificationPayload extends Partial<CreateBulkNotificationPayload> {
   status?: BulkNotificationEditableStatus;
 }
 
@@ -83,11 +76,9 @@ export interface BulkNotificationSendResult {
   sms_recipient_count: number;
 }
 
-export type BulkNotificationListResponse =
-  BulkNotificationSuccessResponse<BulkNotification[]>;
+export type BulkNotificationListResponse = BulkNotificationSuccessResponse<BulkNotification[]>;
 
-export type BulkNotificationResponse =
-  BulkNotificationSuccessResponse<BulkNotification>;
+export type BulkNotificationResponse = BulkNotificationSuccessResponse<BulkNotification>;
 
 export type BulkNotificationMutationResponse =
   BulkNotificationSuccessResponse<BulkNotificationMutationResult>;
@@ -98,14 +89,10 @@ export type BulkNotificationDeleteResponse =
 export type BulkNotificationSendResponse =
   BulkNotificationSuccessResponse<BulkNotificationSendResult>;
 
-export function isBulkNotificationChannel(
-  value: string,
-): value is BulkNotificationChannel {
+export function isBulkNotificationChannel(value: string): value is BulkNotificationChannel {
   return bulkNotificationChannels.some((channel) => channel === value);
 }
 
-export function isBulkNotificationAudience(
-  value: string,
-): value is BulkNotificationAudience {
+export function isBulkNotificationAudience(value: string): value is BulkNotificationAudience {
   return bulkNotificationAudiences.some((audience) => audience === value);
 }

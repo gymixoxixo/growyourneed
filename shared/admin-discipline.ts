@@ -3,15 +3,9 @@ export interface AdminDisciplineSuccessResponse<T> {
   data: T;
 }
 
-export const adminDisciplineIncidentTypes = [
-  "minor",
-  "moderate",
-  "major",
-  "critical",
-] as const;
+export const adminDisciplineIncidentTypes = ["minor", "moderate", "major", "critical"] as const;
 
-export type AdminDisciplineIncidentType =
-  (typeof adminDisciplineIncidentTypes)[number];
+export type AdminDisciplineIncidentType = (typeof adminDisciplineIncidentTypes)[number];
 
 export const adminDisciplineCategories = [
   "behavioral",
@@ -23,15 +17,9 @@ export const adminDisciplineCategories = [
   "positive",
 ] as const;
 
-export type AdminDisciplineCategory =
-  (typeof adminDisciplineCategories)[number];
+export type AdminDisciplineCategory = (typeof adminDisciplineCategories)[number];
 
-export const adminDisciplineStatuses = [
-  "open",
-  "investigating",
-  "resolved",
-  "escalated",
-] as const;
+export const adminDisciplineStatuses = ["open", "investigating", "resolved", "escalated"] as const;
 
 export type AdminDisciplineStatus = (typeof adminDisciplineStatuses)[number];
 
@@ -88,8 +76,7 @@ export interface AdminDisciplineCreatePayload {
   status?: AdminDisciplineStatus;
 }
 
-export interface AdminDisciplineUpdatePayload
-  extends Partial<AdminDisciplineCreatePayload> {
+export interface AdminDisciplineUpdatePayload extends Partial<AdminDisciplineCreatePayload> {
   id: string;
 }
 
@@ -98,14 +85,11 @@ export interface AdminDisciplineDeleteResult {
   student_id: string;
 }
 
-export type AdminDisciplineListResponse =
-  AdminDisciplineSuccessResponse<AdminDisciplineRecord[]>;
+export type AdminDisciplineListResponse = AdminDisciplineSuccessResponse<AdminDisciplineRecord[]>;
 
-export type AdminDisciplineResponse =
-  AdminDisciplineSuccessResponse<AdminDisciplineRecord>;
+export type AdminDisciplineResponse = AdminDisciplineSuccessResponse<AdminDisciplineRecord>;
 
-export type AdminDisciplineStatsResponse =
-  AdminDisciplineSuccessResponse<AdminDisciplineStats>;
+export type AdminDisciplineStatsResponse = AdminDisciplineSuccessResponse<AdminDisciplineStats>;
 
 export type AdminDisciplineDeleteResponse =
   AdminDisciplineSuccessResponse<AdminDisciplineDeleteResult>;

@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { STUDENT_AI_TUTOR_QUERY_KEY } from "../apps/web/src/hooks/student/useStudentAITutor";
 import {
-  studentAiTutorConversationTitleMaxLength,
-  studentAiTutorDefaultConversationTitle,
-  studentAiTutorMessageMaxLength,
-  studentAiTutorMessageRoles,
+  studentAiTutorChatSchema,
+  studentAiTutorConversationCreateSchema,
+  studentAiTutorConversationListQuerySchema,
+  studentAiTutorConversationParamsSchema,
+  studentAiTutorConversationUpdateSchema,
+} from "../backend/validations";
+import {
   type StudentAiTutorChatResponse,
   type StudentAiTutorConversation,
   type StudentAiTutorConversationListResponse,
@@ -12,15 +16,11 @@ import {
   type StudentAiTutorEmptyResponse,
   type StudentAiTutorMessage,
   type StudentAiTutorMessageListResponse,
+  studentAiTutorConversationTitleMaxLength,
+  studentAiTutorDefaultConversationTitle,
+  studentAiTutorMessageMaxLength,
+  studentAiTutorMessageRoles,
 } from "../shared/student-ai-tutor";
-import { STUDENT_AI_TUTOR_QUERY_KEY } from "../src/hooks/student/useStudentAITutor";
-import {
-  studentAiTutorChatSchema,
-  studentAiTutorConversationCreateSchema,
-  studentAiTutorConversationListQuerySchema,
-  studentAiTutorConversationParamsSchema,
-  studentAiTutorConversationUpdateSchema,
-} from "../backend/validations";
 
 const conversationId = "11111111-1111-4111-8111-111111111111";
 const messageId = "22222222-2222-4222-8222-222222222222";
@@ -49,10 +49,7 @@ function buildMessage(): StudentAiTutorMessage {
 describe("student AI tutor contracts", () => {
   it("keeps AI tutor roles, query key, and envelopes shared", () => {
     expect(STUDENT_AI_TUTOR_QUERY_KEY).toEqual(["student-ai-tutor"]);
-    expect(Array.from(studentAiTutorMessageRoles)).toEqual([
-      "user",
-      "assistant",
-    ]);
+    expect(Array.from(studentAiTutorMessageRoles)).toEqual(["user", "assistant"]);
 
     const conversation = buildConversation();
     const message = buildMessage();
@@ -94,13 +91,9 @@ describe("student AI tutor contracts", () => {
     expect(conversationResponse.data.id).toBe(conversationId);
     expect(messagesResponse.data[0].role).toBe("assistant");
     expect(chatResponse.data.reply).toBe(message.content);
-    expect(chatResponse.data.userMessage.content).toBe(
-      "How do I compare fractions?",
-    );
+    expect(chatResponse.data.userMessage.content).toBe("How do I compare fractions?");
     expect(chatResponse.data.assistantMessage.id).toBe(messageId);
-    expect(chatResponse.data.conversation.title).toBe(
-      studentAiTutorDefaultConversationTitle,
-    );
+    expect(chatResponse.data.conversation.title).toBe(studentAiTutorDefaultConversationTitle);
     expect(emptyResponse.data).toBeNull();
   });
 

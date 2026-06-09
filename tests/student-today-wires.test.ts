@@ -3,12 +3,12 @@ import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import studentTodayRouter from "../backend/routes/student/today";
+import type { StudentScheduleDay } from "../shared/student-schedule";
 import type {
   StudentTodayClass,
   StudentTodayDashboard,
   StudentTodayDeadline,
 } from "../shared/student-today";
-import type { StudentScheduleDay } from "../shared/student-schedule";
 import { buildApp, createTestUser } from "./helpers";
 
 const SCHOOL = "test-student-today-wires";
@@ -54,10 +54,7 @@ function cleanStudentTodayTables() {
        SELECT id FROM message_threads WHERE school_id IN (?, ?)
      )`,
   ).run(SCHOOL, OTHER_SCHOOL);
-  db.prepare("DELETE FROM message_threads WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
+  db.prepare("DELETE FROM message_threads WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
   db.prepare(
     `DELETE FROM session_registry
      WHERE user_id IN (
@@ -74,9 +71,10 @@ function cleanStudentTodayTables() {
     SCHOOL,
     OTHER_SCHOOL,
   );
-  db.prepare(
-    "DELETE FROM role_footer_app_preferences WHERE school_id IN (?, ?)",
-  ).run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM role_footer_app_preferences WHERE school_id IN (?, ?)").run(
+    SCHOOL,
+    OTHER_SCHOOL,
+  );
   db.prepare(
     `DELETE FROM messages
      WHERE school_id IN (?, ?)
@@ -208,7 +206,10 @@ function enrollStudent({
 function dateOffset(days: number): string {
   const date = new Date();
   date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function todayScheduleDay(): StudentScheduleDay {
@@ -450,24 +451,18 @@ describe("student today wires", () => {
 
   it("aggregates only the signed-in active student's school-scoped command center data", async () => {
     cleanStudentTodayTables();
-    const { user, studentId } = createStudentWorkspace(
-      `today-primary-${uuidv4()}@example.com`,
-      { name: "Primary Today Student" },
-    );
+    const { user, studentId } = createStudentWorkspace(`today-primary-${uuidv4()}@example.com`, {
+      name: "Primary Today Student",
+    });
     const { studentId: otherStudentId } = createStudentWorkspace(
       `today-other-${uuidv4()}@example.com`,
       { name: "Other Today Student" },
     );
-    const {
-      user: otherSchoolStudentUser,
-      studentId: otherSchoolStudentId,
-    } = createStudentWorkspace(
-      `today-other-school-${uuidv4()}@example.com`,
-      {
+    const { user: otherSchoolStudentUser, studentId: otherSchoolStudentId } =
+      createStudentWorkspace(`today-other-school-${uuidv4()}@example.com`, {
         schoolId: OTHER_SCHOOL,
         name: "Other School Today Student",
-      },
-    );
+      });
     const teacher = createSchoolUser("teacher");
     const otherSchoolTeacher = createSchoolUser("teacher", OTHER_SCHOOL);
     const activeCourseId = seedCourse({
@@ -692,10 +687,7 @@ describe("student today wires", () => {
     );
 
     const deadlines = dashboard.upcoming_deadlines as StudentTodayDeadline[];
-    expect(deadlines.map((deadline) => deadline.id)).toEqual([
-      futureAssignmentId,
-      examId,
-    ]);
+    expect(deadlines.map((deadline) => deadline.id)).toEqual([futureAssignmentId, examId]);
     expect(deadlines[0]).toEqual(
       expect.objectContaining({
         id: futureAssignmentId,
@@ -718,18 +710,15 @@ describe("student today wires", () => {
 
   it("returns truthful empty dashboards for missing inactive or unrecorded active student profiles", async () => {
     cleanStudentTodayTables();
-    const missingProfile = createStudentWorkspace(
-      `today-missing-${uuidv4()}@example.com`,
-      { seedStudent: false },
-    );
-    const inactiveProfile = createStudentWorkspace(
-      `today-inactive-${uuidv4()}@example.com`,
-      { studentStatus: "inactive" },
-    );
-    const unrecordedProfile = createStudentWorkspace(
-      `today-empty-${uuidv4()}@example.com`,
-      { name: "Empty Today Student" },
-    );
+    const missingProfile = createStudentWorkspace(`today-missing-${uuidv4()}@example.com`, {
+      seedStudent: false,
+    });
+    const inactiveProfile = createStudentWorkspace(`today-inactive-${uuidv4()}@example.com`, {
+      studentStatus: "inactive",
+    });
+    const unrecordedProfile = createStudentWorkspace(`today-empty-${uuidv4()}@example.com`, {
+      name: "Empty Today Student",
+    });
     const teacher = createSchoolUser("teacher");
     const inactiveCourseId = seedCourse({
       teacherId: teacher.id,
@@ -749,9 +738,7 @@ describe("student today wires", () => {
       .get("/api/student/today")
       .set("Authorization", `Bearer ${missingProfile.user.token}`);
     expect(missingRes.status).toBe(200);
-    const missingDashboard = (
-      missingRes.body as { data: StudentTodayDashboard }
-    ).data;
+    const missingDashboard = (missingRes.body as { data: StudentTodayDashboard }).data;
     expect(missingDashboard.profile).toBeNull();
     expect(missingDashboard.summary).toEqual({
       pending_assignments: 0,
@@ -769,9 +756,7 @@ describe("student today wires", () => {
       .get("/api/student/today")
       .set("Authorization", `Bearer ${inactiveProfile.user.token}`);
     expect(inactiveRes.status).toBe(200);
-    const inactiveDashboard = (
-      inactiveRes.body as { data: StudentTodayDashboard }
-    ).data;
+    const inactiveDashboard = (inactiveRes.body as { data: StudentTodayDashboard }).data;
     expect(inactiveDashboard.profile).toBeNull();
     expect(inactiveDashboard.summary.pending_assignments).toBe(0);
 
@@ -779,9 +764,7 @@ describe("student today wires", () => {
       .get("/api/student/today")
       .set("Authorization", `Bearer ${unrecordedProfile.user.token}`);
     expect(unrecordedRes.status).toBe(200);
-    const unrecordedDashboard = (
-      unrecordedRes.body as { data: StudentTodayDashboard }
-    ).data;
+    const unrecordedDashboard = (unrecordedRes.body as { data: StudentTodayDashboard }).data;
     expect(unrecordedDashboard.profile).toEqual({
       student_id: unrecordedProfile.studentId,
       name: "Empty Today Student",
@@ -801,9 +784,7 @@ describe("student today wires", () => {
 
   it("rejects query filters and enforces student-only access", async () => {
     cleanStudentTodayTables();
-    const { user } = createStudentWorkspace(
-      `today-validation-${uuidv4()}@example.com`,
-    );
+    const { user } = createStudentWorkspace(`today-validation-${uuidv4()}@example.com`);
     const admin = createSchoolUser("admin");
 
     const studentIdFilterRes = await request(app)

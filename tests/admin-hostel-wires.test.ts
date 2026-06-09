@@ -16,28 +16,10 @@ function read(relativePath: string) {
 
 describe("admin hostel wires", () => {
   it("defines shared Hostel contracts and literal unions", () => {
-    expect(adminHostelRoomTypes).toEqual([
-      "single",
-      "double",
-      "shared",
-      "dormitory",
-    ]);
-    expect(adminHostelRoomStatuses).toEqual([
-      "available",
-      "full",
-      "maintenance",
-      "closed",
-    ]);
-    expect(adminHostelAllocationStatuses).toEqual([
-      "active",
-      "vacated",
-      "transferred",
-    ]);
-    expect(adminHostelMealPlans).toEqual([
-      "full",
-      "breakfast-only",
-      "none",
-    ]);
+    expect(adminHostelRoomTypes).toEqual(["single", "double", "shared", "dormitory"]);
+    expect(adminHostelRoomStatuses).toEqual(["available", "full", "maintenance", "closed"]);
+    expect(adminHostelAllocationStatuses).toEqual(["active", "vacated", "transferred"]);
+    expect(adminHostelMealPlans).toEqual(["full", "breakfast-only", "none"]);
 
     const shared = read("shared/admin-hostel.ts");
     expect(shared).toContain("export interface AdminHostelRoom");
@@ -48,7 +30,7 @@ describe("admin hostel wires", () => {
   });
 
   it("types the Hostel hook from shared contracts and unwraps success envelopes", () => {
-    const hook = read("src/hooks/admin-school/useHostel.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useHostel.ts");
 
     expect(hook).toContain("../../../shared/admin-hostel");
     expect(hook).toContain("AdminHostelRoomListResponse");
@@ -92,12 +74,12 @@ describe("admin hostel wires", () => {
     expect(validations).toContain("z.enum(adminHostelMealPlans)");
     expect(validations).toContain("z.enum(adminHostelRoomStatuses)");
     expect(validations).toContain(".strict()");
-    expect(validations).not.toContain("meal_plan: z.enum([\"full\", \"half\"");
+    expect(validations).not.toContain('meal_plan: z.enum(["full", "half"');
   });
 
   it("wires Hostel pages to route-backed filters, real student selectors, and delete/vacate loading", () => {
-    const roomsPage = read("src/pages/admin-school/Hostel/Rooms.tsx");
-    const allocationsPage = read("src/pages/admin-school/Hostel/Allocations.tsx");
+    const roomsPage = read("apps/web/src/pages/admin-school/Hostel/Rooms.tsx");
+    const allocationsPage = read("apps/web/src/pages/admin-school/Hostel/Allocations.tsx");
 
     expect(roomsPage).toContain("useHostelRooms(roomFilters)");
     expect(roomsPage).toContain("search: search.trim() || undefined");
@@ -111,8 +93,8 @@ describe("admin hostel wires", () => {
 
     expect(allocationsPage).toContain("useStudents");
     expect(allocationsPage).toContain("students.map((student)");
-    expect(allocationsPage).toContain("{...register(\"student_id\")}");
-    expect(allocationsPage).toContain("useHostelRooms({ status: \"available\" })");
+    expect(allocationsPage).toContain('{...register("student_id")}');
+    expect(allocationsPage).toContain('useHostelRooms({ status: "available" })');
     expect(allocationsPage).toContain("isAxiosError");
     expect(allocationsPage).toContain("hostel.allocations_load_error");
     expect(allocationsPage).toContain("hostel.rooms_source_error");
@@ -122,7 +104,7 @@ describe("admin hostel wires", () => {
     expect(allocationsPage).toContain("loading={vacate.isPending}");
     expect(allocationsPage).not.toContain("unknown");
     expect(allocationsPage).not.toContain("enter_student_id");
-    expect(allocationsPage).not.toContain("title=\"Vacate\"");
-    expect(allocationsPage).not.toContain("â€“");
+    expect(allocationsPage).not.toContain('title="Vacate"');
+    expect(allocationsPage).not.toContain("Ã¢â‚¬â€œ");
   });
 });

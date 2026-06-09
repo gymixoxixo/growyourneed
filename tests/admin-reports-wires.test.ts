@@ -8,10 +8,14 @@ function read(relativePath: string) {
   return fs.readFileSync(path.join(root, relativePath), "utf8");
 }
 
+function compactSource(source: string) {
+  return source.replace(/\s+/g, " ");
+}
+
 describe("admin legacy report wires", () => {
   it("defines shared report contracts and keeps legacy app aliases", () => {
     const shared = read("shared/admin-reports.ts");
-    const srcTypes = read("src/types/index.ts");
+    const srcTypes = read("apps/web/src/types/index.ts");
 
     expect(shared).toContain("AdminFinancialReportData");
     expect(shared).toContain("AdminAcademicReportData");
@@ -52,20 +56,21 @@ describe("admin legacy report wires", () => {
   });
 
   it("types report hooks through shared envelopes and params", () => {
-    const hooks = read("src/hooks/admin-school/useReports.ts");
+    const hooks = read("apps/web/src/hooks/admin-school/useReports.ts");
+    const compactHooks = compactSource(hooks);
 
     expect(hooks).toContain("../../../shared/admin-reports");
     expect(hooks).toContain("AdminFinancialReportResponse");
     expect(hooks).toContain("AdminAcademicReportResponse");
     expect(hooks).toContain("AdminReportAuditLogListResponse");
     expect(hooks).toContain("adminReportQueryKeys");
-    expect(hooks).toContain("{ params: filters }");
+    expect(compactHooks).toContain("{ params: filters, }");
     expect(hooks).not.toContain("FinancialReportData, AcademicReportData, AuditLog");
     expect(hooks).not.toContain("`/reports?page=${page}&limit=${limit}`");
   });
 
   it("wires the finance reports page to real legacy report snapshots", () => {
-    const page = read("src/pages/admin-school/Finance/Reports/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/Finance/Reports/index.tsx");
 
     expect(page).toContain("useFinancialReport");
     expect(page).toContain("useAcademicReport");

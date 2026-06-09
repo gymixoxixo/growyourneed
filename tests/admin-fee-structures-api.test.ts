@@ -192,17 +192,9 @@ describe("admin fee structure APIs", () => {
   });
 
   it("denies fee structure reads and writes to non-admin roles and schoolless admins", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       const [listRes, createRes] = await Promise.all([
-        request(app)
-          .get("/api/fee-structures")
-          .set("Authorization", `Bearer ${token}`),
+        request(app).get("/api/fee-structures").set("Authorization", `Bearer ${token}`),
         request(app)
           .post("/api/fee-structures")
           .set("Authorization", `Bearer ${token}`)
@@ -218,31 +210,28 @@ describe("admin fee structure APIs", () => {
       .set("Authorization", `Bearer ${schoollessAdminToken}`);
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
 
     const anonymousRes = await request(app).get("/api/fee-structures");
     expect(anonymousRes.status).toBe(401);
   });
 
   it("rejects invalid fee structure params, queries, bodies, and empty updates", async () => {
-    const [unknownQueryRes, invalidQueryRes, invalidIdRes, emptyUpdateRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/fee-structures?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/fee-structures?status=archived")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/fee-structures/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/fee-structures/${uuidv4()}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({}),
-      ]);
+    const [unknownQueryRes, invalidQueryRes, invalidIdRes, emptyUpdateRes] = await Promise.all([
+      request(app)
+        .get("/api/fee-structures?unexpected=1")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/fee-structures?status=archived")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/fee-structures/not-a-uuid")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/fee-structures/${uuidv4()}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({}),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidQueryRes.status).toBe(400);
@@ -284,19 +273,18 @@ describe("admin fee structure APIs", () => {
   });
 
   it("keeps fee structures school-scoped", async () => {
-    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] =
-      await Promise.all([
-        request(app)
-          .get(`/api/fee-structures/${foreignFeeId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/fee-structures/${foreignFeeId}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({ name: "Should not update" }),
-        request(app)
-          .delete(`/api/fee-structures/${foreignFeeId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] = await Promise.all([
+      request(app)
+        .get(`/api/fee-structures/${foreignFeeId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/fee-structures/${foreignFeeId}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ name: "Should not update" }),
+      request(app)
+        .delete(`/api/fee-structures/${foreignFeeId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(foreignReadRes.status).toBe(404);
     expect(foreignUpdateRes.status).toBe(404);

@@ -1,7 +1,4 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { AppError, catchAsync } from "../../utils/error-handler";
+import { type Response, Router } from "express";
 import type {
   TeacherAttendanceReportStatus,
   TeacherAttendanceStatusBreakdown,
@@ -13,6 +10,9 @@ import type {
   TeacherReportSummary,
   TeacherStudentProgressReport,
 } from "../../../shared/teacher-reports";
+import db from "../../db";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface TeacherStats {
   studentCount: number;
@@ -175,9 +175,7 @@ function getTeacherReportDataset(schoolId: string, teacherId: string): TeacherRe
   };
 }
 
-function getStudentProgress(
-  dataset: TeacherReportDataset,
-): TeacherStudentProgressReport[] {
+function getStudentProgress(dataset: TeacherReportDataset): TeacherStudentProgressReport[] {
   const gradesByStudent = new Map<string, TeacherGradeRow[]>();
   const attendanceByStudent = new Map<string, TeacherAttendanceRow[]>();
 
@@ -199,18 +197,10 @@ function getStudentProgress(
       (grade): grade is TeacherGradeRow & { score: number } => grade.score !== null,
     );
     const studentAttendance = attendanceByStudent.get(student.id) ?? [];
-    const presentCount = studentAttendance.filter(
-      (record) => record.status === "present",
-    ).length;
-    const absentCount = studentAttendance.filter(
-      (record) => record.status === "absent",
-    ).length;
-    const lateCount = studentAttendance.filter(
-      (record) => record.status === "late",
-    ).length;
-    const excusedCount = studentAttendance.filter(
-      (record) => record.status === "excused",
-    ).length;
+    const presentCount = studentAttendance.filter((record) => record.status === "present").length;
+    const absentCount = studentAttendance.filter((record) => record.status === "absent").length;
+    const lateCount = studentAttendance.filter((record) => record.status === "late").length;
+    const excusedCount = studentAttendance.filter((record) => record.status === "excused").length;
     const attendanceRate =
       studentAttendance.length > 0
         ? Math.round((presentCount / studentAttendance.length) * 100)
@@ -284,12 +274,8 @@ function getReportSummary(
     .map((grade) => grade.score)
     .filter((score): score is number => score !== null);
   const passingScores = scores.filter((score) => score >= PASSING_SCORE);
-  const presentCount = dataset.attendance.filter(
-    (record) => record.status === "present",
-  ).length;
-  const atRiskCount = progress.filter(
-    (student) => student.risk_level !== "on_track",
-  ).length;
+  const presentCount = dataset.attendance.filter((record) => record.status === "present").length;
+  const atRiskCount = progress.filter((student) => student.risk_level !== "on_track").length;
 
   return {
     student_count: dataset.students.length,
@@ -297,10 +283,7 @@ function getReportSummary(
     course_count: dataset.courseCount,
     grade_record_count: dataset.grades.length,
     average_score: averageOrNull(scores),
-    pass_rate:
-      scores.length > 0
-        ? Math.round((passingScores.length / scores.length) * 100)
-        : null,
+    pass_rate: scores.length > 0 ? Math.round((passingScores.length / scores.length) * 100) : null,
     attendance_record_count: dataset.attendance.length,
     attendance_rate:
       dataset.attendance.length > 0
@@ -310,9 +293,7 @@ function getReportSummary(
   };
 }
 
-function getGradeDistribution(
-  grades: TeacherGradeRow[],
-): TeacherGradeDistributionBucket[] {
+function getGradeDistribution(grades: TeacherGradeRow[]): TeacherGradeDistributionBucket[] {
   const buckets = new Map<string, { count: number; scores: number[] }>();
 
   for (const grade of grades) {
@@ -354,9 +335,7 @@ function weekStartFor(dateValue: string): string {
   return date.toISOString().slice(0, 10);
 }
 
-function getAttendanceTrend(
-  attendance: TeacherAttendanceRow[],
-): TeacherAttendanceTrendPoint[] {
+function getAttendanceTrend(attendance: TeacherAttendanceRow[]): TeacherAttendanceTrendPoint[] {
   const since = new Date();
   since.setDate(since.getDate() - 27);
   since.setHours(0, 0, 0, 0);
@@ -387,9 +366,7 @@ function getAttendanceTrend(
     .sort((left, right) => left.week_start.localeCompare(right.week_start));
 }
 
-function getClassAnalyticsReport(
-  dataset: TeacherReportDataset,
-): TeacherClassAnalyticsReport {
+function getClassAnalyticsReport(dataset: TeacherReportDataset): TeacherClassAnalyticsReport {
   const progress = getStudentProgress(dataset);
 
   return {
@@ -441,9 +418,7 @@ router.get(
   "/at-risk",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const dataset = getTeacherReportDataset(requireSchoolId(req), req.user.id);
-    const data = getStudentProgress(dataset).filter(
-      (student) => student.risk_level !== "on_track",
-    );
+    const data = getStudentProgress(dataset).filter((student) => student.risk_level !== "on_track");
     res.json({ status: "success", results: data.length, data });
   }),
 );

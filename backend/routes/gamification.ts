@@ -1,11 +1,11 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import type {
   AdminGamificationBadgeSummary,
   AdminGamificationSkillSummary,
   AdminGamificationSummary,
 } from "../../shared/admin-gamification";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -15,8 +15,7 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("admin"));
 
-const BADGE_COLUMNS =
-  "id, name, description, icon, criteria, school_id, created_at, updated_at";
+const BADGE_COLUMNS = "id, name, description, icon, criteria, school_id, created_at, updated_at";
 const SKILL_COLUMNS =
   "id, student_id, name, category, level, progress, verified, verified_by, notes, school_id, created_at, updated_at";
 
@@ -56,9 +55,7 @@ router.get(
       schoolId,
     );
     const overallProgress =
-      totalObjectives > 0
-        ? Math.round((completedObjectives / totalObjectives) * 100)
-        : 0;
+      totalObjectives > 0 ? Math.round((completedObjectives / totalObjectives) * 100) : 0;
 
     const recentBadges = db
       .prepare(

@@ -8,10 +8,7 @@ import type {
 export type ParentExamType = AdminExamType;
 export type ParentExamStatus = AdminExamStatus;
 export type ParentExamResultStatus = AdminExamResultStatus;
-export type ParentExamResultPublishStatus = Extract<
-  AdminExamResultPublishStatus,
-  "published"
->;
+export type ParentExamResultPublishStatus = Extract<AdminExamResultPublishStatus, "published">;
 
 export interface ParentExamScheduleRow {
   id: string;
@@ -81,7 +78,7 @@ export function getParentExamDurationMinutes(
   start: string | null,
   end: string | null,
 ): number | null {
-  if (!start || !end) {
+  if (!(start && end)) {
     return null;
   }
 
@@ -118,10 +115,7 @@ export function toParentExam(row: ParentExamScheduleRow): ParentExam {
     exam_date: row.date,
     start_time: row.start_time,
     end_time: row.end_time,
-    duration_minutes: getParentExamDurationMinutes(
-      row.start_time,
-      row.end_time,
-    ),
+    duration_minutes: getParentExamDurationMinutes(row.start_time, row.end_time),
     total_marks: row.max_marks,
     max_marks: row.max_marks,
     room: row.room,

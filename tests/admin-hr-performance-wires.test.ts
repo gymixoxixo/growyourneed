@@ -11,17 +11,13 @@ function read(relativePath: string) {
 describe("admin HR performance wires", () => {
   it("uses shared HR performance contracts in hooks and pages", () => {
     const shared = read("shared/admin-hr-performance.ts");
-    const professionalDevHook = read(
-      "src/hooks/admin-school/useAdminProfessionalDev.ts",
-    );
-    const reviewsHook = read("src/hooks/admin-school/useAdminReviews.ts");
-    const staffHook = read("src/hooks/admin-school/useStaff.ts");
+    const professionalDevHook = read("apps/web/src/hooks/admin-school/useAdminProfessionalDev.ts");
+    const reviewsHook = read("apps/web/src/hooks/admin-school/useAdminReviews.ts");
+    const staffHook = read("apps/web/src/hooks/admin-school/useStaff.ts");
     const professionalDevPage = read(
-      "src/pages/admin-school/HRStaff/ProfessionalDev/index.tsx",
+      "apps/web/src/pages/admin-school/HRStaff/ProfessionalDev/index.tsx",
     );
-    const reviewsPage = read(
-      "src/pages/admin-school/HRStaff/Reviews/index.tsx",
-    );
+    const reviewsPage = read("apps/web/src/pages/admin-school/HRStaff/Reviews/index.tsx");
 
     expect(shared).toContain("AdminHrPerformanceSuccessResponse");
     expect(shared).toContain("AdminProfessionalDevRecord");
@@ -31,9 +27,7 @@ describe("admin HR performance wires", () => {
     expect(shared).toContain("adminProfessionalDevStatuses");
     expect(shared).toContain("adminTeacherReviewStatuses");
 
-    expect(professionalDevHook).toContain(
-      "../../../shared/admin-hr-performance",
-    );
+    expect(professionalDevHook).toContain("../../../shared/admin-hr-performance");
     expect(professionalDevHook).toContain("AdminProfessionalDevListResponse");
     expect(professionalDevHook).toContain("AdminProfessionalDevSummaryResponse");
     expect(professionalDevHook).toContain("AdminProfessionalDevDeleteResponse");
@@ -59,7 +53,9 @@ describe("admin HR performance wires", () => {
       expect(page).not.toContain("useStaffDirectory");
     }
 
-    expect(reviewsPage).toContain("useTeacherReviews(statusFilter ? { status: statusFilter } : undefined)");
+    expect(reviewsPage).toContain(
+      "useTeacherReviews(statusFilter ? { status: statusFilter } : undefined)",
+    );
     expect(reviewsPage).not.toContain(
       ["reviews.filter((r) => r.status", "statusFilter)"].join(" === "),
     );

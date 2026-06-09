@@ -1,10 +1,11 @@
 import request from "supertest";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import db from "../backend/db";
+import { qRun } from "../backend/db-query";
 import generalRouter from "../backend/routes/general";
 import localizationRouter from "../backend/routes/localization";
 import securityRouter from "../backend/routes/security";
 import systemRouter from "../backend/routes/system";
+import { upsertSchoolSetting } from "../backend/services/school-settings";
 import { buildApp, cleanupUser, createTestUser } from "./helpers";
 
 const SCHOOL = "test-admin-settings-school";
@@ -23,32 +24,27 @@ function createSettingsUser(overrides: Parameters<typeof createTestUser>[0]) {
   return user;
 }
 
-function upsertSetting(schoolId: string, key: string, value: string): void {
-  db.prepare(
-    "INSERT OR REPLACE INTO settings (key, value, school_id) VALUES (?, ?, ?)",
-  ).run(key, value, schoolId);
+async function upsertSetting(schoolId: string, key: string, value: string): Promise<void> {
+  await upsertSchoolSetting(schoolId, key, value);
 }
 
-function clearSettings(): void {
-  db.prepare("DELETE FROM settings WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
+async function clearSettings(): Promise<void> {
+  await qRun("DELETE FROM settings WHERE school_id IN (?, ?)", [SCHOOL, OTHER_SCHOOL]);
 }
 
 describe("school admin settings routes", () => {
-  beforeAll(() => {
+  beforeAll(async () => {
     app = buildApp(
       { path: "/api/settings/general", router: generalRouter },
       { path: "/api/settings/localization", router: localizationRouter },
       { path: "/api/settings/security", router: securityRouter },
       { path: "/api/system", router: systemRouter },
     );
-    clearSettings();
+    await clearSettings();
   });
 
-  afterEach(() => {
-    clearSettings();
+  afterEach(async () => {
+    await clearSettings();
     for (const userId of createdUserIds) {
       cleanupUser(userId);
     }
@@ -60,13 +56,11 @@ describe("school admin settings routes", () => {
       role: "admin",
       school_id: SCHOOL,
     });
-    upsertSetting(SCHOOL, "general_school_name", "North Campus");
-    upsertSetting(SCHOOL, "general_contact_email", "ops@north.example");
-    upsertSetting(OTHER_SCHOOL, "general_school_name", "Other Campus");
+    await upsertSetting(SCHOOL, "general_school_name", "North Campus");
+    await upsertSetting(SCHOOL, "general_contact_email", "ops@north.example");
+    await upsertSetting(OTHER_SCHOOL, "general_school_name", "Other Campus");
 
-    const getRes = await request(app)
-      .get("/api/settings/general")
-      .set(authHeader(admin.token));
+    const getRes = await request(app).get("/api/settings/general").set(authHeader(admin.token));
 
     expect(getRes.status).toBe(200);
     expect(getRes.body).toEqual({
@@ -94,9 +88,7 @@ describe("school admin settings routes", () => {
     expect(updateRes.status).toBe(200);
     expect(updateRes.body.status).toBe("success");
 
-    const updated = await request(app)
-      .get("/api/settings/general")
-      .set(authHeader(admin.token));
+    const updated = await request(app).get("/api/settings/general").set(authHeader(admin.token));
 
     expect(updated.body.data).toEqual(
       expect.objectContaining({
@@ -114,8 +106,8 @@ describe("school admin settings routes", () => {
       role: "admin",
       school_id: SCHOOL,
     });
-    upsertSetting(SCHOOL, "localization_timezone", "Europe/Paris");
-    upsertSetting(OTHER_SCHOOL, "localization_timezone", "Asia/Tokyo");
+    await upsertSetting(SCHOOL, "localization_timezone", "Europe/Paris");
+    await upsertSetting(OTHER_SCHOOL, "localization_timezone", "Asia/Tokyo");
 
     const getRes = await request(app)
       .get("/api/settings/localization")
@@ -161,12 +153,10 @@ describe("school admin settings routes", () => {
       role: "admin",
       school_id: SCHOOL,
     });
-    upsertSetting(SCHOOL, "backup_frequency", "daily");
-    upsertSetting(OTHER_SCHOOL, "backup_frequency", "weekly");
+    await upsertSetting(SCHOOL, "backup_frequency", "daily");
+    await upsertSetting(OTHER_SCHOOL, "backup_frequency", "weekly");
 
-    const getRes = await request(app)
-      .get("/api/system")
-      .set(authHeader(admin.token));
+    const getRes = await request(app).get("/api/system").set(authHeader(admin.token));
 
     expect(getRes.status).toBe(200);
     expect(getRes.body.status).toBe("success");
@@ -193,9 +183,7 @@ describe("school admin settings routes", () => {
 
     expect(updateRes.status).toBe(200);
 
-    const updated = await request(app)
-      .get("/api/system")
-      .set(authHeader(admin.token));
+    const updated = await request(app).get("/api/system").set(authHeader(admin.token));
 
     expect(updated.body.data).toContainEqual({
       key: "backup_frequency",
@@ -214,14 +202,12 @@ describe("school admin settings routes", () => {
       role: "admin",
       school_id: SCHOOL,
     });
-    upsertSetting(SCHOOL, "security_session_timeout_minutes", "45");
-    upsertSetting(SCHOOL, "security_min_password_length", "10");
-    upsertSetting(SCHOOL, "security_require_uppercase", "false");
-    upsertSetting(OTHER_SCHOOL, "security_session_timeout_minutes", "120");
+    await upsertSetting(SCHOOL, "security_session_timeout_minutes", "45");
+    await upsertSetting(SCHOOL, "security_min_password_length", "10");
+    await upsertSetting(SCHOOL, "security_require_uppercase", "false");
+    await upsertSetting(OTHER_SCHOOL, "security_session_timeout_minutes", "120");
 
-    const getRes = await request(app)
-      .get("/api/settings/security")
-      .set(authHeader(admin.token));
+    const getRes = await request(app).get("/api/settings/security").set(authHeader(admin.token));
 
     expect(getRes.status).toBe(200);
     expect(getRes.body).toEqual({
@@ -247,9 +233,7 @@ describe("school admin settings routes", () => {
     expect(updateRes.status).toBe(200);
     expect(updateRes.body).toEqual({ status: "success" });
 
-    const updated = await request(app)
-      .get("/api/settings/security")
-      .set(authHeader(admin.token));
+    const updated = await request(app).get("/api/settings/security").set(authHeader(admin.token));
 
     expect(updated.body).toEqual({
       status: "success",
@@ -284,9 +268,7 @@ describe("school admin settings routes", () => {
         .send({ timezone: "UTC" });
       expect(localizationWrite.status).toBe(403);
 
-      const systemRead = await request(app)
-        .get("/api/system")
-        .set(authHeader(user.token));
+      const systemRead = await request(app).get("/api/system").set(authHeader(user.token));
       expect(systemRead.status).toBe(403);
 
       const systemWrite = await request(app)

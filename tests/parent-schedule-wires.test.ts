@@ -1,11 +1,11 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { parentScheduleListSchema } from "../backend/validations";
 import {
   PARENT_SCHEDULE_QUERY_KEY,
-  useParentSchedule,
   type ParentScheduleListResponse,
-} from "../src/hooks/parent";
+  useParentSchedule,
+} from "../apps/web/src/hooks/parent";
+import { parentScheduleListSchema } from "../backend/validations";
 
 describe("parent schedule contract wires", () => {
   it("models linked-child timetable slots as a shared success envelope", () => {
@@ -64,15 +64,12 @@ describe("parent schedule contract wires", () => {
   it("keeps route, hook, dashboard, and server wired to the shared contract", () => {
     const sharedContract = readFileSync("shared/parent-schedule.ts", "utf8");
     const route = readFileSync("backend/routes/parent/schedule.ts", "utf8");
-    const hook = readFileSync("src/hooks/parent/useParentSchedule.ts", "utf8");
-    const dashboard = readFileSync(
-      "src/pages/parent/Dashboard/index.tsx",
-      "utf8",
-    );
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentSchedule.ts", "utf8");
+    const dashboard = readFileSync("apps/web/src/pages/parent/Dashboard/index.tsx", "utf8");
     const server = readFileSync("backend/server.ts", "utf8");
 
     expect(sharedContract).toContain("interface ParentScheduleSlot");
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentScheduleListSchema)");
     expect(route).toContain("ParentScheduleListResponse");
     expect(hook).toContain("ParentScheduleListResponse");

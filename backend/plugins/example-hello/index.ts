@@ -1,5 +1,5 @@
-import { Application, Router } from "express";
-import { PluginModule } from "../../services/plugin-manager";
+import { type Application, Router } from "express";
+import type { PluginModule } from "../../services/plugin-manager";
 import logger from "../../utils/logger";
 
 export default class ExampleHelloPlugin implements PluginModule {
@@ -10,7 +10,7 @@ export default class ExampleHelloPlugin implements PluginModule {
     this.router.get("/greet", (req, res) => {
       res.json({
         status: "success",
-        data: { message: "Hello from the Example Hello Plugin!" }
+        data: { message: "Hello from the Example Hello Plugin!" },
       });
     });
   }

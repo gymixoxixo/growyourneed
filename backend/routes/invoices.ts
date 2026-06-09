@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminInvoice,
@@ -13,11 +13,12 @@ import {
   adminInvoiceMaxLimit,
 } from "../../shared/admin-invoices";
 import { qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitToSchool } from "../socket";
 import type { CountRow, InvoiceCountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
+import logger from "../utils/logger";
 import { invoiceOverdueSms, invoicePaidSms, sendSms } from "../utils/sms";
 import { dispatchWebhook } from "../utils/webhook-delivery";
 import {
@@ -47,6 +48,35 @@ interface InvoiceIdentityRow {
   status: AdminInvoiceStatus;
 }
 
+interface PreparedInvoiceCreate {
+  id: string;
+  invoiceNumber: string;
+  type: AdminInvoiceType;
+  studentId: string | null;
+  vendorName: string | null;
+  amount: number;
+  status: AdminInvoiceStatus;
+  dueDate: string;
+  description: string | null;
+}
+
+interface PreparedInvoiceUpdate {
+  type: AdminInvoiceType;
+  studentId: string | null;
+  vendorName: string | null;
+  amount: number;
+  status: AdminInvoiceStatus;
+  dueDate: string;
+  description: string | null;
+}
+
+interface InvoiceUpdateResult {
+  schoolId: string;
+  data: AdminInvoice;
+  statusChanged: boolean;
+  nextStatus: AdminInvoiceStatus;
+}
+
 const router = Router();
 router.use(protect);
 router.use(restrictTo("admin"));
@@ -72,7 +102,7 @@ function queryNumber(value: unknown, fallback: number) {
 }
 
 function normalizeOptionalText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -84,7 +114,7 @@ function nextOptionalText(value: string | undefined, fallback: string | null) {
 
 function logAsyncFailure(context: string, error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  console.warn(`${context}: ${message}`);
+  logger.warn(context, { error: message });
 }
 
 async function generateInvoiceNumber(schoolId: string): Promise<string> {
@@ -142,13 +172,10 @@ async function notifyInvoiceStatus(
 ) {
   if (status !== "paid" && status !== "overdue") return;
 
-  dispatchWebhook(
-    schoolId,
-    status === "paid" ? "invoice.paid" : "invoice.overdue",
-    { id: invoiceId, status },
-  ).catch((error: unknown) =>
-    logAsyncFailure("Invoice status webhook delivery failed", error),
-  );
+  dispatchWebhook(schoolId, status === "paid" ? "invoice.paid" : "invoice.overdue", {
+    id: invoiceId,
+    status,
+  }).catch((error: unknown) => logAsyncFailure("Invoice status webhook delivery failed", error));
 
   const invoiceRow = await qGet<InvoiceStatusRow>(
     "SELECT invoice_number, amount, due_date, status, student_id FROM invoices WHERE id = ? AND school_id = ?",
@@ -162,14 +189,201 @@ async function notifyInvoiceStatus(
   const message =
     status === "paid"
       ? invoicePaidSms(invoiceRow.invoice_number, invoiceRow.amount)
-      : invoiceOverdueSms(
-          invoiceRow.invoice_number,
-          invoiceRow.amount,
-          invoiceRow.due_date,
-        );
+      : invoiceOverdueSms(invoiceRow.invoice_number, invoiceRow.amount, invoiceRow.due_date);
   sendSms(student.parent_phone, message).catch((error: unknown) =>
     logAsyncFailure("Invoice status SMS delivery failed", error),
   );
+}
+
+async function writeInvoiceAudit(params: {
+  actorId: string;
+  action: "CREATE" | "UPDATE" | "VOID";
+  entityId: string;
+  details: string;
+  schoolId: string;
+}) {
+  await qRun(
+    "INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, details, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [
+      uuidv4(),
+      params.actorId,
+      params.action,
+      "INVOICE",
+      params.entityId,
+      params.details,
+      params.schoolId,
+    ],
+  );
+}
+
+async function prepareInvoiceCreate(
+  body: AdminInvoiceCreatePayload,
+  schoolId: string,
+): Promise<PreparedInvoiceCreate> {
+  const nextType = body.type ?? "sent";
+  const nextStudentId = nextType === "sent" ? (body.student_id ?? null) : null;
+  const nextVendorName =
+    nextType === "received" ? (normalizeOptionalText(body.vendor_name) ?? null) : null;
+  validateInvoiceOwnershipShape(nextType, nextStudentId, nextVendorName);
+  if (nextStudentId) {
+    await requireSameSchoolStudent(nextStudentId, schoolId);
+  }
+
+  return {
+    id: uuidv4(),
+    invoiceNumber: await generateInvoiceNumber(schoolId),
+    type: nextType,
+    studentId: nextStudentId,
+    vendorName: nextVendorName,
+    amount: body.amount,
+    status: body.status ?? "pending",
+    dueDate: body.due_date.trim(),
+    description: normalizeOptionalText(body.description) ?? null,
+  };
+}
+
+async function insertInvoice(draft: PreparedInvoiceCreate, schoolId: string) {
+  await qRun(
+    `INSERT INTO invoices (
+       id, invoice_number, type, student_id, vendor_name, amount, status,
+       due_date, description, school_id
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      draft.id,
+      draft.invoiceNumber,
+      draft.type,
+      draft.studentId,
+      draft.vendorName,
+      draft.amount,
+      draft.status,
+      draft.dueDate,
+      draft.description,
+      schoolId,
+    ],
+  );
+}
+
+function emitInvoiceCreated(schoolId: string, draft: PreparedInvoiceCreate) {
+  emitToSchool(schoolId, "invoice:created", {
+    id: draft.id,
+    invoice_number: draft.invoiceNumber,
+    amount: draft.amount,
+    status: draft.status,
+    action: "created",
+  });
+  dispatchWebhook(schoolId, "invoice.created", {
+    id: draft.id,
+    invoice_number: draft.invoiceNumber,
+    amount: draft.amount,
+    status: draft.status,
+  }).catch((error: unknown) => logAsyncFailure("Invoice created webhook delivery failed", error));
+}
+
+async function createInvoice(req: AuthRequest): Promise<{ schoolId: string; invoice: AdminInvoice }> {
+  const schoolId = requireSchoolId(req);
+  const body = req.body as AdminInvoiceCreatePayload;
+  const draft = await prepareInvoiceCreate(body, schoolId);
+  await insertInvoice(draft, schoolId);
+  await writeInvoiceAudit({
+    actorId: req.user.id,
+    action: "CREATE",
+    entityId: draft.id,
+    details: `Created invoice ${draft.invoiceNumber}`,
+    schoolId,
+  });
+
+  const invoice = await getInvoice(draft.id, schoolId);
+  if (!invoice) throw new AppError("Invoice could not be loaded", 500);
+  emitInvoiceCreated(schoolId, draft);
+  return { schoolId, invoice };
+}
+
+async function prepareInvoiceUpdate(
+  body: Omit<AdminInvoiceUpdatePayload, "id">,
+  existing: AdminInvoice,
+  schoolId: string,
+): Promise<PreparedInvoiceUpdate> {
+  const nextType = body.type ?? existing.type;
+  const nextStudentId = nextType === "sent" ? (body.student_id ?? existing.student_id) : null;
+  const nextVendorName =
+    nextType === "received" ? nextOptionalText(body.vendor_name, existing.vendor_name) : null;
+  validateInvoiceOwnershipShape(nextType, nextStudentId, nextVendorName);
+  if (nextStudentId) {
+    await requireSameSchoolStudent(nextStudentId, schoolId);
+  }
+
+  return {
+    type: nextType,
+    studentId: nextStudentId,
+    vendorName: nextVendorName,
+    amount: body.amount ?? existing.amount,
+    status: body.status ?? existing.status,
+    dueDate: body.due_date?.trim() ?? existing.due_date,
+    description: nextOptionalText(body.description, existing.description),
+  };
+}
+
+async function updateInvoice(id: string, schoolId: string, draft: PreparedInvoiceUpdate) {
+  await qRun(
+    `UPDATE invoices
+        SET type = ?,
+            student_id = ?,
+            vendor_name = ?,
+            amount = ?,
+            status = ?,
+            due_date = ?,
+            description = ?,
+            updated_at = CURRENT_TIMESTAMP
+      WHERE id = ? AND school_id = ? AND deleted_at IS NULL`,
+    [
+      draft.type,
+      draft.studentId,
+      draft.vendorName,
+      draft.amount,
+      draft.status,
+      draft.dueDate,
+      draft.description,
+      id,
+      schoolId,
+    ],
+  );
+}
+
+function emitInvoiceUpdated(schoolId: string, data: AdminInvoice) {
+  emitToSchool(schoolId, "invoice:updated", {
+    id: data.id,
+    student_id: data.student_id,
+    amount: data.amount,
+    status: data.status,
+    action: "updated",
+  });
+}
+
+async function updateInvoiceForRequest(req: AuthRequest): Promise<InvoiceUpdateResult> {
+  const schoolId = requireSchoolId(req);
+  const existing = await getInvoice(req.params.id, schoolId);
+  if (!existing) throw new AppError("Invoice not found", 404);
+
+  const body = req.body as Omit<AdminInvoiceUpdatePayload, "id">;
+  const draft = await prepareInvoiceUpdate(body, existing, schoolId);
+  await updateInvoice(req.params.id, schoolId, draft);
+  await writeInvoiceAudit({
+    actorId: req.user.id,
+    action: "UPDATE",
+    entityId: req.params.id,
+    details: `Updated invoice ${req.params.id}`,
+    schoolId,
+  });
+
+  const data = await getInvoice(req.params.id, schoolId);
+  if (!data) throw new AppError("Invoice could not be loaded", 500);
+  emitInvoiceUpdated(schoolId, data);
+  return {
+    schoolId,
+    data,
+    statusChanged: body.status !== undefined,
+    nextStatus: draft.status,
+  };
 }
 
 router.get(
@@ -243,77 +457,7 @@ router.post(
   "/",
   validate(invoiceCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireSchoolId(req);
-    const {
-      type,
-      student_id,
-      vendor_name,
-      amount,
-      status,
-      due_date,
-      description,
-    } = req.body as AdminInvoiceCreatePayload;
-    const nextType = type ?? "sent";
-    const nextStudentId = nextType === "sent" ? student_id ?? null : null;
-    const nextVendorName =
-      nextType === "received" ? normalizeOptionalText(vendor_name) ?? null : null;
-    validateInvoiceOwnershipShape(nextType, nextStudentId, nextVendorName);
-    if (nextStudentId) {
-      await requireSameSchoolStudent(nextStudentId, schoolId);
-    }
-
-    const id = uuidv4();
-    const invoiceNumber = await generateInvoiceNumber(schoolId);
-    const nextStatus = status ?? "pending";
-    await qRun(
-      `INSERT INTO invoices (
-         id, invoice_number, type, student_id, vendor_name, amount, status,
-         due_date, description, school_id
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        invoiceNumber,
-        nextType,
-        nextStudentId,
-        nextVendorName,
-        amount,
-        nextStatus,
-        due_date.trim(),
-        normalizeOptionalText(description) ?? null,
-        schoolId,
-      ],
-    );
-    await qRun(
-      "INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, details, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [
-        uuidv4(),
-        req.user.id,
-        "CREATE",
-        "INVOICE",
-        id,
-        `Created invoice ${invoiceNumber}`,
-        schoolId,
-      ],
-    );
-
-    const invoice = await getInvoice(id, schoolId);
-    if (!invoice) throw new AppError("Invoice could not be loaded", 500);
-
-    emitToSchool(schoolId, "invoice:created", {
-      id,
-      invoice_number: invoiceNumber,
-      amount,
-      status: nextStatus,
-      action: "created",
-    });
-    dispatchWebhook(schoolId, "invoice.created", {
-      id,
-      invoice_number: invoiceNumber,
-      amount,
-      status: nextStatus,
-    }).catch((error: unknown) =>
-      logAsyncFailure("Invoice created webhook delivery failed", error),
-    );
+    const { invoice } = await createInvoice(req);
     res.status(201).json({ status: "success", data: invoice });
   }),
 );
@@ -322,82 +466,12 @@ router.put(
   "/:id",
   validate(invoiceUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireSchoolId(req);
-    const existing = await getInvoice(req.params.id, schoolId);
-    if (!existing) throw new AppError("Invoice not found", 404);
-
-    const {
-      type,
-      student_id,
-      vendor_name,
-      amount,
-      status,
-      due_date,
-      description,
-    } = req.body as Omit<AdminInvoiceUpdatePayload, "id">;
-    const nextType = type ?? existing.type;
-    const nextStudentId =
-      nextType === "sent" ? student_id ?? existing.student_id : null;
-    const nextVendorName =
-      nextType === "received"
-        ? nextOptionalText(vendor_name, existing.vendor_name)
-        : null;
-    validateInvoiceOwnershipShape(nextType, nextStudentId, nextVendorName);
-    if (nextStudentId) {
-      await requireSameSchoolStudent(nextStudentId, schoolId);
+    const result = await updateInvoiceForRequest(req);
+    if (result.statusChanged) {
+      await notifyInvoiceStatus(result.schoolId, req.params.id, result.nextStatus);
     }
 
-    const nextStatus = status ?? existing.status;
-    await qRun(
-      `UPDATE invoices
-          SET type = ?,
-              student_id = ?,
-              vendor_name = ?,
-              amount = ?,
-              status = ?,
-              due_date = ?,
-              description = ?,
-              updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND school_id = ? AND deleted_at IS NULL`,
-      [
-        nextType,
-        nextStudentId,
-        nextVendorName,
-        amount ?? existing.amount,
-        nextStatus,
-        due_date?.trim() ?? existing.due_date,
-        nextOptionalText(description, existing.description),
-        req.params.id,
-        schoolId,
-      ],
-    );
-    await qRun(
-      "INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, details, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [
-        uuidv4(),
-        req.user.id,
-        "UPDATE",
-        "INVOICE",
-        req.params.id,
-        `Updated invoice ${req.params.id}`,
-        schoolId,
-      ],
-    );
-    const data = await getInvoice(req.params.id, schoolId);
-    if (!data) throw new AppError("Invoice could not be loaded", 500);
-
-    emitToSchool(schoolId, "invoice:updated", {
-      id: req.params.id,
-      student_id: data.student_id,
-      amount: data.amount,
-      status: data.status,
-      action: "updated",
-    });
-    if (status) {
-      await notifyInvoiceStatus(schoolId, req.params.id, nextStatus);
-    }
-
-    res.json({ status: "success", data });
+    res.json({ status: "success", data: result.data });
   }),
 );
 
@@ -415,18 +489,13 @@ router.delete(
       "UPDATE invoices SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ? AND deleted_at IS NULL",
       [req.params.id, schoolId],
     );
-    await qRun(
-      "INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, details, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [
-        uuidv4(),
-        req.user.id,
-        "VOID",
-        "INVOICE",
-        req.params.id,
-        `Voided invoice ${req.params.id}`,
-        schoolId,
-      ],
-    );
+    await writeInvoiceAudit({
+      actorId: req.user.id,
+      action: "VOID",
+      entityId: req.params.id,
+      details: `Voided invoice ${req.params.id}`,
+      schoolId,
+    });
     emitToSchool(schoolId, "invoice:deleted", {
       id: existing.id,
       invoice_number: existing.invoice_number,

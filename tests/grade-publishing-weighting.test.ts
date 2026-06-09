@@ -120,14 +120,7 @@ describe("Grade publishing and weighting", () => {
          id, school_id, student_id, guardian_user_id, guardian_email,
          guardian_name, relationship, can_view_grades, status
        ) VALUES (?, ?, ?, ?, ?, ?, 'parent', 1, 'active')`,
-    ).run(
-      uuidv4(),
-      SCHOOL,
-      studentId,
-      parentId,
-      parentEmail,
-      "Grade Publish Parent",
-    );
+    ).run(uuidv4(), SCHOOL, studentId, parentId, parentEmail, "Grade Publish Parent");
 
     app = buildApp(
       { path: "/api/grades", router: gradesRouter },
@@ -236,9 +229,7 @@ describe("Grade publishing and weighting", () => {
     expect(examGradeRes.body.data.publish_status).toBe("published");
 
     const summaryRes = await request(app)
-      .get(
-        `/api/teacher/grades/summary?course_id=${courseId}&semester=${encodeURIComponent(TERM)}`,
-      )
+      .get(`/api/teacher/grades/summary?course_id=${courseId}&semester=${encodeURIComponent(TERM)}`)
       .set("Authorization", `Bearer ${teacherToken}`);
     expect(summaryRes.status).toBe(200);
     expect(summaryRes.body.data).toHaveLength(1);
@@ -246,9 +237,7 @@ describe("Grade publishing and weighting", () => {
     expect(summaryRes.body.data[0].gpa).toBe(3.44);
 
     const homeworkGrade = db
-      .prepare(
-        "SELECT id FROM grades WHERE school_id = ? AND grade_category_id = ?",
-      )
+      .prepare("SELECT id FROM grades WHERE school_id = ? AND grade_category_id = ?")
       .get(SCHOOL, homeworkCategory.id) as { id: string };
 
     const finalizeRes = await request(app)
@@ -292,9 +281,7 @@ describe("Grade publishing and weighting", () => {
     expect(listRes.body.data[0].publish_status).toBe("finalized");
 
     const summaryRes = await request(app)
-      .get(
-        `/api/grades/summary?course_id=${courseId}&semester=${encodeURIComponent(TERM)}`,
-      )
+      .get(`/api/grades/summary?course_id=${courseId}&semester=${encodeURIComponent(TERM)}`)
       .set("Authorization", `Bearer ${adminToken}`);
     expect(summaryRes.status).toBe(200);
     expect(summaryRes.body.data).toHaveLength(1);

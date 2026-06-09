@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  type AdminHeaderKeyMap,
   createAdminModuleState,
   getFirstVisibleAdminRoute,
   getVisibleAdminSubpageKeys,
   isAdminPageVisible,
   isAdminPathEnabled,
-  type AdminHeaderKeyMap,
-} from "../src/lib/admin-module-navigation";
+} from "../apps/web/src/lib/admin-module-navigation";
 import { platformModuleCatalog } from "../shared/modules";
 
 const headerKeysByPage: AdminHeaderKeyMap = {
@@ -21,9 +21,7 @@ describe("admin module navigation policy", () => {
     const state = createAdminModuleState(undefined, false);
 
     expect(isAdminPageVisible("Finance", headerKeysByPage, state)).toBe(true);
-    expect(isAdminPathEnabled("/finance/invoices", headerKeysByPage, state)).toBe(
-      true,
-    );
+    expect(isAdminPathEnabled("/finance/invoices", headerKeysByPage, state)).toBe(true);
   });
 
   it("hides disabled page modules and redirects direct URLs", () => {
@@ -36,9 +34,7 @@ describe("admin module navigation policy", () => {
     );
 
     expect(isAdminPageVisible("Finance", headerKeysByPage, state)).toBe(false);
-    expect(isAdminPathEnabled("/finance/invoices", headerKeysByPage, state)).toBe(
-      false,
-    );
+    expect(isAdminPathEnabled("/finance/invoices", headerKeysByPage, state)).toBe(false);
     expect(getFirstVisibleAdminRoute(headerKeysByPage, state, "Finance")).toBe(
       "/dashboard/overview",
     );
@@ -49,29 +45,20 @@ describe("admin module navigation policy", () => {
       platformModuleCatalog.map((module) => ({
         key: module.key,
         is_enabled:
-          module.key !== "notifications" &&
-          module.key !== "webhooks" &&
-          module.key !== "assets",
+          module.key !== "notifications" && module.key !== "webhooks" && module.key !== "assets",
       })),
       true,
     );
 
     expect(isAdminPageVisible("Settings", headerKeysByPage, state)).toBe(true);
+    expect(getVisibleAdminSubpageKeys("Settings", headerKeysByPage.Settings, state)).toEqual([
+      "general",
+      "modules",
+    ]);
     expect(
-      getVisibleAdminSubpageKeys("Settings", headerKeysByPage.Settings, state),
-    ).toEqual(["general", "modules"]);
-    expect(
-      getVisibleAdminSubpageKeys(
-        "Platform Core",
-        headerKeysByPage["Platform Core"],
-        state,
-      ),
+      getVisibleAdminSubpageKeys("Platform Core", headerKeysByPage["Platform Core"], state),
     ).toEqual(["profiles"]);
-    expect(
-      isAdminPathEnabled("/settings/webhooks", headerKeysByPage, state),
-    ).toBe(false);
-    expect(
-      isAdminPathEnabled("/settings/modules", headerKeysByPage, state),
-    ).toBe(true);
+    expect(isAdminPathEnabled("/settings/webhooks", headerKeysByPage, state)).toBe(false);
+    expect(isAdminPathEnabled("/settings/modules", headerKeysByPage, state)).toBe(true);
   });
 });

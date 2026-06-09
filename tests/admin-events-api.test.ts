@@ -109,31 +109,26 @@ describe("admin school events APIs", () => {
   });
 
   it("allows school admins to create, list, read, update, summarize upcoming, and delete events", async () => {
-    const emptyRes = await request(app)
-      .get("/api/events")
-      .set(authHeader(adminToken));
+    const emptyRes = await request(app).get("/api/events").set(authHeader(adminToken));
 
     expect(emptyRes.status).toBe(200);
     expect(emptyRes.body).toEqual({ status: "success", data: [] });
     expect(emptyRes.body).not.toHaveProperty("results");
 
-    const createRes = await request(app)
-      .post("/api/events")
-      .set(authHeader(adminToken))
-      .send({
-        title: "Final Exams",
-        description: "End of term exams",
-        event_type: "exam",
-        start_date: "2999-07-02",
-        start_time: "09:30",
-        end_date: "",
-        end_time: "",
-        location: "Main Hall",
-        organizer_id: adminUserId,
-        target_audience: "students",
-        is_holiday: true,
-        color: "#EF4444",
-      });
+    const createRes = await request(app).post("/api/events").set(authHeader(adminToken)).send({
+      title: "Final Exams",
+      description: "End of term exams",
+      event_type: "exam",
+      start_date: "2999-07-02",
+      start_time: "09:30",
+      end_date: "",
+      end_time: "",
+      location: "Main Hall",
+      organizer_id: adminUserId,
+      target_audience: "students",
+      is_holiday: true,
+      color: "#EF4444",
+    });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body).toEqual({
@@ -163,9 +158,7 @@ describe("admin school events APIs", () => {
       data: [expect.objectContaining({ id: eventId, event_type: "exam" })],
     });
 
-    const getRes = await request(app)
-      .get(`/api/events/${eventId}`)
-      .set(authHeader(adminToken));
+    const getRes = await request(app).get(`/api/events/${eventId}`).set(authHeader(adminToken));
 
     expect(getRes.status).toBe(200);
     expect(getRes.body.data).toEqual(expect.objectContaining({ id: eventId }));
@@ -200,9 +193,7 @@ describe("admin school events APIs", () => {
       .set(authHeader(adminToken));
 
     expect(upcomingRes.status).toBe(200);
-    expect(upcomingRes.body.data).toEqual([
-      expect.objectContaining({ id: eventId }),
-    ]);
+    expect(upcomingRes.body.data).toEqual([expect.objectContaining({ id: eventId })]);
 
     const deleteRes = await request(app)
       .delete(`/api/events/${eventId}`)
@@ -216,27 +207,15 @@ describe("admin school events APIs", () => {
   });
 
   it("allows only school admins and denies schoolless admins", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
-      const res = await request(app)
-        .get("/api/events")
-        .set(authHeader(token));
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
+      const res = await request(app).get("/api/events").set(authHeader(token));
       expect(res.status).toBe(403);
     }
 
-    const schoollessRes = await request(app)
-      .get("/api/events")
-      .set(authHeader(adminNoSchoolToken));
+    const schoollessRes = await request(app).get("/api/events").set(authHeader(adminNoSchoolToken));
 
     expect(schoollessRes.status).toBe(403);
-    expect(String(schoollessRes.body.message)).toContain(
-      "School-scoped admin access required",
-    );
+    expect(String(schoollessRes.body.message)).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid inputs and cross-school event/organizer access", async () => {
@@ -260,19 +239,14 @@ describe("admin school events APIs", () => {
       .set(authHeader(adminToken));
     expect(badBooleanRes.status).toBe(400);
 
-    const badIdRes = await request(app)
-      .get("/api/events/not-a-uuid")
-      .set(authHeader(adminToken));
+    const badIdRes = await request(app).get("/api/events/not-a-uuid").set(authHeader(adminToken));
     expect(badIdRes.status).toBe(400);
 
-    const invalidBodyRes = await request(app)
-      .post("/api/events")
-      .set(authHeader(adminToken))
-      .send({
-        title: "Bad Event",
-        event_type: "fundraiser",
-        start_date: "2999-07-02",
-      });
+    const invalidBodyRes = await request(app).post("/api/events").set(authHeader(adminToken)).send({
+      title: "Bad Event",
+      event_type: "fundraiser",
+      start_date: "2999-07-02",
+    });
     expect(invalidBodyRes.status).toBe(400);
 
     const emptyUpdateRes = await request(app)
@@ -293,13 +267,8 @@ describe("admin school events APIs", () => {
     expect(foreignOrganizerRes.status).toBe(404);
 
     for (const method of ["get", "put", "delete"] as const) {
-      const req = request(app)[method](`/api/events/${foreignEventId}`).set(
-        authHeader(adminToken),
-      );
-      const res =
-        method === "put"
-          ? await req.send({ title: "Cross-school update" })
-          : await req;
+      const req = request(app)[method](`/api/events/${foreignEventId}`).set(authHeader(adminToken));
+      const res = method === "put" ? await req.send({ title: "Cross-school update" }) : await req;
       expect(res.status).toBe(404);
     }
   });

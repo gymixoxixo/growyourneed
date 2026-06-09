@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminCourse,
@@ -7,7 +7,7 @@ import type {
   AdminCourseUpdatePayload,
 } from "../../shared/admin-course-schedule";
 import { qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -42,19 +42,13 @@ function nextRequiredText(value: string | undefined, fallback: string): string {
   return value === undefined ? fallback : value.trim();
 }
 
-function nextOptionalText(
-  value: string | undefined,
-  fallback: string | null,
-): string | null {
+function nextOptionalText(value: string | undefined, fallback: string | null): string | null {
   if (value === undefined) return fallback;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
-async function assertTeacherBelongsToSchool(
-  teacherId: string,
-  schoolId: string,
-): Promise<void> {
+async function assertTeacherBelongsToSchool(teacherId: string, schoolId: string): Promise<void> {
   const teacher = await qGet<{ id: string }>(
     "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher' AND is_active = 1",
     [teacherId, schoolId],
@@ -94,10 +88,7 @@ function assertTeacherCanMutateCourse(req: AuthRequest, course: AdminCourse): vo
   }
 }
 
-async function getCourse(
-  id: string,
-  schoolId: string,
-): Promise<AdminCourse | undefined> {
+async function getCourse(id: string, schoolId: string): Promise<AdminCourse | undefined> {
   return qGet<AdminCourse>(
     `SELECT ${JOIN_COLS}
      FROM courses c
@@ -113,11 +104,8 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const status =
-      typeof req.query.status === "string"
-        ? (req.query.status as AdminCourseStatus)
-        : undefined;
-    const search =
-      typeof req.query.search === "string" ? req.query.search.trim() : undefined;
+      typeof req.query.status === "string" ? (req.query.status as AdminCourseStatus) : undefined;
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
     let query = `SELECT ${JOIN_COLS} FROM courses c LEFT JOIN users u ON c.teacher_id = u.id AND c.school_id = u.school_id WHERE c.school_id = ?`;
     const params: (string | number)[] = [schoolId];
     if (status) {
@@ -186,8 +174,10 @@ router.put(
     if (!existing) throw new AppError("Course not found", 404);
     assertTeacherCanMutateCourse(req, existing);
 
-    const { name, code, teacher_id, description, credits, status } =
-      req.body as Omit<AdminCourseUpdatePayload, "id">;
+    const { name, code, teacher_id, description, credits, status } = req.body as Omit<
+      AdminCourseUpdatePayload,
+      "id"
+    >;
     const nextTeacherId = await resolveTeacherIdForWrite({
       req,
       schoolId,
@@ -221,10 +211,7 @@ router.delete(
     const existing = await getCourse(req.params.id, schoolId);
     if (!existing) throw new AppError("Course not found", 404);
     assertTeacherCanMutateCourse(req, existing);
-    await qRun("DELETE FROM courses WHERE id = ? AND school_id = ?", [
-      req.params.id,
-      schoolId,
-    ]);
+    await qRun("DELETE FROM courses WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

@@ -1,21 +1,21 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import {
+  isPlatformModuleKey,
+  type ModuleConfig,
+  type ModuleConfigJson,
+  type ModuleConfigListResponse,
+  type ModuleConfigResponse,
+  type ModuleConfigValue,
+  type PlatformModuleCatalogItem,
+  platformModuleCatalog,
+  type UpdateModuleConfigPayload,
+} from "../../shared/modules";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { moduleConfigReadSchema, moduleConfigUpdateSchema } from "../validations";
-import {
-  isPlatformModuleKey,
-  platformModuleCatalog,
-  type ModuleConfig,
-  type ModuleConfigJson,
-  type ModuleConfigValue,
-  type ModuleConfigListResponse,
-  type ModuleConfigResponse,
-  type PlatformModuleCatalogItem,
-  type UpdateModuleConfigPayload,
-} from "../../shared/modules";
 
 const router = Router();
 router.use(protect);
@@ -36,9 +36,7 @@ interface ExistingModuleConfigRow {
   updated_at: string | null;
 }
 
-const moduleCatalogByKey = new Map(
-  platformModuleCatalog.map((module) => [module.key, module]),
-);
+const moduleCatalogByKey = new Map(platformModuleCatalog.map((module) => [module.key, module]));
 
 function requireSchoolId(req: AuthRequest): string {
   if (!req.user.school_id) {
@@ -54,17 +52,11 @@ function parseConfigJson(row: ModuleConfigRow): ModuleConfigJson {
   try {
     parsed = JSON.parse(row.config_json) as ModuleConfigValue;
   } catch {
-    throw new AppError(
-      `Stored module configuration is invalid for ${row.module_key}`,
-      500,
-    );
+    throw new AppError(`Stored module configuration is invalid for ${row.module_key}`, 500);
   }
 
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new AppError(
-      `Stored module configuration must be an object for ${row.module_key}`,
-      500,
-    );
+    throw new AppError(`Stored module configuration must be an object for ${row.module_key}`, 500);
   }
 
   return parsed as ModuleConfigJson;
@@ -93,7 +85,7 @@ function toModuleConfig(
 
 function findCatalogItem(key: string): PlatformModuleCatalogItem | undefined {
   if (!isPlatformModuleKey(key)) {
-    return undefined;
+    return;
   }
 
   return moduleCatalogByKey.get(key);
@@ -152,12 +144,7 @@ router.put(
         `UPDATE module_config
          SET is_enabled = ?, config_json = ?, updated_at = CURRENT_TIMESTAMP
          WHERE module_key = ? AND school_id = ?`,
-      ).run(
-        payload.is_enabled ? 1 : 0,
-        JSON.stringify(configJson),
-        moduleKey,
-        schoolId,
-      );
+      ).run(payload.is_enabled ? 1 : 0, JSON.stringify(configJson), moduleKey, schoolId);
     } else {
       db.prepare(
         `INSERT INTO module_config (
@@ -168,13 +155,7 @@ router.put(
            school_id
          )
          VALUES (?, ?, ?, ?, ?)`,
-      ).run(
-        uuidv4(),
-        moduleKey,
-        payload.is_enabled ? 1 : 0,
-        JSON.stringify(configJson),
-        schoolId,
-      );
+      ).run(uuidv4(), moduleKey, payload.is_enabled ? 1 : 0, JSON.stringify(configJson), schoolId);
     }
 
     const updated = db

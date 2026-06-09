@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminEnrollmentFunnelStats,
@@ -12,7 +12,7 @@ import type {
   AdminEnrollmentStageSourceCount,
 } from "../../../shared/admin-enrollment-funnel";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import {
@@ -66,15 +66,12 @@ function requireSchoolId(req: AuthRequest): string {
 }
 
 function normalizeOptionalText(value: string | undefined): string | null | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function nextOptionalText(
-  value: string | undefined,
-  fallback: string | null,
-): string | null {
+function nextOptionalText(value: string | undefined, fallback: string | null): string | null {
   const normalized = normalizeOptionalText(value);
   return normalized === undefined ? fallback : normalized;
 }
@@ -96,10 +93,7 @@ function queryFilters(req: AuthRequest): AdminEnrollmentLeadFilters {
   };
 }
 
-function getAssignableUser(
-  userId: string | undefined,
-  schoolId: string,
-): UserIdentityRow | null {
+function getAssignableUser(userId: string | undefined, schoolId: string): UserIdentityRow | null {
   if (!userId) return null;
   const user = db
     .prepare(
@@ -233,17 +227,8 @@ router.post(
   validate(enrollmentLeadCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const {
-      name,
-      email,
-      phone,
-      grade_level,
-      source,
-      stage,
-      notes,
-      assigned_to,
-      expected_year,
-    } = req.body as AdminEnrollmentLeadCreatePayload;
+    const { name, email, phone, grade_level, source, stage, notes, assigned_to, expected_year } =
+      req.body as AdminEnrollmentLeadCreatePayload;
     getAssignableUser(assigned_to, schoolId);
 
     const id = uuidv4();
@@ -285,17 +270,8 @@ router.put(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const existing = fetchLead(req.params.id, schoolId);
-    const {
-      name,
-      email,
-      phone,
-      grade_level,
-      source,
-      stage,
-      notes,
-      assigned_to,
-      expected_year,
-    } = req.body as Omit<AdminEnrollmentLeadUpdatePayload, "id">;
+    const { name, email, phone, grade_level, source, stage, notes, assigned_to, expected_year } =
+      req.body as Omit<AdminEnrollmentLeadUpdatePayload, "id">;
     getAssignableUser(assigned_to, schoolId);
 
     db.prepare(

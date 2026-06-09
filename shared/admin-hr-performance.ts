@@ -23,27 +23,15 @@ export const adminProfessionalDevTypes = [
   "other",
 ] as const;
 
-export type AdminProfessionalDevType =
-  (typeof adminProfessionalDevTypes)[number];
+export type AdminProfessionalDevType = (typeof adminProfessionalDevTypes)[number];
 
-export const adminProfessionalDevStatuses = [
-  "planned",
-  "in-progress",
-  "completed",
-] as const;
+export const adminProfessionalDevStatuses = ["planned", "in-progress", "completed"] as const;
 
-export type AdminProfessionalDevStatus =
-  (typeof adminProfessionalDevStatuses)[number];
+export type AdminProfessionalDevStatus = (typeof adminProfessionalDevStatuses)[number];
 
-export const adminTeacherReviewStatuses = [
-  "draft",
-  "submitted",
-  "acknowledged",
-  "final",
-] as const;
+export const adminTeacherReviewStatuses = ["draft", "submitted", "acknowledged", "final"] as const;
 
-export type AdminTeacherReviewStatus =
-  (typeof adminTeacherReviewStatuses)[number];
+export type AdminTeacherReviewStatus = (typeof adminTeacherReviewStatuses)[number];
 
 export interface AdminTeacherOption {
   id: string;
@@ -98,14 +86,16 @@ export interface AdminProfessionalDevUpdatePayload
   id: string;
 }
 
-export type AdminProfessionalDevListResponse =
-  AdminHrPerformanceSuccessResponse<AdminProfessionalDevRecord[]>;
+export type AdminProfessionalDevListResponse = AdminHrPerformanceSuccessResponse<
+  AdminProfessionalDevRecord[]
+>;
 
 export type AdminProfessionalDevResponse =
   AdminHrPerformanceSuccessResponse<AdminProfessionalDevRecord>;
 
-export type AdminProfessionalDevSummaryResponse =
-  AdminHrPerformanceSuccessResponse<AdminProfessionalDevSummaryEntry[]>;
+export type AdminProfessionalDevSummaryResponse = AdminHrPerformanceSuccessResponse<
+  AdminProfessionalDevSummaryEntry[]
+>;
 
 export type AdminProfessionalDevDeleteResponse =
   AdminHrPerformanceSuccessResponse<AdminHrPerformanceDeleteResult>;
@@ -150,11 +140,11 @@ export interface AdminTeacherReviewUpdatePayload
   id: string;
 }
 
-export type AdminTeacherReviewListResponse =
-  AdminHrPerformanceSuccessResponse<AdminTeacherReview[]>;
+export type AdminTeacherReviewListResponse = AdminHrPerformanceSuccessResponse<
+  AdminTeacherReview[]
+>;
 
-export type AdminTeacherReviewResponse =
-  AdminHrPerformanceSuccessResponse<AdminTeacherReview>;
+export type AdminTeacherReviewResponse = AdminHrPerformanceSuccessResponse<AdminTeacherReview>;
 
 export type AdminTeacherReviewDeleteResponse =
   AdminHrPerformanceSuccessResponse<AdminHrPerformanceDeleteResult>;

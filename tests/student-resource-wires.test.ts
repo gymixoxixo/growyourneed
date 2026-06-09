@@ -109,26 +109,17 @@ function seedTransaction(
        status,
        school_id
      ) VALUES (?, ?, ?, 'student', '2026-05-01', '2026-05-15', ?, 0, ?, ?)`,
-  ).run(
-    id,
-    bookId,
-    borrowerId,
-    status === "returned" ? "2026-05-10" : null,
-    status,
-    schoolId,
-  );
+  ).run(id, bookId, borrowerId, status === "returned" ? "2026-05-10" : null, status, schoolId);
   return id;
 }
 
-function seedHelpArticle(
-  overrides: {
-    school_id: string | null;
-    audience: "student" | "all" | "individual";
-    title: string;
-    category: string;
-    is_published?: number;
-  },
-) {
+function seedHelpArticle(overrides: {
+  school_id: string | null;
+  audience: "student" | "all" | "individual";
+  title: string;
+  category: string;
+  is_published?: number;
+}) {
   if (overrides.school_id) {
     seedSchool(overrides.school_id);
   }
@@ -180,9 +171,7 @@ describe("student resource wires", () => {
     createdArticleIds.clear();
 
     for (const schoolId of [SCHOOL, OTHER_SCHOOL]) {
-      db.prepare("DELETE FROM library_transactions WHERE school_id = ?").run(
-        schoolId,
-      );
+      db.prepare("DELETE FROM library_transactions WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM library_books WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM students WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM users WHERE school_id = ?").run(schoolId);
@@ -191,9 +180,7 @@ describe("student resource wires", () => {
   });
 
   it("returns a student-scoped searchable book catalog", async () => {
-    const { user } = createStudentWorkspace(
-      `catalog-${uuidv4()}@example.com`,
-    );
+    const { user } = createStudentWorkspace(`catalog-${uuidv4()}@example.com`);
     seedBook(SCHOOL, { title: "Calculus Basics", isbn: "MATH-101" });
     seedBook(SCHOOL, { title: "History Reader", category: "history" });
     seedBook(SCHOOL, {
@@ -265,9 +252,7 @@ describe("student resource wires", () => {
   });
 
   it("returns only the signed-in active student's lending transactions", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `borrower-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`borrower-${uuidv4()}@example.com`);
     const otherStudentId = uuidv4();
     db.prepare(
       `INSERT INTO students (
@@ -375,10 +360,7 @@ describe("student resource wires", () => {
     expect(listRes.status).toBe(200);
     const titles = listRes.body.data.map((item: { title: string }) => item.title);
     expect(titles).toEqual(
-      expect.arrayContaining([
-        "Global student guide",
-        "School assignment guide",
-      ]),
+      expect.arrayContaining(["Global student guide", "School assignment guide"]),
     );
     expect(titles).not.toContain("Hidden guide");
     expect(titles).not.toContain("Other school guide");

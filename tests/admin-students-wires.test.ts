@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin student directory wires", () => {
   it("uses shared student contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-students.ts");
-    const hook = read("src/hooks/admin-school/useStudents.ts");
-    const types = read("src/types/index.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useStudents.ts");
+    const types = read("apps/web/src/types/index.ts");
 
     expect(shared).toContain("AdminStudent");
     expect(shared).toContain("adminStudentStatuses");
@@ -70,16 +70,16 @@ describe("admin student directory wires", () => {
 
   it("uses max-size student option queries in existing admin selector workflows", () => {
     const selectorConsumers = [
-      "src/pages/admin-school/HRStaff/Attendance/index.tsx",
-      "src/pages/admin-school/Admissions/Enrollment/index.tsx",
-      "src/pages/admin-school/StudentPortal/Wellness/index.tsx",
-      "src/pages/admin-school/StudentPortal/StudyPlans/index.tsx",
-      "src/pages/admin-school/StudentPortal/Skills/index.tsx",
-      "src/pages/admin-school/StudentPortal/AtRisk/index.tsx",
-      "src/pages/admin-school/StudentPortal/Iep/index.tsx",
-      "src/pages/admin-school/StudentPortal/Medical/index.tsx",
-      "src/pages/admin-school/TeacherCockpit/Classes/index.tsx",
-      "src/pages/admin-school/TeacherCockpit/Grading/GradeEditorModal.tsx",
+      "apps/web/src/pages/admin-school/HRStaff/Attendance/index.tsx",
+      "apps/web/src/pages/admin-school/Admissions/Enrollment/index.tsx",
+      "apps/web/src/pages/admin-school/StudentPortal/Wellness/index.tsx",
+      "apps/web/src/pages/admin-school/StudentPortal/StudyPlans/index.tsx",
+      "apps/web/src/pages/admin-school/StudentPortal/Skills/index.tsx",
+      "apps/web/src/pages/admin-school/StudentPortal/AtRisk/index.tsx",
+      "apps/web/src/pages/admin-school/StudentPortal/Iep/index.tsx",
+      "apps/web/src/pages/admin-school/StudentPortal/Medical/index.tsx",
+      "apps/web/src/pages/admin-school/TeacherCockpit/Classes/index.tsx",
+      "apps/web/src/pages/admin-school/TeacherCockpit/Grading/GradeEditorModal.tsx",
     ];
 
     for (const relativePath of selectorConsumers) {

@@ -1,13 +1,13 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { parentAssignmentsListSchema } from "../backend/validations";
 import {
   getParentAssignmentTaskStatus,
   isParentAssignmentCompleted,
   PARENT_ASSIGNMENTS_QUERY_KEY,
-  useParentAssignments,
   type ParentAssignmentsListResponse,
-} from "../src/hooks/parent";
+  useParentAssignments,
+} from "../apps/web/src/hooks/parent";
+import { parentAssignmentsListSchema } from "../backend/validations";
 
 describe("parent assignments contract wires", () => {
   it("models parent-visible assignments as a shared success envelope", () => {
@@ -72,22 +72,14 @@ describe("parent assignments contract wires", () => {
 
   it("keeps route, hook, page, and server wired to the shared contract", () => {
     const sharedContract = readFileSync("shared/parent-assignments.ts", "utf8");
-    const route = readFileSync(
-      "backend/routes/parent/assignments.ts",
-      "utf8",
-    );
-    const hook = readFileSync(
-      "src/hooks/parent/useParentAssignments.ts",
-      "utf8",
-    );
-    const page = readFileSync("src/pages/parent/Assignments/index.tsx", "utf8");
+    const route = readFileSync("backend/routes/parent/assignments.ts", "utf8");
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentAssignments.ts", "utf8");
+    const page = readFileSync("apps/web/src/pages/parent/Assignments/index.tsx", "utf8");
     const server = readFileSync("backend/server.ts", "utf8");
 
     expect(sharedContract).toContain("interface ParentChildAssignment");
-    expect(sharedContract).toContain(
-      "getSafeParentAssignmentSubmissionFileUrl",
-    );
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(sharedContract).toContain("getSafeParentAssignmentSubmissionFileUrl");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentAssignmentsListSchema)");
     expect(route).toContain("ParentAssignmentsListResponse");
     expect(route).toContain("serializeParentChildAssignment");
@@ -95,8 +87,6 @@ describe("parent assignments contract wires", () => {
     expect(hook).toContain("PARENT_ASSIGNMENTS_QUERY_KEY");
     expect(hook).not.toContain("status: string");
     expect(page).toContain("useParentAssignments");
-    expect(server).toContain(
-      'app.use("/api/parent/assignments", parentAssignmentsRouter)',
-    );
+    expect(server).toContain('app.use("/api/parent/assignments", parentAssignmentsRouter)');
   });
 });

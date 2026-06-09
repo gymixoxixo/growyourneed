@@ -1,17 +1,13 @@
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { v4 as uuidv4 } from "uuid";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import individualRouter from "../backend/routes/individual";
 import {
   individualFinanceImportCsvMaxLength,
   individualFinanceImportSourceNameMaxLength,
 } from "../shared/individual";
-import {
-  buildApp,
-  cleanupSchoolWorkspace,
-  createIndividualTestWorkspace,
-} from "./helpers";
+import { buildApp, cleanupSchoolWorkspace, createIndividualTestWorkspace } from "./helpers";
 
 let app: ReturnType<typeof buildApp>;
 let individualToken: string;
@@ -219,48 +215,36 @@ describe("Individual Finance API", () => {
     const scopedLineItemId = lineItem.body.data.id as string;
 
     const emptyUpdate = await request(app)
-      .patch(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${scopedLineItemId}`,
-      )
+      .patch(`/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${scopedLineItemId}`)
       .set("Authorization", `Bearer ${individualToken}`)
       .send({});
 
     expect(emptyUpdate.status).toBe(400);
-    expect(emptyUpdate.body.message).toContain(
-      "At least one line item field is required",
-    );
+    expect(emptyUpdate.body.message).toContain("At least one line item field is required");
 
     const invalidDelete = await request(app)
-      .delete(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/line-items/not-a-uuid`,
-      )
+      .delete(`/api/individual/finance/invoices/${scopedInvoiceId}/line-items/not-a-uuid`)
       .set("Authorization", `Bearer ${individualToken}`);
 
     expect(invalidDelete.status).toBe(400);
     expect(invalidDelete.body.message).toContain("Invalid line item ID");
 
     const missingDelete = await request(app)
-      .delete(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${uuidv4()}`,
-      )
+      .delete(`/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${uuidv4()}`)
       .set("Authorization", `Bearer ${individualToken}`);
 
     expect(missingDelete.status).toBe(404);
     expect(missingDelete.body.message).toContain("Line item not found");
 
     const crossAccountUpdate = await request(app)
-      .patch(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${scopedLineItemId}`,
-      )
+      .patch(`/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${scopedLineItemId}`)
       .set("Authorization", `Bearer ${otherIndividualToken}`)
       .send({ description: "Cross-account mutation" });
 
     expect(crossAccountUpdate.status).toBe(404);
 
     const update = await request(app)
-      .patch(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${scopedLineItemId}`,
-      )
+      .patch(`/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${scopedLineItemId}`)
       .set("Authorization", `Bearer ${individualToken}`)
       .send({
         description: "Updated scope check",
@@ -274,17 +258,13 @@ describe("Individual Finance API", () => {
     expect(update.body.data.line_total).toBe(125);
 
     const deleteRes = await request(app)
-      .delete(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${scopedLineItemId}`,
-      )
+      .delete(`/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${scopedLineItemId}`)
       .set("Authorization", `Bearer ${individualToken}`);
 
     expect(deleteRes.status).toBe(204);
 
     const deleteAgain = await request(app)
-      .delete(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${scopedLineItemId}`,
-      )
+      .delete(`/api/individual/finance/invoices/${scopedInvoiceId}/line-items/${scopedLineItemId}`)
       .set("Authorization", `Bearer ${individualToken}`);
 
     expect(deleteAgain.status).toBe(404);
@@ -327,21 +307,15 @@ describe("Individual Finance API", () => {
     expect(payment.body.data.invoice.balance_due).toBe(50);
 
     const emptyPatch = await request(app)
-      .patch(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/payments/${paymentId}`,
-      )
+      .patch(`/api/individual/finance/invoices/${scopedInvoiceId}/payments/${paymentId}`)
       .set("Authorization", `Bearer ${individualToken}`)
       .send({});
 
     expect(emptyPatch.status).toBe(400);
-    expect(emptyPatch.body.message).toContain(
-      "At least one payment field is required",
-    );
+    expect(emptyPatch.body.message).toContain("At least one payment field is required");
 
     const invalidPatch = await request(app)
-      .patch(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/payments/not-a-uuid`,
-      )
+      .patch(`/api/individual/finance/invoices/${scopedInvoiceId}/payments/not-a-uuid`)
       .set("Authorization", `Bearer ${individualToken}`)
       .send({ amount: 120 });
 
@@ -349,18 +323,14 @@ describe("Individual Finance API", () => {
     expect(invalidPatch.body.message).toContain("Invalid payment ID");
 
     const crossAccountPatch = await request(app)
-      .patch(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/payments/${paymentId}`,
-      )
+      .patch(`/api/individual/finance/invoices/${scopedInvoiceId}/payments/${paymentId}`)
       .set("Authorization", `Bearer ${otherIndividualToken}`)
       .send({ amount: 120 });
 
     expect(crossAccountPatch.status).toBe(404);
 
     const impossibleRefundPatch = await request(app)
-      .patch(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/payments/${paymentId}`,
-      )
+      .patch(`/api/individual/finance/invoices/${scopedInvoiceId}/payments/${paymentId}`)
       .set("Authorization", `Bearer ${individualToken}`)
       .send({
         entry_type: "refund",
@@ -373,9 +343,7 @@ describe("Individual Finance API", () => {
     );
 
     const updatedPayment = await request(app)
-      .patch(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/payments/${paymentId}`,
-      )
+      .patch(`/api/individual/finance/invoices/${scopedInvoiceId}/payments/${paymentId}`)
       .set("Authorization", `Bearer ${individualToken}`)
       .send({
         amount: 120,
@@ -403,9 +371,7 @@ describe("Individual Finance API", () => {
     const refundId = refund.body.data.payment.id as string;
 
     const convertedRefund = await request(app)
-      .patch(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/payments/${refundId}`,
-      )
+      .patch(`/api/individual/finance/invoices/${scopedInvoiceId}/payments/${refundId}`)
       .set("Authorization", `Bearer ${individualToken}`)
       .send({
         entry_type: "refund",
@@ -419,26 +385,20 @@ describe("Individual Finance API", () => {
     expect(convertedRefund.body.data.invoice.balance_due).toBe(120);
 
     const invalidDelete = await request(app)
-      .delete(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/payments/not-a-uuid`,
-      )
+      .delete(`/api/individual/finance/invoices/${scopedInvoiceId}/payments/not-a-uuid`)
       .set("Authorization", `Bearer ${individualToken}`);
 
     expect(invalidDelete.status).toBe(400);
     expect(invalidDelete.body.message).toContain("Invalid payment ID");
 
     const crossAccountDelete = await request(app)
-      .delete(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/payments/${refundId}`,
-      )
+      .delete(`/api/individual/finance/invoices/${scopedInvoiceId}/payments/${refundId}`)
       .set("Authorization", `Bearer ${otherIndividualToken}`);
 
     expect(crossAccountDelete.status).toBe(404);
 
     const deleteRefund = await request(app)
-      .delete(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/payments/${refundId}`,
-      )
+      .delete(`/api/individual/finance/invoices/${scopedInvoiceId}/payments/${refundId}`)
       .set("Authorization", `Bearer ${individualToken}`);
 
     expect(deleteRefund.status).toBe(200);
@@ -448,9 +408,7 @@ describe("Individual Finance API", () => {
     expect(deleteRefund.body.data.invoice.payments).toHaveLength(1);
 
     const deleteAgain = await request(app)
-      .delete(
-        `/api/individual/finance/invoices/${scopedInvoiceId}/payments/${refundId}`,
-      )
+      .delete(`/api/individual/finance/invoices/${scopedInvoiceId}/payments/${refundId}`)
       .set("Authorization", `Bearer ${individualToken}`);
 
     expect(deleteAgain.status).toBe(404);
@@ -505,9 +463,7 @@ describe("Individual Finance API", () => {
     expect(templates.status).toBe(200);
     expect(templates.body.status).toBe("success");
     const listedTemplates = templates.body.data as FinanceTemplateListItem[];
-    const listedTemplate = listedTemplates.find(
-      (entry) => entry.id === templateId,
-    );
+    const listedTemplate = listedTemplates.find((entry) => entry.id === templateId);
     expect(listedTemplate?.config.placeholders).toEqual([
       "client_name",
       "invoice_number",
@@ -553,8 +509,7 @@ describe("Individual Finance API", () => {
         template_id: templateId,
         invoice_id: invoiceId,
         subject: "Preview {{invoice_number}} for {{client_name}}",
-        body_html:
-          "Hello {{client_name}},\nBalance due: {{balance_due}}\n{{note}}",
+        body_html: "Hello {{client_name}},\nBalance due: {{balance_due}}\n{{note}}",
         config: {
           payment_instructions: "Pay by bank transfer.",
           footer_note: "Thank you.",
@@ -563,8 +518,7 @@ describe("Individual Finance API", () => {
 
     expect(selectedPreview.status).toBe(200);
     expect(selectedPreview.body.status).toBe("success");
-    const selectedData =
-      selectedPreview.body.data as FinanceTemplatePreviewResponse;
+    const selectedData = selectedPreview.body.data as FinanceTemplatePreviewResponse;
     expect(selectedData.template_id).toBe(templateId);
     expect(selectedData.recipient_email).toBe("billing@acme.test");
     expect(selectedData.subject).toContain("ACME Co");
@@ -594,8 +548,7 @@ describe("Individual Finance API", () => {
       });
 
     expect(latestPreview.status).toBe(200);
-    const latestData =
-      latestPreview.body.data as FinanceTemplatePreviewResponse;
+    const latestData = latestPreview.body.data as FinanceTemplatePreviewResponse;
     expect(latestData.context.source).toBe("latest_invoice");
     expect(latestData.context.invoice_id).toBeTruthy();
     expect(latestData.text).toContain("ACME Co");
@@ -610,8 +563,7 @@ describe("Individual Finance API", () => {
       });
 
     expect(accountOnlyPreview.status).toBe(200);
-    const accountOnlyData =
-      accountOnlyPreview.body.data as FinanceTemplatePreviewResponse;
+    const accountOnlyData = accountOnlyPreview.body.data as FinanceTemplatePreviewResponse;
     expect(accountOnlyData.context.source).toBe("account_only");
     expect(accountOnlyData.context.invoice_id).toBeNull();
     expect(accountOnlyData.context.client_id).toBeNull();
@@ -666,9 +618,7 @@ describe("Individual Finance API", () => {
       .set("Authorization", `Bearer ${individualToken}`)
       .send({});
     expect(emptyClientUpdate.status).toBe(400);
-    expect(emptyClientUpdate.body.message).toContain(
-      "At least one client field is required",
-    );
+    expect(emptyClientUpdate.body.message).toContain("At least one client field is required");
 
     const crossAccountClient = await request(app)
       .get(`/api/individual/finance/clients/${clientId}`)
@@ -703,9 +653,7 @@ describe("Individual Finance API", () => {
       .set("Authorization", `Bearer ${individualToken}`)
       .send({});
     expect(emptyInvoiceUpdate.status).toBe(400);
-    expect(emptyInvoiceUpdate.body.message).toContain(
-      "At least one invoice field is required",
-    );
+    expect(emptyInvoiceUpdate.body.message).toContain("At least one invoice field is required");
 
     const invalidInvoiceDelete = await request(app)
       .delete("/api/individual/finance/invoices/not-a-uuid")
@@ -757,9 +705,7 @@ describe("Individual Finance API", () => {
       .set("Authorization", `Bearer ${individualToken}`)
       .send({});
     expect(emptyTemplateUpdate.status).toBe(400);
-    expect(emptyTemplateUpdate.body.message).toContain(
-      "At least one template field is required",
-    );
+    expect(emptyTemplateUpdate.body.message).toContain("At least one template field is required");
 
     const invalidTemplateDelete = await request(app)
       .delete("/api/individual/finance/templates/not-a-uuid")
@@ -823,9 +769,7 @@ describe("Individual Finance API", () => {
       .send({});
 
     expect(cancelledSend.status).toBe(400);
-    expect(cancelledSend.body.message).toContain(
-      "Cancelled invoices cannot be sent",
-    );
+    expect(cancelledSend.body.message).toContain("Cancelled invoices cannot be sent");
 
     const cancelledDetail = await request(app)
       .get(`/api/individual/finance/invoices/${cancelledInvoiceId}`)
@@ -885,9 +829,7 @@ describe("Individual Finance API", () => {
 
     expect(sendWithoutTemplate.status).toBe(200);
     expect(sendWithoutTemplate.body.data.delivery.template_id).toBeNull();
-    expect(sendWithoutTemplate.body.data.delivery.subject).not.toContain(
-      "Override",
-    );
+    expect(sendWithoutTemplate.body.data.delivery.subject).not.toContain("Override");
 
     const payment = await request(app)
       .post(`/api/individual/finance/invoices/${invoiceId}/payments`)
@@ -939,9 +881,7 @@ describe("Individual Finance API", () => {
       .set("Authorization", `Bearer ${individualToken}`);
 
     expect(invalidListQuery.status).toBe(400);
-    expect(invalidListQuery.body.message).toContain(
-      "Number must be less than or equal to 100",
-    );
+    expect(invalidListQuery.body.message).toContain("Number must be less than or equal to 100");
   });
 
   it("previews and commits a CSV import for clients", async () => {
@@ -1008,9 +948,7 @@ describe("Individual Finance API", () => {
       .set("Authorization", `Bearer ${individualToken}`);
 
     expect(invalidHistory.status).toBe(400);
-    expect(invalidHistory.body.message).toContain(
-      "Number must be less than or equal to 50",
-    );
+    expect(invalidHistory.body.message).toContain("Number must be less than or equal to 50");
 
     const whitespaceOnlyPreview = await request(app)
       .post("/api/individual/finance/import/clients/preview")
@@ -1022,9 +960,7 @@ describe("Individual Finance API", () => {
       });
 
     expect(whitespaceOnlyPreview.status).toBe(400);
-    expect(whitespaceOnlyPreview.body.message).toContain(
-      "CSV content is required",
-    );
+    expect(whitespaceOnlyPreview.body.message).toContain("CSV content is required");
 
     const whitespaceOnlyCommit = await request(app)
       .post("/api/individual/finance/import/clients/commit")
@@ -1036,9 +972,7 @@ describe("Individual Finance API", () => {
       });
 
     expect(whitespaceOnlyCommit.status).toBe(400);
-    expect(whitespaceOnlyCommit.body.message).toContain(
-      "CSV content is required",
-    );
+    expect(whitespaceOnlyCommit.body.message).toContain("CSV content is required");
 
     const tooLargePreview = await request(app)
       .post("/api/individual/finance/import/clients/preview")
@@ -1124,9 +1058,9 @@ describe("Individual Finance API", () => {
     expect(invoiceList.body.pagination.total).toBeGreaterThanOrEqual(1);
     expect(invoiceList.body.summary.total).toBeGreaterThanOrEqual(1);
     expect(invoiceList.body.summary.paid).toBeGreaterThanOrEqual(1);
-    expect(
-      invoiceList.body.data.some((invoice: { id: string }) => invoice.id === invoiceId),
-    ).toBe(true);
+    expect(invoiceList.body.data.some((invoice: { id: string }) => invoice.id === invoiceId)).toBe(
+      true,
+    );
     expect(
       invoiceList.body.data.every(
         (invoice: { client_id: string | null }) => invoice.client_id === clientId,
@@ -1139,9 +1073,7 @@ describe("Individual Finance API", () => {
       .set("Authorization", `Bearer ${individualToken}`);
 
     expect(invalidInvoiceList.status).toBe(400);
-    expect(invalidInvoiceList.body.message).toContain(
-      "Number must be less than or equal to 100",
-    );
+    expect(invalidInvoiceList.body.message).toContain("Number must be less than or equal to 100");
   });
 
   it("returns finance reports with summary data and recent invoices", async () => {
@@ -1159,9 +1091,7 @@ describe("Individual Finance API", () => {
     expect(Array.isArray(res.body.data.top_clients)).toBe(true);
     expect(Array.isArray(res.body.data.recent_invoices)).toBe(true);
     expect(
-      res.body.data.recent_invoices.some(
-        (invoice: { id: string }) => invoice.id === invoiceId,
-      ),
+      res.body.data.recent_invoices.some((invoice: { id: string }) => invoice.id === invoiceId),
     ).toBe(true);
 
     const filtered = await request(app)
@@ -1184,9 +1114,7 @@ describe("Individual Finance API", () => {
       .set("Authorization", `Bearer ${individualToken}`);
 
     expect(invalidRange.status).toBe(400);
-    expect(invalidRange.body.message).toContain(
-      "start_date must be before or equal to end_date",
-    );
+    expect(invalidRange.body.message).toContain("start_date must be before or equal to end_date");
 
     const exportResponse = await request(app)
       .get("/api/individual/finance/reports/export")

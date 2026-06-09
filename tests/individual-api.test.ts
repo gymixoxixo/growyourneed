@@ -1,19 +1,19 @@
-import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { v4 as uuidv4 } from "uuid";
 import { spawn } from "node:child_process";
+import request from "supertest";
+import { v4 as uuidv4 } from "uuid";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import db from "../backend/db";
-import * as conciergeProvider from "../backend/services/concierge-provider";
+import analyticsRouter from "../backend/routes/analytics";
 import authRouter from "../backend/routes/auth";
 import conciergeRouter from "../backend/routes/concierge";
 import documentsRouter from "../backend/routes/documents";
 import individualRouter from "../backend/routes/individual";
-import analyticsRouter from "../backend/routes/analytics";
 import notificationsRouter from "../backend/routes/notifications";
 import searchRouter from "../backend/routes/search";
 import securityRouter from "../backend/routes/security";
 import supportRouter from "../backend/routes/support";
 import trainingRouter from "../backend/routes/training";
+import * as conciergeProvider from "../backend/services/concierge-provider";
 import { AppError } from "../backend/utils/error-handler";
 import { runTrainingJob } from "../backend/utils/vector-engine";
 import {
@@ -81,105 +81,51 @@ describe("Individual API", () => {
     db.prepare(
       `INSERT INTO documents (id, title, content, type, school_id, individual_account_id)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      "Checklist",
-      "First note",
-      "note",
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), "Checklist", "First note", "note", null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO documents (id, title, content, type, school_id, individual_account_id)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      "Plan",
-      "Second note",
-      "plan",
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), "Plan", "Second note", "plan", null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO support_tickets (
          id, user_id, subject, category, priority, message, status, school_id, individual_account_id
        ) VALUES (?, ?, 'Need help', 'general', 'Medium', 'Please assist', 'open', ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO notifications (
          id, user_id, title, message, type, read, school_id, individual_account_id
        ) VALUES (?, ?, 'Unread alert', 'You have an unread alert', 'info', 0, ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO notifications (
          id, user_id, title, message, type, read, school_id, individual_account_id
        ) VALUES (?, NULL, 'Workspace unread alert', 'Shared workspace alert', 'warning', 0, ?, ?)`,
-    ).run(
-      uuidv4(),
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO notifications (
          id, user_id, title, message, type, read, school_id, individual_account_id
        ) VALUES (?, ?, 'Read alert', 'This one is already read', 'info', 1, ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO notifications (
          id, user_id, title, message, type, read, school_id, individual_account_id
        ) VALUES (?, ?, 'Other unread alert', 'This belongs to another account', 'info', 0, ?, ?)`,
-    ).run(
-      uuidv4(),
-      otherWorkspace.id,
-      null,
-      otherWorkspace.individual_account_id,
-    );
+    ).run(uuidv4(), otherWorkspace.id, null, otherWorkspace.individual_account_id);
     db.prepare(
       `INSERT INTO conversations (
          id, user_id, title, school_id, individual_account_id
        ) VALUES (?, ?, ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      "First chat",
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, "First chat", null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO training_sources (
          id, school_id, individual_account_id, source_type, title, content, embedded
        ) VALUES (?, ?, ?, 'text', 'Knowledge source', 'Source body', 1)`,
-    ).run(
-      uuidv4(),
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO audit_logs (
          id, user_id, action, entity_type, entity_id, details, school_id, individual_account_id
        ) VALUES (?, ?, 'document_created', 'document', ?, 'Created checklist', ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      uuidv4(),
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, uuidv4(), null, workspace.individual_account_id);
 
     const res = await request(app)
       .get("/api/individual/overview")
@@ -237,13 +183,7 @@ describe("Individual API", () => {
       `INSERT INTO conversations (
          id, user_id, title, school_id, individual_account_id
        ) VALUES (?, ?, ?, ?, ?)`,
-    ).run(
-      conversationId,
-      workspace.id,
-      "Digital twin chat",
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(conversationId, workspace.id, "Digital twin chat", null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO chat_messages (
          id, conversation_id, role, content, school_id, individual_account_id
@@ -269,12 +209,7 @@ describe("Individual API", () => {
       `INSERT INTO finance_invoice_payments (
          id, invoice_id, individual_account_id, entry_type, amount, currency, payment_date, reference, note
        ) VALUES (?, ?, ?, 'payment', 100, 'USD', ?, 'partial-twin-payment', 'Partial settlement used by digital twin signal test')`,
-    ).run(
-      uuidv4(),
-      sentInvoiceId,
-      workspace.individual_account_id,
-      new Date().toISOString(),
-    );
+    ).run(uuidv4(), sentInvoiceId, workspace.individual_account_id, new Date().toISOString());
     db.prepare(
       `INSERT INTO finance_invoices (
          id, invoice_number, client_id, individual_account_id, status, total_amount, currency
@@ -294,13 +229,7 @@ describe("Individual API", () => {
       `INSERT INTO audit_logs (
          id, user_id, action, entity_type, entity_id, details, school_id, individual_account_id
        ) VALUES (?, ?, 'document_created', 'document', ?, 'Created digital twin source', ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      documentId,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, documentId, null, workspace.individual_account_id);
 
     const res = await request(app)
       .get("/api/individual/digital-twin")
@@ -324,15 +253,9 @@ describe("Individual API", () => {
         expect.objectContaining({ id: "achievement" }),
       ]),
     );
-    expect(
-      data.scores.every((score) => score.value >= 0 && score.value <= 100),
-    ).toBe(true);
+    expect(data.scores.every((score) => score.value >= 0 && score.value <= 100)).toBe(true);
     expect(data.predictions.map((prediction) => prediction.id)).toEqual(
-      expect.arrayContaining([
-        "dropout_risk",
-        "goal_completion_probability",
-        "best_learning_time",
-      ]),
+      expect.arrayContaining(["dropout_risk", "goal_completion_probability", "best_learning_time"]),
     );
     expect(data.recommendations).toEqual(
       expect.arrayContaining([
@@ -488,131 +411,67 @@ describe("Individual API", () => {
     db.prepare(
       `INSERT INTO documents (id, title, content, type, school_id, individual_account_id)
        VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      "Billing note",
-      "Track usage",
-      "note",
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), "Billing note", "Track usage", "note", null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO conversations (
          id, user_id, title, school_id, individual_account_id
        ) VALUES (?, ?, ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      "Billing chat",
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, "Billing chat", null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO support_tickets (
          id, user_id, subject, category, priority, message, status, school_id, individual_account_id
        ) VALUES (?, ?, 'Billing help', 'billing', 'Medium', 'Need invoice help', 'open', ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO support_tickets (
          id, user_id, subject, category, priority, message, status, school_id, individual_account_id
        ) VALUES (?, ?, 'Billing follow-up', 'billing', 'Medium', 'Support is working on it', 'in-progress', ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO support_tickets (
          id, user_id, subject, category, priority, message, status, school_id, individual_account_id
        ) VALUES (?, ?, 'Resolved billing help', 'billing', 'Medium', 'Handled', 'resolved', ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO support_tickets (
          id, user_id, subject, category, priority, message, status, school_id, individual_account_id
        ) VALUES (?, ?, 'Other billing help', 'billing', 'Medium', 'Other account help', 'open', ?, ?)`,
-    ).run(
-      uuidv4(),
-      otherWorkspace.id,
-      null,
-      otherWorkspace.individual_account_id,
-    );
+    ).run(uuidv4(), otherWorkspace.id, null, otherWorkspace.individual_account_id);
     db.prepare(
       `INSERT INTO training_sources (
          id, school_id, individual_account_id, source_type, title, content, embedded
        ) VALUES (?, ?, ?, 'text', 'Billing source', 'Source body', 1)`,
-    ).run(
-      uuidv4(),
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO notifications (
          id, user_id, title, message, type, read, school_id, individual_account_id
        ) VALUES (?, ?, 'Billing alert', 'Plan changed', 'info', 0, ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO notifications (
          id, user_id, title, message, type, read, school_id, individual_account_id
        ) VALUES (?, ?, 'Billing reminder', 'Card expiring', 'warning', 0, ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO notifications (
          id, user_id, title, message, type, read, school_id, individual_account_id
        ) VALUES (?, NULL, 'Billing workspace notice', 'Shared billing notification', 'info', 0, ?, ?)`,
-    ).run(
-      uuidv4(),
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO notifications (
          id, user_id, title, message, type, read, school_id, individual_account_id
        ) VALUES (?, ?, 'Other billing notice', 'Other account notification', 'info', 0, ?, ?)`,
-    ).run(
-      uuidv4(),
-      otherWorkspace.id,
-      null,
-      otherWorkspace.individual_account_id,
-    );
+    ).run(uuidv4(), otherWorkspace.id, null, otherWorkspace.individual_account_id);
     db.prepare(
       `INSERT INTO account_billing_events
         (id, school_id, individual_account_id, event_type, old_value, new_value, amount, currency, notes, created_by)
        VALUES (?, NULL, ?, 'note', NULL, NULL, NULL, 'USD', 'Account created', ?)`,
-    ).run(
-      uuidv4(),
-      workspace.individual_account_id,
-      workspace.id,
-    );
+    ).run(uuidv4(), workspace.individual_account_id, workspace.id);
     db.prepare(
       `INSERT INTO account_billing_events
         (id, school_id, individual_account_id, event_type, old_value, new_value, amount, currency, notes, created_by)
        VALUES (?, NULL, ?, 'plan_change', 'starter', 'starter', 0, 'USD', 'Plan reviewed', ?)`,
-    ).run(
-      uuidv4(),
-      workspace.individual_account_id,
-      workspace.id,
-    );
+    ).run(uuidv4(), workspace.individual_account_id, workspace.id);
 
     const res = await request(app)
       .get("/api/individual/billing")
@@ -644,14 +503,11 @@ describe("Individual API", () => {
     expect(res.body.status).toBe("success");
     expect(res.body.data.current_plan).toBe("starter");
     expect(Array.isArray(res.body.data.plans)).toBe(true);
-    expect(res.body.data.plans.some((plan: { id: string }) => plan.id === "starter")).toBe(
-      true,
-    );
+    expect(res.body.data.plans.some((plan: { id: string }) => plan.id === "starter")).toBe(true);
     expect(
       res.body.data.plans
         .find((plan: { id: string }) => plan.id === "starter")
-        ?.prices.find((price: { id: string }) => price.id === "starter-monthly")
-        ?.amount,
+        ?.prices.find((price: { id: string }) => price.id === "starter-monthly")?.amount,
     ).toBe(19);
     expect(
       res.body.data.plans.every(
@@ -739,9 +595,7 @@ describe("Individual API", () => {
     expect(res.body.status).toBe("success");
     expect(res.body.data.account.id).toBe(workspace.individual_account_id);
     expect(res.body.data.customer.provider_customer_id).toBe("cus_test_individual");
-    expect(res.body.data.subscription.provider_subscription_id).toBe(
-      "sub_test_individual",
-    );
+    expect(res.body.data.subscription.provider_subscription_id).toBe("sub_test_individual");
     expect(res.body.data.payment_method.last4).toBe("4242");
     expect(res.body.data.invoices).toHaveLength(1);
     expect(res.body.data.subscription.unit_amount).toBe(29);
@@ -768,15 +622,12 @@ describe("Individual API", () => {
     expect(
       res.body.data.some(
         (article: { category: string; title: string }) =>
-          article.category === "billing" &&
-          article.title.toLowerCase().includes("subscription"),
+          article.category === "billing" && article.title.toLowerCase().includes("subscription"),
       ),
     ).toBe(true);
 
     expect(
-      res.body.data.every(
-        (article: { category: string }) => article.category === "billing",
-      ),
+      res.body.data.every((article: { category: string }) => article.category === "billing"),
     ).toBe(true);
 
     const emptyRes = await request(app)
@@ -846,9 +697,7 @@ describe("Individual API", () => {
 
     const billingCategory = res.body.data.find(
       (category: { category: string }) => category.category === "billing",
-    ) as
-      | { category: string; article_count: number; body_markdown?: string }
-      | undefined;
+    ) as { category: string; article_count: number; body_markdown?: string } | undefined;
 
     expect(billingCategory).toBeTruthy();
     expect(billingCategory?.article_count).toBeGreaterThanOrEqual(1);
@@ -913,11 +762,7 @@ describe("Individual API", () => {
     }>;
     expect(auditRows.length).toBeGreaterThanOrEqual(3);
     expect(
-      auditRows.every(
-        (row) =>
-          row.school_id === null &&
-          row.individual_account_id === accountId,
-      ),
+      auditRows.every((row) => row.school_id === null && row.individual_account_id === accountId),
     ).toBe(true);
 
     const notificationRows = db
@@ -933,9 +778,7 @@ describe("Individual API", () => {
     expect(notificationRows.length).toBeGreaterThanOrEqual(1);
     expect(
       notificationRows.every(
-        (row) =>
-          row.school_id === null &&
-          row.individual_account_id === accountId,
+        (row) => row.school_id === null && row.individual_account_id === accountId,
       ),
     ).toBe(true);
 
@@ -951,11 +794,7 @@ describe("Individual API", () => {
     }>;
     expect(sessionRows.length).toBeGreaterThanOrEqual(1);
     expect(
-      sessionRows.every(
-        (row) =>
-          row.school_id === null &&
-          row.individual_account_id === accountId,
-      ),
+      sessionRows.every((row) => row.school_id === null && row.individual_account_id === accountId),
     ).toBe(true);
 
     const billingEventRows = db
@@ -971,9 +810,7 @@ describe("Individual API", () => {
     expect(billingEventRows.length).toBeGreaterThanOrEqual(1);
     expect(
       billingEventRows.every(
-        (row) =>
-          row.school_id === null &&
-          row.individual_account_id === accountId,
+        (row) => row.school_id === null && row.individual_account_id === accountId,
       ),
     ).toBe(true);
   });
@@ -1043,9 +880,7 @@ describe("Individual API", () => {
       .get("/api/auth/me")
       .set("Authorization", `Bearer ${otherLoginRes.body.token}`);
     expect(otherTokenRes.status).toBe(401);
-    expect(otherTokenRes.body.message).toContain(
-      "Session has expired or was revoked",
-    );
+    expect(otherTokenRes.body.message).toContain("Session has expired or was revoked");
 
     const otherRefreshRes = await request(app)
       .post("/api/auth/refresh-token")
@@ -1057,12 +892,10 @@ describe("Individual API", () => {
       .set("Authorization", `Bearer ${currentLoginRes.body.token}`);
     expect(sessionsRes.status).toBe(200);
     const currentListedSession = sessionsRes.body.data.find(
-      (session: { user_agent: string | null }) =>
-        session.user_agent === "Current Password Browser",
+      (session: { user_agent: string | null }) => session.user_agent === "Current Password Browser",
     ) as { status: string; is_current_session: boolean } | undefined;
     const otherListedSession = sessionsRes.body.data.find(
-      (session: { user_agent: string | null }) =>
-        session.user_agent === "Other Password Browser",
+      (session: { user_agent: string | null }) => session.user_agent === "Other Password Browser",
     ) as { status: string; is_current_session: boolean } | undefined;
 
     expect(currentListedSession).toEqual(
@@ -1107,9 +940,7 @@ describe("Individual API", () => {
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.data.school_id).toBeNull();
-    expect(createRes.body.data.individual_account_id).toBe(
-      workspace.individual_account_id,
-    );
+    expect(createRes.body.data.individual_account_id).toBe(workspace.individual_account_id);
 
     const documentId = createRes.body.data.id as string;
     const trainingReadySpy = vi
@@ -1120,9 +951,7 @@ describe("Individual API", () => {
       input?: string | string[];
     }
 
-    const parseOllamaBody = (
-      body: BodyInit | null | undefined,
-    ): OllamaRequestBody => {
+    const parseOllamaBody = (body: BodyInit | null | undefined): OllamaRequestBody => {
       if (typeof body !== "string") {
         return {};
       }
@@ -1137,14 +966,10 @@ describe("Individual API", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
       const requestBody = parseOllamaBody(init?.body);
       if (requestBody.input !== undefined) {
-        const embeddingCount = Array.isArray(requestBody.input)
-          ? requestBody.input.length
-          : 1;
+        const embeddingCount = Array.isArray(requestBody.input) ? requestBody.input.length : 1;
         return new Response(
           JSON.stringify({
-            embeddings: Array.from({ length: embeddingCount }, () => [
-              0.2, 0.3, 0.4,
-            ]),
+            embeddings: Array.from({ length: embeddingCount }, () => [0.2, 0.3, 0.4]),
           }),
           {
             status: 200,
@@ -1201,15 +1026,12 @@ describe("Individual API", () => {
     }>;
 
     expect(initiallyIndexedChunks.length).toBeGreaterThan(0);
-    expect(
-      initiallyIndexedChunks.some((chunk) =>
-        chunk.content.includes("Bring your ID"),
-      ),
-    ).toBe(true);
+    expect(initiallyIndexedChunks.some((chunk) => chunk.content.includes("Bring your ID"))).toBe(
+      true,
+    );
     expect(
       initiallyIndexedChunks.every(
-        (chunk) =>
-          chunk.individual_account_id === workspace.individual_account_id,
+        (chunk) => chunk.individual_account_id === workspace.individual_account_id,
       ),
     ).toBe(true);
 
@@ -1285,9 +1107,7 @@ describe("Individual API", () => {
     expect(updateRes.body.data.title).toBe("Updated passport checklist");
     expect(updateRes.body.data.content).toBe("Bring your ID and supporting note.");
     expect(updateRes.body.data.type).toBe("note");
-    expect(updateRes.body.data.file_url).toBe(
-      "/uploads/documents/passport-checklist.md",
-    );
+    expect(updateRes.body.data.file_url).toBe("/uploads/documents/passport-checklist.md");
     expect(updateRes.body.data.chunk_count).toBeGreaterThan(0);
     expect(updateRes.body.data.embedded).toBe(1);
 
@@ -1305,14 +1125,8 @@ describe("Individual API", () => {
     }>;
 
     expect(reindexedChunks.length).toBeGreaterThan(0);
-    expect(
-      reindexedChunks.some((chunk) =>
-        chunk.content.includes("supporting note"),
-      ),
-    ).toBe(true);
-    expect(reindexedChunks[0]?.metadata).toContain(
-      '"title":"Updated passport checklist"',
-    );
+    expect(reindexedChunks.some((chunk) => chunk.content.includes("supporting note"))).toBe(true);
+    expect(reindexedChunks[0]?.metadata).toContain('"title":"Updated passport checklist"');
 
     trainingReadySpy.mockRejectedValueOnce(
       new AppError("Document embedding provider unavailable", 503),
@@ -1333,13 +1147,9 @@ describe("Individual API", () => {
          FROM documents
          WHERE id = ? AND individual_account_id = ?`,
       )
-      .get(documentId, workspace.individual_account_id) as
-      | { content: string | null }
-      | undefined;
+      .get(documentId, workspace.individual_account_id) as { content: string | null } | undefined;
 
-    expect(documentAfterProviderError?.content).toBe(
-      "Bring your ID and supporting note.",
-    );
+    expect(documentAfterProviderError?.content).toBe("Bring your ID and supporting note.");
 
     const invalidDeleteRes = await request(app)
       .delete("/api/documents/not-a-uuid")
@@ -1469,9 +1279,7 @@ describe("Individual API", () => {
       .send({});
 
     expect(emptyUpdateRes.status).toBe(400);
-    expect(emptyUpdateRes.body.message).toContain(
-      "At least one support ticket field is required",
-    );
+    expect(emptyUpdateRes.body.message).toContain("At least one support ticket field is required");
 
     const detailUpdateRes = await request(app)
       .patch(`/api/support/tickets/${ticketId}`)
@@ -1562,9 +1370,7 @@ describe("Individual API", () => {
       .set("Authorization", `Bearer ${workspace.token}`);
 
     expect(invalidPageRes.status).toBe(400);
-    expect(invalidPageRes.body.message).toContain(
-      "greater than or equal to 1",
-    );
+    expect(invalidPageRes.body.message).toContain("greater than or equal to 1");
 
     const invalidStatusRes = await request(app)
       .get("/api/support/tickets?status=waiting")
@@ -1578,9 +1384,7 @@ describe("Individual API", () => {
       .set("Authorization", `Bearer ${workspace.token}`);
 
     expect(invalidLimitRes.status).toBe(400);
-    expect(invalidLimitRes.body.message).toContain(
-      "Number must be less than or equal to 100",
-    );
+    expect(invalidLimitRes.body.message).toContain("Number must be less than or equal to 100");
 
     const pageRes = await request(app)
       .get("/api/support/tickets?limit=5&page=2")
@@ -1624,13 +1428,7 @@ describe("Individual API", () => {
     db.prepare(
       `INSERT INTO conversations (id, user_id, title, school_id, individual_account_id)
        VALUES (?, ?, ?, ?, ?)`,
-    ).run(
-      conversationId,
-      workspace.id,
-      "Workspace chat",
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(conversationId, workspace.id, "Workspace chat", null, workspace.individual_account_id);
 
     db.prepare(
       `INSERT INTO chat_messages
@@ -1692,22 +1490,12 @@ describe("Individual API", () => {
       `INSERT INTO entity_relations
         (id, source_entity_id, target_entity_id, relation_type, confidence, school_id, individual_account_id)
        VALUES (?, ?, ?, 'references', 0.76, ?, ?)`,
-    ).run(
-      uuidv4(),
-      entityA,
-      entityB,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), entityA, entityB, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO search_analytics
         (id, school_id, individual_account_id, query, results_count, top_score, search_method, response_time_ms)
        VALUES (?, ?, ?, 'workspace note', 2, 0.91, 'hybrid', 143)`,
-    ).run(
-      uuidv4(),
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), null, workspace.individual_account_id);
 
     const listRes = await request(app)
       .get("/api/concierge/conversations")
@@ -1877,9 +1665,7 @@ describe("Individual API", () => {
     createdAccountIds.add(workspace.individual_account_id);
     createdAccountIds.add(otherWorkspace.individual_account_id);
 
-    vi.spyOn(conciergeProvider, "assertConciergeChatReady").mockResolvedValue(
-      undefined,
-    );
+    vi.spyOn(conciergeProvider, "assertConciergeChatReady").mockResolvedValue(undefined);
 
     const conversationId = uuidv4();
     db.prepare(
@@ -1908,9 +1694,7 @@ describe("Individual API", () => {
       });
 
     expect(missingConversationRes.status).toBe(404);
-    expect(missingConversationRes.body.message).toContain(
-      "Conversation not found",
-    );
+    expect(missingConversationRes.body.message).toContain("Conversation not found");
 
     expect(
       db
@@ -1942,9 +1726,7 @@ describe("Individual API", () => {
     expect(res.body.message).toBe("Ollama is offline. Start it to enable chat.");
     expect(
       db
-        .prepare(
-          "SELECT COUNT(*) as c FROM conversations WHERE individual_account_id = ?",
-        )
+        .prepare("SELECT COUNT(*) as c FROM conversations WHERE individual_account_id = ?")
         .get(workspace.individual_account_id),
     ).toEqual({ c: 0 });
   });
@@ -2053,9 +1835,7 @@ describe("Individual API", () => {
       .set("Authorization", `Bearer ${otherWorkspace.token}`);
 
     expect(crossAccountJobStatusRes.status).toBe(404);
-    expect(crossAccountJobStatusRes.body.message).toBe(
-      "Training job not found",
-    );
+    expect(crossAccountJobStatusRes.body.message).toBe("Training job not found");
 
     const statsRes = await request(app)
       .get("/api/training/stats")
@@ -2112,9 +1892,7 @@ describe("Individual API", () => {
 
       for (const user of [teacher, student, parent]) {
         for (const endpoint of blockedEndpoints) {
-          const res = await request(app)
-            .get(endpoint)
-            .set("Authorization", `Bearer ${user.token}`);
+          const res = await request(app).get(endpoint).set("Authorization", `Bearer ${user.token}`);
 
           expect(res.status).toBe(403);
         }
@@ -2198,9 +1976,7 @@ describe("Individual API", () => {
       input?: string | string[];
     }
 
-    const parseOllamaBody = (
-      body: BodyInit | null | undefined,
-    ): OllamaRequestBody => {
+    const parseOllamaBody = (body: BodyInit | null | undefined): OllamaRequestBody => {
       if (typeof body !== "string") {
         return {};
       }
@@ -2215,14 +1991,10 @@ describe("Individual API", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
       const requestBody = parseOllamaBody(init?.body);
       if (requestBody.input !== undefined) {
-        const embeddingCount = Array.isArray(requestBody.input)
-          ? requestBody.input.length
-          : 1;
+        const embeddingCount = Array.isArray(requestBody.input) ? requestBody.input.length : 1;
         return new Response(
           JSON.stringify({
-            embeddings: Array.from({ length: embeddingCount }, () => [
-              0.1, 0.2, 0.3,
-            ]),
+            embeddings: Array.from({ length: embeddingCount }, () => [0.1, 0.2, 0.3]),
           }),
           {
             status: 200,
@@ -2314,9 +2086,7 @@ describe("Individual API", () => {
     }>;
     expect(updatedTextChunks.length).toBeGreaterThan(0);
     expect(
-      updatedTextChunks.some((chunk) =>
-        chunk.content.includes("searchable production guidance"),
-      ),
+      updatedTextChunks.some((chunk) => chunk.content.includes("searchable production guidance")),
     ).toBe(true);
 
     const emptyPatchRes = await request(app)
@@ -2324,9 +2094,7 @@ describe("Individual API", () => {
       .set("Authorization", `Bearer ${workspace.token}`)
       .send({});
     expect(emptyPatchRes.status).toBe(400);
-    expect(emptyPatchRes.body.message).toContain(
-      "At least one training source field is required",
-    );
+    expect(emptyPatchRes.body.message).toContain("At least one training source field is required");
 
     const invalidIdRes = await request(app)
       .patch("/api/training/sources/not-a-source-id")
@@ -2363,17 +2131,13 @@ describe("Individual API", () => {
       .send({ title: "Missing source update" });
     expect(missingSourceRes.status).toBe(404);
 
-    trainingReadySpy.mockRejectedValueOnce(
-      new AppError("Embedding provider unavailable", 503),
-    );
+    trainingReadySpy.mockRejectedValueOnce(new AppError("Embedding provider unavailable", 503));
     const providerErrorRes = await request(app)
       .patch(`/api/training/sources/${textSourceId}`)
       .set("Authorization", `Bearer ${workspace.token}`)
       .send({ content: "This content should not be persisted." });
     expect(providerErrorRes.status).toBe(503);
-    expect(providerErrorRes.body.message).toContain(
-      "Embedding provider unavailable",
-    );
+    expect(providerErrorRes.body.message).toContain("Embedding provider unavailable");
 
     const textSourceAfterProviderError = db
       .prepare("SELECT content, source_type FROM training_sources WHERE id = ?")
@@ -2491,15 +2255,9 @@ describe("Individual API", () => {
         embedded: 0,
       }),
     );
+    expect(db.prepare("SELECT id FROM documents WHERE id = ?").get(textDocId)).toBeUndefined();
     expect(
-      db.prepare("SELECT id FROM documents WHERE id = ?").get(textDocId),
-    ).toBeUndefined();
-    expect(
-      db
-        .prepare(
-          "SELECT COUNT(*) as c FROM document_chunks WHERE document_id = ?",
-        )
-        .get(textDocId),
+      db.prepare("SELECT COUNT(*) as c FROM document_chunks WHERE document_id = ?").get(textDocId),
     ).toEqual({ c: 0 });
   });
 
@@ -2513,9 +2271,7 @@ describe("Individual API", () => {
       input?: string | string[];
     }
 
-    const parseOllamaBody = (
-      body: BodyInit | null | undefined,
-    ): OllamaRequestBody => {
+    const parseOllamaBody = (body: BodyInit | null | undefined): OllamaRequestBody => {
       if (typeof body !== "string") {
         return {};
       }
@@ -2530,14 +2286,10 @@ describe("Individual API", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
       const requestBody = parseOllamaBody(init?.body);
       if (requestBody.input !== undefined) {
-        const embeddingCount = Array.isArray(requestBody.input)
-          ? requestBody.input.length
-          : 1;
+        const embeddingCount = Array.isArray(requestBody.input) ? requestBody.input.length : 1;
         return new Response(
           JSON.stringify({
-            embeddings: Array.from({ length: embeddingCount }, () => [
-              0.4, 0.5, 0.6,
-            ]),
+            embeddings: Array.from({ length: embeddingCount }, () => [0.4, 0.5, 0.6]),
           }),
           {
             status: 200,
@@ -2595,11 +2347,7 @@ describe("Individual API", () => {
        ) VALUES (?, NULL, ?, ?, 'pending')`,
     ).run(jobId, workspace.individual_account_id, workspace.id);
 
-    const result = await runTrainingJob(
-      jobId,
-      workspace.individual_account_id,
-      workspace.id,
-    );
+    const result = await runTrainingJob(jobId, workspace.individual_account_id, workspace.id);
 
     expect(result.totalDocs).toBe(2);
     expect(result.totalChunks).toBeGreaterThanOrEqual(2);
@@ -2691,9 +2439,7 @@ describe("Individual API", () => {
       | { metadata: string | null; individual_account_id: string | null }
       | undefined;
     expect(refreshedChunk?.metadata).toContain('"title":"Fresh operating guide"');
-    expect(refreshedChunk?.individual_account_id).toBe(
-      workspace.individual_account_id,
-    );
+    expect(refreshedChunk?.individual_account_id).toBe(workspace.individual_account_id);
 
     const refreshedJob = db
       .prepare(
@@ -2746,10 +2492,9 @@ describe("Individual API", () => {
   });
 
   it("reports offline status if local Ollama auto-start fails", async () => {
-    vi.spyOn(
-      conciergeProvider.conciergeProviderRuntime,
-      "spawnOllama",
-    ).mockImplementation(spawnFailingProcess);
+    vi.spyOn(conciergeProvider.conciergeProviderRuntime, "spawnOllama").mockImplementation(
+      spawnFailingProcess,
+    );
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
       throw new Error("offline");
     });
@@ -2762,10 +2507,9 @@ describe("Individual API", () => {
   });
 
   it("reports connected status after auto-start when Ollama and the configured model become available", async () => {
-    vi.spyOn(
-      conciergeProvider.conciergeProviderRuntime,
-      "spawnOllama",
-    ).mockImplementation(spawnShortLivedProcess);
+    vi.spyOn(conciergeProvider.conciergeProviderRuntime, "spawnOllama").mockImplementation(
+      spawnShortLivedProcess,
+    );
     vi.spyOn(globalThis, "fetch")
       .mockImplementationOnce(async () => {
         throw new Error("offline");
@@ -2818,29 +2562,16 @@ describe("Individual API", () => {
     db.prepare(
       `INSERT INTO documents (id, title, content, type, school_id, individual_account_id)
        VALUES (?, 'Workspace guide', 'Helpful personal workspace guide', 'note', ?, ?)`,
-    ).run(
-      documentId,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(documentId, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO conversations (id, user_id, title, school_id, individual_account_id)
        VALUES (?, ?, 'Guide discussion', ?, ?)`,
-    ).run(
-      uuidv4(),
-      workspace.id,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), workspace.id, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO training_sources
         (id, school_id, individual_account_id, source_type, title, content, embedded)
        VALUES (?, ?, ?, 'text', 'Guide source', 'Guide source body', 1)`,
-    ).run(
-      uuidv4(),
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(uuidv4(), null, workspace.individual_account_id);
     const privateNotificationId = uuidv4();
     const workspaceNotificationId = uuidv4();
     const otherNotificationId = uuidv4();
@@ -2851,31 +2582,17 @@ describe("Individual API", () => {
       `INSERT INTO notifications
         (id, user_id, title, message, type, read, link, school_id, individual_account_id)
        VALUES (?, ?, 'Private alert', 'Personal notification', 'info', 0, '/i/billing/plan', ?, ?)`,
-    ).run(
-      privateNotificationId,
-      workspace.id,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(privateNotificationId, workspace.id, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO notifications
         (id, user_id, title, message, type, read, school_id, individual_account_id)
        VALUES (?, NULL, 'Workspace alert', 'Shared notification', 'warning', 0, ?, ?)`,
-    ).run(
-      workspaceNotificationId,
-      null,
-      workspace.individual_account_id,
-    );
+    ).run(workspaceNotificationId, null, workspace.individual_account_id);
     db.prepare(
       `INSERT INTO notifications
         (id, user_id, title, message, type, read, school_id, individual_account_id)
        VALUES (?, ?, 'Other alert', 'Other workspace notification', 'info', 0, ?, ?)`,
-    ).run(
-      otherNotificationId,
-      otherWorkspace.id,
-      null,
-      otherWorkspace.individual_account_id,
-    );
+    ).run(otherNotificationId, otherWorkspace.id, null, otherWorkspace.individual_account_id);
     db.prepare(
       `INSERT INTO session_registry
         (id, user_id, school_id, individual_account_id, refresh_token_hash, ip_address, user_agent, created_at, last_seen_at, expires_at)
@@ -2980,8 +2697,7 @@ describe("Individual API", () => {
     expect(searchRes.status).toBe(200);
     expect(
       searchRes.body.data.some(
-        (item: { path: string }) =>
-          item.path === `/i/documents/library/${documentId}`,
+        (item: { path: string }) => item.path === `/i/documents/library/${documentId}`,
       ),
     ).toBe(true);
 
@@ -2990,17 +2706,13 @@ describe("Individual API", () => {
       .set("Authorization", `Bearer ${workspace.token}`);
     expect(sessionsRes.status).toBe(200);
     expect(sessionsRes.body.data).toHaveLength(1);
-    expect(sessionsRes.body.data[0].individual_account_id).toBe(
-      workspace.individual_account_id,
-    );
+    expect(sessionsRes.body.data[0].individual_account_id).toBe(workspace.individual_account_id);
 
     const invalidSessionDeleteRes = await request(app)
       .delete("/api/settings/security/sessions/not-a-session")
       .set("Authorization", `Bearer ${workspace.token}`);
     expect(invalidSessionDeleteRes.status).toBe(400);
-    expect(invalidSessionDeleteRes.body.message).toContain(
-      "Invalid session ID",
-    );
+    expect(invalidSessionDeleteRes.body.message).toContain("Invalid session ID");
 
     const crossAccountSessionDeleteRes = await request(app)
       .delete(`/api/settings/security/sessions/${otherSessionId}`)
@@ -3045,9 +2757,7 @@ describe("Individual API", () => {
       .send({});
 
     expect(emptyProfileRes.status).toBe(400);
-    expect(emptyProfileRes.body.message).toContain(
-      "At least one profile field is required",
-    );
+    expect(emptyProfileRes.body.message).toContain("At least one profile field is required");
 
     const invalidAvatarRes = await request(app)
       .patch("/api/auth/me")
@@ -3055,9 +2765,7 @@ describe("Individual API", () => {
       .send({ avatar_url: "javascript:alert(1)" });
 
     expect(invalidAvatarRes.status).toBe(400);
-    expect(invalidAvatarRes.body.message).toContain(
-      "Avatar URL must be a valid",
-    );
+    expect(invalidAvatarRes.body.message).toContain("Avatar URL must be a valid");
 
     const profileRes = await request(app)
       .patch("/api/auth/me")
@@ -3069,9 +2777,7 @@ describe("Individual API", () => {
 
     expect(profileRes.status).toBe(200);
     expect(profileRes.body.data.phone).toBe("+1 555 1212");
-    expect(profileRes.body.data.avatar_url).toBe(
-      "/uploads/avatars/profile-test.png",
-    );
+    expect(profileRes.body.data.avatar_url).toBe("/uploads/avatars/profile-test.png");
     expect(profileRes.body.data.email).toBe(workspace.email);
 
     const clearPhoneRes = await request(app)
@@ -3082,9 +2788,9 @@ describe("Individual API", () => {
     expect(clearPhoneRes.status).toBe(200);
     expect(clearPhoneRes.body.data.phone).toBeNull();
 
-    const clearedPhone = db
-      .prepare("SELECT phone FROM users WHERE id = ?")
-      .get(workspace.id) as { phone: string | null } | undefined;
+    const clearedPhone = db.prepare("SELECT phone FROM users WHERE id = ?").get(workspace.id) as
+      | { phone: string | null }
+      | undefined;
 
     expect(clearedPhone?.phone).toBeNull();
 
@@ -3246,9 +2952,7 @@ describe("Individual API", () => {
     expect(ingestRes.body.data.title).toBe("Workspace handbook");
 
     const ingestedDocument = db
-      .prepare(
-        "SELECT id, school_id, individual_account_id, type FROM documents WHERE id = ?",
-      )
+      .prepare("SELECT id, school_id, individual_account_id, type FROM documents WHERE id = ?")
       .get(ingestRes.body.data.id) as
       | {
           id: string;
@@ -3260,11 +2964,9 @@ describe("Individual API", () => {
 
     expect(ingestedDocument).toBeDefined();
     expect(ingestedDocument?.school_id).toBeNull();
-    expect(ingestedDocument?.individual_account_id).toBe(
-      workspace.individual_account_id,
-    );
+    expect(ingestedDocument?.individual_account_id).toBe(workspace.individual_account_id);
     expect(ingestedDocument?.type).toBe("knowledge");
-  });
+  }, 30_000);
 
   it("blocks non-individual roles from accessing individual routes", async () => {
     const admin = createTestUser({

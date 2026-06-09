@@ -1,20 +1,10 @@
-export const parentConferenceSlotStatuses = [
-  "available",
-  "booked",
-  "cancelled",
-] as const;
+export const parentConferenceSlotStatuses = ["available", "booked", "cancelled"] as const;
 
-export type ParentConferenceSlotStatus =
-  (typeof parentConferenceSlotStatuses)[number];
+export type ParentConferenceSlotStatus = (typeof parentConferenceSlotStatuses)[number];
 
-export const parentConferenceBookingStatuses = [
-  "booked",
-  "cancelled",
-  "completed",
-] as const;
+export const parentConferenceBookingStatuses = ["booked", "cancelled", "completed"] as const;
 
-export type ParentConferenceBookingStatus =
-  (typeof parentConferenceBookingStatuses)[number];
+export type ParentConferenceBookingStatus = (typeof parentConferenceBookingStatuses)[number];
 
 export const parentConferenceNotesMaxLength = 500;
 

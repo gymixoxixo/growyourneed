@@ -1,13 +1,20 @@
 import dotenv from "dotenv";
+
 dotenv.config();
 
 const isProduction = process.env.NODE_ENV === "production";
 const parseCorsOriginList = (value?: string | null) =>
   value
-    ? [...new Set(value.split(",").map((item) => item.trim()).filter(Boolean))]
+    ? [
+        ...new Set(
+          value
+            .split(",")
+            .map((item) => item.trim())
+            .filter(Boolean),
+        ),
+      ]
     : [];
-const parseBooleanEnv = (value?: string | null) =>
-  value?.trim().toLowerCase() === "true";
+const parseBooleanEnv = (value?: string | null) => value?.trim().toLowerCase() === "true";
 const parsePositiveInt = (value: string | undefined, fallback: number) => {
   const parsed = Number.parseInt(value ?? "", 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -19,26 +26,17 @@ const readFirstEnv = (...keys: string[]) =>
   });
 const readEnvValue = (...keys: string[]) => {
   const matchedKey = readFirstEnv(...keys);
-  return matchedKey ? process.env[matchedKey] ?? "" : "";
+  return matchedKey ? (process.env[matchedKey] ?? "") : "";
 };
 const parseBooleanEnvWithAliases = (...keys: string[]) => {
   const matchedKey = readFirstEnv(...keys);
   return parseBooleanEnv(matchedKey ? process.env[matchedKey] : undefined);
 };
-const parsePositiveIntWithAliases = (
-  keys: string[],
-  fallback: number,
-) => {
+const parsePositiveIntWithAliases = (keys: string[], fallback: number) => {
   const matchedKey = readFirstEnv(...keys);
-  return parsePositiveInt(
-    matchedKey ? process.env[matchedKey] : undefined,
-    fallback,
-  );
+  return parsePositiveInt(matchedKey ? process.env[matchedKey] : undefined, fallback);
 };
-const buildFooterProviderConfig = (
-  sharedPrefix: string,
-  legacyPrefix?: string,
-) => ({
+const buildFooterProviderConfig = (sharedPrefix: string, legacyPrefix?: string) => ({
   enabled: parseBooleanEnvWithAliases(
     `${sharedPrefix}_ENABLED`,
     ...(legacyPrefix ? [`${legacyPrefix}_ENABLED`] : []),
@@ -69,6 +67,11 @@ const livekitUrl = process.env.LIVEKIT_URL || "";
 const livekitApiKey = process.env.LIVEKIT_API_KEY || "";
 const livekitApiSecret = process.env.LIVEKIT_API_SECRET || "";
 const corsOrigins = parseCorsOriginList(process.env.CORS_ORIGIN);
+const paypalEnvironment =
+  process.env.PAYPAL_ENVIRONMENT === "live" || process.env.PAYPAL_ENVIRONMENT === "sandbox"
+    ? process.env.PAYPAL_ENVIRONMENT
+    : "sandbox";
+const stripeAchEnabled = parseBooleanEnv(process.env.STRIPE_ACH_ENABLED);
 const footerAppProviders = {
   media: buildFooterProviderConfig("FOOTER_MEDIA", "INDIVIDUAL_MEDIA"),
   studio: buildFooterProviderConfig("FOOTER_STUDIO", "INDIVIDUAL_STUDIO"),
@@ -84,9 +87,7 @@ const footerAppProviders = {
 const jwtSecret = process.env.JWT_SECRET || "super-secret-key-unsafe";
 if (jwtSecret === "super-secret-key-unsafe") {
   if (process.env.NODE_ENV === "production") {
-    throw new Error(
-      "FATAL: JWT_SECRET must be set to a secure value in production.",
-    );
+    throw new Error("FATAL: JWT_SECRET must be set to a secure value in production.");
   } else {
     // eslint-disable-next-line no-console
     console.warn(
@@ -117,16 +118,16 @@ if (isProduction) {
   }
 
   if (storageDriver !== "s3") {
-    productionErrors.push(
-      "STORAGE_DRIVER must be 's3' in production to avoid local-disk uploads.",
-    );
+    productionErrors.push("STORAGE_DRIVER must be 's3' in production to avoid local-disk uploads.");
   }
 
   if (
     storageDriver === "s3" &&
-    (!process.env.AWS_S3_BUCKET ||
-      !process.env.AWS_ACCESS_KEY_ID ||
-      !process.env.AWS_SECRET_ACCESS_KEY)
+    !(
+      process.env.AWS_S3_BUCKET &&
+      process.env.AWS_ACCESS_KEY_ID &&
+      process.env.AWS_SECRET_ACCESS_KEY
+    )
   ) {
     productionErrors.push(
       "AWS_S3_BUCKET, AWS_ACCESS_KEY_ID, and AWS_SECRET_ACCESS_KEY are required for production object storage.",
@@ -137,21 +138,35 @@ if (isProduction) {
     productionErrors.push("SMTP_HOST must be configured in production.");
   }
 
-  if (
-    !process.env.STRIPE_SECRET_KEY ||
-    !process.env.STRIPE_PUBLISHABLE_KEY ||
-    !process.env.STRIPE_WEBHOOK_SECRET
-  ) {
+  if (!(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_PUBLISHABLE_KEY)) {
     productionErrors.push(
-      "Stripe secret, publishable, and webhook keys are all required in production.",
+      "STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY are required for Stripe card payments in production.",
     );
+  }
+
+  if (!process.env.STRIPE_WEBHOOK_SECRET) {
+    productionErrors.push("STRIPE_WEBHOOK_SECRET is required for Stripe webhook processing.");
+  }
+
+  if (!stripeAchEnabled) {
+    productionErrors.push("STRIPE_ACH_ENABLED=true is required for ACH payment support.");
+  }
+
+  if (!(process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET)) {
+    productionErrors.push(
+      "PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET are required for PayPal payments in production.",
+    );
+  }
+
+  if (!process.env.PAYPAL_WEBHOOK_ID) {
+    productionErrors.push("PAYPAL_WEBHOOK_ID is required for PayPal webhook verification.");
   }
 
   if (!sentryDsn) {
     productionErrors.push("SENTRY_DSN must be configured in production.");
   }
 
-  if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
+  if (!(livekitUrl && livekitApiKey && livekitApiSecret)) {
     productionErrors.push(
       "LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET are required in production.",
     );
@@ -166,9 +181,7 @@ if (isProduction) {
   }
 
   if (productionErrors.length > 0) {
-    throw new Error(
-      `FATAL production configuration error(s): ${productionErrors.join(" ")}`,
-    );
+    throw new Error(`FATAL production configuration error(s): ${productionErrors.join(" ")}`);
   }
 }
 
@@ -204,10 +217,7 @@ const config = {
   disableRateLimits: process.env.DISABLE_RATE_LIMITS === "true",
 
   // File uploads
-  maxUploadSize: parseInt(
-    process.env.MAX_UPLOAD_SIZE || String(10 * 1024 * 1024),
-    10,
-  ), // 10MB
+  maxUploadSize: parseInt(process.env.MAX_UPLOAD_SIZE || String(10 * 1024 * 1024), 10), // 10MB
 
   // Email / SMTP
   smtpHost: process.env.SMTP_HOST || "",
@@ -230,8 +240,12 @@ const config = {
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || "",
   stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY || "",
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || "",
-  stripeBillingPortalEnabled:
-    process.env.STRIPE_BILLING_PORTAL_ENABLED !== "false",
+  stripeAchEnabled,
+  stripeBillingPortalEnabled: process.env.STRIPE_BILLING_PORTAL_ENABLED !== "false",
+  paypalClientId: process.env.PAYPAL_CLIENT_ID || "",
+  paypalClientSecret: process.env.PAYPAL_CLIENT_SECRET || "",
+  paypalWebhookId: process.env.PAYPAL_WEBHOOK_ID || "",
+  paypalEnvironment,
 
   // SMS / Twilio
   twilioAccountSid: process.env.TWILIO_ACCOUNT_SID || "",
@@ -250,10 +264,7 @@ const config = {
   livekitApiKey,
   livekitApiSecret,
   footerAppProviders,
-  analyticsRetentionDays: parseInt(
-    process.env.ANALYTICS_RETENTION_DAYS || "365",
-    10,
-  ),
+  analyticsRetentionDays: parseInt(process.env.ANALYTICS_RETENTION_DAYS || "365", 10),
 };
 
 export default config;

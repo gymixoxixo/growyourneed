@@ -10,7 +10,7 @@ function read(relativePath: string) {
 
 describe("parent profile auth-session wires", () => {
   it("syncs successful parent profile updates into the shared auth session", () => {
-    const hook = read("src/hooks/parent/useParentProfile.ts");
+    const hook = read("apps/web/src/hooks/parent/useParentProfile.ts");
     const route = read("backend/routes/parent/profile.ts");
 
     expect(hook).toContain("../../../shared/parent-profile");

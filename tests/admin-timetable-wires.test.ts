@@ -11,7 +11,7 @@ function read(relativePath: string) {
 describe("admin timetable wires", () => {
   it("uses shared timetable contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-timetable.ts");
-    const hook = read("src/hooks/admin-school/useTimetable.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useTimetable.ts");
 
     expect(shared).toContain("AdminTimetableSlot");
     expect(shared).toContain("adminTimetableDays");
@@ -29,7 +29,7 @@ describe("admin timetable wires", () => {
   });
 
   it("wires the admin timetable page to real course and teacher selectors", () => {
-    const page = read("src/pages/admin-school/TeacherCockpit/Timetable/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/TeacherCockpit/Timetable/index.tsx");
 
     expect(page).toContain("useCourses");
     expect(page).toContain("useUsers");
@@ -42,8 +42,8 @@ describe("admin timetable wires", () => {
     expect(page).not.toContain("FormData");
     expect(page).not.toContain("mutateAsync");
     expect(page).not.toContain("catch {");
-    expect(page).not.toContain("Ã");
-    expect(page).not.toContain("â");
+    expect(page).not.toContain("Ãƒ");
+    expect(page).not.toContain("Ã¢");
   });
 
   it("hardens timetable routes with strict validation, scoped reads, and shared teacher ownership", () => {
@@ -64,7 +64,7 @@ describe("admin timetable wires", () => {
     expect(route).toContain('res.json({ status: "success", data');
     expect(route).not.toContain("SELECT *");
     expect(route).not.toContain("results:");
-    expect(route).not.toContain("message: \"Timetable slot deleted\"");
+    expect(route).not.toContain('message: "Timetable slot deleted"');
 
     expect(validations).toContain("export const timetableListSchema");
     expect(validations).toContain("export const timetableGridSchema");

@@ -248,24 +248,13 @@ describe("admin custom forms APIs", () => {
   });
 
   it("denies custom forms to non-admin roles, schoolless admins, and anonymous users", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
       const [listRes, createRes] = await Promise.all([
-        request(app)
-          .get("/api/custom-forms")
-          .set("Authorization", `Bearer ${token}`),
-        request(app)
-          .post("/api/custom-forms")
-          .set("Authorization", `Bearer ${token}`)
-          .send({
-            title: "Denied Form",
-            fields: formFields,
-          }),
+        request(app).get("/api/custom-forms").set("Authorization", `Bearer ${token}`),
+        request(app).post("/api/custom-forms").set("Authorization", `Bearer ${token}`).send({
+          title: "Denied Form",
+          fields: formFields,
+        }),
       ]);
 
       expect(listRes.status).toBe(403);
@@ -277,31 +266,26 @@ describe("admin custom forms APIs", () => {
       .set("Authorization", `Bearer ${schoollessAdminToken}`);
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
 
     const anonymousRes = await request(app).get("/api/custom-forms");
     expect(anonymousRes.status).toBe(401);
   });
 
   it("rejects invalid params, queries, bodies, and empty updates", async () => {
-    const [unknownQueryRes, invalidTypeRes, invalidIdRes, emptyUpdateRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/custom-forms?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/custom-forms?form_type=application")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/custom-forms/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/custom-forms/${uuidv4()}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({}),
-      ]);
+    const [unknownQueryRes, invalidTypeRes, invalidIdRes, emptyUpdateRes] = await Promise.all([
+      request(app)
+        .get("/api/custom-forms?unexpected=1")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/custom-forms?form_type=application")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/custom-forms/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/custom-forms/${uuidv4()}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({}),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidTypeRes.status).toBe(400);

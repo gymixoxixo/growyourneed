@@ -1,10 +1,10 @@
-import { Router, type RequestHandler, type Response } from "express";
+import { type RequestHandler, type Response, Router } from "express";
 import { z } from "zod";
 import {
-  isFooterAppId,
-  isFooterAppTabId,
   type FooterAppAccessContext,
   type FooterAppId,
+  isFooterAppId,
+  isFooterAppTabId,
 } from "../../../shared/footer-apps";
 import type { AuthRequest } from "../../middleware/auth";
 import { appDataLoaders } from "../../services/footer-apps";
@@ -95,10 +95,7 @@ const footerAppSavedItemBodySchema = z
 const parseBody = <T>(schema: z.ZodType<T>, body: AuthRequest["body"]): T => {
   const result = schema.safeParse(body);
   if (!result.success) {
-    throw new AppError(
-      result.error.errors.map((error) => error.message).join(", "),
-      400,
-    );
+    throw new AppError(result.error.errors.map((error) => error.message).join(", "), 400);
   }
 
   return result.data;
@@ -110,10 +107,7 @@ const validateFooterAppTabId = (
   fieldName: "last_tab_id" | "tab_id",
 ) => {
   if (!isFooterAppTabId(appId, tabId)) {
-    throw new AppError(
-      `${fieldName} is not a valid tab for the ${appId} footer app.`,
-      400,
-    );
+    throw new AppError(`${fieldName} is not a valid tab for the ${appId} footer app.`, 400);
   }
 
   return tabId;
@@ -150,7 +144,7 @@ export const createFooterAppsRouter = ({
     catchAsync(async (req: AuthRequest, res: Response) => {
       const appId = resolveAppId(req.params.appId);
       const context = resolveContext(req);
-      const preference = getFooterAppPreference(context, appId) ?? null;
+      const preference = (await getFooterAppPreference(context, appId)) ?? null;
 
       res.json({
         status: "success",
@@ -170,7 +164,7 @@ export const createFooterAppsRouter = ({
           ? body.last_tab_id
           : validateFooterAppTabId(appId, body.last_tab_id, "last_tab_id");
 
-      const preference = upsertFooterAppPreference(context, appId, {
+      const preference = await upsertFooterAppPreference(context, appId, {
         last_tab_id: lastTabId,
         preferences_json: body.preferences_json,
       });
@@ -190,7 +184,7 @@ export const createFooterAppsRouter = ({
       const body = parseBody(footerAppSavedItemBodySchema, req.body);
       const tabId = validateFooterAppTabId(appId, body.tab_id, "tab_id");
 
-      const savedItems = upsertFooterAppSavedItem(context, appId, {
+      const savedItems = await upsertFooterAppSavedItem(context, appId, {
         tab_id: tabId,
         external_id: body.external_id,
         title: body.title,
@@ -211,7 +205,7 @@ export const createFooterAppsRouter = ({
     catchAsync(async (req: AuthRequest, res: Response) => {
       const appId = resolveAppId(req.params.appId);
       const context = resolveContext(req);
-      const savedItems = removeFooterAppSavedItem(
+      const savedItems = await removeFooterAppSavedItem(
         context,
         appId,
         decodeURIComponent(req.params.externalId),

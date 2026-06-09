@@ -31,10 +31,7 @@ const knexConfig =
           user: process.env.PG_USER || "eduflow",
           password: process.env.PG_PASSWORD || "",
           database: process.env.PG_DATABASE || "eduflow",
-          ssl:
-            process.env.PG_SSL === "true"
-              ? { rejectUnauthorized: false }
-              : false,
+          ssl: process.env.PG_SSL === "true" ? { rejectUnauthorized: false } : false,
         },
         pool: {
           min: parseInt(process.env.PG_POOL_MIN || "2", 10),
@@ -48,8 +45,7 @@ const knexConfig =
     : {
         client: "better-sqlite3",
         connection: {
-          filename:
-            process.env.DB_PATH || path.join(process.cwd(), "school.db"),
+          filename: process.env.DB_PATH || path.join(process.cwd(), "school.db"),
         },
         useNullAsDefault: true,
         pool: { min: 1, max: 1 },
@@ -65,8 +61,6 @@ const knex = Knex(knexConfig);
 knex
   .raw("SELECT 1")
   .then(() => logger.info("db-knex: connected (driver=%s)", DB_CLIENT))
-  .catch((err: Error) =>
-    logger.warn("db-knex: connectivity check failed — %s", err.message),
-  );
+  .catch((err: Error) => logger.warn("db-knex: connectivity check failed — %s", err.message));
 
 export default knex;

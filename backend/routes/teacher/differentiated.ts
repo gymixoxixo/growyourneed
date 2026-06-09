@@ -1,10 +1,10 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import { getSafeInternalOrHttpUrl } from "../../../shared/platform";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { emitToSchool } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
-import { getSafeInternalOrHttpUrl } from "../../../shared/platform";
 
 interface DiffAssignmentRow {
   id: string;
@@ -55,10 +55,7 @@ function canAccessTeacherOwnedRow(req: AuthRequest, teacherId: string): boolean 
   return req.user.role === "admin" || teacherId === req.user.id;
 }
 
-function getAccessibleAssignment(
-  req: AuthRequest,
-  assignmentId: string,
-): AccessibleAssignmentRow {
+function getAccessibleAssignment(req: AuthRequest, assignmentId: string): AccessibleAssignmentRow {
   const schoolId = getSchoolId(req);
   const assignment = db
     .prepare(
@@ -69,7 +66,7 @@ function getAccessibleAssignment(
     )
     .get(assignmentId, schoolId) as AccessibleAssignmentRow | undefined;
 
-  if (!assignment || !canAccessTeacherOwnedRow(req, assignment.teacher_id)) {
+  if (!(assignment && canAccessTeacherOwnedRow(req, assignment.teacher_id))) {
     throw new AppError("Assignment not found", 404);
   }
 
@@ -80,9 +77,7 @@ function parseStoredStudentIds(value: string): string[] {
   try {
     const parsed: unknown = JSON.parse(value);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (id): id is string => typeof id === "string" && id.length > 0,
-    );
+    return parsed.filter((id): id is string => typeof id === "string" && id.length > 0);
   } catch {
     return [];
   }
@@ -115,11 +110,8 @@ function parseRequiredText(value: unknown, field: string): string {
   return trimmed;
 }
 
-function parseOptionalText(
-  value: unknown,
-  field: string,
-): string | null | undefined {
-  if (value === undefined) return undefined;
+function parseOptionalText(value: unknown, field: string): string | null | undefined {
+  if (value === undefined) return;
   if (value === null || value === "") return null;
   if (typeof value !== "string") {
     throw new AppError(`${field} must be text.`, 400);
@@ -136,10 +128,7 @@ function parseOptionalFileUrl(value: unknown): string | null | undefined {
 
   const safeUrl = getSafeInternalOrHttpUrl(parsed);
   if (!safeUrl) {
-    throw new AppError(
-      "file_url must be an internal path or http(s) URL.",
-      400,
-    );
+    throw new AppError("file_url must be an internal path or http(s) URL.", 400);
   }
 
   return safeUrl;
@@ -214,17 +203,14 @@ function getVariant(req: AuthRequest, id: string): DifferentiatedVariant {
       })
     | undefined;
 
-  if (!row || !canAccessTeacherOwnedRow(req, row.teacher_id)) {
+  if (!(row && canAccessTeacherOwnedRow(req, row.teacher_id))) {
     throw new AppError("Variant not found", 404);
   }
 
   return toVariant(row);
 }
 
-function listVariants(
-  req: AuthRequest,
-  assignmentId?: string,
-): DifferentiatedVariant[] {
+function listVariants(req: AuthRequest, assignmentId?: string): DifferentiatedVariant[] {
   const schoolId = getSchoolId(req);
   const params: string[] = [schoolId];
   let query = `SELECT da.id, da.assignment_id, da.variant_label, da.description,
@@ -263,9 +249,7 @@ router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const assignmentId =
-      typeof req.query.assignment_id === "string"
-        ? req.query.assignment_id
-        : undefined;
+      typeof req.query.assignment_id === "string" ? req.query.assignment_id : undefined;
     const variants = listVariants(req, assignmentId);
     res.json({ status: "success", results: variants.length, data: variants });
   }),
@@ -286,16 +270,9 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = getSchoolId(req);
     const payload = req.body as VariantPayload | undefined;
-    const assignmentId = parseRequiredText(
-      payload?.assignment_id,
-      "assignment_id",
-    );
-    const variantLabel = parseRequiredText(
-      payload?.variant_label,
-      "variant_label",
-    );
-    const description =
-      parseOptionalText(payload?.description, "description") ?? null;
+    const assignmentId = parseRequiredText(payload?.assignment_id, "assignment_id");
+    const variantLabel = parseRequiredText(payload?.variant_label, "variant_label");
+    const description = parseOptionalText(payload?.description, "description") ?? null;
     const fileUrl = parseOptionalFileUrl(payload?.file_url) ?? null;
     const studentIds = parseStudentIds(payload?.student_ids);
     const assignment = getAccessibleAssignment(req, assignmentId);
@@ -340,9 +317,7 @@ router.put(
         ? existing.description
         : parseOptionalText(payload.description, "description");
     const fileUrl =
-      payload?.file_url === undefined
-        ? existing.file_url
-        : parseOptionalFileUrl(payload.file_url);
+      payload?.file_url === undefined ? existing.file_url : parseOptionalFileUrl(payload.file_url);
     const studentIds =
       payload?.student_ids === undefined
         ? existing.student_ids
@@ -376,9 +351,10 @@ router.delete(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = getSchoolId(req);
     const existing = getVariant(req, req.params.id);
-    db.prepare(
-      `DELETE FROM differentiated_assignments WHERE id = ? AND school_id = ?`,
-    ).run(req.params.id, schoolId);
+    db.prepare(`DELETE FROM differentiated_assignments WHERE id = ? AND school_id = ?`).run(
+      req.params.id,
+      schoolId,
+    );
     emitToSchool(schoolId, "differentiated:deleted", {
       id: existing.id,
       assignment_id: existing.assignment_id,

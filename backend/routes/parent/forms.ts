@@ -1,22 +1,22 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
-import { parentCanAccessStudent } from "../../services/guardian-access";
 import {
-  parentPermissionNotesMaxLength,
-  parentPermissionResponseValues,
-  parentPermissionSignatureMaxLength,
-  parentPermissionSignatureMinLength,
   type ParentPermissionForm,
   type ParentPermissionFormRespondPayload,
   type ParentPermissionFormRespondResponse,
   type ParentPermissionFormResponse,
   type ParentPermissionFormResponsesResponse,
   type ParentPermissionFormsResponse,
+  parentPermissionNotesMaxLength,
+  parentPermissionResponseValues,
+  parentPermissionSignatureMaxLength,
+  parentPermissionSignatureMinLength,
 } from "../../../shared/parent-forms";
+import { qAll, qGet, qRun } from "../../db-query";
+import { type AuthRequest, protect } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { parentCanAccessStudent } from "../../services/guardian-access";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 const router = Router();
@@ -66,13 +66,13 @@ const responseColumns = `
   pfr.created_at
 `;
 
-function listFormResponses(
-  parentId: string,
-  schoolId: string,
-): ParentPermissionFormResponse[] {
-  return db
-    .prepare(
-      `SELECT ${responseColumns}
+type ParentPermissionFormRow = ParentPermissionForm;
+type ParentPermissionFormResponseRow = ParentPermissionFormResponse;
+type ParentFormIdRow = { id: string };
+
+const listFormResponses = (parentId: string, schoolId: string) =>
+  qAll<ParentPermissionFormResponseRow>(
+    `SELECT ${responseColumns}
        FROM permission_form_responses pfr
        LEFT JOIN permission_forms pf
          ON pf.id = pfr.form_id
@@ -83,18 +83,16 @@ function listFormResponses(
        WHERE pfr.parent_id = ?
          AND pfr.school_id = ?
        ORDER BY pfr.created_at DESC`,
-    )
-    .all(parentId, schoolId) as ParentPermissionFormResponse[];
-}
+    [parentId, schoolId],
+  );
 
-function getFormResponse(
+async function getFormResponse(
   responseId: string,
   parentId: string,
   schoolId: string,
-): ParentPermissionFormResponse {
-  const response = db
-    .prepare(
-      `SELECT ${responseColumns}
+): Promise<ParentPermissionFormResponse> {
+  const response = await qGet<ParentPermissionFormResponseRow>(
+    `SELECT ${responseColumns}
        FROM permission_form_responses pfr
        LEFT JOIN permission_forms pf
          ON pf.id = pfr.form_id
@@ -105,10 +103,8 @@ function getFormResponse(
        WHERE pfr.id = ?
          AND pfr.parent_id = ?
          AND pfr.school_id = ?`,
-    )
-    .get(responseId, parentId, schoolId) as
-    | ParentPermissionFormResponse
-    | undefined;
+    [responseId, parentId, schoolId],
+  );
 
   if (!response) {
     throw new AppError("Form response not found", 404);
@@ -116,6 +112,59 @@ function getFormResponse(
 
   return response;
 }
+
+const listParentForms = (parentId: string, schoolId: string) =>
+  qAll<ParentPermissionFormRow>(
+    `SELECT
+       pf.id,
+       pf.title,
+       pf.description,
+       pf.due_date,
+       pf.target_grade,
+       pf.status,
+       pf.school_id,
+       pf.created_at,
+       pf.updated_at,
+       MAX(pfr.response) AS my_response,
+       MAX(pfr.signature_name) AS my_signature,
+       MAX(pfr.id) AS my_response_id
+     FROM permission_forms pf
+     LEFT JOIN permission_form_responses pfr
+       ON pfr.form_id = pf.id
+      AND pfr.parent_id = ?
+      AND pfr.school_id = pf.school_id
+     WHERE pf.school_id = ?
+       AND pf.status IN ('active', 'closed')
+     GROUP BY pf.id
+     ORDER BY pf.created_at DESC`,
+    [parentId, schoolId],
+  );
+
+const readActiveForm = (formId: string, schoolId: string) =>
+  qGet<ParentFormIdRow>(
+    `SELECT id
+       FROM permission_forms
+       WHERE id = ?
+         AND school_id = ?
+         AND status = 'active'`,
+    [formId, schoolId],
+  );
+
+const readExistingFormResponse = (
+  formId: string,
+  parentId: string,
+  studentId: string,
+  schoolId: string,
+) =>
+  qGet<ParentFormIdRow>(
+    `SELECT id
+       FROM permission_form_responses
+       WHERE form_id = ?
+         AND parent_id = ?
+         AND student_id = ?
+         AND school_id = ?`,
+    [formId, parentId, studentId, schoolId],
+  );
 
 function normalizeOptionalText(value: string | undefined): string | null {
   const trimmed = value?.trim();
@@ -126,32 +175,7 @@ router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response<ParentPermissionFormsResponse>) => {
     const { parentId, schoolId } = getParentFormScope(req);
-    const forms = db
-      .prepare(
-        `SELECT
-           pf.id,
-           pf.title,
-           pf.description,
-           pf.due_date,
-           pf.target_grade,
-           pf.status,
-           pf.school_id,
-           pf.created_at,
-           pf.updated_at,
-           MAX(pfr.response) AS my_response,
-           MAX(pfr.signature_name) AS my_signature,
-           MAX(pfr.id) AS my_response_id
-         FROM permission_forms pf
-         LEFT JOIN permission_form_responses pfr
-           ON pfr.form_id = pf.id
-          AND pfr.parent_id = ?
-          AND pfr.school_id = pf.school_id
-         WHERE pf.school_id = ?
-           AND pf.status IN ('active', 'closed')
-         GROUP BY pf.id
-         ORDER BY pf.created_at DESC`,
-      )
-      .all(parentId, schoolId) as ParentPermissionForm[];
+    const forms = await listParentForms(parentId, schoolId);
 
     res.json({ status: "success", data: forms });
   }),
@@ -159,70 +183,48 @@ router.get(
 
 router.get(
   "/responses",
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<ParentPermissionFormResponsesResponse>,
-    ) => {
-      const { parentId, schoolId } = getParentFormScope(req);
-      res.json({
-        status: "success",
-        data: listFormResponses(parentId, schoolId),
-      });
-    },
-  ),
+  catchAsync(async (req: AuthRequest, res: Response<ParentPermissionFormResponsesResponse>) => {
+    const { parentId, schoolId } = getParentFormScope(req);
+    const responses = await listFormResponses(parentId, schoolId);
+
+    res.json({
+      status: "success",
+      data: responses,
+    });
+  }),
 );
 
 router.post(
   "/respond",
   validate(respondSchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<ParentPermissionFormRespondResponse>,
-    ) => {
-      const { parentId, schoolId } = getParentFormScope(req);
-      const payload: ParentPermissionFormRespondPayload =
-        respondBodySchema.parse(req.body);
+  catchAsync(async (req: AuthRequest, res: Response<ParentPermissionFormRespondResponse>) => {
+    const { parentId, schoolId } = getParentFormScope(req);
+    const payload: ParentPermissionFormRespondPayload = respondBodySchema.parse(req.body);
 
-      const form = db
-        .prepare(
-          `SELECT id
-           FROM permission_forms
-           WHERE id = ?
-             AND school_id = ?
-             AND status = 'active'`,
-        )
-        .get(payload.form_id, schoolId) as { id: string } | undefined;
+    const form = await readActiveForm(payload.form_id, schoolId);
 
-      if (!form) {
-        throw new AppError("Form not found or already closed", 404);
-      }
+    if (!form) {
+      throw new AppError("Form not found or already closed", 404);
+    }
 
-      if (!parentCanAccessStudent(req.user, payload.student_id, "forms")) {
-        throw new AppError("Student not found or not your child", 403);
-      }
+    if (!(await parentCanAccessStudent(req.user, payload.student_id, "forms"))) {
+      throw new AppError("Student not found or not your child", 403);
+    }
 
-      const existing = db
-        .prepare(
-          `SELECT id
-           FROM permission_form_responses
-           WHERE form_id = ?
-             AND parent_id = ?
-             AND student_id = ?
-             AND school_id = ?`,
-        )
-        .get(payload.form_id, parentId, payload.student_id, schoolId) as
-        | { id: string }
-        | undefined;
+    const existing = await readExistingFormResponse(
+      payload.form_id,
+      parentId,
+      payload.student_id,
+      schoolId,
+    );
 
-      if (existing) {
-        throw new AppError("Already responded to this form", 409);
-      }
+    if (existing) {
+      throw new AppError("Already responded to this form", 409);
+    }
 
-      const id = uuidv4();
-      db.prepare(
-        `INSERT INTO permission_form_responses (
+    const id = uuidv4();
+    await qRun(
+      `INSERT INTO permission_form_responses (
            id,
            form_id,
            parent_id,
@@ -233,7 +235,7 @@ router.post(
            school_id
          )
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
+      [
         id,
         payload.form_id,
         parentId,
@@ -242,14 +244,16 @@ router.post(
         payload.signature_name.trim(),
         normalizeOptionalText(payload.notes),
         schoolId,
-      );
+      ],
+    );
 
-      res.status(201).json({
-        status: "success",
-        data: getFormResponse(id, parentId, schoolId),
-      });
-    },
-  ),
+    const response = await getFormResponse(id, parentId, schoolId);
+
+    res.status(201).json({
+      status: "success",
+      data: response,
+    });
+  }),
 );
 
 export default router;

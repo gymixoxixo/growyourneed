@@ -1,22 +1,19 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  studentQuizAttemptCreateSchema,
-  studentQuizAttemptParamsSchema,
-  studentQuizListQuerySchema,
-  studentQuizResultsQuerySchema,
-} from "../backend/validations";
-import {
   STUDENT_QUIZ_RESULTS_QUERY_KEY,
   STUDENT_QUIZZES_QUERY_KEY,
   type StudentQuizAttemptListResponse,
   type StudentQuizAttemptResponse,
   type StudentQuizListResponse,
-} from "../src/hooks/student/useStudentQuizzes";
+} from "../apps/web/src/hooks/student/useStudentQuizzes";
 import {
-  studentQuizDifficulties,
-  studentQuizMaxAnswers,
-} from "../shared/student-quizzes";
+  studentQuizAttemptCreateSchema,
+  studentQuizAttemptParamsSchema,
+  studentQuizListQuerySchema,
+  studentQuizResultsQuerySchema,
+} from "../backend/validations";
+import { studentQuizDifficulties, studentQuizMaxAnswers } from "../shared/student-quizzes";
 
 describe("student quiz contracts", () => {
   it("uses student-specific quiz query keys", () => {
@@ -95,10 +92,7 @@ describe("student quiz contracts", () => {
   });
 
   it("updates quiz results cache from the returned attempt result", () => {
-    const hook = readFileSync(
-      "src/hooks/student/useStudentQuizzes.ts",
-      "utf8",
-    );
+    const hook = readFileSync("apps/web/src/hooks/student/useStudentQuizzes.ts", "utf8");
 
     expect(hook).toContain("function toStudentQuizAttempt");
     expect(hook).toContain("function upsertStudentQuizAttempt");

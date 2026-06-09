@@ -1,6 +1,6 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import db from "../db";
-import { AuthRequest, protect } from "../middleware/auth";
+import { type AuthRequest, protect } from "../middleware/auth";
 import type { CountRow, TotalRow } from "../types/db-rows";
 import { catchAsync } from "../utils/error-handler";
 
@@ -14,26 +14,18 @@ router.get(
     const sid = req.user.school_id;
 
     const totalStudents = (
-      db
-        .prepare("SELECT COUNT(*) as count FROM students WHERE school_id = ?")
-        .get(sid) as CountRow
+      db.prepare("SELECT COUNT(*) as count FROM students WHERE school_id = ?").get(sid) as CountRow
     ).count;
     const totalTeachers = (
       db
-        .prepare(
-          "SELECT COUNT(*) as count FROM users WHERE school_id = ? AND role = 'teacher'",
-        )
+        .prepare("SELECT COUNT(*) as count FROM users WHERE school_id = ? AND role = 'teacher'")
         .get(sid) as CountRow
     ).count;
     const totalCourses = (
-      db
-        .prepare("SELECT COUNT(*) as count FROM courses WHERE school_id = ?")
-        .get(sid) as CountRow
+      db.prepare("SELECT COUNT(*) as count FROM courses WHERE school_id = ?").get(sid) as CountRow
     ).count;
     const totalClasses = (
-      db
-        .prepare("SELECT COUNT(*) as count FROM classes WHERE school_id = ?")
-        .get(sid) as CountRow
+      db.prepare("SELECT COUNT(*) as count FROM classes WHERE school_id = ?").get(sid) as CountRow
     ).count;
 
     const pendingLeave = (

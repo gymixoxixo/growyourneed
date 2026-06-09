@@ -38,13 +38,7 @@ function seedGamificationRows(): void {
     `INSERT INTO students (
        id, name, email, grade, status, school_id
      ) VALUES (?, ?, ?, ?, 'active', ?)`,
-  ).run(
-    studentId,
-    "Gamification Student",
-    `student-record@${EMAIL_DOMAIN}`,
-    "10",
-    SCHOOL,
-  );
+  ).run(studentId, "Gamification Student", `student-record@${EMAIL_DOMAIN}`, "10", SCHOOL);
   db.prepare(
     `INSERT INTO students (
        id, name, email, grade, status, school_id
@@ -111,15 +105,7 @@ function seedGamificationRows(): void {
     `INSERT INTO skills (
        id, student_id, name, category, level, progress, verified, school_id
      ) VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
-  ).run(
-    uuidv4(),
-    otherStudentId,
-    "Foreign Skill",
-    "technical",
-    "expert",
-    100,
-    OTHER_SCHOOL,
-  );
+  ).run(uuidv4(), otherStudentId, "Foreign Skill", "technical", "expert", 100, OTHER_SCHOOL);
 
   db.prepare(
     `INSERT INTO objectives (
@@ -215,9 +201,7 @@ describe("admin gamification summary API", () => {
   });
 
   it("returns school-scoped summary counts and lists through the success envelope", async () => {
-    const res = await request(app)
-      .get("/api/gamification")
-      .set(authHeader(adminToken));
+    const res = await request(app).get("/api/gamification").set(authHeader(adminToken));
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -258,9 +242,7 @@ describe("admin gamification summary API", () => {
       providerToken,
       individualToken,
     ]) {
-      const res = await request(app)
-        .get("/api/gamification")
-        .set(authHeader(token));
+      const res = await request(app).get("/api/gamification").set(authHeader(token));
 
       expect(res.status).toBe(403);
     }
@@ -270,9 +252,7 @@ describe("admin gamification summary API", () => {
       .set(authHeader(schoollessAdminToken));
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toBe(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toBe("School-scoped admin access required");
   });
 
   it("rejects unsupported query params and request bodies", async () => {

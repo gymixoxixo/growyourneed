@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminBudgetCreatePayload,
@@ -6,7 +6,7 @@ import type {
   AdminBudgetUpdatePayload,
 } from "../../shared/admin-budget";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -31,7 +31,7 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function normalizeOptionalText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
@@ -57,15 +57,9 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const fiscal_year =
-      typeof req.query.fiscal_year === "string"
-        ? req.query.fiscal_year.trim()
-        : "";
-    const department =
-      typeof req.query.department === "string"
-        ? req.query.department.trim()
-        : "";
-    const status =
-      typeof req.query.status === "string" ? req.query.status : "";
+      typeof req.query.fiscal_year === "string" ? req.query.fiscal_year.trim() : "";
+    const department = typeof req.query.department === "string" ? req.query.department.trim() : "";
+    const status = typeof req.query.status === "string" ? req.query.status : "";
     let query = `SELECT ${COLS} FROM budget WHERE school_id = ?`;
     const params: (string | number)[] = [schoolId];
     if (fiscal_year) {
@@ -130,8 +124,10 @@ router.put(
     const schoolId = requireSchoolId(req);
     const existing = getBudgetItem(req.params.id, schoolId);
     if (!existing) throw new AppError("Budget item not found", 404);
-    const { department, category, allocated, spent, fiscal_year, status } =
-      req.body as Omit<AdminBudgetUpdatePayload, "id">;
+    const { department, category, allocated, spent, fiscal_year, status } = req.body as Omit<
+      AdminBudgetUpdatePayload,
+      "id"
+    >;
     db.prepare(
       "UPDATE budget SET department = ?, category = ?, allocated = ?, spent = ?, fiscal_year = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
     ).run(
@@ -157,10 +153,7 @@ router.delete(
     const schoolId = requireSchoolId(req);
     const existing = getBudgetItem(req.params.id, schoolId);
     if (!existing) throw new AppError("Budget item not found", 404);
-    db.prepare("DELETE FROM budget WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM budget WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

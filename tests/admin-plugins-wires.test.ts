@@ -12,7 +12,7 @@ describe("admin plugins wires", () => {
   it("shares plugin API contracts through route and hooks", () => {
     const shared = read("shared/plugins.ts");
     const route = read("backend/routes/plugins.ts");
-    const hook = read("src/hooks/admin-school/usePlugins.ts");
+    const hook = read("apps/web/src/hooks/admin-school/usePlugins.ts");
 
     expect(shared).toContain("PluginSuccessResponse");
     expect(shared).toContain("PluginListResponse");
@@ -48,7 +48,7 @@ describe("admin plugins wires", () => {
   });
 
   it("keeps plugin page actions accessible and state-backed", () => {
-    const page = read("src/pages/admin-school/SettingsPage/Plugins.tsx");
+    const page = read("apps/web/src/pages/admin-school/SettingsPage/Plugins.tsx");
 
     expect(page).toContain("aria-label={`${actionLabel}: ${plugin.name}`}");
     expect(page).toContain("title={actionLabel}");

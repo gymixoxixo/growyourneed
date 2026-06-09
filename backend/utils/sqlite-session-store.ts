@@ -98,11 +98,7 @@ export class SQLiteSessionStore extends session.Store {
     }
   }
 
-  override set(
-    sid: string,
-    sessionData: session.SessionData,
-    callback?: (err?: unknown) => void,
-  ) {
+  override set(sid: string, sessionData: session.SessionData, callback?: (err?: unknown) => void) {
     try {
       this.runCleanupIfNeeded();
 
@@ -132,11 +128,7 @@ export class SQLiteSessionStore extends session.Store {
     }
   }
 
-  override touch(
-    sid: string,
-    sessionData: session.SessionData,
-    callback?: () => void,
-  ) {
+  override touch(sid: string, sessionData: session.SessionData, callback?: () => void) {
     try {
       this.runCleanupIfNeeded();
 

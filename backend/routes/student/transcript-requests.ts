@@ -1,23 +1,20 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
 import type {
   StudentTranscriptRequest,
   StudentTranscriptRequestCreateResponse,
   StudentTranscriptRequestListResponse,
   StudentTranscriptRequestPayload,
 } from "../../../shared/student-transcript-requests";
+import db from "../../db";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import {
   studentTranscriptRequestCreateSchema,
   studentTranscriptRequestListQuerySchema,
 } from "../../validations";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
 
 const router = Router();
 router.use(protect);
@@ -58,21 +55,17 @@ function selectStudentTranscriptRequest(
 router.get(
   "/",
   validate(studentTranscriptRequestListQuerySchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<StudentTranscriptRequestListResponse>,
-    ) => {
-      const schoolId = requireStudentSchoolId(req);
-      const student = getActiveStudentIdentity(req);
-      if (!student) {
-        res.json({ status: "success", data: [] });
-        return;
-      }
+  catchAsync(async (req: AuthRequest, res: Response<StudentTranscriptRequestListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+    if (!student) {
+      res.json({ status: "success", data: [] });
+      return;
+    }
 
-      const requests = db
-        .prepare(
-          `SELECT tr.id,
+    const requests = db
+      .prepare(
+        `SELECT tr.id,
                   tr.student_id,
                   s.name AS student_name,
                   tr.purpose,
@@ -87,53 +80,43 @@ router.get(
             AND s.school_id = tr.school_id
            WHERE tr.student_id = ? AND tr.school_id = ?
            ORDER BY tr.created_at DESC`,
-        )
-        .all(student.id, schoolId) as StudentTranscriptRequest[];
+      )
+      .all(student.id, schoolId) as StudentTranscriptRequest[];
 
-      res.json({ status: "success", data: requests });
-    },
-  ),
+    res.json({ status: "success", data: requests });
+  }),
 );
 
 router.post(
   "/",
   validate(studentTranscriptRequestCreateSchema),
-  catchAsync(
-    async (
-      req: AuthRequest,
-      res: Response<StudentTranscriptRequestCreateResponse>,
-    ) => {
-      const schoolId = requireStudentSchoolId(req);
-      const student = getActiveStudentIdentity(req);
-      if (!student) {
-        throw new AppError("Student profile not found", 404);
-      }
+  catchAsync(async (req: AuthRequest, res: Response<StudentTranscriptRequestCreateResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+    if (!student) {
+      throw new AppError("Student profile not found", 404);
+    }
 
-      const { purpose, notes } = req.body as StudentTranscriptRequestPayload;
-      const id = uuidv4();
+    const { purpose, notes } = req.body as StudentTranscriptRequestPayload;
+    const id = uuidv4();
 
-      db.prepare(
-        `INSERT INTO transcript_requests (
+    db.prepare(
+      `INSERT INTO transcript_requests (
            id,
            student_id,
            purpose,
            notes,
            school_id
          ) VALUES (?, ?, ?, ?, ?)`,
-      ).run(id, student.id, purpose.trim(), nullableTrimmed(notes), schoolId);
+    ).run(id, student.id, purpose.trim(), nullableTrimmed(notes), schoolId);
 
-      const createdRequest = selectStudentTranscriptRequest(
-        id,
-        student.id,
-        schoolId,
-      );
-      if (!createdRequest) {
-        throw new AppError("Transcript request could not be loaded", 500);
-      }
+    const createdRequest = selectStudentTranscriptRequest(id, student.id, schoolId);
+    if (!createdRequest) {
+      throw new AppError("Transcript request could not be loaded", 500);
+    }
 
-      res.status(201).json({ status: "success", data: createdRequest });
-    },
-  ),
+    res.status(201).json({ status: "success", data: createdRequest });
+  }),
 );
 
 export default router;

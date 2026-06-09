@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { STUDENT_ATTENDANCE_QUERY_KEY } from "../apps/web/src/hooks/student/useStudentAttendance";
 import {
   ATTENDANCE_STATUSES,
   parseAttendanceStatusFilter,
 } from "../backend/services/attendance-access";
 import { studentAttendanceListQuerySchema } from "../backend/validations";
 import {
-  studentAttendanceStatuses,
   type StudentAttendanceListResponse,
   type StudentAttendanceRecord,
   type StudentAttendanceSummary,
+  studentAttendanceStatuses,
 } from "../shared/student-attendance";
-import { STUDENT_ATTENDANCE_QUERY_KEY } from "../src/hooks/student/useStudentAttendance";
 
 const attendanceId = "11111111-1111-4111-8111-111111111111";
 const studentId = "22222222-2222-4222-8222-222222222222";
@@ -43,12 +43,7 @@ function buildSummary(): StudentAttendanceSummary {
 describe("student attendance contracts", () => {
   it("keeps attendance statuses, query key, and response envelope shared", () => {
     expect(STUDENT_ATTENDANCE_QUERY_KEY).toEqual(["student-attendance"]);
-    expect(Array.from(studentAttendanceStatuses)).toEqual([
-      "present",
-      "absent",
-      "late",
-      "excused",
-    ]);
+    expect(Array.from(studentAttendanceStatuses)).toEqual(["present", "absent", "late", "excused"]);
 
     const record = buildAttendanceRecord();
     const summary = buildSummary();
@@ -130,8 +125,6 @@ describe("student attendance contracts", () => {
     }
 
     expect(parseAttendanceStatusFilter(undefined)).toBeUndefined();
-    expect(() => parseAttendanceStatusFilter("tardy")).toThrow(
-      "Invalid attendance status",
-    );
+    expect(() => parseAttendanceStatusFilter("tardy")).toThrow("Invalid attendance status");
   });
 });

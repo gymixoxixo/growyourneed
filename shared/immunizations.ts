@@ -24,12 +24,7 @@ export const IMMUNIZATION_DATE_KEYS = [
   "received_at",
 ] as const;
 
-export const IMMUNIZATION_NOTES_KEYS = [
-  "notes",
-  "note",
-  "comment",
-  "remarks",
-] as const;
+export const IMMUNIZATION_NOTES_KEYS = ["notes", "note", "comment", "remarks"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -75,9 +70,7 @@ function parseTextEntries(value: string): ImmunizationEntrySummary[] {
     }));
 }
 
-function entryFromRecord(
-  record: Record<string, unknown>,
-): ImmunizationEntrySummary | null {
+function entryFromRecord(record: Record<string, unknown>): ImmunizationEntrySummary | null {
   const entry = {
     name: textFromKeys(record, IMMUNIZATION_NAME_KEYS),
     status: textFromKeys(record, IMMUNIZATION_STATUS_KEYS),
@@ -136,9 +129,7 @@ export function parseImmunizationEntries(
   }
 }
 
-export function hasImmunizationRecord(
-  value: string | null | undefined,
-): boolean {
+export function hasImmunizationRecord(value: string | null | undefined): boolean {
   const trimmed = value?.trim();
   if (!trimmed) return false;
 
@@ -152,13 +143,8 @@ export function hasImmunizationRecord(
   }
 }
 
-export function formatImmunizationEntry(
-  entry: ImmunizationEntrySummary,
-  fallback: string,
-) {
+export function formatImmunizationEntry(entry: ImmunizationEntrySummary, fallback: string) {
   const title = entry.name ?? fallback;
-  const details = [entry.status, entry.date].filter(
-    (part): part is string => Boolean(part),
-  );
+  const details = [entry.status, entry.date].filter((part): part is string => Boolean(part));
   return details.length ? `${title} - ${details.join(" / ")}` : title;
 }

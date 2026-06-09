@@ -1,17 +1,11 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
+import type { StudentCourse, StudentCourseListResponse } from "../../../shared/student-courses";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { catchAsync } from "../../utils/error-handler";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import { studentCourseListQuerySchema } from "../../validations";
-import type {
-  StudentCourse,
-  StudentCourseListResponse,
-} from "../../../shared/student-courses";
 
 const COURSE_COLS = `c.id,
   c.name,

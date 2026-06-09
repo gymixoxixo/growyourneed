@@ -70,10 +70,7 @@ function extractRows<T extends object>(result: unknown): T[] {
  * @param sql    SQL string with `?` positional placeholders
  * @param params Array of values to bind
  */
-export async function qAll<T extends object>(
-  sql: string,
-  params: unknown[] = [],
-): Promise<T[]> {
+export async function qAll<T extends object>(sql: string, params: unknown[] = []): Promise<T[]> {
   const result = await knex.raw(sql, params);
   return extractRows<T>(result);
 }
@@ -137,10 +134,7 @@ export async function findAll<T extends object>(
 /**
  * Count rows matching given conditions.
  */
-export async function countWhere(
-  table: string,
-  where: Record<string, unknown>,
-): Promise<number> {
+export async function countWhere(table: string, where: Record<string, unknown>): Promise<number> {
   const result = await knex(table).where(where).count("* as count").first();
   if (!result) return 0;
   // pg returns bigint string, sqlite returns number

@@ -6,11 +6,7 @@ export type TeacherReportRiskReason =
   | "high_absences"
   | "low_attendance_rate";
 
-export type TeacherAttendanceReportStatus =
-  | "present"
-  | "absent"
-  | "late"
-  | "excused";
+export type TeacherAttendanceReportStatus = "present" | "absent" | "late" | "excused";
 
 export interface TeacherReportSummary {
   student_count: number;

@@ -200,12 +200,8 @@ describe("admin grades APIs", () => {
       .set("Authorization", `Bearer ${adminToken}`);
     expect(listRes.status).toBe(200);
     expect(listRes.body.status).toBe("success");
-    expect(listRes.body.data.map((grade: { id: string }) => grade.id)).toContain(
-      gradeId,
-    );
-    expect(listRes.body.pagination).toEqual(
-      expect.objectContaining({ page: 1, limit: 100 }),
-    );
+    expect(listRes.body.data.map((grade: { id: string }) => grade.id)).toContain(gradeId);
+    expect(listRes.body.pagination).toEqual(expect.objectContaining({ page: 1, limit: 100 }));
     expect(listRes.body).not.toHaveProperty("results");
 
     const updateRes = await request(app)
@@ -269,16 +265,8 @@ describe("admin grades APIs", () => {
   });
 
   it("denies admin grade APIs to non-admin roles and schoolless admins while teacher route remains available", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
-      const res = await request(app)
-        .get("/api/grades")
-        .set("Authorization", `Bearer ${token}`);
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
+      const res = await request(app).get("/api/grades").set("Authorization", `Bearer ${token}`);
       expect(res.status).toBe(403);
     }
 
@@ -286,9 +274,7 @@ describe("admin grades APIs", () => {
       .get("/api/grades")
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped grade access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped grade access required");
 
     const teacherRouteRes = await request(app)
       .get("/api/teacher/grades")
@@ -297,28 +283,20 @@ describe("admin grades APIs", () => {
   });
 
   it("rejects invalid params, queries, bodies, empty updates, unenrolled students, and cross-school records", async () => {
-    const [unknownQueryRes, invalidIdRes, emptyUpdateRes, invalidScoreRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/grades?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/grades/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/grades/${uuidv4()}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({}),
-        request(app)
-          .post("/api/grades")
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            student_id: studentId,
-            course_id: courseId,
-            grade: "A",
-            score: 101,
-          }),
-      ]);
+    const [unknownQueryRes, invalidIdRes, emptyUpdateRes, invalidScoreRes] = await Promise.all([
+      request(app).get("/api/grades?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/grades/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/grades/${uuidv4()}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({}),
+      request(app).post("/api/grades").set("Authorization", `Bearer ${adminToken}`).send({
+        student_id: studentId,
+        course_id: courseId,
+        grade: "A",
+        score: 101,
+      }),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidIdRes.status).toBe(400);
@@ -335,19 +313,18 @@ describe("admin grades APIs", () => {
       });
     expect(unenrolledRes.status).toBe(403);
 
-    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] =
-      await Promise.all([
-        request(app)
-          .get(`/api/grades/${foreignGradeId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/grades/${foreignGradeId}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({ grade: "B" }),
-        request(app)
-          .delete(`/api/grades/${foreignGradeId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] = await Promise.all([
+      request(app)
+        .get(`/api/grades/${foreignGradeId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/grades/${foreignGradeId}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ grade: "B" }),
+      request(app)
+        .delete(`/api/grades/${foreignGradeId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(foreignReadRes.status).toBe(404);
     expect(foreignUpdateRes.status).toBe(404);

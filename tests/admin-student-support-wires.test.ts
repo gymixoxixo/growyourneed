@@ -11,11 +11,11 @@ function read(relativePath: string) {
 describe("admin student support and safety wires", () => {
   it("uses shared support contracts in hooks and pages", () => {
     const shared = read("shared/admin-student-support.ts");
-    const medicalHook = read("src/hooks/admin-school/useAdminMedical.ts");
-    const iepHook = read("src/hooks/admin-school/useAdminIep.ts");
-    const atRiskHook = read("src/hooks/admin-school/useAdminAtRisk.ts");
-    const iepPage = read("src/pages/admin-school/StudentPortal/Iep/index.tsx");
-    const atRiskPage = read("src/pages/admin-school/StudentPortal/AtRisk/index.tsx");
+    const medicalHook = read("apps/web/src/hooks/admin-school/useAdminMedical.ts");
+    const iepHook = read("apps/web/src/hooks/admin-school/useAdminIep.ts");
+    const atRiskHook = read("apps/web/src/hooks/admin-school/useAdminAtRisk.ts");
+    const iepPage = read("apps/web/src/pages/admin-school/StudentPortal/Iep/index.tsx");
+    const atRiskPage = read("apps/web/src/pages/admin-school/StudentPortal/AtRisk/index.tsx");
 
     expect(shared).toContain("AdminMedicalRecord");
     expect(shared).toContain("AdminIepRecord");

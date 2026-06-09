@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import request from "supertest";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
@@ -14,18 +16,37 @@ function authHeader(token: string) {
   return { Authorization: `Bearer ${token}` };
 }
 
-function createAppearanceUser(
-  overrides: Parameters<typeof createTestUser>[0],
-) {
+function createAppearanceUser(overrides: Parameters<typeof createTestUser>[0]) {
   const user = createTestUser(overrides);
   createdUserIds.push(user.id);
   return user;
 }
 
 function clearAppearanceSettings(): void {
-  db.prepare(
-    "DELETE FROM settings WHERE school_id IN (?, ?) AND key LIKE 'appearance_%'",
-  ).run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM settings WHERE school_id IN (?, ?) AND key LIKE 'appearance_%'").run(
+    SCHOOL,
+    OTHER_SCHOOL,
+  );
+}
+
+function clearAppearanceUploads(): void {
+  const rows = db
+    .prepare("SELECT storage_key FROM uploaded_files WHERE school_id IN (?, ?)")
+    .all(SCHOOL, OTHER_SCHOOL) as Array<{ storage_key: string | null }>;
+  const uploadsRoot = path.resolve(process.cwd(), "uploads");
+
+  for (const row of rows) {
+    if (!row.storage_key) {
+      continue;
+    }
+
+    const filePath = path.resolve(uploadsRoot, row.storage_key);
+    if (filePath.startsWith(`${uploadsRoot}${path.sep}`) && fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  }
+
+  db.prepare("DELETE FROM uploaded_files WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
 }
 
 describe("admin appearance settings API", () => {
@@ -37,6 +58,7 @@ describe("admin appearance settings API", () => {
   });
 
   afterEach(() => {
+    clearAppearanceUploads();
     clearAppearanceSettings();
     for (const userId of createdUserIds) {
       cleanupUser(userId);
@@ -58,9 +80,7 @@ describe("admin appearance settings API", () => {
     expect(update.status).toBe(200);
     expect(update.body).toEqual({ status: "success" });
 
-    const read = await request(app)
-      .get("/api/settings/appearance")
-      .set(authHeader(admin.token));
+    const read = await request(app).get("/api/settings/appearance").set(authHeader(admin.token));
 
     expect(read.status).toBe(200);
     expect(read.body).toEqual({
@@ -192,5 +212,117 @@ describe("admin appearance settings API", () => {
       .set(authHeader(admin.token))
       .send({});
     expect(resetQuery.status).toBe(400);
+  });
+
+  it("persists logo and favicon uploads with school-scoped metadata", async () => {
+    const admin = createAppearanceUser({ role: "admin", school_id: SCHOOL });
+
+    const logo = await request(app)
+      .post("/api/settings/appearance/logo")
+      .set(authHeader(admin.token))
+      .attach("file", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" />'), {
+        filename: "brand.svg",
+        contentType: "image/svg+xml",
+      });
+
+    expect(logo.status).toBe(200);
+    expect(logo.body).toEqual({
+      status: "success",
+      data: {
+        url: expect.stringMatching(/^\/uploads\/general\/.+\.svg$/),
+      },
+    });
+
+    const favicon = await request(app)
+      .post("/api/settings/appearance/favicon")
+      .set(authHeader(admin.token))
+      .attach("file", Buffer.from([0, 0, 1, 0]), {
+        filename: "favicon.ico",
+        contentType: "image/x-icon",
+      });
+
+    expect(favicon.status).toBe(200);
+    expect(favicon.body).toEqual({
+      status: "success",
+      data: {
+        url: expect.stringMatching(/^\/uploads\/general\/.+\.ico$/),
+      },
+    });
+
+    const settings = db
+      .prepare(
+        `SELECT key, value
+         FROM settings
+         WHERE school_id = ?
+           AND key IN ('appearance_logo_url', 'appearance_favicon_url')
+         ORDER BY key`,
+      )
+      .all(SCHOOL) as Array<{ key: string; value: string }>;
+
+    expect(settings).toEqual([
+      { key: "appearance_favicon_url", value: favicon.body.data.url },
+      { key: "appearance_logo_url", value: logo.body.data.url },
+    ]);
+
+    const uploadRows = db
+      .prepare(
+        `SELECT
+           original_name,
+           mime_type,
+           category,
+           file_url,
+           storage_key,
+           uploaded_by,
+           school_id,
+           individual_account_id,
+           owner_type,
+           owner_id,
+           file_purpose
+         FROM uploaded_files
+         WHERE school_id = ?
+         ORDER BY original_name`,
+      )
+      .all(SCHOOL) as Array<{
+      original_name: string;
+      mime_type: string;
+      category: string;
+      file_url: string;
+      storage_key: string | null;
+      uploaded_by: string | null;
+      school_id: string | null;
+      individual_account_id: string | null;
+      owner_type: string | null;
+      owner_id: string | null;
+      file_purpose: string | null;
+    }>;
+
+    expect(uploadRows).toEqual([
+      expect.objectContaining({
+        original_name: "brand.svg",
+        mime_type: "image/svg+xml",
+        category: "general",
+        file_url: logo.body.data.url,
+        storage_key: expect.stringMatching(/^general\/.+\.svg$/),
+        uploaded_by: admin.id,
+        school_id: SCHOOL,
+        individual_account_id: null,
+        owner_type: "school",
+        owner_id: SCHOOL,
+        file_purpose: "general",
+      }),
+      expect.objectContaining({
+        original_name: "favicon.ico",
+        mime_type: "image/x-icon",
+        category: "general",
+        file_url: favicon.body.data.url,
+        storage_key: expect.stringMatching(/^general\/.+\.ico$/),
+        uploaded_by: admin.id,
+        school_id: SCHOOL,
+        individual_account_id: null,
+        owner_type: "school",
+        owner_id: SCHOOL,
+        file_purpose: "general",
+      }),
+    ]);
   });
 });

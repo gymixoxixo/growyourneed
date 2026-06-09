@@ -1,8 +1,9 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, expect, it } from "vitest";
+import { TEACHER_TRANSPORT_QUERY_KEY } from "../apps/web/src/hooks/teacher/useTeacherTransport";
 import db from "../backend/db";
 import teacherTransportRouter from "../backend/routes/teacher/transport";
 import { schoolRoleStudentQuerySchema } from "../backend/validations";
@@ -10,7 +11,6 @@ import type {
   TeacherTransportAssignment,
   TeacherTransportResponse,
 } from "../shared/teacher-transport";
-import { TEACHER_TRANSPORT_QUERY_KEY } from "../src/hooks/teacher/useTeacherTransport";
 import { buildApp, cleanupUser, createTestUser } from "./helpers";
 
 const RUN_ID = uuidv4().slice(0, 8);
@@ -24,6 +24,17 @@ const createdRouteIds = new Set<string>();
 const createdAssignmentIds = new Set<string>();
 
 let app: ReturnType<typeof buildApp>;
+type TestUser = ReturnType<typeof createTestUser>;
+
+interface TeacherTransportVisibilityScenario {
+  teacher: TestUser;
+  otherTeacher: TestUser;
+  otherSchoolTeacher: TestUser;
+  admin: TestUser;
+  teacherWithoutSchool: TestUser;
+  enrolledStudentId: string;
+  assignmentId: string;
+}
 
 function trackUser(user: ReturnType<typeof createTestUser>) {
   createdUserIds.add(user.id);
@@ -65,14 +76,7 @@ function createStudent(name: string, schoolId = SCHOOL) {
        parent_email,
        school_id
      ) VALUES (?, ?, ?, 'Grade 8', 'active', ?, ?, ?)`,
-  ).run(
-    id,
-    name,
-    `${id}@student.test`,
-    `${name} Parent`,
-    `${id}@parent.test`,
-    schoolId,
-  );
+  ).run(id, name, `${id}@student.test`, `${name} Parent`, `${id}@parent.test`, schoolId);
   createdStudentIds.add(id);
   return id;
 }
@@ -134,11 +138,7 @@ function createRoute(driverPhone: string | null, schoolId = SCHOOL) {
   return id;
 }
 
-function assignTransport(
-  studentId: string,
-  transportId: string,
-  schoolId = SCHOOL,
-) {
+function assignTransport(studentId: string, transportId: string, schoolId = SCHOOL) {
   const id = uuidv4();
   db.prepare(
     `INSERT INTO student_transport_assignments (
@@ -184,192 +184,218 @@ function cleanTeacherTransportTables() {
   createdUserIds.clear();
 }
 
-describe("teacher transport wires", () => {
-  beforeAll(() => {
-    app = buildApp({
-      path: "/api/teacher/transport",
-      router: teacherTransportRouter,
-    });
-  });
+function createTeacherWithoutSchool() {
+  return trackUser(
+    createTestUser({
+      role: "teacher",
+      school_id: null,
+      email: `teacher-transport-noschool-${RUN_ID}@test.edu`,
+      name: "Missing School Teacher",
+    }),
+  );
+}
 
-  afterEach(() => {
-    cleanTeacherTransportTables();
-  });
+function createTransportVisibilityScenario(): TeacherTransportVisibilityScenario {
+  const teacher = createTeacher();
+  const otherTeacher = createTeacher();
+  const otherSchoolTeacher = createTeacher(OTHER_SCHOOL);
+  const admin = createSchoolAdmin();
+  const teacherWithoutSchool = createTeacherWithoutSchool();
+  const courseId = createCourse(teacher.id);
+  const enrolledStudentId = createStudent("Visible Transport Student");
+  const sameSchoolUnenrolledStudentId = createStudent("Hidden Transport Student");
+  const otherSchoolStudentId = createStudent("Other School Student", OTHER_SCHOOL);
+  enrollStudent(enrolledStudentId, courseId);
+  const safeRouteId = createRoute("+1 (555) 010-1000");
+  const unsafeRouteId = createRoute("javascript:alert(1)");
+  const otherSchoolRouteId = createRoute("555-0200", OTHER_SCHOOL);
+  const assignmentId = assignTransport(enrolledStudentId, safeRouteId);
+  assignTransport(sameSchoolUnenrolledStudentId, unsafeRouteId);
+  assignTransport(otherSchoolStudentId, otherSchoolRouteId, OTHER_SCHOOL);
 
-  it("keeps teacher transport contracts and query validation strict", () => {
-    expect(TEACHER_TRANSPORT_QUERY_KEY).toEqual(["teacher-transport"]);
-    expect(
-      schoolRoleStudentQuerySchema.safeParse({
-        query: { student_id: uuidv4() },
-        body: {},
-      }).success,
-    ).toBe(true);
-    expect(
-      schoolRoleStudentQuerySchema.safeParse({
-        query: { include: "route" },
-        body: {},
-      }).success,
-    ).toBe(false);
+  return {
+    teacher,
+    otherTeacher,
+    otherSchoolTeacher,
+    admin,
+    teacherWithoutSchool,
+    enrolledStudentId,
+    assignmentId,
+  };
+}
 
-    const assignment = {
-      assignment_id: uuidv4(),
-      student_id: uuidv4(),
-      student_name: "Transport Student",
-      transport_id: uuidv4(),
+async function getTeacherTransport(token: string, query = "") {
+  return request(app).get(`/api/teacher/transport${query}`).set("Authorization", `Bearer ${token}`);
+}
+
+function parseTeacherTransportResponse(body: unknown): TeacherTransportResponse {
+  return body as TeacherTransportResponse;
+}
+
+async function expectTeacherTransportAccessGuards({
+  admin,
+  teacherWithoutSchool,
+}: TeacherTransportVisibilityScenario) {
+  expect((await getTeacherTransport(admin.token)).status).toBe(403);
+  expect((await getTeacherTransport(teacherWithoutSchool.token)).status).toBe(403);
+}
+
+async function expectTeacherTransportVisibleAssignment({
+  teacher,
+  enrolledStudentId,
+  assignmentId,
+}: TeacherTransportVisibilityScenario) {
+  const listRes = await getTeacherTransport(teacher.token);
+  expect(listRes.status).toBe(200);
+  const body = parseTeacherTransportResponse(listRes.body);
+  expect(body.results).toBe(1);
+  expect(body.data).toEqual([
+    expect.objectContaining({
+      assignment_id: assignmentId,
+      student_id: enrolledStudentId,
       route_name: "Route A",
-      vehicle_number: "BUS-12",
-      driver_name: "Driver A",
-      driver_phone: "555-0100",
-      capacity: 32,
-      stops: "[]",
-      pickup_stop: "North Gate",
-      dropoff_stop: "Campus",
-      pickup_time: "07:05",
-      dropoff_time: "15:40",
-      assignment_status: "active",
-      current_latitude: 34.0209,
-      current_longitude: -6.8416,
-      location_accuracy_meters: 8,
-      location_source: "gps",
-      location_updated_at: "2026-06-07T00:00:00.000Z",
-      status: "active",
-      school_id: SCHOOL,
-      created_at: "2026-06-07T00:00:00.000Z",
-      updated_at: "2026-06-07T00:00:00.000Z",
-    } satisfies TeacherTransportAssignment;
-    const response = {
-      status: "success",
-      results: 1,
-      data: [assignment],
-    } satisfies TeacherTransportResponse;
+      driver_phone: "+1 (555) 010-1000",
+    }),
+  ]);
+}
 
-    expect(response.data[0].route_name).toBe("Route A");
-    expect(response.results).toBe(response.data.length);
+async function expectTeacherTransportStudentFilter({
+  teacher,
+  enrolledStudentId,
+}: TeacherTransportVisibilityScenario) {
+  const filteredRes = await getTeacherTransport(teacher.token, `?student_id=${enrolledStudentId}`);
+  expect(filteredRes.status).toBe(200);
+  expect(parseTeacherTransportResponse(filteredRes.body).data).toHaveLength(1);
+}
+
+async function expectTeacherTransportIsolation({
+  otherTeacher,
+  otherSchoolTeacher,
+  enrolledStudentId,
+}: TeacherTransportVisibilityScenario) {
+  const crossTeacherRes = await getTeacherTransport(
+    otherTeacher.token,
+    `?student_id=${enrolledStudentId}`,
+  );
+  expect(crossTeacherRes.status).toBe(200);
+  expect(parseTeacherTransportResponse(crossTeacherRes.body).data).toHaveLength(0);
+
+  const crossSchoolRes = await getTeacherTransport(otherSchoolTeacher.token);
+  expect(crossSchoolRes.status).toBe(200);
+  expect(parseTeacherTransportResponse(crossSchoolRes.body).data).toHaveLength(0);
+}
+
+async function expectTeacherTransportInvalidQueryRejected(teacher: TestUser) {
+  expect((await getTeacherTransport(teacher.token, "?include=route")).status).toBe(400);
+}
+
+beforeAll(() => {
+  app = buildApp({
+    path: "/api/teacher/transport",
+    router: teacherTransportRouter,
   });
+});
 
-  it("returns only enrolled student transport assignments for the signed-in teacher", async () => {
-    const teacher = createTeacher();
-    const otherTeacher = createTeacher();
-    const otherSchoolTeacher = createTeacher(OTHER_SCHOOL);
-    const admin = createSchoolAdmin();
-    const teacherWithoutSchool = trackUser(
-      createTestUser({
-        role: "teacher",
-        school_id: null,
-        email: `teacher-transport-noschool-${RUN_ID}@test.edu`,
-        name: "Missing School Teacher",
-      }),
-    );
-    const courseId = createCourse(teacher.id);
-    const enrolledStudentId = createStudent("Visible Transport Student");
-    const sameSchoolUnenrolledStudentId = createStudent(
-      "Hidden Transport Student",
-    );
-    const otherSchoolStudentId = createStudent(
-      "Other School Student",
-      OTHER_SCHOOL,
-    );
-    enrollStudent(enrolledStudentId, courseId);
-    const safeRouteId = createRoute("+1 (555) 010-1000");
-    const unsafeRouteId = createRoute("javascript:alert(1)");
-    const otherSchoolRouteId = createRoute("555-0200", OTHER_SCHOOL);
-    const assignmentId = assignTransport(enrolledStudentId, safeRouteId);
-    assignTransport(sameSchoolUnenrolledStudentId, unsafeRouteId);
-    assignTransport(otherSchoolStudentId, otherSchoolRouteId, OTHER_SCHOOL);
+afterEach(() => {
+  cleanTeacherTransportTables();
+});
 
-    const adminRes = await request(app)
-      .get("/api/teacher/transport")
-      .set("Authorization", `Bearer ${admin.token}`);
-    expect(adminRes.status).toBe(403);
+it("keeps teacher transport contracts and query validation strict", () => {
+  expect(TEACHER_TRANSPORT_QUERY_KEY).toEqual(["teacher-transport"]);
+  expect(
+    schoolRoleStudentQuerySchema.safeParse({
+      query: { student_id: uuidv4() },
+      body: {},
+    }).success,
+  ).toBe(true);
+  expect(
+    schoolRoleStudentQuerySchema.safeParse({
+      query: { include: "route" },
+      body: {},
+    }).success,
+  ).toBe(false);
 
-    const missingSchoolRes = await request(app)
-      .get("/api/teacher/transport")
-      .set("Authorization", `Bearer ${teacherWithoutSchool.token}`);
-    expect(missingSchoolRes.status).toBe(403);
+  const assignment = {
+    assignment_id: uuidv4(),
+    student_id: uuidv4(),
+    student_name: "Transport Student",
+    transport_id: uuidv4(),
+    route_name: "Route A",
+    vehicle_number: "BUS-12",
+    driver_name: "Driver A",
+    driver_phone: "555-0100",
+    capacity: 32,
+    stops: "[]",
+    pickup_stop: "North Gate",
+    dropoff_stop: "Campus",
+    pickup_time: "07:05",
+    dropoff_time: "15:40",
+    assignment_status: "active",
+    current_latitude: 34.0209,
+    current_longitude: -6.8416,
+    location_accuracy_meters: 8,
+    location_source: "gps",
+    location_updated_at: "2026-06-07T00:00:00.000Z",
+    status: "active",
+    school_id: SCHOOL,
+    created_at: "2026-06-07T00:00:00.000Z",
+    updated_at: "2026-06-07T00:00:00.000Z",
+  } satisfies TeacherTransportAssignment;
+  const response = {
+    status: "success",
+    results: 1,
+    data: [assignment],
+  } satisfies TeacherTransportResponse;
 
-    const listRes = await request(app)
-      .get("/api/teacher/transport")
-      .set("Authorization", `Bearer ${teacher.token}`);
-    expect(listRes.status).toBe(200);
-    const body = listRes.body as TeacherTransportResponse;
-    expect(body.results).toBe(1);
-    expect(body.data).toEqual([
-      expect.objectContaining({
-        assignment_id: assignmentId,
-        student_id: enrolledStudentId,
-        route_name: "Route A",
-        driver_phone: "+1 (555) 010-1000",
-      }),
-    ]);
+  expect(response.data[0].route_name).toBe("Route A");
+  expect(response.results).toBe(response.data.length);
+});
 
-    const filteredRes = await request(app)
-      .get(`/api/teacher/transport?student_id=${enrolledStudentId}`)
-      .set("Authorization", `Bearer ${teacher.token}`);
-    expect(filteredRes.status).toBe(200);
-    expect((filteredRes.body as TeacherTransportResponse).data).toHaveLength(1);
+it("returns only enrolled student transport assignments for the signed-in teacher", async () => {
+  const scenario = createTransportVisibilityScenario();
 
-    const crossTeacherRes = await request(app)
-      .get(`/api/teacher/transport?student_id=${enrolledStudentId}`)
-      .set("Authorization", `Bearer ${otherTeacher.token}`);
-    expect(crossTeacherRes.status).toBe(200);
-    expect((crossTeacherRes.body as TeacherTransportResponse).data).toHaveLength(
-      0,
-    );
+  await expectTeacherTransportAccessGuards(scenario);
+  await expectTeacherTransportVisibleAssignment(scenario);
+  await expectTeacherTransportStudentFilter(scenario);
+  await expectTeacherTransportIsolation(scenario);
+  await expectTeacherTransportInvalidQueryRejected(scenario.teacher);
+});
 
-    const crossSchoolRes = await request(app)
-      .get("/api/teacher/transport")
-      .set("Authorization", `Bearer ${otherSchoolTeacher.token}`);
-    expect(crossSchoolRes.status).toBe(200);
-    expect((crossSchoolRes.body as TeacherTransportResponse).data).toHaveLength(
-      0,
-    );
+it("sanitizes unsafe driver phones before returning teacher transport data", async () => {
+  const teacher = createTeacher();
+  const courseId = createCourse(teacher.id);
+  const studentId = createStudent("Unsafe Phone Student");
+  enrollStudent(studentId, courseId);
+  const routeId = createRoute("javascript:alert(1)");
+  assignTransport(studentId, routeId);
 
-    const invalidQueryRes = await request(app)
-      .get("/api/teacher/transport?include=route")
-      .set("Authorization", `Bearer ${teacher.token}`);
-    expect(invalidQueryRes.status).toBe(400);
-  });
+  const res = await getTeacherTransport(teacher.token);
 
-  it("sanitizes unsafe driver phones before returning teacher transport data", async () => {
-    const teacher = createTeacher();
-    const courseId = createCourse(teacher.id);
-    const studentId = createStudent("Unsafe Phone Student");
-    enrollStudent(studentId, courseId);
-    const routeId = createRoute("javascript:alert(1)");
-    assignTransport(studentId, routeId);
+  expect(res.status).toBe(200);
+  expect(parseTeacherTransportResponse(res.body).data[0].driver_phone).toBeNull();
+});
 
-    const res = await request(app)
-      .get("/api/teacher/transport")
-      .set("Authorization", `Bearer ${teacher.token}`);
+it("keeps Teacher Transport page route-backed through shared hook contracts", () => {
+  const page = fs.readFileSync(
+    path.join(process.cwd(), "apps/web/src/pages/teacher/Transport/index.tsx"),
+    "utf8",
+  );
+  const hook = fs.readFileSync(
+    path.join(process.cwd(), "apps/web/src/hooks/teacher/useTeacherTransport.ts"),
+    "utf8",
+  );
+  const route = fs.readFileSync(
+    path.join(process.cwd(), "backend/routes/teacher/transport.ts"),
+    "utf8",
+  );
 
-    expect(res.status).toBe(200);
-    expect(
-      (res.body as TeacherTransportResponse).data[0].driver_phone,
-    ).toBeNull();
-  });
-
-  it("keeps Teacher Transport page route-backed through shared hook contracts", () => {
-    const page = fs.readFileSync(
-      path.join(process.cwd(), "src/pages/teacher/Transport/index.tsx"),
-      "utf8",
-    );
-    const hook = fs.readFileSync(
-      path.join(process.cwd(), "src/hooks/teacher/useTeacherTransport.ts"),
-      "utf8",
-    );
-    const route = fs.readFileSync(
-      path.join(process.cwd(), "backend/routes/teacher/transport.ts"),
-      "utf8",
-    );
-
-    expect(page).toContain("useTeacherTransport");
-    expect(page).toContain("teacher-transport-search");
-    expect(page).toContain("getSafeTelephoneHref");
-    expect(page).not.toContain(["place", "holder"].join(""));
-    expect(hook).toContain("TeacherTransportResponse");
-    expect(hook).toContain("TEACHER_TRANSPORT_QUERY_KEY");
-    expect(route).toContain("TeacherTransportResponse");
-    expect(route).toContain("getSafeStudentTransportDriverPhone");
-    expect(route).toContain("c.teacher_id = ?");
-  });
+  expect(page).toContain("useTeacherTransport");
+  expect(page).toContain("teacher-transport-search");
+  expect(page).toContain("getSafeTelephoneHref");
+  expect(page).not.toContain(["place", "holder"].join(""));
+  expect(hook).toContain("TeacherTransportResponse");
+  expect(hook).toContain("TEACHER_TRANSPORT_QUERY_KEY");
+  expect(route).toContain("TeacherTransportResponse");
+  expect(route).toContain("getSafeStudentTransportDriverPhone");
+  expect(route).toContain("c.teacher_id = ?");
 });

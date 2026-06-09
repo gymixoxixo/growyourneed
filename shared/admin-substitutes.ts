@@ -3,14 +3,9 @@ export interface AdminSubstituteSuccessResponse<T> {
   data: T;
 }
 
-export const adminSubstituteRequestStatuses = [
-  "open",
-  "filled",
-  "cancelled",
-] as const;
+export const adminSubstituteRequestStatuses = ["open", "filled", "cancelled"] as const;
 
-export type AdminSubstituteRequestStatus =
-  (typeof adminSubstituteRequestStatuses)[number];
+export type AdminSubstituteRequestStatus = (typeof adminSubstituteRequestStatuses)[number];
 
 export interface AdminSubstituteRequestRow {
   id: string;
@@ -61,11 +56,12 @@ export interface AdminSubstituteAssignPayload {
   substitute_id: string;
 }
 
-export type AdminSubstituteRequestListResponse =
-  AdminSubstituteSuccessResponse<AdminSubstituteRequest[]>;
+export type AdminSubstituteRequestListResponse = AdminSubstituteSuccessResponse<
+  AdminSubstituteRequest[]
+>;
 
-export type AdminAvailableSubstituteListResponse =
-  AdminSubstituteSuccessResponse<AdminAvailableSubstitute[]>;
+export type AdminAvailableSubstituteListResponse = AdminSubstituteSuccessResponse<
+  AdminAvailableSubstitute[]
+>;
 
-export type AdminSubstituteRequestResponse =
-  AdminSubstituteSuccessResponse<AdminSubstituteRequest>;
+export type AdminSubstituteRequestResponse = AdminSubstituteSuccessResponse<AdminSubstituteRequest>;

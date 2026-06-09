@@ -24,15 +24,14 @@ export interface ParentNotificationPreferences {
   pushEnabled: boolean;
 }
 
-export const parentNotificationPreferenceDefaults: ParentNotificationPreferences =
-  {
-    newMessage: true,
-    announcements: true,
-    feeReminders: true,
-    gradeAlerts: true,
-    attendanceAlerts: true,
-    formReminders: true,
-    conferenceUpdates: true,
-    emailDigest: true,
-    pushEnabled: false,
-  };
+export const parentNotificationPreferenceDefaults: ParentNotificationPreferences = {
+  newMessage: true,
+  announcements: true,
+  feeReminders: true,
+  gradeAlerts: true,
+  attendanceAlerts: true,
+  formReminders: true,
+  conferenceUpdates: true,
+  emailDigest: true,
+  pushEnabled: false,
+};

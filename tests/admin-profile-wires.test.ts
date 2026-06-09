@@ -1,5 +1,5 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
@@ -13,7 +13,7 @@ describe("admin profile wires", () => {
     const shared = read("shared/account-profile.ts");
     const authRoute = read("backend/routes/auth.ts");
     const validations = read("backend/validations/index.ts");
-    const hooks = read("src/hooks/admin-school/useSettings.ts");
+    const hooks = read("apps/web/src/hooks/admin-school/useSettings.ts");
 
     expect(shared).toContain("AccountProfile");
     expect(shared).toContain("AccountProfileStats");
@@ -26,6 +26,9 @@ describe("admin profile wires", () => {
     expect(authRoute).toContain("validate(profileStatsSchema)");
     expect(authRoute).toContain("COALESCE(email_verified, 0) AS email_verified");
     expect(authRoute).toContain("updated_at");
+    expect(authRoute).toContain("parseDatabaseTimestampMs(createdAt)");
+    expect(authRoute).toContain("getSchoolAssignmentCompletionRate");
+    expect(authRoute).not.toContain("julianday('now')");
 
     expect(validations).toContain("export const profileReadSchema");
     expect(validations).toContain("export const profileStatsSchema");
@@ -43,10 +46,8 @@ describe("admin profile wires", () => {
   });
 
   it("keeps admin profile pages hook-backed with no direct auth API calls", () => {
-    const profilePage = read("src/pages/admin-school/Profile.tsx");
-    const generalPage = read(
-      "src/pages/admin-school/SettingsPage/General/index.tsx",
-    );
+    const profilePage = read("apps/web/src/pages/admin-school/Profile.tsx");
+    const generalPage = read("apps/web/src/pages/admin-school/SettingsPage/General/index.tsx");
 
     for (const source of [profilePage, generalPage]) {
       expect(source).toContain("useProfile");

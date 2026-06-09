@@ -1,26 +1,8 @@
-import { NextFunction, Response, Router } from "express";
-import type {
-  LegacyMessageItem,
-  LegacyMessageUpdateRequest,
-} from "../../shared/platform";
+import { type NextFunction, type Response, Router } from "express";
+import type { LegacyMessageItem, LegacyMessageUpdateRequest } from "../../shared/platform";
 import { qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect } from "../middleware/auth";
+import { type AuthRequest, protect } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import type { CountRow } from "../types/db-rows";
-import { AppError, catchAsync } from "../utils/error-handler";
-import {
-  messageCallSchema,
-  messageCallParamsSchema,
-  messageContactsSchema,
-  messageIdSchema,
-  messageListSchema,
-  messageSchema,
-  messageThreadCreateSchema,
-  messageThreadListSchema,
-  messageThreadParamsSchema,
-  messageThreadSendSchema,
-  messageUpdateSchema,
-} from "../validations";
 import {
   createDirectThreadFromMessage,
   endThreadCall,
@@ -32,6 +14,21 @@ import {
   sendThreadMessage,
   startThreadCall,
 } from "../services/messaging";
+import type { CountRow } from "../types/db-rows";
+import { AppError, catchAsync } from "../utils/error-handler";
+import {
+  messageCallParamsSchema,
+  messageCallSchema,
+  messageContactsSchema,
+  messageIdSchema,
+  messageListSchema,
+  messageSchema,
+  messageThreadCreateSchema,
+  messageThreadListSchema,
+  messageThreadParamsSchema,
+  messageThreadSendSchema,
+  messageUpdateSchema,
+} from "../validations";
 
 const COLS =
   "id, thread_id, sender_id, receiver_id, subject, content, read, read_at, delivery_status, school_id, created_at, updated_at";
@@ -232,27 +229,17 @@ router.put(
   validate(messageUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireSchoolId(req);
-    const existing = await qGet<
-      Pick<LegacyMessageItem, "id" | "subject" | "content">
-    >(
+    const existing = await qGet<Pick<LegacyMessageItem, "id" | "subject" | "content">>(
       "SELECT id, subject, content FROM messages WHERE id = ? AND school_id = ? AND sender_id = ?",
       [req.params.id, schoolId, req.user.id],
     );
     if (!existing) {
       return next(new AppError("Message not found or not authorized", 404));
     }
-    const { subject, content } = req.body as Omit<
-      LegacyMessageUpdateRequest,
-      "id"
-    >;
+    const { subject, content } = req.body as Omit<LegacyMessageUpdateRequest, "id">;
     const nextSubject =
-      subject === undefined
-        ? existing.subject
-        : subject.trim().length > 0
-          ? subject.trim()
-          : null;
-    const nextContent =
-      content === undefined ? existing.content : content.trim();
+      subject === undefined ? existing.subject : subject.trim().length > 0 ? subject.trim() : null;
+    const nextContent = content === undefined ? existing.content : content.trim();
     await qRun(
       "UPDATE messages SET subject = ?, content = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
       [nextSubject, nextContent, req.params.id, schoolId],
@@ -277,10 +264,7 @@ router.delete(
     if (!existing) {
       return next(new AppError("Message not found or not authorized", 404));
     }
-    await qRun("DELETE FROM messages WHERE id = ? AND school_id = ?", [
-      req.params.id,
-      schoolId,
-    ]);
+    await qRun("DELETE FROM messages WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

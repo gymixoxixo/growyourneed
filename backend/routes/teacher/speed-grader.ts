@@ -1,10 +1,10 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import { getSafeInternalOrHttpUrl } from "../../../shared/platform";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { emitToSchool } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
-import { getSafeInternalOrHttpUrl } from "../../../shared/platform";
 
 type SubmissionStatus = "submitted" | "graded" | "returned" | "late";
 type AnnotationType = "text" | "voice" | "pointer";
@@ -73,12 +73,7 @@ interface AnnotationPayload {
   score?: unknown;
 }
 
-const SUBMISSION_STATUSES = new Set<SubmissionStatus>([
-  "submitted",
-  "graded",
-  "returned",
-  "late",
-]);
+const SUBMISSION_STATUSES = new Set<SubmissionStatus>(["submitted", "graded", "returned", "late"]);
 
 const ANNOTATION_TYPES = new Set<AnnotationType>(["text", "voice", "pointer"]);
 
@@ -86,9 +81,7 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("teacher", "admin"));
 
-function toSafeSubmissionWithStudent(
-  row: SubmissionWithStudent,
-): SubmissionWithStudent {
+function toSafeSubmissionWithStudent(row: SubmissionWithStudent): SubmissionWithStudent {
   return {
     ...row,
     file_url: getSafeInternalOrHttpUrl(row.file_url),
@@ -102,9 +95,7 @@ function toSafeSubmissionDetailRow(row: SubmissionDetailRow): SubmissionDetailRo
   };
 }
 
-function toSafeSubmissionAccessRow(
-  row: SubmissionAccessRow,
-): SubmissionAccessRow {
+function toSafeSubmissionAccessRow(row: SubmissionAccessRow): SubmissionAccessRow {
   return {
     ...row,
     file_url: getSafeInternalOrHttpUrl(row.file_url),
@@ -115,10 +106,7 @@ function canAccessTeacherOwnedRow(req: AuthRequest, teacherId: string): boolean 
   return req.user.role === "admin" || teacherId === req.user.id;
 }
 
-function getAccessibleAssignment(
-  req: AuthRequest,
-  assignmentId: string,
-): AccessibleAssignmentRow {
+function getAccessibleAssignment(req: AuthRequest, assignmentId: string): AccessibleAssignmentRow {
   const assignment = db
     .prepare(
       `SELECT a.id, a.course_id, c.teacher_id, a.max_score
@@ -126,21 +114,16 @@ function getAccessibleAssignment(
        JOIN courses c ON c.id = a.course_id AND c.school_id = a.school_id
        WHERE a.id = ? AND a.school_id = ?`,
     )
-    .get(assignmentId, req.user.school_id) as
-    | AccessibleAssignmentRow
-    | undefined;
+    .get(assignmentId, req.user.school_id) as AccessibleAssignmentRow | undefined;
 
-  if (!assignment || !canAccessTeacherOwnedRow(req, assignment.teacher_id)) {
+  if (!(assignment && canAccessTeacherOwnedRow(req, assignment.teacher_id))) {
     throw new AppError("Assignment not found", 404);
   }
 
   return assignment;
 }
 
-function getAccessibleSubmission(
-  req: AuthRequest,
-  submissionId: string,
-): SubmissionAccessRow {
+function getAccessibleSubmission(req: AuthRequest, submissionId: string): SubmissionAccessRow {
   const submission = db
     .prepare(
       `SELECT sub.id, sub.assignment_id, sub.student_id, sub.file_url,
@@ -151,11 +134,9 @@ function getAccessibleSubmission(
        JOIN courses c ON c.id = a.course_id AND c.school_id = a.school_id
        WHERE sub.id = ? AND sub.school_id = ?`,
     )
-    .get(submissionId, req.user.school_id) as
-    | SubmissionAccessRow
-    | undefined;
+    .get(submissionId, req.user.school_id) as SubmissionAccessRow | undefined;
 
-  if (!submission || !canAccessTeacherOwnedRow(req, submission.teacher_id)) {
+  if (!(submission && canAccessTeacherOwnedRow(req, submission.teacher_id))) {
     throw new AppError("Submission not found", 404);
   }
 
@@ -163,7 +144,7 @@ function getAccessibleSubmission(
 }
 
 function parseOptionalScore(value: unknown, maxScore: number | null): number | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new AppError("Score must be a finite number.", 400);
   }
@@ -177,7 +158,7 @@ function parseOptionalScore(value: unknown, maxScore: number | null): number | u
 }
 
 function parseOptionalStatus(value: unknown): SubmissionStatus | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   if (typeof value !== "string" || !SUBMISSION_STATUSES.has(value as SubmissionStatus)) {
     throw new AppError("Invalid submission status.", 400);
   }
@@ -185,7 +166,7 @@ function parseOptionalStatus(value: unknown): SubmissionStatus | undefined {
 }
 
 function parseOptionalFeedback(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   if (typeof value !== "string") {
     throw new AppError("Feedback must be text.", 400);
   }
@@ -264,11 +245,9 @@ router.get(
            AND sub.assignment_id = ?
            AND sub.school_id = ?`,
       )
-      .get(
-        req.params.submissionId,
-        req.params.assignmentId,
-        req.user.school_id,
-      ) as SubmissionDetailRow | undefined;
+      .get(req.params.submissionId, req.params.assignmentId, req.user.school_id) as
+      | SubmissionDetailRow
+      | undefined;
     if (!submission) throw new AppError("Submission not found", 404);
 
     getAccessibleSubmission(req, submission.id);
@@ -319,9 +298,11 @@ router.patch(
       throw new AppError("No grading changes were provided.", 400);
     }
 
-    db.prepare(
-      `UPDATE submissions SET ${updates.join(", ")} WHERE id = ? AND school_id = ?`,
-    ).run(...values, req.params.submissionId, req.user.school_id);
+    db.prepare(`UPDATE submissions SET ${updates.join(", ")} WHERE id = ? AND school_id = ?`).run(
+      ...values,
+      req.params.submissionId,
+      req.user.school_id,
+    );
 
     const updated = getAccessibleSubmission(req, req.params.submissionId);
 
@@ -418,13 +399,14 @@ router.delete(
         }
       | undefined;
 
-    if (!annotation || !canAccessTeacherOwnedRow(req, annotation.teacher_id)) {
+    if (!(annotation && canAccessTeacherOwnedRow(req, annotation.teacher_id))) {
       throw new AppError("Annotation not found", 404);
     }
 
-    db.prepare(
-      "DELETE FROM submission_annotations WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, req.user.school_id);
+    db.prepare("DELETE FROM submission_annotations WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      req.user.school_id,
+    );
 
     emitToSchool(req.user.school_id, "submission:annotation:deleted", {
       id: annotation.id,

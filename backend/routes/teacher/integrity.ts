@@ -1,7 +1,7 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface ExamSession {
@@ -47,9 +47,7 @@ router.get(
          LEFT JOIN exams e ON e.id = es.exam_id
          WHERE es.id = ? AND es.school_id = ?`,
       )
-      .get(req.params.id, req.user.school_id) as
-      | (ExamSession & { exam_title: string })
-      | undefined;
+      .get(req.params.id, req.user.school_id) as (ExamSession & { exam_title: string }) | undefined;
     if (!session) throw new AppError("Session not found", 404);
     res.json({ status: "success", data: session });
   }),
@@ -63,7 +61,7 @@ router.post(
       exam_id: string;
       student_ids: string[];
     };
-    if (!exam_id || !Array.isArray(student_ids))
+    if (!(exam_id && Array.isArray(student_ids)))
       throw new AppError("exam_id and student_ids are required", 400);
 
     // Verify exam belongs to this school
@@ -76,13 +74,7 @@ router.post(
     db.prepare(
       `INSERT INTO exam_sessions (id, exam_id, teacher_id, student_ids_json, status, integrity_events_json, school_id, started_at)
        VALUES (?, ?, ?, ?, 'active', '[]', ?, CURRENT_TIMESTAMP)`,
-    ).run(
-      id,
-      exam_id,
-      req.user.id,
-      JSON.stringify(student_ids),
-      req.user.school_id,
-    );
+    ).run(id, exam_id, req.user.id, JSON.stringify(student_ids), req.user.school_id);
 
     const session = db
       .prepare(
@@ -102,7 +94,7 @@ router.post(
       event_type: string;
       description?: string;
     };
-    if (!student_id || !event_type)
+    if (!(student_id && event_type))
       throw new AppError("student_id and event_type are required", 400);
 
     const session = db
@@ -124,9 +116,10 @@ router.post(
       description,
       timestamp: new Date().toISOString(),
     });
-    db.prepare(
-      `UPDATE exam_sessions SET integrity_events_json = ? WHERE id = ?`,
-    ).run(JSON.stringify(events), req.params.id);
+    db.prepare(`UPDATE exam_sessions SET integrity_events_json = ? WHERE id = ?`).run(
+      JSON.stringify(events),
+      req.params.id,
+    );
     res.json({ status: "success", data: null });
   }),
 );
@@ -136,9 +129,7 @@ router.patch(
   "/:id/end",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const session = db
-      .prepare(
-        `SELECT id FROM exam_sessions WHERE id = ? AND teacher_id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT id FROM exam_sessions WHERE id = ? AND teacher_id = ? AND school_id = ?`)
       .get(req.params.id, req.user.id, req.user.school_id);
     if (!session) throw new AppError("Session not found", 404);
     db.prepare(

@@ -37,13 +37,7 @@ function seedStudent(id: string, schoolId: string, name: string) {
     `INSERT INTO students (
        id, name, email, grade, status, parent_name, parent_email, school_id
      ) VALUES (?, ?, ?, '10', 'active', 'Guardian', ?, ?)`,
-  ).run(
-    id,
-    name,
-    `${id}@${EMAIL_DOMAIN}`,
-    `guardian-${id}@${EMAIL_DOMAIN}`,
-    schoolId,
-  );
+  ).run(id, name, `${id}@${EMAIL_DOMAIN}`, `guardian-${id}@${EMAIL_DOMAIN}`, schoolId);
 }
 
 function seedCourse(
@@ -86,15 +80,7 @@ function seedGrade(
        id, student_id, course_id, grade, score, weight, semester,
        comments, publish_status, published_at, school_id
      ) VALUES (?, ?, ?, ?, ?, 1, 'Term 1', 'Recorded grade', 'published', ?, ?)`,
-  ).run(
-    id,
-    gradedStudentId,
-    gradedCourseId,
-    grade,
-    score,
-    new Date().toISOString(),
-    schoolId,
-  );
+  ).run(id, gradedStudentId, gradedCourseId, grade, score, new Date().toISOString(), schoolId);
 }
 
 function seedAttendance(
@@ -169,13 +155,7 @@ describe("admin academics APIs", () => {
 
     seedStudent(studentId, SCHOOL, "Ada Academics");
     seedStudent(foreignStudentId, OTHER_SCHOOL, "Foreign Academics");
-    seedCourse(
-      courseId,
-      SCHOOL,
-      teacherId,
-      "Admin Academics Algebra",
-      `ACA-${RUN_ID}`,
-    );
+    seedCourse(courseId, SCHOOL, teacherId, "Admin Academics Algebra", `ACA-${RUN_ID}`);
     seedCourse(
       foreignCourseId,
       OTHER_SCHOOL,
@@ -205,9 +185,7 @@ describe("admin academics APIs", () => {
   });
 
   it("returns school-scoped overview data in the success envelope for admins", async () => {
-    const res = await request(app)
-      .get("/api/academics")
-      .set(authHeader(adminToken));
+    const res = await request(app).get("/api/academics").set(authHeader(adminToken));
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -292,16 +270,8 @@ describe("admin academics APIs", () => {
   });
 
   it("denies academics APIs to non-admin roles, schoolless admins, and anonymous users", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
-      const overviewRes = await request(app)
-        .get("/api/academics")
-        .set(authHeader(token));
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
+      const overviewRes = await request(app).get("/api/academics").set(authHeader(token));
       const studentRes = await request(app)
         .get(`/api/academics/student/${studentId}`)
         .set(authHeader(token));
@@ -314,9 +284,7 @@ describe("admin academics APIs", () => {
       .get("/api/academics")
       .set(authHeader(schoollessAdminToken));
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
 
     const anonymousRes = await request(app).get("/api/academics");
     expect(anonymousRes.status).toBe(401);

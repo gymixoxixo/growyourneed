@@ -33,9 +33,7 @@ function cleanGuardianAccessTables() {
   cleanTable("courses", SCHOOL);
   cleanTable("students", SCHOOL);
   cleanTable("users", SCHOOL);
-  db.prepare("DELETE FROM users WHERE email LIKE ?").run(
-    "guardian-access-%@test.edu",
-  );
+  db.prepare("DELETE FROM users WHERE email LIKE ?").run("guardian-access-%@test.edu");
 }
 
 describe("Parent guardian authorization", () => {
@@ -117,14 +115,7 @@ describe("Parent guardian authorization", () => {
          id, school_id, student_id, guardian_user_id, guardian_email,
          guardian_name, relationship, can_view_grades, status
        ) VALUES (?, ?, ?, ?, ?, ?, 'guardian', 0, 'active')`,
-    ).run(
-      uuidv4(),
-      SCHOOL,
-      linkedStudentId,
-      parentId,
-      parentEmail,
-      "Guardian Access Parent",
-    );
+    ).run(uuidv4(), SCHOOL, linkedStudentId, parentId, parentEmail, "Guardian Access Parent");
 
     db.prepare(
       `INSERT INTO guardian_student_relationships (
@@ -216,18 +207,15 @@ describe("Parent guardian authorization", () => {
   });
 
   it("keeps parent children list parent-only and strictly validates requests", async () => {
-    const [teacherRes, schoollessParentRes, invalidQueryRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/parent/children")
-          .set("Authorization", `Bearer ${teacherToken}`),
-        request(app)
-          .get("/api/parent/children")
-          .set("Authorization", `Bearer ${schoollessParentToken}`),
-        request(app)
-          .get("/api/parent/children?student_id=not-allowed")
-          .set("Authorization", `Bearer ${parentToken}`),
-      ]);
+    const [teacherRes, schoollessParentRes, invalidQueryRes] = await Promise.all([
+      request(app).get("/api/parent/children").set("Authorization", `Bearer ${teacherToken}`),
+      request(app)
+        .get("/api/parent/children")
+        .set("Authorization", `Bearer ${schoollessParentToken}`),
+      request(app)
+        .get("/api/parent/children?student_id=not-allowed")
+        .set("Authorization", `Bearer ${parentToken}`),
+    ]);
 
     expect(teacherRes.status).toBe(403);
     expect(schoollessParentRes.status).toBe(403);

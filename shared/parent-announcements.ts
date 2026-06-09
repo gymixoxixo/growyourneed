@@ -1,11 +1,10 @@
-import type { AdminAnnouncementAudience } from "./admin-announcements";
+export const parentAnnouncementAudiences = ["all", "parents"] as const;
 
-export type ParentAnnouncementAudience = Extract<
-  AdminAnnouncementAudience,
-  "all" | "parents"
->;
+export type ParentAnnouncementAudience = (typeof parentAnnouncementAudiences)[number];
 
-export type ParentAnnouncementStatus = "published";
+export const parentAnnouncementStatuses = ["published"] as const;
+
+export type ParentAnnouncementStatus = (typeof parentAnnouncementStatuses)[number];
 
 export interface ParentAnnouncement {
   id: string;

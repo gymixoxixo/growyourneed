@@ -1,13 +1,8 @@
-export const studentCollaborationTaskStatuses = [
-  "todo",
-  "in-progress",
-  "done",
-] as const;
+export const studentCollaborationTaskStatuses = ["todo", "in-progress", "done"] as const;
 
 export const studentCollaborationGroupMemberRoles = ["owner", "member"] as const;
 
-export type StudentCollaborationTaskStatus =
-  (typeof studentCollaborationTaskStatuses)[number];
+export type StudentCollaborationTaskStatus = (typeof studentCollaborationTaskStatuses)[number];
 
 export type StudentCollaborationGroupMemberRole =
   (typeof studentCollaborationGroupMemberRoles)[number];

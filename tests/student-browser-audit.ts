@@ -1,17 +1,17 @@
 import {
-  chromium,
   type Browser,
   type BrowserContext,
   type ConsoleMessage,
+  chromium,
   type Page,
   type Request as PlaywrightRequest,
   type Response as PlaywrightResponse,
 } from "playwright";
 import { v4 as uuidv4 } from "uuid";
-import { footerAppIds, footerAppTabIds } from "../src/types/footer-apps";
-import { studentHeaderButtonsConfig } from "../src/pages/student/StudentApp";
-import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture";
+import { studentHeaderButtonsConfig } from "../apps/web/src/pages/student/StudentApp";
+import { footerAppIds, footerAppTabIds } from "../apps/web/src/types/footer-apps";
 import db from "../backend/db";
+import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
 const BASE_ORIGIN = new URL(BASE_URL).origin;
@@ -95,34 +95,30 @@ const studentPagePathMap: Record<string, string> = {
   "Virtual Class": "virtual-class",
 };
 
-const studentShellRoutes: StudentRouteConfig[] = Object.entries(
-  studentHeaderButtonsConfig,
-).flatMap(([section, buttons]) => {
-  const pagePath = studentPagePathMap[section];
-  if (!pagePath) {
-    throw new Error(`Student audit route map is missing section ${section}`);
-  }
+const studentShellRoutes: StudentRouteConfig[] = Object.entries(studentHeaderButtonsConfig).flatMap(
+  ([section, buttons]) => {
+    const pagePath = studentPagePathMap[section];
+    if (!pagePath) {
+      throw new Error(`Student audit route map is missing section ${section}`);
+    }
 
-  return buttons.map((button) => ({
-    route: `/s/${pagePath}/${button.key}`,
-    section,
-    key: button.key,
-  }));
-});
-
-const studentFooterAppRoutes: StudentRouteConfig[] = footerAppIds.flatMap(
-  (appId) =>
-    footerAppTabIds[appId].map((tabId) => ({
-      route: `/s/apps/${appId}/${tabId}`,
-      section: "Footer Apps",
-      key: `${appId}-${tabId}`,
-    })),
+    return buttons.map((button) => ({
+      route: `/s/${pagePath}/${button.key}`,
+      section,
+      key: button.key,
+    }));
+  },
 );
 
-const studentRoutes: StudentRouteConfig[] = [
-  ...studentShellRoutes,
-  ...studentFooterAppRoutes,
-];
+const studentFooterAppRoutes: StudentRouteConfig[] = footerAppIds.flatMap((appId) =>
+  footerAppTabIds[appId].map((tabId) => ({
+    route: `/s/apps/${appId}/${tabId}`,
+    section: "Footer Apps",
+    key: `${appId}-${tabId}`,
+  })),
+);
+
+const studentRoutes: StudentRouteConfig[] = [...studentShellRoutes, ...studentFooterAppRoutes];
 
 const studentApiEndpoints = [
   "/api/student/profile",
@@ -196,7 +192,7 @@ function attachObservers(page: Page): StudentFlowObserver {
   const pageErrorHandler = (error: Error) => pageErrors.push(error.message);
   const responseHandler = (response: PlaywrightResponse) => {
     const url = response.url();
-    if (!isSameOrigin(url) || !url.includes("/api/")) return;
+    if (!(isSameOrigin(url) && url.includes("/api/"))) return;
     if (response.status() >= 400) {
       apiFailures.push(`${response.status()} ${url}`);
     }
@@ -228,22 +224,18 @@ function attachObservers(page: Page): StudentFlowObserver {
   };
 }
 
-function createSessionFromLoginResponse(
-  response: StudentLoginResponse,
-): StudentAuditSession {
+function createSessionFromLoginResponse(response: StudentLoginResponse): StudentAuditSession {
   const token = response.token ?? response.data?.token;
   const refreshToken = response.refreshToken ?? response.data?.refreshToken ?? null;
   const user = response.user ?? response.data?.user ?? null;
 
-  if (!token || !user) {
+  if (!(token && user)) {
     throw new Error("Student login did not return a complete auth session");
   }
 
   if (user.role !== STUDENT_DEMO.role) {
     throw new Error(
-      `Student login returned role ${user.role ?? "unknown"} instead of ${
-        STUDENT_DEMO.role
-      }`,
+      `Student login returned role ${user.role ?? "unknown"} instead of ${STUDENT_DEMO.role}`,
     );
   }
 
@@ -266,9 +258,7 @@ async function seedStudentSession(
     throw new Error(`Student login failed with status ${response.status()}`);
   }
 
-  const session = createSessionFromLoginResponse(
-    (await response.json()) as StudentLoginResponse,
-  );
+  const session = createSessionFromLoginResponse((await response.json()) as StudentLoginResponse);
 
   await context.addInitScript((authSession: StudentAuditSession) => {
     localStorage.setItem("auth_token", authSession.token);
@@ -313,7 +303,7 @@ async function auditRoute(
     const pageErrorHandler = (error: Error) => pageErrors.push(error.message);
     const responseHandler = (response: PlaywrightResponse) => {
       const url = response.url();
-      if (!isSameOrigin(url) || !url.includes("/api/")) return;
+      if (!(isSameOrigin(url) && url.includes("/api/"))) return;
       if (response.status() >= 400) {
         apiFailures.push(`${response.status()} ${url}`);
       }
@@ -372,8 +362,7 @@ async function auditRoute(
       page.removeListener("response", responseHandler);
       page.removeListener("requestfailed", requestFailedHandler);
       await page.close().catch((closeError: unknown) => {
-        const message =
-          closeError instanceof Error ? closeError.message : String(closeError);
+        const message = closeError instanceof Error ? closeError.message : String(closeError);
         console.warn(`Failed to close student audit page: ${message}`);
       });
     }
@@ -386,10 +375,7 @@ async function auditRoute(
       ...consoleErrors,
     ];
 
-    if (
-      attempt === 0 &&
-      issues.some((message) => isRetryableBrowserResourceIssue(message))
-    ) {
+    if (attempt === 0 && issues.some((message) => isRetryableBrowserResourceIssue(message))) {
       await new Promise((resolve) => setTimeout(resolve, 1200));
       continue;
     }
@@ -431,14 +417,11 @@ async function auditFlow(
     await run(page);
   } catch (flowError) {
     error =
-      flowError instanceof Error
-        ? flowError.message
-        : "Student browser flow failed unexpectedly";
+      flowError instanceof Error ? flowError.message : "Student browser flow failed unexpectedly";
   } finally {
     observers.detach();
     await page.close().catch((closeError: unknown) => {
-      const message =
-        closeError instanceof Error ? closeError.message : String(closeError);
+      const message = closeError instanceof Error ? closeError.message : String(closeError);
       console.warn(`Failed to close student flow audit page: ${message}`);
     });
   }
@@ -474,7 +457,7 @@ function cleanupStudentWriteFlowArtifacts(session: StudentAuditSession) {
   const userId = session.user?.id;
   const schoolId = session.user?.school_id;
 
-  if (!userId || !schoolId) {
+  if (!(userId && schoolId)) {
     return;
   }
 
@@ -564,7 +547,7 @@ function seedStudentDiscussionAuditCourse(session: StudentAuditSession) {
   const schoolId = session.user?.school_id;
   const email = session.user?.email;
 
-  if (!schoolId || !email) {
+  if (!(schoolId && email)) {
     throw new Error("Student audit session is missing school or email.");
   }
 
@@ -653,10 +636,7 @@ async function runSupportTicketFlow(page: Page) {
 
   const ticketCard = page.locator("article").filter({ hasText: subject }).first();
   await ticketCard.getByRole("button", { name: "Edit ticket" }).click();
-  await page
-    .locator('input[id^="student-support-edit-subject-"]')
-    .first()
-    .fill(updatedSubject);
+  await page.locator('input[id^="student-support-edit-subject-"]').first().fill(updatedSubject);
   await page
     .locator('textarea[id^="student-support-edit-message-"]')
     .first()
@@ -678,10 +658,7 @@ async function runSupportTicketFlow(page: Page) {
     timeout: 15000,
   });
 
-  const updatedTicketCard = page
-    .locator("article")
-    .filter({ hasText: updatedSubject })
-    .first();
+  const updatedTicketCard = page.locator("article").filter({ hasText: updatedSubject }).first();
   await updatedTicketCard.getByRole("button", { name: "Delete ticket" }).click();
   await page.getByRole("dialog").waitFor({ state: "visible", timeout: 10000 });
 
@@ -693,10 +670,7 @@ async function runSupportTicketFlow(page: Page) {
         response.status() < 400,
       { timeout: 45000 },
     ),
-    page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Delete ticket" })
-      .click(),
+    page.getByRole("dialog").getByRole("button", { name: "Delete ticket" }).click(),
   ]);
 
   await page.getByText(updatedSubject).first().waitFor({
@@ -720,10 +694,7 @@ async function runGoalFlow(page: Page) {
   const createDialog = page.getByRole("dialog");
   await createDialog.waitFor({ state: "visible", timeout: 10000 });
   await createDialog.locator("input").first().fill(title);
-  await createDialog
-    .locator("textarea")
-    .first()
-    .fill("Created by the student browser audit.");
+  await createDialog.locator("textarea").first().fill("Created by the student browser audit.");
   await createDialog.locator('input[type="date"]').fill(futureDateForAudit());
 
   await Promise.all([
@@ -748,10 +719,7 @@ async function runGoalFlow(page: Page) {
   const editDialog = page.getByRole("dialog");
   await editDialog.waitFor({ state: "visible", timeout: 10000 });
   await editDialog.locator("input").first().fill(updatedTitle);
-  await editDialog
-    .locator("textarea")
-    .first()
-    .fill("Updated by the student browser audit.");
+  await editDialog.locator("textarea").first().fill("Updated by the student browser audit.");
 
   await Promise.all([
     page.waitForResponse(
@@ -781,10 +749,7 @@ async function runGoalFlow(page: Page) {
         response.status() < 400,
       { timeout: 45000 },
     ),
-    page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Delete goal" })
-      .click(),
+    page.getByRole("dialog").getByRole("button", { name: "Delete goal" }).click(),
   ]);
 
   await page.getByRole("heading", { name: updatedTitle }).waitFor({
@@ -842,9 +807,7 @@ async function runAiTutorConversationFlow(page: Page) {
 
   const historyRenameDialog = page.getByRole("dialog");
   await historyRenameDialog.waitFor({ state: "visible", timeout: 10000 });
-  await historyRenameDialog
-    .locator("#student-ai-tutor-session-title")
-    .fill(updatedTitle);
+  await historyRenameDialog.locator("#student-ai-tutor-session-title").fill(updatedTitle);
 
   await Promise.all([
     page.waitForResponse(
@@ -862,10 +825,7 @@ async function runAiTutorConversationFlow(page: Page) {
     timeout: 15000,
   });
 
-  const updatedSessionRow = page
-    .locator("li")
-    .filter({ hasText: updatedTitle })
-    .first();
+  const updatedSessionRow = page.locator("li").filter({ hasText: updatedTitle }).first();
   await updatedSessionRow.getByRole("button", { name: "Delete session" }).click();
   await page.getByRole("dialog").waitFor({ state: "visible", timeout: 10000 });
 
@@ -877,10 +837,7 @@ async function runAiTutorConversationFlow(page: Page) {
         response.status() < 400,
       { timeout: 45000 },
     ),
-    page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Delete session" })
-      .click(),
+    page.getByRole("dialog").getByRole("button", { name: "Delete session" }).click(),
   ]);
 
   await page.getByText(updatedTitle).first().waitFor({
@@ -892,12 +849,9 @@ async function runAiTutorConversationFlow(page: Page) {
 async function runDiscussionFlow(page: Page) {
   const title = `Student Audit Discussion ${Date.now()}`;
   const updatedTitle = `${title} Updated`;
-  const body =
-    "Created by the student browser audit to verify discussion posting.";
-  const updatedBody =
-    "Updated by the student browser audit to verify discussion editing.";
-  const replyBody =
-    "Reply from the student browser audit to verify threaded replies.";
+  const body = "Created by the student browser audit to verify discussion posting.";
+  const updatedBody = "Updated by the student browser audit to verify discussion editing.";
+  const replyBody = "Reply from the student browser audit to verify threaded replies.";
 
   await page.goto(`${BASE_URL}/s/discussions/all`, {
     waitUntil: "networkidle",
@@ -1021,10 +975,7 @@ async function runCareerFlow(page: Page) {
     .locator("textarea")
     .nth(0)
     .fill("Created by the student browser audit to verify career planning.");
-  await createDialog
-    .locator("textarea")
-    .nth(1)
-    .fill("Interview a mentor\nReview course options");
+  await createDialog.locator("textarea").nth(1).fill("Interview a mentor\nReview course options");
   await createDialog.locator("input").nth(1).fill("2032");
   await createDialog.locator("select").selectOption("exploring");
 
@@ -1062,10 +1013,7 @@ async function runCareerFlow(page: Page) {
     .locator("textarea")
     .nth(0)
     .fill("Updated by the student browser audit to verify career editing.");
-  await editDialog
-    .locator("textarea")
-    .nth(1)
-    .fill("Compare programs\nBuild a portfolio");
+  await editDialog.locator("textarea").nth(1).fill("Compare programs\nBuild a portfolio");
   await editDialog.locator("input").nth(1).fill("2033");
   await editDialog.locator("select").selectOption("planning");
 
@@ -1119,9 +1067,7 @@ async function runCareerFlow(page: Page) {
       has: page.getByRole("button", { name: "Delete career goal" }),
     })
     .first();
-  await updatedGoalCard
-    .getByRole("button", { name: "Delete career goal" })
-    .click();
+  await updatedGoalCard.getByRole("button", { name: "Delete career goal" }).click();
   await page.getByRole("dialog").waitFor({ state: "visible", timeout: 10000 });
 
   await Promise.all([
@@ -1327,32 +1273,16 @@ async function runStudentAudit(browser: Browser) {
   let flowResults: RouteAuditResult[] = [];
   try {
     flowResults = [
-      await auditFlow(
-        context,
-        "support-ticket-create-edit-delete",
-        runSupportTicketFlow,
-      ),
+      await auditFlow(context, "support-ticket-create-edit-delete", runSupportTicketFlow),
       await auditFlow(context, "goal-create-edit-delete", runGoalFlow),
       await auditFlow(
         context,
         "ai-tutor-conversation-create-rename-delete",
         runAiTutorConversationFlow,
       ),
-      await auditFlow(
-        context,
-        "discussion-create-reply-edit-delete",
-        runDiscussionFlow,
-      ),
-      await auditFlow(
-        context,
-        "portfolio-create-edit-delete",
-        runPortfolioFlow,
-      ),
-      await auditFlow(
-        context,
-        "career-create-edit-status-delete",
-        runCareerFlow,
-      ),
+      await auditFlow(context, "discussion-create-reply-edit-delete", runDiscussionFlow),
+      await auditFlow(context, "portfolio-create-edit-delete", runPortfolioFlow),
+      await auditFlow(context, "career-create-edit-status-delete", runCareerFlow),
     ];
   } finally {
     cleanupStudentWriteFlowArtifacts(session);
@@ -1400,8 +1330,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(
-    error instanceof Error ? error.message : "Student browser audit failed",
-  );
+  console.error(error instanceof Error ? error.message : "Student browser audit failed");
   process.exit(1);
 });

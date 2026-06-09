@@ -1,5 +1,5 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
@@ -10,8 +10,8 @@ function read(relativePath: string) {
 
 describe("teacher identity wires", () => {
   it("keeps the teacher shell profile menu on the backend profile hook", () => {
-    const app = read("src/pages/teacher/TeacherApp.tsx");
-    const hook = read("src/hooks/teacher/useTeacherProfile.ts");
+    const app = read("apps/web/src/pages/teacher/TeacherApp.tsx");
+    const hook = read("apps/web/src/hooks/teacher/useTeacherProfile.ts");
     const jsonParseCall = ["JSON", "parse"].join(".");
 
     expect(app).toContain("useTeacherProfile");
@@ -26,7 +26,7 @@ describe("teacher identity wires", () => {
   });
 
   it("keeps the Today greeting on the typed teacher profile contract", () => {
-    const today = read("src/pages/teacher/Today/index.tsx");
+    const today = read("apps/web/src/pages/teacher/Today/index.tsx");
     const jsonParseCall = ["JSON", "parse"].join(".");
 
     expect(today).toContain("useTeacherProfile");

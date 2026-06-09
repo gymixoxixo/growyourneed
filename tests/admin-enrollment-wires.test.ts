@@ -11,7 +11,7 @@ function read(relativePath: string) {
 describe("admin enrollment wires", () => {
   it("uses shared enrollment contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-enrollment.ts");
-    const hook = read("src/hooks/admin-school/useEnrollments.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useEnrollments.ts");
 
     expect(shared).toContain("AdminEnrollment");
     expect(shared).toContain("adminEnrollmentStatuses");
@@ -31,19 +31,19 @@ describe("admin enrollment wires", () => {
   });
 
   it("wires the admin enrollment page to real student and course selectors", () => {
-    const page = read("src/pages/admin-school/Admissions/Enrollment/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/Admissions/Enrollment/index.tsx");
 
     expect(page).toContain("useStudents");
     expect(page).toContain("useCourses");
     expect(page).toContain("adminEnrollmentStatuses");
     expect(page).toContain("useEnrollments()");
-    expect(page).toContain("data: allEnrollments");
-    expect(page).toContain("data: visibleEnrollments");
+    expect(page).toContain("const enrollments = statsQuery.data ?? []");
+    expect(page).toContain("const visibleRows = listQuery.data ?? []");
     expect(page).toContain("buildEnrollmentPayload");
     expect(page).toContain("statusLabel");
     expect(page).toContain("tabLabel");
-    expect(page).toContain("refetchStats");
-    expect(page).toContain("refetchList");
+    expect(page).toContain("statsQuery.refetch()");
+    expect(page).toContain("listQuery.refetch()");
     expect(page).toContain("enrollment_load_failed");
     expect(page).toContain("Select a student");
     expect(page).toContain("Select a course");
@@ -56,8 +56,8 @@ describe("admin enrollment wires", () => {
     expect(page).not.toContain("error: unknown");
     expect(page).not.toContain("<ErrorState />");
     expect(page).not.toContain("new FormData");
-    expect(page).not.toContain("â");
-    expect(page).not.toContain("Ã");
+    expect(page).not.toContain("Ã¢");
+    expect(page).not.toContain("Ãƒ");
   });
 
   it("hardens enrollment routes with admin-only access, strict validation, and school ownership checks", () => {
@@ -77,7 +77,7 @@ describe("admin enrollment wires", () => {
     expect(route).not.toContain("statusUpdateSchema");
     expect(route).not.toContain("SELECT *");
     expect(route).not.toContain("results:");
-    expect(route).not.toContain("message: \"Enrollment deleted\"");
+    expect(route).not.toContain('message: "Enrollment deleted"');
 
     expect(validations).toContain("export const enrollmentListSchema");
     expect(validations).toContain("export const enrollmentCreateSchema");

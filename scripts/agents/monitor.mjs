@@ -138,15 +138,9 @@ async function checkMetrics() {
 }
 
 // ── Main loop ─────────────────────────────────────────────────────────────────
-console.log(
-  `\n${color(C.cyan, color(C.bold, "EduFlow Pro — Health Monitor Agent"))}`,
-);
-console.log(
-  `${color(C.gray, `Polling ${BASE_URL}/health every ${INTERVAL_MS / 1000}s`)}`,
-);
-console.log(
-  `${color(C.gray, `Log: ${LOG_FILE}`)}`,
-);
+console.log(`\n${color(C.cyan, color(C.bold, "EduFlow Pro — Health Monitor Agent"))}`);
+console.log(`${color(C.gray, `Polling ${BASE_URL}/health every ${INTERVAL_MS / 1000}s`)}`);
+console.log(`${color(C.gray, `Log: ${LOG_FILE}`)}`);
 console.log(color(C.gray, "Press Ctrl+C to stop.\n"));
 
 async function tick() {

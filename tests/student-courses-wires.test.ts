@@ -147,9 +147,7 @@ describe("student course wires", () => {
   });
 
   it("lists only the signed-in active student's enrolled courses in school scope", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `courses-list-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`courses-list-${uuidv4()}@example.com`);
     const { studentId: otherStudentId } = createStudentWorkspace(
       `courses-other-${uuidv4()}@example.com`,
     );

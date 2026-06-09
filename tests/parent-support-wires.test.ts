@@ -3,6 +3,7 @@ import path from "path";
 import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { PARENT_SUPPORT_QUERY_KEY } from "../apps/web/src/hooks/parent/useParentSupport";
 import db from "../backend/db";
 import supportRouter from "../backend/routes/support";
 import {
@@ -11,17 +12,16 @@ import {
   supportTicketUpdateSchema,
 } from "../backend/validations";
 import {
-  parentSupportCategories,
-  parentSupportPriorities,
-  parentSupportTicketMessageMaxLength,
-  parentSupportTicketSubjectMaxLength,
   type ParentSupportTicket,
   type ParentSupportTicketEmptyResponse,
   type ParentSupportTicketListResponse,
   type ParentSupportTicketResponse,
+  parentSupportCategories,
+  parentSupportPriorities,
+  parentSupportTicketMessageMaxLength,
+  parentSupportTicketSubjectMaxLength,
   type SupportTicketStatus,
 } from "../shared/parent-support";
-import { PARENT_SUPPORT_QUERY_KEY } from "../src/hooks/parent/useParentSupport";
 import { buildApp, createTestUser } from "./helpers";
 
 const RUN_ID = uuidv4().slice(0, 8);
@@ -119,12 +119,7 @@ describe("parent support ticket wires", () => {
       "attendance",
       "technical",
     ]);
-    expect(Array.from(parentSupportPriorities)).toEqual([
-      "low",
-      "normal",
-      "high",
-      "urgent",
-    ]);
+    expect(Array.from(parentSupportPriorities)).toEqual(["low", "normal", "high", "urgent"]);
 
     const ticket = buildTicket();
     const listResponse = {
@@ -302,8 +297,7 @@ describe("parent support ticket wires", () => {
       .set("Authorization", `Bearer ${parent.token}`);
 
     expect(listRes.status).toBe(200);
-    expect(listRes.body.data.map((ticket: ParentSupportTicket) => ticket.id))
-      .toEqual([created.id]);
+    expect(listRes.body.data.map((ticket: ParentSupportTicket) => ticket.id)).toEqual([created.id]);
     expect(listRes.body.pagination).toEqual({
       page: 1,
       limit: 25,
@@ -316,9 +310,9 @@ describe("parent support ticket wires", () => {
       .set("Authorization", `Bearer ${admin.token}`);
 
     expect(adminListRes.status).toBe(200);
-    const adminTicketIds = (
-      adminListRes.body.data as ParentSupportTicket[]
-    ).map((ticket) => ticket.id);
+    const adminTicketIds = (adminListRes.body.data as ParentSupportTicket[]).map(
+      (ticket) => ticket.id,
+    );
     expect(adminTicketIds).toContain(created.id);
     expect(adminTicketIds).toContain(otherTicketId);
     expect(adminTicketIds).not.toContain(crossSchoolTicketId);
@@ -388,29 +382,24 @@ describe("parent support ticket wires", () => {
     expect(deleteRes.status).toBe(200);
     expect(deleteRes.body).toEqual({ status: "success", data: null });
 
-    const deleted = db
-      .prepare("SELECT id FROM support_tickets WHERE id = ?")
-      .get(created.id);
+    const deleted = db.prepare("SELECT id FROM support_tickets WHERE id = ?").get(created.id);
     expect(deleted).toBeUndefined();
   });
 
   it("keeps the parent support page on typed hooks and real modal deletes", () => {
     const page = fs.readFileSync(
-      path.join(process.cwd(), "src/pages/parent/Support/index.tsx"),
+      path.join(process.cwd(), "apps/web/src/pages/parent/Support/index.tsx"),
       "utf8",
     );
     const hook = fs.readFileSync(
-      path.join(process.cwd(), "src/hooks/parent/useParentSupport.ts"),
+      path.join(process.cwd(), "apps/web/src/hooks/parent/useParentSupport.ts"),
       "utf8",
     );
     const barrel = fs.readFileSync(
-      path.join(process.cwd(), "src/hooks/parent/index.ts"),
+      path.join(process.cwd(), "apps/web/src/hooks/parent/index.ts"),
       "utf8",
     );
-    const route = fs.readFileSync(
-      path.join(process.cwd(), "backend/routes/support.ts"),
-      "utf8",
-    );
+    const route = fs.readFileSync(path.join(process.cwd(), "backend/routes/support.ts"), "utf8");
     const validation = fs.readFileSync(
       path.join(process.cwd(), "backend/validations/index.ts"),
       "utf8",

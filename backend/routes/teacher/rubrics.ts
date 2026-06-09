@@ -1,7 +1,7 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface RubricRow {
@@ -80,28 +80,14 @@ router.post(
     const id = uuidv4();
     db.prepare(
       `INSERT INTO rubrics (id, title, description, teacher_id, is_shared, school_id) VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      title,
-      description ?? null,
-      req.user.id,
-      is_shared ? 1 : 0,
-      req.user.school_id,
-    );
+    ).run(id, title, description ?? null, req.user.id, is_shared ? 1 : 0, req.user.school_id);
 
     if (Array.isArray(criteria) && criteria.length > 0) {
       const insertCrit = db.prepare(
         `INSERT INTO rubric_criteria (id, rubric_id, criterion, weight, levels_json, school_id) VALUES (?, ?, ?, ?, ?, ?)`,
       );
       for (const c of criteria) {
-        insertCrit.run(
-          uuidv4(),
-          id,
-          c.criterion,
-          c.weight ?? 1,
-          c.levels_json,
-          req.user.school_id,
-        );
+        insertCrit.run(uuidv4(), id, c.criterion, c.weight ?? 1, c.levels_json, req.user.school_id);
       }
     }
 
@@ -130,9 +116,7 @@ router.put(
       .prepare(
         `SELECT id, title, description, teacher_id, is_shared, school_id, created_at, updated_at FROM rubrics WHERE id = ? AND teacher_id = ? AND school_id = ?`,
       )
-      .get(req.params.id, req.user.id, req.user.school_id) as
-      | RubricRow
-      | undefined;
+      .get(req.params.id, req.user.id, req.user.school_id) as RubricRow | undefined;
     if (!existing) throw new AppError("Rubric not found", 404);
 
     const { title, description, is_shared, criteria } = req.body as {
@@ -156,9 +140,10 @@ router.put(
     );
 
     if (Array.isArray(criteria)) {
-      db.prepare(
-        `DELETE FROM rubric_criteria WHERE rubric_id = ? AND school_id = ?`,
-      ).run(req.params.id, req.user.school_id);
+      db.prepare(`DELETE FROM rubric_criteria WHERE rubric_id = ? AND school_id = ?`).run(
+        req.params.id,
+        req.user.school_id,
+      );
       const insertCrit = db.prepare(
         `INSERT INTO rubric_criteria (id, rubric_id, criterion, weight, levels_json, school_id) VALUES (?, ?, ?, ?, ?, ?)`,
       );
@@ -183,9 +168,7 @@ router.delete(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const existing = db
-      .prepare(
-        `SELECT id FROM rubrics WHERE id = ? AND teacher_id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT id FROM rubrics WHERE id = ? AND teacher_id = ? AND school_id = ?`)
       .get(req.params.id, req.user.id, req.user.school_id);
     if (!existing) throw new AppError("Rubric not found", 404);
     db.prepare(`DELETE FROM rubrics WHERE id = ?`).run(req.params.id);

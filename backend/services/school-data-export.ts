@@ -1,82 +1,116 @@
-import fs from "fs";
-import path from "path";
+import { Buffer } from "node:buffer";
+import fs from "node:fs";
+import path from "node:path";
 import { v4 as uuidv4 } from "uuid";
-import db from "../db";
-import type { BackupRow } from "../types/db-rows";
-import { AppError } from "../utils/error-handler";
 import {
-  schoolDataExportTables,
   type SchoolDataExportRow,
+  type SchoolDataExportValue,
   type SchoolDataSnapshot,
   type SchoolDataTableDefinition,
+  schoolDataExportTables,
 } from "../../shared/data-management";
+import { knex, qGet } from "../db-query";
+import type { BackupRow } from "../types/db-rows";
+import { AppError } from "../utils/error-handler";
+import logger from "../utils/logger";
 
 const BACKUP_DIR = path.join(process.cwd(), "backups");
 const IDENTIFIER_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-interface SqliteNameRow {
-  name: string;
-}
-
 export const SCHOOL_DATA_BACKUP_DIR = BACKUP_DIR;
 
-function quoteIdentifier(identifier: string): string {
+function assertSafeIdentifier(identifier: string): void {
   if (!IDENTIFIER_PATTERN.test(identifier)) {
     throw new AppError(`Invalid export identifier: ${identifier}`, 500);
   }
-
-  return `"${identifier}"`;
 }
 
-function ensureTableContract(table: SchoolDataTableDefinition): void {
-  const existingTable = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
-    .get(table.name) as SqliteNameRow | undefined;
+function ensureSafeTableDefinition(table: SchoolDataTableDefinition): void {
+  assertSafeIdentifier(table.name);
+  assertSafeIdentifier(table.schoolIdColumn);
 
-  if (!existingTable) {
+  for (const column of table.columns) {
+    assertSafeIdentifier(column);
+  }
+}
+
+async function ensureTableContract(table: SchoolDataTableDefinition): Promise<void> {
+  ensureSafeTableDefinition(table);
+
+  const tableExists = await knex.schema.hasTable(table.name);
+  if (!tableExists) {
     throw new AppError(`Export table unavailable: ${table.name}`, 500);
   }
 
-  const existingColumns = new Set(
-    (
-      db
-        .prepare("SELECT name FROM pragma_table_info(?)")
-        .all(table.name) as SqliteNameRow[]
-    ).map((row) => row.name),
-  );
+  const existingColumns = new Set(Object.keys(await knex(table.name).columnInfo()));
+  const missingColumn = table.columns.find((column) => !existingColumns.has(column));
 
-  const missingColumn = table.columns.find(
-    (column) => !existingColumns.has(column),
-  );
   if (missingColumn) {
-    throw new AppError(
-      `Export column unavailable: ${table.name}.${missingColumn}`,
-      500,
-    );
+    throw new AppError(`Export column unavailable: ${table.name}.${missingColumn}`, 500);
   }
 }
 
-function readTableRows(
-  table: SchoolDataTableDefinition,
-  schoolId: string,
-): SchoolDataExportRow[] {
-  ensureTableContract(table);
+function normalizeExportValue(value: unknown): SchoolDataExportValue {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return value;
+  }
 
-  const columns = table.columns.map(quoteIdentifier).join(", ");
-  const tableName = quoteIdentifier(table.name);
-  const schoolIdColumn = quoteIdentifier(table.schoolIdColumn);
+  if (value === undefined) {
+    return null;
+  }
 
-  return db
-    .prepare(`SELECT ${columns} FROM ${tableName} WHERE ${schoolIdColumn} = ?`)
-    .all(schoolId) as SchoolDataExportRow[];
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+
+  if (Buffer.isBuffer(value)) {
+    return value.toString("base64");
+  }
+
+  const serialized = JSON.stringify(value);
+  return serialized ?? String(value);
 }
 
-export function buildSchoolDataSnapshot(schoolId: string): SchoolDataSnapshot {
+function normalizeExportRow(
+  row: Record<string, unknown>,
+  columns: readonly string[],
+): SchoolDataExportRow {
+  const normalized: SchoolDataExportRow = {};
+
+  for (const column of columns) {
+    normalized[column] = normalizeExportValue(row[column]);
+  }
+
+  return normalized;
+}
+
+async function readTableRows(
+  table: SchoolDataTableDefinition,
+  schoolId: string,
+): Promise<SchoolDataExportRow[]> {
+  await ensureTableContract(table);
+
+  const rows = await knex(table.name)
+    .select([...table.columns])
+    .where(table.schoolIdColumn, schoolId);
+  return rows.map((row) => normalizeExportRow(row as Record<string, unknown>, table.columns));
+}
+
+export async function buildSchoolDataSnapshot(schoolId: string): Promise<SchoolDataSnapshot> {
   const tables: SchoolDataSnapshot["tables"] = {};
   let rowCount = 0;
 
   for (const table of schoolDataExportTables) {
-    const rows = readTableRows(table, schoolId);
+    const rows = await readTableRows(table, schoolId);
     tables[table.name] = rows;
     rowCount += rows.length;
   }
@@ -91,16 +125,12 @@ export function buildSchoolDataSnapshot(schoolId: string): SchoolDataSnapshot {
   };
 }
 
-export function serializeSchoolDataSnapshot(
-  snapshot: SchoolDataSnapshot,
-): string {
+export function serializeSchoolDataSnapshot(snapshot: SchoolDataSnapshot): string {
   return JSON.stringify(snapshot, null, 2);
 }
 
-export function ensureBackupDirectory(): void {
-  if (!fs.existsSync(BACKUP_DIR)) {
-    fs.mkdirSync(BACKUP_DIR, { recursive: true });
-  }
+export async function ensureBackupDirectory(): Promise<void> {
+  await fs.promises.mkdir(BACKUP_DIR, { recursive: true });
 }
 
 export function resolveBackupPath(fileName: string): string {
@@ -111,50 +141,70 @@ export function resolveBackupPath(fileName: string): string {
   return path.join(BACKUP_DIR, fileName);
 }
 
-export function createSchoolDataBackup(input: {
+async function deleteBackupFileIfPresent(fileName: string): Promise<void> {
+  try {
+    await fs.promises.unlink(resolveBackupPath(fileName));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return;
+    }
+
+    throw error;
+  }
+}
+
+export async function createSchoolDataBackup(input: {
   schoolId: string;
   userId: string;
-}): BackupRow {
+}): Promise<BackupRow> {
   const id = uuidv4();
-  const snapshot = buildSchoolDataSnapshot(input.schoolId);
+  const snapshot = await buildSchoolDataSnapshot(input.schoolId);
   const jsonData = serializeSchoolDataSnapshot(snapshot);
   const sizeBytes = Buffer.byteLength(jsonData, "utf-8");
   const filename = `backup_${input.schoolId}_${Date.now()}.json`;
 
-  ensureBackupDirectory();
-  fs.writeFileSync(resolveBackupPath(filename), jsonData, "utf-8");
+  await ensureBackupDirectory();
+  await fs.promises.writeFile(resolveBackupPath(filename), jsonData, "utf-8");
 
-  db.transaction(() => {
-    db.prepare(
-      "INSERT INTO backups (id, name, type, file_path, size_bytes, status, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).run(
-      id,
-      "Full Backup",
-      "full",
-      filename,
-      sizeBytes,
-      "completed",
-      input.schoolId,
-    );
+  try {
+    await knex.transaction(async (trx) => {
+      await trx("backups").insert({
+        id,
+        name: "Full Backup",
+        type: "full",
+        file_path: filename,
+        size_bytes: sizeBytes,
+        status: "completed",
+        school_id: input.schoolId,
+      });
 
-    db.prepare(
-      "INSERT INTO audit_logs (id, user_id, action, entity_type, entity_id, details, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).run(
-      uuidv4(),
-      input.userId,
-      "BACKUP_CREATED",
-      "BACKUP",
-      id,
-      `Full backup created with ${snapshot.table_count} tables and ${snapshot.row_count} rows`,
-      input.schoolId,
-    );
-  })();
+      await trx("audit_logs").insert({
+        id: uuidv4(),
+        user_id: input.userId,
+        action: "BACKUP_CREATED",
+        entity_type: "BACKUP",
+        entity_id: id,
+        details: `Full backup created with ${snapshot.table_count} tables and ${snapshot.row_count} rows`,
+        school_id: input.schoolId,
+      });
+    });
+  } catch (error) {
+    try {
+      await deleteBackupFileIfPresent(filename);
+    } catch (cleanupError) {
+      logger.warn("School data backup cleanup failed after metadata persistence error", {
+        error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+        fileName: filename,
+      });
+    }
 
-  const backup = db
-    .prepare(
-      "SELECT id, name, type, file_path, size_bytes, status, school_id, created_at FROM backups WHERE id = ? AND school_id = ?",
-    )
-    .get(id, input.schoolId) as BackupRow | undefined;
+    throw error;
+  }
+
+  const backup = await qGet<BackupRow>(
+    "SELECT id, name, type, file_path, size_bytes, status, school_id, created_at FROM backups WHERE id = ? AND school_id = ?",
+    [id, input.schoolId],
+  );
 
   if (!backup) {
     throw new AppError("Backup was created but could not be loaded", 500);

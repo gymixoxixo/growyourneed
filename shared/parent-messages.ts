@@ -1,13 +1,8 @@
 export const parentMessageSubjectMaxLength = 200;
 
-export const parentMessageAllowedRecipientRoles = [
-  "admin",
-  "teacher",
-  "staff",
-] as const;
+export const parentMessageAllowedRecipientRoles = ["admin", "teacher", "staff"] as const;
 
-export type ParentMessageAllowedRecipientRole =
-  (typeof parentMessageAllowedRecipientRoles)[number];
+export type ParentMessageAllowedRecipientRole = (typeof parentMessageAllowedRecipientRoles)[number];
 
 export function isParentMessageAllowedRecipientRole(
   role: string,

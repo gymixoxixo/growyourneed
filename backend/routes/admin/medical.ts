@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminMedicalRecord,
@@ -8,7 +8,7 @@ import type {
   AdminStudentSupportDeleteResult,
 } from "../../../shared/admin-student-support";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { emitMedicalRecordUpdated } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -46,13 +46,13 @@ function requireSchoolId(req: AuthRequest) {
 }
 
 function normalizeNullableText(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
 function normalizeImmunizationsJson(value: string | undefined) {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : "[]";
 }
@@ -130,9 +130,7 @@ router.get(
          FROM medical_records
          WHERE student_id = ? AND school_id = ?`,
       )
-      .get(req.params.studentId, schoolId) as
-      | AdminMedicalRecordBase
-      | undefined;
+      .get(req.params.studentId, schoolId) as AdminMedicalRecordBase | undefined;
     res.json({ status: "success", data: record ?? null });
   }),
 );
@@ -159,15 +157,10 @@ router.post(
     assertStudentBelongsToSchool(student_id, schoolId);
 
     const existing = db
-      .prepare(
-        "SELECT id FROM medical_records WHERE student_id = ? AND school_id = ?",
-      )
+      .prepare("SELECT id FROM medical_records WHERE student_id = ? AND school_id = ?")
       .get(student_id, schoolId);
     if (existing) {
-      throw new AppError(
-        "Medical record already exists for this student. Use PUT to update.",
-        409,
-      );
+      throw new AppError("Medical record already exists for this student. Use PUT to update.", 409);
     }
 
     const id = uuidv4();

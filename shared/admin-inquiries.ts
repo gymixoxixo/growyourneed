@@ -3,12 +3,7 @@ export type AdminInquirySuccessResponse<T> = {
   data: T;
 };
 
-export const adminInquiryStatuses = [
-  "pending",
-  "responded",
-  "converted",
-  "closed",
-] as const;
+export const adminInquiryStatuses = ["pending", "responded", "converted", "closed"] as const;
 
 export type AdminInquiryStatus = (typeof adminInquiryStatuses)[number];
 
@@ -54,8 +49,6 @@ export type AdminInquiryDeleteResult = {
   id: string;
 };
 
-export type AdminInquiryListResponse =
-  AdminInquirySuccessResponse<AdminInquiry[]>;
+export type AdminInquiryListResponse = AdminInquirySuccessResponse<AdminInquiry[]>;
 export type AdminInquiryResponse = AdminInquirySuccessResponse<AdminInquiry>;
-export type AdminInquiryDeleteResponse =
-  AdminInquirySuccessResponse<AdminInquiryDeleteResult>;
+export type AdminInquiryDeleteResponse = AdminInquirySuccessResponse<AdminInquiryDeleteResult>;

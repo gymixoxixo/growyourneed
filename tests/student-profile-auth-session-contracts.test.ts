@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, expectTypeOf, it } from "vitest";
-import type { StudentProfileUser } from "../shared/student-profile";
-import type { StoredAuthUser } from "../src/lib/auth-routing";
 import {
   buildStudentProfileAuthUserPatch,
   syncStudentProfileAuthSession,
-} from "../src/hooks/student/useStudentProfile";
+} from "../apps/web/src/hooks/student/useStudentProfile";
+import type { StoredAuthUser } from "../apps/web/src/lib/auth-routing";
+import type { StudentProfileUser } from "../shared/student-profile";
 
 class MemoryStorage implements Storage {
   private readonly rows = new Map<string, string>();
@@ -47,12 +47,9 @@ const profile: StudentProfileUser = {
   student_record: null,
 };
 
-const hadWindow = Object.prototype.hasOwnProperty.call(globalThis, "window");
+const hadWindow = Object.hasOwn(globalThis, "window");
 const originalWindow = globalThis.window;
-const hadCustomEvent = Object.prototype.hasOwnProperty.call(
-  globalThis,
-  "CustomEvent",
-);
+const hadCustomEvent = Object.hasOwn(globalThis, "CustomEvent");
 const originalCustomEvent = globalThis.CustomEvent;
 
 describe("student profile auth-session contract", () => {
@@ -120,8 +117,7 @@ describe("student profile auth-session contract", () => {
     });
     Object.defineProperty(globalThis, "CustomEvent", {
       configurable: true,
-      value:
-        class TestCustomEvent extends Event {
+      value: class TestCustomEvent extends Event {
         constructor(type: string) {
           super(type);
         }

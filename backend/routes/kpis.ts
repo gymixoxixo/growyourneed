@@ -1,4 +1,4 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminKpi,
@@ -6,18 +6,12 @@ import type {
   AdminKpiUpdatePayload,
 } from "../../shared/admin-strategic-goals";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
-import {
-  kpiCreateSchema,
-  kpiIdSchema,
-  kpiListSchema,
-  kpiUpdateSchema,
-} from "../validations";
+import { kpiCreateSchema, kpiIdSchema, kpiListSchema, kpiUpdateSchema } from "../validations";
 
-const COLS =
-  "id, name, value, target, unit, category, school_id, created_at, updated_at";
+const COLS = "id, name, value, target, unit, category, school_id, created_at, updated_at";
 
 type KpiUpdateBody = Omit<AdminKpiUpdatePayload, "id">;
 
@@ -38,7 +32,7 @@ function textOrNull(value: string | undefined) {
 }
 
 function hasField<T extends object, K extends keyof T>(value: T, key: K) {
-  return Object.prototype.hasOwnProperty.call(value, key);
+  return Object.hasOwn(value, key);
 }
 
 router.get(
@@ -46,8 +40,7 @@ router.get(
   validate(kpiListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const category =
-      typeof req.query.category === "string" ? req.query.category : undefined;
+    const category = typeof req.query.category === "string" ? req.query.category : undefined;
     let query = `SELECT ${COLS} FROM kpis WHERE school_id = ?`;
     const params: string[] = [schoolId];
     if (category) {
@@ -122,9 +115,7 @@ router.put(
       payload.value ?? existing.value,
       payload.target ?? existing.target,
       hasField(payload, "unit") ? textOrNull(payload.unit) : existing.unit,
-      hasField(payload, "category")
-        ? textOrNull(payload.category)
-        : existing.category,
+      hasField(payload, "category") ? textOrNull(payload.category) : existing.category,
       req.params.id,
       schoolId,
     );
@@ -144,10 +135,7 @@ router.delete(
       .prepare("SELECT id FROM kpis WHERE id = ? AND school_id = ?")
       .get(req.params.id, schoolId) as { id: string } | undefined;
     if (!existing) return next(new AppError("KPI not found", 404));
-    db.prepare("DELETE FROM kpis WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM kpis WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

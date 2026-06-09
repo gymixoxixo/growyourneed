@@ -4,10 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import modulesRouter from "../backend/routes/modules";
 import {
-  platformModuleCatalog,
   type ModuleConfigListResponse,
   type ModuleConfigResponse,
-  type ModuleConfig,
+  platformModuleCatalog,
 } from "../shared/modules";
 import { buildApp, cleanTable, cleanupUser, createTestUser } from "./helpers";
 
@@ -63,9 +62,7 @@ describe("Settings Modules API", () => {
   });
 
   it("lists the shared module catalog as enabled by default", async () => {
-    const res = await request(app)
-      .get("/api/settings/modules")
-      .set(authHeader(adminToken));
+    const res = await request(app).get("/api/settings/modules").set(authHeader(adminToken));
 
     expect(res.status).toBe(200);
     const body = res.body as ModuleConfigListResponse;
@@ -109,14 +106,10 @@ describe("Settings Modules API", () => {
     });
     expect(Object.keys(body.data)).not.toContain("module_key");
 
-    const listRes = await request(app)
-      .get("/api/settings/modules")
-      .set(authHeader(adminToken));
+    const listRes = await request(app).get("/api/settings/modules").set(authHeader(adminToken));
     const listBody = listRes.body as ModuleConfigListResponse;
     const modules = listBody.data;
-    expect(
-      modules.find((module) => module.key === "finance")?.is_enabled,
-    ).toBe(false);
+    expect(modules.find((module) => module.key === "finance")?.is_enabled).toBe(false);
   });
 
   it("preserves existing config JSON when toggling without a config payload", async () => {
@@ -159,9 +152,7 @@ describe("Settings Modules API", () => {
   });
 
   it("keeps module configuration restricted to school admins", async () => {
-    const res = await request(app)
-      .get("/api/settings/modules")
-      .set(authHeader(teacherToken));
+    const res = await request(app).get("/api/settings/modules").set(authHeader(teacherToken));
 
     expect(res.status).toBe(403);
   });
@@ -220,13 +211,9 @@ describe("Settings Modules API", () => {
        VALUES (?, 'finance', 1, ?, ?)`,
     ).run(uuidv4(), "{bad-json", SCHOOL);
 
-    const res = await request(app)
-      .get("/api/settings/modules")
-      .set(authHeader(adminToken));
+    const res = await request(app).get("/api/settings/modules").set(authHeader(adminToken));
 
     expect(res.status).toBe(500);
-    expect(res.body.message).toBe(
-      "Stored module configuration is invalid for finance",
-    );
+    expect(res.body.message).toBe("Stored module configuration is invalid for finance");
   });
 });

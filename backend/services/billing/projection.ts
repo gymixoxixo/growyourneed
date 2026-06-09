@@ -1,13 +1,15 @@
 import { v4 as uuidv4 } from "uuid";
+import type { PaymentProviderId } from "../../../shared/payments";
 import db from "../../db";
+import { qGet, qRun } from "../../db-query";
 import type {
   BillingCustomerRow,
+  BillingInterval,
   BillingInvoiceRow,
   BillingPaymentMethodRow,
   BillingPlan,
   BillingSubscriptionRow,
   BillingWebhookEventRow,
-  BillingInterval,
   SubscriptionStatus,
 } from "../../types/billing";
 
@@ -107,9 +109,7 @@ export function getBillingCustomerBySchoolId(schoolId: string) {
     .get(schoolId) as BillingCustomerRow | undefined;
 }
 
-export function getBillingCustomerByIndividualAccountId(
-  individualAccountId: string,
-) {
+export function getBillingCustomerByIndividualAccountId(individualAccountId: string) {
   return db
     .prepare(
       `SELECT
@@ -129,7 +129,10 @@ export function getBillingCustomerByIndividualAccountId(
     .get(individualAccountId) as BillingCustomerRow | undefined;
 }
 
-export function getBillingCustomerByProviderId(providerCustomerId: string) {
+export function getBillingCustomerByProviderId(
+  providerCustomerId: string,
+  provider: PaymentProviderId = "stripe",
+) {
   return db
     .prepare(
       `SELECT
@@ -144,12 +147,13 @@ export function getBillingCustomerByProviderId(providerCustomerId: string) {
          created_at,
          updated_at
        FROM billing_customers
-       WHERE provider_customer_id = ?`,
+       WHERE provider = ? AND provider_customer_id = ?`,
     )
-    .get(providerCustomerId) as BillingCustomerRow | undefined;
+    .get(provider, providerCustomerId) as BillingCustomerRow | undefined;
 }
 
 export function upsertBillingCustomer(input: {
+  provider?: PaymentProviderId;
   schoolId?: string | null;
   individualAccountId?: string | null;
   providerCustomerId: string;
@@ -159,7 +163,8 @@ export function upsertBillingCustomer(input: {
 }) {
   const owner = resolveOwner(input);
   const now = new Date().toISOString();
-  const existing = getBillingCustomerByProviderId(input.providerCustomerId);
+  const provider = input.provider ?? "stripe";
+  const existing = getBillingCustomerByProviderId(input.providerCustomerId, provider);
 
   if (existing) {
     db.prepare(
@@ -193,11 +198,12 @@ export function upsertBillingCustomer(input: {
          default_payment_method_id,
          created_at,
          updated_at
-       ) VALUES (?, ?, ?, 'stripe', ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       uuidv4(),
       owner.schoolId,
       owner.individualAccountId,
+      provider,
       input.providerCustomerId,
       input.email ?? null,
       input.name ?? null,
@@ -251,9 +257,7 @@ export function getCurrentBillingSubscription(schoolId: string) {
     .get(schoolId) as BillingSubscriptionRow | undefined;
 }
 
-export function getCurrentBillingSubscriptionForIndividual(
-  individualAccountId: string,
-) {
+export function getCurrentBillingSubscriptionForIndividual(individualAccountId: string) {
   return db
     .prepare(
       `SELECT
@@ -292,7 +296,10 @@ export function getCurrentBillingSubscriptionForIndividual(
     .get(individualAccountId) as BillingSubscriptionRow | undefined;
 }
 
-export function getBillingSubscriptionByProviderId(providerSubscriptionId: string) {
+export function getBillingSubscriptionByProviderId(
+  providerSubscriptionId: string,
+  provider: PaymentProviderId = "stripe",
+) {
   return db
     .prepare(
       `SELECT
@@ -318,12 +325,13 @@ export function getBillingSubscriptionByProviderId(providerSubscriptionId: strin
          created_at,
          updated_at
        FROM billing_subscriptions
-       WHERE provider_subscription_id = ?`,
+       WHERE provider = ? AND provider_subscription_id = ?`,
     )
-    .get(providerSubscriptionId) as BillingSubscriptionRow | undefined;
+    .get(provider, providerSubscriptionId) as BillingSubscriptionRow | undefined;
 }
 
 export function upsertBillingSubscription(input: {
+  provider?: PaymentProviderId;
   schoolId?: string | null;
   individualAccountId?: string | null;
   providerSubscriptionId: string;
@@ -343,8 +351,9 @@ export function upsertBillingSubscription(input: {
 }) {
   const owner = resolveOwner(input);
   const now = new Date().toISOString();
-  const customer = getBillingCustomerByProviderId(input.providerCustomerId);
-  const existing = getBillingSubscriptionByProviderId(input.providerSubscriptionId);
+  const provider = input.provider ?? "stripe";
+  const customer = getBillingCustomerByProviderId(input.providerCustomerId, provider);
+  const existing = getBillingSubscriptionByProviderId(input.providerSubscriptionId, provider);
 
   if (existing) {
     db.prepare(
@@ -411,12 +420,13 @@ export function upsertBillingSubscription(input: {
          provider_payload,
          created_at,
          updated_at
-       ) VALUES (?, ?, ?, ?, 'stripe', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       uuidv4(),
       owner.schoolId,
       owner.individualAccountId,
       customer?.id ?? null,
+      provider,
       input.providerSubscriptionId,
       input.providerCustomerId,
       input.planId,
@@ -436,7 +446,7 @@ export function upsertBillingSubscription(input: {
     );
   }
 
-  return getBillingSubscriptionByProviderId(input.providerSubscriptionId);
+  return getBillingSubscriptionByProviderId(input.providerSubscriptionId, provider);
 }
 
 export function getBillingInvoicesForSchool(schoolId: string, limit = 12) {
@@ -448,6 +458,7 @@ export function getBillingInvoicesForSchool(schoolId: string, limit = 12) {
          individual_account_id,
          customer_id,
          subscription_id,
+         provider,
          provider_invoice_id,
          provider_customer_id,
          provider_subscription_id,
@@ -474,10 +485,7 @@ export function getBillingInvoicesForSchool(schoolId: string, limit = 12) {
     .all(schoolId, limit) as BillingInvoiceRow[];
 }
 
-export function getBillingInvoicesForIndividual(
-  individualAccountId: string,
-  limit = 12,
-) {
+export function getBillingInvoicesForIndividual(individualAccountId: string, limit = 12) {
   return db
     .prepare(
       `SELECT
@@ -486,6 +494,7 @@ export function getBillingInvoicesForIndividual(
          individual_account_id,
          customer_id,
          subscription_id,
+         provider,
          provider_invoice_id,
          provider_customer_id,
          provider_subscription_id,
@@ -512,7 +521,10 @@ export function getBillingInvoicesForIndividual(
     .all(individualAccountId, limit) as BillingInvoiceRow[];
 }
 
-export function getBillingInvoiceByProviderId(providerInvoiceId: string) {
+export function getBillingInvoiceByProviderId(
+  providerInvoiceId: string,
+  provider: PaymentProviderId = "stripe",
+) {
   return db
     .prepare(
       `SELECT
@@ -521,6 +533,7 @@ export function getBillingInvoiceByProviderId(providerInvoiceId: string) {
          individual_account_id,
          customer_id,
          subscription_id,
+         provider,
          provider_invoice_id,
          provider_customer_id,
          provider_subscription_id,
@@ -540,12 +553,13 @@ export function getBillingInvoiceByProviderId(providerInvoiceId: string) {
          created_at,
          updated_at
        FROM billing_invoices
-       WHERE provider_invoice_id = ?`,
+       WHERE provider = ? AND provider_invoice_id = ?`,
     )
-    .get(providerInvoiceId) as BillingInvoiceRow | undefined;
+    .get(provider, providerInvoiceId) as BillingInvoiceRow | undefined;
 }
 
 export function upsertBillingInvoice(input: {
+  provider?: PaymentProviderId;
   schoolId?: string | null;
   individualAccountId?: string | null;
   providerInvoiceId: string;
@@ -567,13 +581,14 @@ export function upsertBillingInvoice(input: {
 }) {
   const owner = resolveOwner(input);
   const now = new Date().toISOString();
+  const provider = input.provider ?? "stripe";
   const customer = input.providerCustomerId
-    ? getBillingCustomerByProviderId(input.providerCustomerId)
+    ? getBillingCustomerByProviderId(input.providerCustomerId, provider)
     : undefined;
   const subscription = input.providerSubscriptionId
-    ? getBillingSubscriptionByProviderId(input.providerSubscriptionId)
+    ? getBillingSubscriptionByProviderId(input.providerSubscriptionId, provider)
     : undefined;
-  const existing = getBillingInvoiceByProviderId(input.providerInvoiceId);
+  const existing = getBillingInvoiceByProviderId(input.providerInvoiceId, provider);
 
   if (existing) {
     db.prepare(
@@ -630,6 +645,7 @@ export function upsertBillingInvoice(input: {
          individual_account_id,
          customer_id,
          subscription_id,
+         provider,
          provider_invoice_id,
          provider_customer_id,
          provider_subscription_id,
@@ -648,13 +664,14 @@ export function upsertBillingInvoice(input: {
          provider_payload,
          created_at,
          updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       uuidv4(),
       owner.schoolId,
       owner.individualAccountId,
       customer?.id ?? null,
       subscription?.id ?? null,
+      provider,
       input.providerInvoiceId,
       input.providerCustomerId ?? null,
       input.providerSubscriptionId ?? null,
@@ -676,7 +693,7 @@ export function upsertBillingInvoice(input: {
     );
   }
 
-  return getBillingInvoiceByProviderId(input.providerInvoiceId);
+  return getBillingInvoiceByProviderId(input.providerInvoiceId, provider);
 }
 
 export function getDefaultPaymentMethodForSchool(schoolId: string) {
@@ -687,6 +704,7 @@ export function getDefaultPaymentMethodForSchool(schoolId: string) {
          school_id,
          individual_account_id,
          customer_id,
+         provider,
          provider_payment_method_id,
          provider_customer_id,
          type,
@@ -708,9 +726,7 @@ export function getDefaultPaymentMethodForSchool(schoolId: string) {
     .get(schoolId) as BillingPaymentMethodRow | undefined;
 }
 
-export function getDefaultPaymentMethodForIndividual(
-  individualAccountId: string,
-) {
+export function getDefaultPaymentMethodForIndividual(individualAccountId: string) {
   return db
     .prepare(
       `SELECT
@@ -718,6 +734,7 @@ export function getDefaultPaymentMethodForIndividual(
          school_id,
          individual_account_id,
          customer_id,
+         provider,
          provider_payment_method_id,
          provider_customer_id,
          type,
@@ -739,7 +756,10 @@ export function getDefaultPaymentMethodForIndividual(
     .get(individualAccountId) as BillingPaymentMethodRow | undefined;
 }
 
-export function getBillingPaymentMethodByProviderId(providerPaymentMethodId: string) {
+export function getBillingPaymentMethodByProviderId(
+  providerPaymentMethodId: string,
+  provider: PaymentProviderId = "stripe",
+) {
   return db
     .prepare(
       `SELECT
@@ -747,6 +767,7 @@ export function getBillingPaymentMethodByProviderId(providerPaymentMethodId: str
          school_id,
          individual_account_id,
          customer_id,
+         provider,
          provider_payment_method_id,
          provider_customer_id,
          type,
@@ -761,12 +782,13 @@ export function getBillingPaymentMethodByProviderId(providerPaymentMethodId: str
          created_at,
          updated_at
        FROM billing_payment_methods
-       WHERE provider_payment_method_id = ?`,
+       WHERE provider = ? AND provider_payment_method_id = ?`,
     )
-    .get(providerPaymentMethodId) as BillingPaymentMethodRow | undefined;
+    .get(provider, providerPaymentMethodId) as BillingPaymentMethodRow | undefined;
 }
 
 export function upsertBillingPaymentMethod(input: {
+  provider?: PaymentProviderId;
   schoolId?: string | null;
   individualAccountId?: string | null;
   providerPaymentMethodId: string;
@@ -783,9 +805,10 @@ export function upsertBillingPaymentMethod(input: {
 }) {
   const owner = resolveOwner(input);
   const now = new Date().toISOString();
-  const existing = getBillingPaymentMethodByProviderId(input.providerPaymentMethodId);
+  const provider = input.provider ?? "stripe";
+  const existing = getBillingPaymentMethodByProviderId(input.providerPaymentMethodId, provider);
   const customer = input.providerCustomerId
-    ? getBillingCustomerByProviderId(input.providerCustomerId)
+    ? getBillingCustomerByProviderId(input.providerCustomerId, provider)
     : undefined;
 
   if (input.isDefault) {
@@ -839,6 +862,7 @@ export function upsertBillingPaymentMethod(input: {
          school_id,
          individual_account_id,
          customer_id,
+         provider,
          provider_payment_method_id,
          provider_customer_id,
          type,
@@ -852,12 +876,13 @@ export function upsertBillingPaymentMethod(input: {
          provider_payload,
          created_at,
          updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       uuidv4(),
       owner.schoolId,
       owner.individualAccountId,
       customer?.id ?? null,
+      provider,
       input.providerPaymentMethodId,
       input.providerCustomerId ?? null,
       input.type ?? null,
@@ -892,33 +917,31 @@ export function findBillingOwnerByStripeCustomerId(providerCustomerId: string) {
     .prepare(
       `SELECT school_id, individual_account_id
        FROM billing_customers
-       WHERE provider_customer_id = ?`,
+       WHERE provider = 'stripe' AND provider_customer_id = ?`,
     )
     .get(providerCustomerId) as
     | { school_id: string | null; individual_account_id: string | null }
     | undefined;
 
-  if (!row?.school_id && !row?.individual_account_id) return null;
+  if (!(row?.school_id || row?.individual_account_id)) return null;
   return resolveOwner({
     schoolId: row?.school_id ?? null,
     individualAccountId: row?.individual_account_id ?? null,
   });
 }
 
-export function findBillingOwnerByStripeSubscriptionId(
-  providerSubscriptionId: string,
-) {
+export function findBillingOwnerByStripeSubscriptionId(providerSubscriptionId: string) {
   const row = db
     .prepare(
       `SELECT school_id, individual_account_id
        FROM billing_subscriptions
-       WHERE provider_subscription_id = ?`,
+       WHERE provider = 'stripe' AND provider_subscription_id = ?`,
     )
     .get(providerSubscriptionId) as
     | { school_id: string | null; individual_account_id: string | null }
     | undefined;
 
-  if (!row?.school_id && !row?.individual_account_id) return null;
+  if (!(row?.school_id || row?.individual_account_id)) return null;
   return resolveOwner({
     schoolId: row?.school_id ?? null,
     individualAccountId: row?.individual_account_id ?? null,
@@ -930,13 +953,13 @@ export function findBillingOwnerByStripeInvoiceId(providerInvoiceId: string) {
     .prepare(
       `SELECT school_id, individual_account_id
        FROM billing_invoices
-       WHERE provider_invoice_id = ?`,
+       WHERE provider = 'stripe' AND provider_invoice_id = ?`,
     )
     .get(providerInvoiceId) as
     | { school_id: string | null; individual_account_id: string | null }
     | undefined;
 
-  if (!row?.school_id && !row?.individual_account_id) return null;
+  if (!(row?.school_id || row?.individual_account_id)) return null;
   return resolveOwner({
     schoolId: row?.school_id ?? null,
     individualAccountId: row?.individual_account_id ?? null,
@@ -948,10 +971,7 @@ export function findSchoolIdByStripeCustomerId(providerCustomerId: string) {
 }
 
 export function findSchoolIdByStripeSubscriptionId(providerSubscriptionId: string) {
-  return (
-    findBillingOwnerByStripeSubscriptionId(providerSubscriptionId)?.schoolId ??
-    null
-  );
+  return findBillingOwnerByStripeSubscriptionId(providerSubscriptionId)?.schoolId ?? null;
 }
 
 export function findSchoolIdByStripeInvoiceId(providerInvoiceId: string) {
@@ -972,13 +992,7 @@ export function syncSchoolFromSubscription(input: {
          trial_ends_at = ?,
          updated_at = ?
      WHERE id = ?`,
-  ).run(
-    input.planId,
-    input.status,
-    input.trialEndsAt ?? null,
-    now,
-    input.schoolId,
-  );
+  ).run(input.planId, input.status, input.trialEndsAt ?? null, now, input.schoolId);
 
   return getSchoolBillingState(input.schoolId);
 }
@@ -1088,29 +1102,32 @@ export function appendAccountBillingEvent(input: {
   );
 }
 
-export function getBillingWebhookEvent(providerEventId: string) {
-  return db
-    .prepare(
-      `SELECT
-         id,
-         provider,
-         provider_event_id,
-         school_id,
-         individual_account_id,
-         event_type,
-         signature,
-         payload,
-         processed,
-         received_at,
-         processed_at,
-         error_message
-       FROM billing_webhook_events
-       WHERE provider_event_id = ?`,
-    )
-    .get(providerEventId) as BillingWebhookEventRow | undefined;
+export async function getBillingWebhookEvent(
+  providerEventId: string,
+  provider: PaymentProviderId = "stripe",
+) {
+  return qGet<BillingWebhookEventRow>(
+    `SELECT
+       id,
+       provider,
+       provider_event_id,
+       school_id,
+       individual_account_id,
+       event_type,
+       signature,
+       payload,
+       processed,
+       received_at,
+       processed_at,
+       error_message
+     FROM billing_webhook_events
+     WHERE provider = ? AND provider_event_id = ?`,
+    [provider, providerEventId],
+  );
 }
 
-export function recordWebhookReceipt(input: {
+export async function recordWebhookReceipt(input: {
+  provider?: PaymentProviderId;
   providerEventId: string;
   schoolId?: string | null;
   individualAccountId?: string | null;
@@ -1118,12 +1135,13 @@ export function recordWebhookReceipt(input: {
   signature?: string | null;
   payload: string;
 }) {
-  const existing = getBillingWebhookEvent(input.providerEventId);
+  const provider = input.provider ?? "stripe";
+  const existing = await getBillingWebhookEvent(input.providerEventId, provider);
   if (existing) {
     return existing;
   }
 
-  db.prepare(
+  await qRun(
     `INSERT INTO billing_webhook_events (
        id,
        provider,
@@ -1135,61 +1153,71 @@ export function recordWebhookReceipt(input: {
        payload,
        processed,
        received_at
-     ) VALUES (?, 'stripe', ?, ?, ?, ?, ?, ?, 0, ?)`,
-  ).run(
-    uuidv4(),
-    input.providerEventId,
-    input.schoolId ?? null,
-    input.individualAccountId ?? null,
-    input.eventType,
-    input.signature ?? null,
-    input.payload,
-    new Date().toISOString(),
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+    [
+      uuidv4(),
+      provider,
+      input.providerEventId,
+      input.schoolId ?? null,
+      input.individualAccountId ?? null,
+      input.eventType,
+      input.signature ?? null,
+      input.payload,
+      new Date().toISOString(),
+    ],
   );
 
-  return getBillingWebhookEvent(input.providerEventId);
+  return getBillingWebhookEvent(input.providerEventId, provider);
 }
 
-export function markWebhookProcessed(
+export async function markWebhookProcessed(
   providerEventId: string,
   schoolId?: string | null,
   individualAccountId?: string | null,
+  provider: PaymentProviderId = "stripe",
 ) {
-  db.prepare(
+  await qRun(
     `UPDATE billing_webhook_events
      SET processed = 1,
          school_id = COALESCE(?, school_id),
          individual_account_id = COALESCE(?, individual_account_id),
          processed_at = ?,
          error_message = NULL
-     WHERE provider_event_id = ?`,
-  ).run(
-    schoolId ?? null,
-    individualAccountId ?? null,
-    new Date().toISOString(),
-    providerEventId,
+     WHERE provider = ? AND provider_event_id = ?`,
+    [
+      schoolId ?? null,
+      individualAccountId ?? null,
+      new Date().toISOString(),
+      provider,
+      providerEventId,
+    ],
   );
 }
 
-export function markWebhookFailed(
-  providerEventId: string,
-  errorMessage: string,
-  schoolId?: string | null,
-  individualAccountId?: string | null,
-) {
-  db.prepare(
+export async function markWebhookFailed(input: {
+  providerEventId: string;
+  errorMessage: string;
+  schoolId?: string | null;
+  individualAccountId?: string | null;
+  provider?: PaymentProviderId;
+}) {
+  const provider = input.provider ?? "stripe";
+
+  await qRun(
     `UPDATE billing_webhook_events
      SET school_id = COALESCE(?, school_id),
          individual_account_id = COALESCE(?, individual_account_id),
          processed = 0,
          processed_at = ?,
          error_message = ?
-     WHERE provider_event_id = ?`,
-  ).run(
-    schoolId ?? null,
-    individualAccountId ?? null,
-    new Date().toISOString(),
-    errorMessage,
-    providerEventId,
+     WHERE provider = ? AND provider_event_id = ?`,
+    [
+      input.schoolId ?? null,
+      input.individualAccountId ?? null,
+      new Date().toISOString(),
+      input.errorMessage,
+      provider,
+      input.providerEventId,
+    ],
   );
 }

@@ -77,9 +77,7 @@ describe("student transcript request wires", () => {
 
   afterEach(() => {
     for (const schoolId of [SCHOOL, OTHER_SCHOOL]) {
-      db.prepare("DELETE FROM transcript_requests WHERE school_id = ?").run(
-        schoolId,
-      );
+      db.prepare("DELETE FROM transcript_requests WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM students WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM users WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM schools WHERE id = ?").run(schoolId);
@@ -87,9 +85,7 @@ describe("student transcript request wires", () => {
   });
 
   it("creates and lists only the signed-in student's transcript requests", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `transcript-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`transcript-${uuidv4()}@example.com`);
     const otherStudentId = uuidv4();
     db.prepare(
       `INSERT INTO students (
@@ -107,11 +103,7 @@ describe("student transcript request wires", () => {
       `foreign-transcript-${uuidv4()}@example.com`,
       OTHER_SCHOOL,
     );
-    seedTranscriptRequest(
-      otherSchool.studentId,
-      OTHER_SCHOOL,
-      "Other school request",
-    );
+    seedTranscriptRequest(otherSchool.studentId, OTHER_SCHOOL, "Other school request");
 
     const createRes = await request(app)
       .post("/api/student/transcript-requests")
@@ -166,9 +158,7 @@ describe("student transcript request wires", () => {
   });
 
   it("validates create payloads strictly", async () => {
-    const { user } = createStudentWorkspace(
-      `transcript-validate-${uuidv4()}@example.com`,
-    );
+    const { user } = createStudentWorkspace(`transcript-validate-${uuidv4()}@example.com`);
 
     const unsupportedListQuery = await request(app)
       .get("/api/student/transcript-requests?unexpected=true")

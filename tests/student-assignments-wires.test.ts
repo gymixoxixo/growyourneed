@@ -151,16 +151,7 @@ function seedSubmission({
        feedback,
        school_id
      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)`,
-  ).run(
-    id,
-    assignmentId,
-    studentId,
-    fileUrl,
-    textContent,
-    submittedAt,
-    status,
-    schoolId,
-  );
+  ).run(id, assignmentId, studentId, fileUrl, textContent, submittedAt, status, schoolId);
   return id;
 }
 
@@ -207,10 +198,7 @@ function cleanupUploadedFiles(schoolId: string) {
   for (const row of rows) {
     if (!row.storage_key) continue;
     const filePath = path.resolve(uploadsRoot, row.storage_key);
-    if (
-      filePath.startsWith(uploadsRoot + path.sep) &&
-      fs.existsSync(filePath)
-    ) {
+    if (filePath.startsWith(uploadsRoot + path.sep) && fs.existsSync(filePath)) {
       fs.unlinkSync(filePath);
     }
   }
@@ -419,9 +407,7 @@ describe("student assignment wires", () => {
   });
 
   it("sanitizes unsafe existing submission file URLs in assignment lists", async () => {
-    const learner = createStudentWorkspace(
-      `asg-safe-url-${uuidv4()}@example.com`,
-    );
+    const learner = createStudentWorkspace(`asg-safe-url-${uuidv4()}@example.com`);
     const courseId = seedCourse("Assignment Safety");
     enrollStudent(learner.studentId, courseId);
     const unsafeAssignmentId = seedAssignment({
@@ -451,24 +437,22 @@ describe("student assignment wires", () => {
 
     expect(res.status).toBe(200);
     const assignmentsById = new Map(
-      ((res.body as { data: StudentAssignment[] }).data).map((assignment) => [
+      (res.body as { data: StudentAssignment[] }).data.map((assignment) => [
         assignment.id,
         assignment,
       ]),
     );
-    expect(
-      assignmentsById.get(unsafeAssignmentId)?.submission_file_url,
-    ).toBeNull();
+    expect(assignmentsById.get(unsafeAssignmentId)?.submission_file_url).toBeNull();
     expect(assignmentsById.get(safeAssignmentId)?.submission_file_url).toBe(
       "https://submissions.example.test/safe.pdf",
     );
   });
 
   it("wires submitted text and file evidence into the student assignment cards", () => {
-    const page = read("src/pages/student/Assignments/index.tsx");
+    const page = read("apps/web/src/pages/student/Assignments/index.tsx");
     const shared = read("shared/student-assignments.ts");
     const route = read("backend/routes/student/assignments.ts");
-    const hook = read("src/hooks/student/useStudentAssignments.ts");
+    const hook = read("apps/web/src/hooks/student/useStudentAssignments.ts");
 
     expect(shared).toContain("getSafeStudentAssignmentSubmissionFileUrl");
     expect(route).toContain("getSafeStudentAssignmentSubmissionFileUrl");
@@ -538,9 +522,7 @@ describe("student assignment wires", () => {
     expect(unsupportedFieldRes.status).toBe(400);
 
     const unsupportedQueryRes = await request(app)
-      .post(
-        `/api/student/assignments/${openAssignmentId}/submissions?unexpected=true`,
-      )
+      .post(`/api/student/assignments/${openAssignmentId}/submissions?unexpected=true`)
       .set("Authorization", `Bearer ${learner.user.token}`)
       .send({ text_content: "Valid text" });
 

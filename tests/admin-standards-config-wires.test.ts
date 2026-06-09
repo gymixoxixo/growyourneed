@@ -28,14 +28,12 @@ describe("admin standards config wires", () => {
     expect(validations).toContain("export const standardsConfigCreateSchema");
     expect(validations).toContain("export const standardsConfigUpdateSchema");
     expect(validations).toContain("export const standardsConfigIdSchema");
-    expect(validations).toContain("z.string().uuid(\"Invalid config ID\")");
+    expect(validations).toContain('z.string().uuid("Invalid config ID")');
     expect(validations).toContain("standardsConfigLevelSchema");
     expect(validations).toContain("min_score");
     expect(validations).toContain("max_score");
     expect(validations).toContain(".strict()");
-    expect(validations).toContain(
-      "At least one standards config field is required",
-    );
+    expect(validations).toContain("At least one standards config field is required");
     expect(validations).not.toContain("minScore");
     expect(validations).not.toContain("maxScore");
   });
@@ -44,9 +42,7 @@ describe("admin standards config wires", () => {
     const route = read("backend/routes/admin/standards-config.ts");
     const server = read("backend/server.ts");
 
-    expect(server).toContain(
-      'app.use("/api/admin/standards-config", adminStandardsConfigRouter)',
-    );
+    expect(server).toContain('app.use("/api/admin/standards-config", adminStandardsConfigRouter)');
     expect(route).toContain("router.use(protect)");
     expect(route).toContain('router.use(restrictTo("admin"))');
     expect(route).toContain("School-scoped standards config access required");
@@ -61,14 +57,14 @@ describe("admin standards config wires", () => {
     expect(route).toContain("clearDefaultConfig");
     expect(route).toContain("normalizeLevels");
     expect(route).toContain('res.json({ status: "success", data');
-    expect(route).toContain('data: { id: existing.id }');
+    expect(route).toContain("data: { id: existing.id }");
     expect(route).not.toContain("SELECT *");
     expect(route).not.toContain("results:");
     expect(route).not.toContain("data: null");
   });
 
   it("types the admin standards hooks from shared response envelopes", () => {
-    const hook = read("src/hooks/admin-school/useAdminStandardsConfig.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useAdminStandardsConfig.ts");
 
     expect(hook).toContain("../../../shared/admin-standards-config");
     expect(hook).toContain("AdminGradingStandardsConfigListResponse");
@@ -83,9 +79,7 @@ describe("admin standards config wires", () => {
   });
 
   it("wires the Standards Config page to shared contracts and real mutation states", () => {
-    const page = read(
-      "src/pages/admin-school/SettingsPage/StandardsConfig/index.tsx",
-    );
+    const page = read("apps/web/src/pages/admin-school/SettingsPage/StandardsConfig/index.tsx");
 
     expect(page).toContain("adminDefaultGradingLevels");
     expect(page).toContain("AdminGradingLevel");

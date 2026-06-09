@@ -1,6 +1,14 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
 import {
+  STUDENT_NOTIFICATION_PREFERENCES_QUERY_KEY,
+  STUDENT_PROFILE_PREFERENCES_QUERY_KEY,
+  STUDENT_PROFILE_QUERY_KEY,
+  type StudentNotificationPreferences,
+  type StudentProfilePreferencesResponse,
+  type StudentProfileResponse,
+} from "../apps/web/src/hooks/student/useStudentProfile";
+import {
   studentNotificationPreferencesDataSchema,
   studentProfilePreferencesQuerySchema,
   studentProfilePreferencesUpdateSchema,
@@ -8,27 +16,16 @@ import {
   studentProfileUpdateSchema,
 } from "../backend/validations";
 import {
-  STUDENT_NOTIFICATION_PREFERENCES_QUERY_KEY,
-  STUDENT_PROFILE_PREFERENCES_QUERY_KEY,
-  STUDENT_PROFILE_QUERY_KEY,
-  type StudentNotificationPreferences,
-  type StudentProfilePreferencesResponse,
-  type StudentProfileResponse,
-} from "../src/hooks/student/useStudentProfile";
-import {
+  type StudentProfileStatus,
   studentNotificationPreferenceDefaults,
   studentProfilePreferenceDefaults,
   studentProfileStatuses,
-  type StudentProfileStatus,
 } from "../shared/student-profile";
 
 describe("student profile contracts", () => {
   it("uses student-specific profile query keys", () => {
     expect(STUDENT_PROFILE_QUERY_KEY).toEqual(["student-profile"]);
-    expect(STUDENT_PROFILE_PREFERENCES_QUERY_KEY).toEqual([
-      "student-profile",
-      "preferences",
-    ]);
+    expect(STUDENT_PROFILE_PREFERENCES_QUERY_KEY).toEqual(["student-profile", "preferences"]);
     expect(STUDENT_NOTIFICATION_PREFERENCES_QUERY_KEY).toEqual([
       "student-profile",
       "notification-preferences",
@@ -82,19 +79,11 @@ describe("student profile contracts", () => {
   });
 
   it("keeps profile status aligned with the students table check constraint", () => {
-    expect(studentProfileStatuses).toEqual([
-      "active",
-      "inactive",
-      "graduated",
-      "transferred",
-    ]);
+    expect(studentProfileStatuses).toEqual(["active", "inactive", "graduated", "transferred"]);
   });
 
   it("renders profile status through the typed student label map", () => {
-    const profilePage = readFileSync(
-      "src/pages/student/Profile/index.tsx",
-      "utf8",
-    );
+    const profilePage = readFileSync("apps/web/src/pages/student/Profile/index.tsx", "utf8");
 
     expect(profilePage).toContain("studentProfileStatusLabels");
     expect(profilePage).toContain("formatStudentProfileStatus(record.status, t)");

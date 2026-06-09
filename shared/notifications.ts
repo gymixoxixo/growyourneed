@@ -1,9 +1,4 @@
-export const notificationTypes = [
-  "info",
-  "warning",
-  "success",
-  "error",
-] as const;
+export const notificationTypes = ["info", "warning", "success", "error"] as const;
 
 export type NotificationType = (typeof notificationTypes)[number];
 
@@ -50,14 +45,10 @@ export type NotificationRealtimePayload = Pick<
   "id" | "title" | "message" | "type" | "read" | "link" | "created_at"
 >;
 
-export type NotificationListResponse =
-  NotificationSuccessResponse<NotificationItem[]>;
+export type NotificationListResponse = NotificationSuccessResponse<NotificationItem[]>;
 
-export type NotificationItemResponse =
-  NotificationSuccessResponse<NotificationItem>;
+export type NotificationItemResponse = NotificationSuccessResponse<NotificationItem>;
 
-export type NotificationActionResponse =
-  NotificationSuccessResponse<NotificationMutationResult>;
+export type NotificationActionResponse = NotificationSuccessResponse<NotificationMutationResult>;
 
-export type NotificationReadAllResponse =
-  NotificationSuccessResponse<NotificationReadAllResult>;
+export type NotificationReadAllResponse = NotificationSuccessResponse<NotificationReadAllResult>;

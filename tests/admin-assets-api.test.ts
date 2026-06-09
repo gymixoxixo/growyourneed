@@ -228,22 +228,13 @@ describe("admin assets APIs", () => {
   });
 
   it("denies asset reads and writes to non-admin roles and schoolless admins", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       const [listRes, createRes] = await Promise.all([
         request(app).get("/api/assets").set("Authorization", `Bearer ${token}`),
-        request(app)
-          .post("/api/assets")
-          .set("Authorization", `Bearer ${token}`)
-          .send({
-            name: "Denied",
-            category: "laptop",
-          }),
+        request(app).post("/api/assets").set("Authorization", `Bearer ${token}`).send({
+          name: "Denied",
+          category: "laptop",
+        }),
       ]);
 
       expect(listRes.status).toBe(403);
@@ -255,28 +246,23 @@ describe("admin assets APIs", () => {
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid asset params, queries, bodies, and empty updates", async () => {
-    const [unsupportedQueryRes, invalidStatusRes, invalidIdRes, emptyUpdateRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/assets?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
+    const [unsupportedQueryRes, invalidStatusRes, invalidIdRes, emptyUpdateRes] = await Promise.all(
+      [
+        request(app).get("/api/assets?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
         request(app)
           .get("/api/assets?status=checked-out")
           .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/assets/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
+        request(app).get("/api/assets/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
         request(app)
           .put(`/api/assets/${uuidv4()}`)
           .set("Authorization", `Bearer ${adminToken}`)
           .send({}),
-      ]);
+      ],
+    );
 
     expect(unsupportedQueryRes.status).toBe(400);
     expect(invalidStatusRes.status).toBe(400);
@@ -310,22 +296,21 @@ describe("admin assets APIs", () => {
       });
     const assetId = String(createRes.body.data.id);
 
-    const [foreignReadRes, foreignAssignRes, foreignDeleteRes] =
-      await Promise.all([
-        request(app)
-          .get(`/api/assets/${foreignAssetId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .post(`/api/assets/${assetId}/assign`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            assigned_to: foreignAssigneeId,
-            assigned_to_name: "Foreign Teacher",
-          }),
-        request(app)
-          .delete(`/api/assets/${foreignAssetId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [foreignReadRes, foreignAssignRes, foreignDeleteRes] = await Promise.all([
+      request(app)
+        .get(`/api/assets/${foreignAssetId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .post(`/api/assets/${assetId}/assign`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({
+          assigned_to: foreignAssigneeId,
+          assigned_to_name: "Foreign Teacher",
+        }),
+      request(app)
+        .delete(`/api/assets/${foreignAssetId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(foreignReadRes.status).toBe(404);
     expect(foreignAssignRes.status).toBe(404);

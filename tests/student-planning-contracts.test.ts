@@ -1,35 +1,31 @@
 import { describe, expect, it } from "vitest";
-import {
-  studentCareerStatuses,
-  type StudentCareerGoalEmptyResponse,
-  type StudentCareerGoalListResponse,
-  type StudentCareerGoalMutationResponse,
-  type StudentCareerGoalResponse,
-} from "../shared/student-career";
-import {
-  studentGoalStatuses,
-  type StudentGoalEmptyResponse,
-  type StudentGoalListResponse,
-  type StudentGoalMutationResponse,
-  type StudentGoalResponse,
-} from "../shared/student-goals";
-import { STUDENT_CAREER_QUERY_KEY } from "../src/hooks/student/useStudentCareer";
-import { STUDENT_GOALS_QUERY_KEY } from "../src/hooks/student/useStudentGoals";
+import { STUDENT_CAREER_QUERY_KEY } from "../apps/web/src/hooks/student/useStudentCareer";
+import { STUDENT_GOALS_QUERY_KEY } from "../apps/web/src/hooks/student/useStudentGoals";
 import {
   studentCareerGoalCreateSchema,
   studentCareerGoalUpdateSchema,
   studentGoalCreateSchema,
   studentGoalUpdateSchema,
 } from "../backend/validations";
+import {
+  type StudentCareerGoalEmptyResponse,
+  type StudentCareerGoalListResponse,
+  type StudentCareerGoalMutationResponse,
+  type StudentCareerGoalResponse,
+  studentCareerStatuses,
+} from "../shared/student-career";
+import {
+  type StudentGoalEmptyResponse,
+  type StudentGoalListResponse,
+  type StudentGoalMutationResponse,
+  type StudentGoalResponse,
+  studentGoalStatuses,
+} from "../shared/student-goals";
 
 describe("student planning contracts", () => {
   it("keeps goal statuses and envelopes shared across validation and hooks", () => {
     expect(STUDENT_GOALS_QUERY_KEY).toEqual(["student-goals"]);
-    expect(Array.from(studentGoalStatuses)).toEqual([
-      "active",
-      "completed",
-      "paused",
-    ]);
+    expect(Array.from(studentGoalStatuses)).toEqual(["active", "completed", "paused"]);
 
     for (const status of studentGoalStatuses) {
       expect(
@@ -102,11 +98,7 @@ describe("student planning contracts", () => {
 
   it("keeps career statuses and envelopes shared across validation and hooks", () => {
     expect(STUDENT_CAREER_QUERY_KEY).toEqual(["student-career-goals"]);
-    expect(Array.from(studentCareerStatuses)).toEqual([
-      "exploring",
-      "planning",
-      "active",
-    ]);
+    expect(Array.from(studentCareerStatuses)).toEqual(["exploring", "planning", "active"]);
 
     for (const status of studentCareerStatuses) {
       expect(

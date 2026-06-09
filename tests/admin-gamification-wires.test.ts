@@ -11,7 +11,7 @@ function read(relativePath: string): string {
 describe("admin gamification wires", () => {
   it("defines shared gamification contracts and legacy type aliases", () => {
     const shared = read("shared/admin-gamification.ts");
-    const srcTypes = read("src/types/index.ts");
+    const srcTypes = read("apps/web/src/types/index.ts");
 
     expect(shared).toContain("AdminGamificationSuccessResponse");
     expect(shared).toContain("AdminGamificationSummary");
@@ -27,14 +27,12 @@ describe("admin gamification wires", () => {
   });
 
   it("uses a typed admin gamification hook", () => {
-    const hook = read("src/hooks/admin-school/useGamification.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useGamification.ts");
 
     expect(hook).toContain("../../../shared/admin-gamification");
     expect(hook).toContain("AdminGamificationSummaryResponse");
     expect(hook).toContain("adminGamificationQueryKeys");
-    expect(hook).toContain(
-      'apiClient.get<AdminGamificationSummaryResponse>("/gamification")',
-    );
+    expect(hook).toContain('apiClient.get<AdminGamificationSummaryResponse>("/gamification")');
     expect(hook).toContain("return data.data");
     expect(hook).not.toContain("apiClient.get('/gamification')");
     expect(hook).not.toContain("from '../../types'");

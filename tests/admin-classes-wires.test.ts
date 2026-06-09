@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin classes wires", () => {
   it("uses shared class contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-classes.ts");
-    const srcTypes = read("src/types/index.ts");
-    const hook = read("src/hooks/admin-school/useClasses.ts");
+    const srcTypes = read("apps/web/src/types/index.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useClasses.ts");
 
     expect(shared).toContain("AdminClassRecord");
     expect(shared).toContain("AdminClassCreatePayload");
@@ -31,9 +31,9 @@ describe("admin classes wires", () => {
   });
 
   it("wires the admin classes UI to course selectors and real edit/delete widgets", () => {
-    const page = read("src/pages/admin-school/TeacherCockpit/Classes/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/TeacherCockpit/Classes/index.tsx");
     const modal = read(
-      "src/pages/admin-school/TeacherCockpit/Classes/CreateClassModal.tsx",
+      "apps/web/src/pages/admin-school/TeacherCockpit/Classes/CreateClassModal.tsx",
     );
 
     expect(page).toContain("useDeleteClass");
@@ -47,9 +47,9 @@ describe("admin classes wires", () => {
     expect(page).toContain("attendanceDrafts");
     expect(page).toContain("handleSaveAttendanceRecords");
     expect(page).toContain("recordAttendanceBatch.mutateAsync");
-    expect(page).toContain("checked={draft.status === \"present\"}");
-    expect(page).toContain("checked={draft.status === \"late\"}");
-    expect(page).toContain("checked={draft.status === \"absent\"}");
+    expect(page).toContain('checked={draft.status === "present"}');
+    expect(page).toContain('checked={draft.status === "late"}');
+    expect(page).toContain('checked={draft.status === "absent"}');
     expect(page).toContain("retryLoadStudents");
     expect(page).not.toContain("document.querySelectorAll");
     expect(page).not.toContain("querySelector(");
@@ -84,7 +84,7 @@ describe("admin classes wires", () => {
     expect(route).toContain("data: { id: req.params.id }");
     expect(route).not.toContain("SELECT *");
     expect(route).not.toContain("results:");
-    expect(route).not.toContain("message: \"Class deleted\"");
+    expect(route).not.toContain('message: "Class deleted"');
 
     expect(validations).toContain("export const classListSchema");
     expect(validations).toContain("export const classCreateSchema");

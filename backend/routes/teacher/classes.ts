@@ -1,36 +1,11 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import type { TeacherClassRow, TeacherClassStudentRow } from "../../../shared/teacher-dashboard";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import { classSchema } from "../../validations";
-
-interface ClassRow {
-  id: string;
-  course_id: string;
-  room: string | null;
-  schedule: string | null;
-  capacity: number;
-  school_id: string;
-  created_at: string;
-  updated_at: string;
-  course_name: string | null;
-  course_code: string | null;
-  course_description: string | null;
-  teacher_id: string | null;
-}
-
-interface StudentRow {
-  id: string;
-  name: string;
-  email: string | null;
-  grade: string | null;
-  status: string;
-  school_id: string;
-  course_id: string;
-  course_name: string | null;
-}
 
 const CLASS_COLS = `cl.id, cl.course_id, cl.room, cl.schedule, cl.capacity,
   cl.school_id, cl.created_at, cl.updated_at,
@@ -52,7 +27,7 @@ router.get(
          WHERE cl.school_id = ? AND c.teacher_id = ?
          ORDER BY cl.created_at DESC`,
       )
-      .all(req.user.school_id, req.user.id) as ClassRow[];
+      .all(req.user.school_id, req.user.id) as TeacherClassRow[];
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -69,7 +44,7 @@ router.get(
          WHERE cl.school_id = ? AND c.teacher_id = ?
          ORDER BY cl.created_at DESC`,
       )
-      .all(req.user.school_id, req.user.id) as ClassRow[];
+      .all(req.user.school_id, req.user.id) as TeacherClassRow[];
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -85,9 +60,7 @@ router.get(
          JOIN courses c ON cl.course_id = c.id
          WHERE cl.id = ? AND cl.school_id = ? AND c.teacher_id = ?`,
       )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | ClassRow
-      | undefined;
+      .get(req.params.id, req.user.school_id, req.user.id) as TeacherClassRow | undefined;
     if (!data) return next(new AppError("Class not found", 404));
     res.json({ status: "success", data });
   }),
@@ -104,9 +77,7 @@ router.get(
          JOIN courses c ON cl.course_id = c.id
          WHERE cl.id = ? AND cl.school_id = ? AND c.teacher_id = ?`,
       )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | { id: string }
-      | undefined;
+      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
     if (!cls) return next(new AppError("Class not found", 404));
 
     // Enrollments are course-scoped, so join via course_id from the class
@@ -121,7 +92,7 @@ router.get(
          WHERE cl.id = ? AND s.school_id = ?
          ORDER BY s.name ASC`,
       )
-      .all(req.params.id, req.user.school_id) as StudentRow[];
+      .all(req.params.id, req.user.school_id) as TeacherClassStudentRow[];
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -141,26 +112,14 @@ router.post(
 
     // Ensure the course belongs to this teacher
     const course = db
-      .prepare(
-        "SELECT id FROM courses WHERE id = ? AND school_id = ? AND teacher_id = ?",
-      )
-      .get(course_id, req.user.school_id, req.user.id) as
-      | { id: string }
-      | undefined;
-    if (!course)
-      return next(new AppError("Course not found or not yours", 403));
+      .prepare("SELECT id FROM courses WHERE id = ? AND school_id = ? AND teacher_id = ?")
+      .get(course_id, req.user.school_id, req.user.id) as { id: string } | undefined;
+    if (!course) return next(new AppError("Course not found or not yours", 403));
 
     const id = uuidv4();
     db.prepare(
       "INSERT INTO classes (id, course_id, room, schedule, capacity, school_id) VALUES (?,?,?,?,?,?)",
-    ).run(
-      id,
-      course_id,
-      room ?? null,
-      schedule ?? null,
-      capacity ?? 30,
-      req.user.school_id,
-    );
+    ).run(id, course_id, room ?? null, schedule ?? null, capacity ?? 30, req.user.school_id);
 
     const created = db
       .prepare(
@@ -168,7 +127,7 @@ router.post(
          JOIN courses c ON cl.course_id = c.id
          WHERE cl.id = ? AND cl.school_id = ?`,
       )
-      .get(id, req.user.school_id) as ClassRow;
+      .get(id, req.user.school_id) as TeacherClassRow;
     res.status(201).json({ status: "success", data: created });
   }),
 );
@@ -184,9 +143,7 @@ router.put(
          JOIN courses c ON cl.course_id = c.id
          WHERE cl.id = ? AND cl.school_id = ? AND c.teacher_id = ?`,
       )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | { id: string }
-      | undefined;
+      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
     if (!existing) return next(new AppError("Class not found", 404));
 
     const { room, schedule, capacity } = req.body as {
@@ -201,13 +158,7 @@ router.put(
         capacity = COALESCE(?, capacity),
         updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      room ?? null,
-      schedule ?? null,
-      capacity ?? null,
-      req.params.id,
-      req.user.school_id,
-    );
+    ).run(room ?? null, schedule ?? null, capacity ?? null, req.params.id, req.user.school_id);
 
     const updated = db
       .prepare(
@@ -215,7 +166,7 @@ router.put(
          JOIN courses c ON cl.course_id = c.id
          WHERE cl.id = ? AND cl.school_id = ?`,
       )
-      .get(req.params.id, req.user.school_id) as ClassRow;
+      .get(req.params.id, req.user.school_id) as TeacherClassRow;
     res.json({ status: "success", data: updated });
   }),
 );

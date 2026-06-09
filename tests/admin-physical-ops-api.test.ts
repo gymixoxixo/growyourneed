@@ -372,13 +372,10 @@ describe("admin physical operations APIs", () => {
     for (const token of deniedTokens) {
       const responses = await Promise.all([
         request(app).get("/api/inventory").set("Authorization", `Bearer ${token}`),
-        request(app)
-          .post("/api/inventory")
-          .set("Authorization", `Bearer ${token}`)
-          .send({
-            item_name: "Denied Markers",
-            quantity: 1,
-          }),
+        request(app).post("/api/inventory").set("Authorization", `Bearer ${token}`).send({
+          item_name: "Denied Markers",
+          quantity: 1,
+        }),
         request(app).get("/api/buildings").set("Authorization", `Bearer ${token}`),
         request(app)
           .put(`/api/buildings/${uuidv4()}`)
@@ -387,9 +384,7 @@ describe("admin physical operations APIs", () => {
             status: "renovation",
           }),
         request(app).get("/api/facilities").set("Authorization", `Bearer ${token}`),
-        request(app)
-          .delete(`/api/facilities/${uuidv4()}`)
-          .set("Authorization", `Bearer ${token}`),
+        request(app).delete(`/api/facilities/${uuidv4()}`).set("Authorization", `Bearer ${token}`),
       ]);
 
       for (const response of responses) {
@@ -400,9 +395,7 @@ describe("admin physical operations APIs", () => {
 
   it("rejects school-admin access without a school context", async () => {
     const [listRes, createRes] = await Promise.all([
-      request(app)
-        .get("/api/inventory")
-        .set("Authorization", `Bearer ${adminNoSchoolToken}`),
+      request(app).get("/api/inventory").set("Authorization", `Bearer ${adminNoSchoolToken}`),
       request(app)
         .post("/api/buildings")
         .set("Authorization", `Bearer ${adminNoSchoolToken}`)
@@ -416,22 +409,17 @@ describe("admin physical operations APIs", () => {
   });
 
   it("rejects invalid params, query strings, create bodies, and empty updates", async () => {
-    const [unknownQueryRes, invalidStatusRes, invalidIdRes, emptyUpdateRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/inventory?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/inventory?status=retired")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/buildings/not-a-uuid")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/facilities/${uuidv4()}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({}),
-      ]);
+    const [unknownQueryRes, invalidStatusRes, invalidIdRes, emptyUpdateRes] = await Promise.all([
+      request(app).get("/api/inventory?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/inventory?status=retired")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/buildings/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/facilities/${uuidv4()}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({}),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidStatusRes.status).toBe(400);
@@ -460,21 +448,20 @@ describe("admin physical operations APIs", () => {
   });
 
   it("keeps reads, updates, and deletes school-scoped", async () => {
-    const [inventoryGetRes, buildingUpdateRes, facilityDeleteRes] =
-      await Promise.all([
-        request(app)
-          .get(`/api/inventory/${foreignInventoryId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/buildings/${foreignBuildingId}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({
-            status: "renovation",
-          }),
-        request(app)
-          .delete(`/api/facilities/${foreignFacilityId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [inventoryGetRes, buildingUpdateRes, facilityDeleteRes] = await Promise.all([
+      request(app)
+        .get(`/api/inventory/${foreignInventoryId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/buildings/${foreignBuildingId}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({
+          status: "renovation",
+        }),
+      request(app)
+        .delete(`/api/facilities/${foreignFacilityId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(inventoryGetRes.status).toBe(404);
     expect(buildingUpdateRes.status).toBe(404);

@@ -1,21 +1,6 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
-import { AppError, catchAsync } from "../../utils/error-handler";
-import type { ActiveStudentIdentity } from "../../utils/student-identity";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
-import {
-  studentQuizAttemptCreateSchema,
-  studentQuizAttemptParamsSchema,
-  studentQuizListQuerySchema,
-  studentQuizResultsQuerySchema,
-} from "../../validations";
 import type {
   StudentPracticeQuiz,
   StudentQuizAttempt,
@@ -27,6 +12,18 @@ import type {
   StudentQuizListResponse,
   StudentQuizStoredQuestion,
 } from "../../../shared/student-quizzes";
+import db from "../../db";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { AppError, catchAsync } from "../../utils/error-handler";
+import type { ActiveStudentIdentity } from "../../utils/student-identity";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
+import {
+  studentQuizAttemptCreateSchema,
+  studentQuizAttemptParamsSchema,
+  studentQuizListQuerySchema,
+  studentQuizResultsQuerySchema,
+} from "../../validations";
 
 interface PracticeQuizRow {
   id: string;
@@ -238,10 +235,7 @@ function scoreAttempt(
   }));
 }
 
-function getStoredQuizAttempt(
-  attemptId: string,
-  schoolId: string,
-): StudentQuizAttempt {
+function getStoredQuizAttempt(attemptId: string, schoolId: string): StudentQuizAttempt {
   const attempt = db
     .prepare(
       `SELECT ${ATTEMPT_COLS}
@@ -274,8 +268,7 @@ router.get(
       return;
     }
 
-    const courseId =
-      typeof req.query.course_id === "string" ? req.query.course_id : undefined;
+    const courseId = typeof req.query.course_id === "string" ? req.query.course_id : undefined;
 
     res.json({
       status: "success",
@@ -288,18 +281,17 @@ router.get(
 router.get(
   "/results",
   validate(studentQuizResultsQuerySchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<StudentQuizAttemptListResponse>) => {
-      const schoolId = requireStudentSchoolId(req);
-      const student = getActiveStudentIdentity(req);
-      if (!student) {
-        res.json({ status: "success", data: [] });
-        return;
-      }
+  catchAsync(async (req: AuthRequest, res: Response<StudentQuizAttemptListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = getActiveStudentIdentity(req);
+    if (!student) {
+      res.json({ status: "success", data: [] });
+      return;
+    }
 
-      const attempts = db
-        .prepare(
-          `SELECT ${ATTEMPT_COLS}
+    const attempts = db
+      .prepare(
+        `SELECT ${ATTEMPT_COLS}
          FROM quiz_attempts qa
          INNER JOIN practice_quizzes pq
            ON pq.id = qa.quiz_id
@@ -308,12 +300,11 @@ router.get(
            AND qa.school_id = ?
          ORDER BY qa.completed_at DESC, qa.id DESC
          LIMIT 100`,
-        )
-        .all(student.id, schoolId) as StudentQuizAttempt[];
+      )
+      .all(student.id, schoolId) as StudentQuizAttempt[];
 
-      res.json({ status: "success", data: attempts });
-    },
-  ),
+    res.json({ status: "success", data: attempts });
+  }),
 );
 
 // POST /api/student/quizzes/:id/attempt - submit answers for an accessible quiz
@@ -321,26 +312,25 @@ router.post(
   "/:id/attempt",
   validate(studentQuizAttemptParamsSchema),
   validate(studentQuizAttemptCreateSchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<StudentQuizAttemptResponse>) => {
-      const schoolId = requireStudentSchoolId(req);
-      const student = requireActiveStudent(req);
-      const quiz = getAccessibleQuiz(req.params.id, student.id, schoolId);
+  catchAsync(async (req: AuthRequest, res: Response<StudentQuizAttemptResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = requireActiveStudent(req);
+    const quiz = getAccessibleQuiz(req.params.id, student.id, schoolId);
 
-      if (!quiz) {
-        throw new AppError("Quiz not found", 404);
-      }
+    if (!quiz) {
+      throw new AppError("Quiz not found", 404);
+    }
 
-      const body = req.body as StudentQuizAttemptCreatePayload;
-      const questions = parseStoredQuestions(quiz.questions_json);
-      validateAnswersAgainstQuiz(questions, body.answers);
+    const body = req.body as StudentQuizAttemptCreatePayload;
+    const questions = parseStoredQuestions(quiz.questions_json);
+    validateAnswersAgainstQuiz(questions, body.answers);
 
-      const feedback = scoreAttempt(questions, body.answers);
-      const score = feedback.filter((item) => item.correct).length;
-      const attemptId = uuidv4();
+    const feedback = scoreAttempt(questions, body.answers);
+    const score = feedback.filter((item) => item.correct).length;
+    const attemptId = uuidv4();
 
-      db.prepare(
-        `INSERT INTO quiz_attempts (
+    db.prepare(
+      `INSERT INTO quiz_attempts (
          id,
          quiz_id,
          student_id,
@@ -349,26 +339,25 @@ router.post(
          total_questions,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        attemptId,
-        quiz.id,
-        student.id,
-        JSON.stringify(body.answers),
-        score,
-        questions.length,
-        schoolId,
-      );
+    ).run(
+      attemptId,
+      quiz.id,
+      student.id,
+      JSON.stringify(body.answers),
+      score,
+      questions.length,
+      schoolId,
+    );
 
-      const attempt = getStoredQuizAttempt(attemptId, schoolId);
-      const data: StudentQuizAttemptResult = {
-        ...attempt,
-        percentage: Math.round((attempt.score / attempt.total_questions) * 100),
-        feedback,
-      };
+    const attempt = getStoredQuizAttempt(attemptId, schoolId);
+    const data: StudentQuizAttemptResult = {
+      ...attempt,
+      percentage: Math.round((attempt.score / attempt.total_questions) * 100),
+      feedback,
+    };
 
-      res.status(201).json({ status: "success", data });
-    },
-  ),
+    res.status(201).json({ status: "success", data });
+  }),
 );
 
 export default router;

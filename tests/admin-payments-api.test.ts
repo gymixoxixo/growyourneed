@@ -250,29 +250,16 @@ describe("admin payment APIs", () => {
   });
 
   it("denies payment APIs to non-admin roles and schoolless admins", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       const [listRes, summaryRes, createRes] = await Promise.all([
-        request(app)
-          .get("/api/admin/payments")
-          .set("Authorization", `Bearer ${token}`),
-        request(app)
-          .get("/api/admin/payments/summary")
-          .set("Authorization", `Bearer ${token}`),
-        request(app)
-          .post("/api/admin/payments")
-          .set("Authorization", `Bearer ${token}`)
-          .send({
-            invoice_id: invoiceId,
-            student_id: studentId,
-            amount: 10,
-            method: "cash",
-          }),
+        request(app).get("/api/admin/payments").set("Authorization", `Bearer ${token}`),
+        request(app).get("/api/admin/payments/summary").set("Authorization", `Bearer ${token}`),
+        request(app).post("/api/admin/payments").set("Authorization", `Bearer ${token}`).send({
+          invoice_id: invoiceId,
+          student_id: studentId,
+          amount: 10,
+          method: "cash",
+        }),
       ]);
 
       expect(listRes.status).toBe(403);
@@ -285,30 +272,27 @@ describe("admin payment APIs", () => {
       .set("Authorization", `Bearer ${schoollessAdminToken}`);
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
 
     const anonymousRes = await request(app).get("/api/admin/payments");
     expect(anonymousRes.status).toBe(401);
   });
 
   it("rejects invalid payment params, queries, and bodies", async () => {
-    const [unknownQueryRes, invalidStatusRes, invalidMethodRes, invalidIdRes] =
-      await Promise.all([
-        request(app)
-          .get("/api/admin/payments?unexpected=1")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/admin/payments?status=paid")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .get("/api/admin/payments?method=wire")
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .patch("/api/admin/payments/not-a-uuid/refund")
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [unknownQueryRes, invalidStatusRes, invalidMethodRes, invalidIdRes] = await Promise.all([
+      request(app)
+        .get("/api/admin/payments?unexpected=1")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/admin/payments?status=paid")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .get("/api/admin/payments?method=wire")
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .patch("/api/admin/payments/not-a-uuid/refund")
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidStatusRes.status).toBe(400);

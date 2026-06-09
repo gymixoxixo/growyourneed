@@ -1,14 +1,11 @@
 import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type {
-  BulkNotification,
-  BulkNotificationSendResult,
-} from "../shared/bulk-notifications";
 import db from "../backend/db";
 import bulkNotificationsRouter from "../backend/routes/bulk-notifications";
 import notificationsRouter from "../backend/routes/notifications";
 import { processDueBulkNotifications } from "../backend/services/bulk-notifications";
+import type { BulkNotification, BulkNotificationSendResult } from "../shared/bulk-notifications";
 import { buildApp, cleanTable, createTestUser } from "./helpers";
 
 const RUN_ID = uuidv4().slice(0, 8);
@@ -110,29 +107,16 @@ describe("Bulk Notifications API", () => {
   });
 
   it("keeps bulk notification reads and writes school-admin only", async () => {
-    const deniedTokens = [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ];
+    const deniedTokens = [teacherToken, studentToken, parentToken, staffToken, providerToken];
 
     for (const token of deniedTokens) {
       const [listRes, createRes, sendRes] = await Promise.all([
-        request(app)
-          .get("/api/bulk-notifications")
-          .set(authHeader(token)),
-        request(app)
-          .post("/api/bulk-notifications")
-          .set(authHeader(token))
-          .send({
-            title: "Denied",
-            message: "Only school admins may manage bulk notifications.",
-          }),
-        request(app)
-          .post(`/api/bulk-notifications/${uuidv4()}/send`)
-          .set(authHeader(token)),
+        request(app).get("/api/bulk-notifications").set(authHeader(token)),
+        request(app).post("/api/bulk-notifications").set(authHeader(token)).send({
+          title: "Denied",
+          message: "Only school admins may manage bulk notifications.",
+        }),
+        request(app).post(`/api/bulk-notifications/${uuidv4()}/send`).set(authHeader(token)),
       ]);
 
       expect(listRes.status).toBe(403);
@@ -223,33 +207,18 @@ describe("Bulk Notifications API", () => {
       invalidScheduledCreateRes,
       invalidScheduledUpdateRes,
     ] = await Promise.all([
-      request(app)
-        .get("/api/bulk-notifications?unexpected=1")
-        .set(authHeader(adminToken)),
-      request(app)
-        .get("/api/bulk-notifications?status=queued")
-        .set(authHeader(adminToken)),
-      request(app)
-        .get("/api/bulk-notifications/not-a-uuid")
-        .set(authHeader(adminToken)),
-      request(app)
-        .put(`/api/bulk-notifications/${uuidv4()}`)
-        .set(authHeader(adminToken))
-        .send({}),
-      request(app)
-        .post("/api/bulk-notifications")
-        .set(authHeader(adminToken))
-        .send({
-          title: "Invalid Scheduled Date",
-          message: "Impossible calendar dates should not be accepted.",
-          scheduled_at: "2026-02-31T10:00",
-        }),
-      request(app)
-        .put(`/api/bulk-notifications/${uuidv4()}`)
-        .set(authHeader(adminToken))
-        .send({
-          scheduled_at: "2026-06-06T25:00",
-        }),
+      request(app).get("/api/bulk-notifications?unexpected=1").set(authHeader(adminToken)),
+      request(app).get("/api/bulk-notifications?status=queued").set(authHeader(adminToken)),
+      request(app).get("/api/bulk-notifications/not-a-uuid").set(authHeader(adminToken)),
+      request(app).put(`/api/bulk-notifications/${uuidv4()}`).set(authHeader(adminToken)).send({}),
+      request(app).post("/api/bulk-notifications").set(authHeader(adminToken)).send({
+        title: "Invalid Scheduled Date",
+        message: "Impossible calendar dates should not be accepted.",
+        scheduled_at: "2026-02-31T10:00",
+      }),
+      request(app).put(`/api/bulk-notifications/${uuidv4()}`).set(authHeader(adminToken)).send({
+        scheduled_at: "2026-06-06T25:00",
+      }),
     ]);
 
     expect(unknownQueryRes.status).toBe(400);

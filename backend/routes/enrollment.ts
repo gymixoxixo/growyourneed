@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminEnrollment,
@@ -10,7 +10,7 @@ import {
   adminEnrollmentPageMaxLimit,
 } from "../../shared/admin-enrollment";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -91,10 +91,8 @@ router.get(
       typeof req.query.status === "string"
         ? (req.query.status as AdminEnrollmentStatus)
         : undefined;
-    const studentId =
-      typeof req.query.student_id === "string" ? req.query.student_id : "";
-    const courseId =
-      typeof req.query.course_id === "string" ? req.query.course_id : "";
+    const studentId = typeof req.query.student_id === "string" ? req.query.student_id : "";
+    const courseId = typeof req.query.course_id === "string" ? req.query.course_id : "";
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(
       Math.max(1, Number(req.query.limit) || adminEnrollmentDefaultLimit),
@@ -163,8 +161,7 @@ router.post(
   validate(enrollmentCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const { student_id, course_id, enrollment_date } =
-      req.body as AdminEnrollmentCreatePayload;
+    const { student_id, course_id, enrollment_date } = req.body as AdminEnrollmentCreatePayload;
     ensureStudent(student_id, schoolId);
     ensureCourse(course_id, schoolId);
 

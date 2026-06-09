@@ -185,16 +185,8 @@ describe("admin budget API", () => {
   });
 
   it("denies budget access to non-admin school and provider roles", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
-      const res = await request(app)
-        .get("/api/budget")
-        .set("Authorization", `Bearer ${token}`);
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
+      const res = await request(app).get("/api/budget").set("Authorization", `Bearer ${token}`);
 
       expect(res.status).toBe(403);
     }
@@ -225,41 +217,26 @@ describe("admin budget API", () => {
 
   it("rejects invalid budget params, queries, and bodies", async () => {
     const cases = [
-      request(app)
-        .get("/api/budget?unexpected=1")
-        .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .get("/api/budget?status=pending")
-        .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .get("/api/budget/not-a-uuid")
-        .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .post("/api/budget")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          department: "Operations",
-          allocated: 10,
-          fiscal_year: "2026",
-          unexpected: true,
-        }),
-      request(app)
-        .post("/api/budget")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          department: "Operations",
-          allocated: -1,
-          fiscal_year: "2026",
-        }),
-      request(app)
-        .post("/api/budget")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          department: "Operations",
-          allocated: 10,
-          fiscal_year: "2026",
-          status: "pending",
-        }),
+      request(app).get("/api/budget?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/budget?status=pending").set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/budget/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
+      request(app).post("/api/budget").set("Authorization", `Bearer ${adminToken}`).send({
+        department: "Operations",
+        allocated: 10,
+        fiscal_year: "2026",
+        unexpected: true,
+      }),
+      request(app).post("/api/budget").set("Authorization", `Bearer ${adminToken}`).send({
+        department: "Operations",
+        allocated: -1,
+        fiscal_year: "2026",
+      }),
+      request(app).post("/api/budget").set("Authorization", `Bearer ${adminToken}`).send({
+        department: "Operations",
+        allocated: 10,
+        fiscal_year: "2026",
+        status: "pending",
+      }),
       request(app)
         .put(`/api/budget/${uuidv4()}`)
         .set("Authorization", `Bearer ${adminToken}`)

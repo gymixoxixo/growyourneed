@@ -86,9 +86,7 @@ describe("student goals wires", () => {
 
   afterEach(() => {
     for (const schoolId of [SCHOOL, OTHER_SCHOOL]) {
-      db.prepare("DELETE FROM student_goals WHERE school_id = ?").run(
-        schoolId,
-      );
+      db.prepare("DELETE FROM student_goals WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM students WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM users WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM schools WHERE id = ?").run(schoolId);
@@ -96,9 +94,7 @@ describe("student goals wires", () => {
   });
 
   it("creates and lists only the signed-in student's goals", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `goals-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`goals-${uuidv4()}@example.com`);
     const otherStudentId = uuidv4();
     db.prepare(
       `INSERT INTO students (
@@ -174,9 +170,7 @@ describe("student goals wires", () => {
   });
 
   it("validates create and update payloads strictly", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `goals-validate-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`goals-validate-${uuidv4()}@example.com`);
     const goalId = seedGoal(studentId, SCHOOL, "Owned goal");
 
     const unsupportedListQuery = await request(app)
@@ -236,9 +230,7 @@ describe("student goals wires", () => {
   });
 
   it("updates and deletes only owned goals", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `goals-update-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`goals-update-${uuidv4()}@example.com`);
     const ownedId = seedGoal(studentId, SCHOOL, "Owned goal");
     const otherStudentId = uuidv4();
     db.prepare(
@@ -286,9 +278,7 @@ describe("student goals wires", () => {
          FROM student_goals
          WHERE id = ? AND school_id = ?`,
       )
-      .get(ownedId, SCHOOL) as
-      | { progress: number; status: string }
-      | undefined;
+      .get(ownedId, SCHOOL) as { progress: number; status: string } | undefined;
 
     expect(updated).toEqual({ progress: 75, status: "completed" });
 
@@ -365,9 +355,7 @@ describe("student goals wires", () => {
     expect(ownedDelete.status).toBe(200);
     expect(ownedDelete.body).toEqual({ status: "success", data: null });
 
-    const remaining = db
-      .prepare("SELECT id FROM student_goals WHERE id = ?")
-      .get(ownedId);
+    const remaining = db.prepare("SELECT id FROM student_goals WHERE id = ?").get(ownedId);
     expect(remaining).toBeUndefined();
   });
 
@@ -406,10 +394,10 @@ describe("student goals wires", () => {
   });
 
   it("wires goal detail edits through the existing update contract", () => {
-    const page = read("src/pages/student/Goals/index.tsx");
+    const page = read("apps/web/src/pages/student/Goals/index.tsx");
     const route = read("backend/routes/student/goals.ts");
     const shared = read("shared/student-goals.ts");
-    const hook = read("src/hooks/student/useStudentGoals.ts");
+    const hook = read("apps/web/src/hooks/student/useStudentGoals.ts");
 
     expect(shared).toContain("description?: string | null");
     expect(shared).toContain("target_date?: string | null");

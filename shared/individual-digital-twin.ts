@@ -8,15 +8,9 @@ export const individualTwinScoreIds = [
 
 export type IndividualTwinScoreId = (typeof individualTwinScoreIds)[number];
 
-export const individualTwinScoreStatuses = [
-  "strong",
-  "steady",
-  "attention",
-  "critical",
-] as const;
+export const individualTwinScoreStatuses = ["strong", "steady", "attention", "critical"] as const;
 
-export type IndividualTwinScoreStatus =
-  (typeof individualTwinScoreStatuses)[number];
+export type IndividualTwinScoreStatus = (typeof individualTwinScoreStatuses)[number];
 
 export const individualTwinPredictionIds = [
   "dropout_risk",
@@ -24,16 +18,11 @@ export const individualTwinPredictionIds = [
   "best_learning_time",
 ] as const;
 
-export type IndividualTwinPredictionId =
-  (typeof individualTwinPredictionIds)[number];
+export type IndividualTwinPredictionId = (typeof individualTwinPredictionIds)[number];
 
-export const individualTwinPredictionUnits = [
-  "percent",
-  "time_window",
-] as const;
+export const individualTwinPredictionUnits = ["percent", "time_window"] as const;
 
-export type IndividualTwinPredictionUnit =
-  (typeof individualTwinPredictionUnits)[number];
+export type IndividualTwinPredictionUnit = (typeof individualTwinPredictionUnits)[number];
 
 export const individualTwinRecommendationPriorities = [
   "critical",

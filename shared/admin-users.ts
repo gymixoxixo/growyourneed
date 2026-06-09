@@ -33,41 +33,22 @@ export const adminSchoolPermissionGroups = [
   {
     key: "students",
     label: "Student Records",
-    permissions: [
-      "view_students",
-      "create_students",
-      "edit_students",
-      "delete_students",
-    ],
+    permissions: ["view_students", "create_students", "edit_students", "delete_students"],
   },
   {
     key: "academics",
     label: "Academics",
-    permissions: [
-      "view_courses",
-      "manage_grades",
-      "manage_attendance",
-      "manage_assignments",
-    ],
+    permissions: ["view_courses", "manage_grades", "manage_attendance", "manage_assignments"],
   },
   {
     key: "finance",
     label: "Finance",
-    permissions: [
-      "view_invoices",
-      "create_invoices",
-      "manage_budget",
-      "manage_payroll",
-    ],
+    permissions: ["view_invoices", "create_invoices", "manage_budget", "manage_payroll"],
   },
   {
     key: "admissions",
     label: "Admissions",
-    permissions: [
-      "view_applications",
-      "process_applications",
-      "manage_enrollment",
-    ],
+    permissions: ["view_applications", "process_applications", "manage_enrollment"],
   },
   {
     key: "admin",
@@ -81,14 +62,11 @@ export const adminSchoolPermissionGroups = [
   },
 ] as const;
 
-export type AdminSchoolPermissionGroup =
-  (typeof adminSchoolPermissionGroups)[number];
+export type AdminSchoolPermissionGroup = (typeof adminSchoolPermissionGroups)[number];
 
-export type AdminSchoolPermissionGroupKey =
-  AdminSchoolPermissionGroup["key"];
+export type AdminSchoolPermissionGroupKey = AdminSchoolPermissionGroup["key"];
 
-export type AdminSchoolPermissionCode =
-  AdminSchoolPermissionGroup["permissions"][number];
+export type AdminSchoolPermissionCode = AdminSchoolPermissionGroup["permissions"][number];
 
 export interface AdminSchoolRolePermission {
   role: AdminSchoolUserRole;
@@ -125,25 +103,15 @@ export interface AdminSchoolRolePermissionsData {
   roles: readonly AdminSchoolRolePermission[];
 }
 
-export const adminSchoolDirectoryRoles = [
-  "teacher",
-  "parent",
-  "student",
-  "staff",
-] as const;
+export const adminSchoolDirectoryRoles = ["teacher", "parent", "student", "staff"] as const;
 
-export type AdminSchoolDirectoryRole =
-  (typeof adminSchoolDirectoryRoles)[number];
+export type AdminSchoolDirectoryRole = (typeof adminSchoolDirectoryRoles)[number];
 
 export const adminHrStaffDirectoryRoles = ["teacher", "staff"] as const;
 
-export type AdminHrStaffDirectoryRole =
-  (typeof adminHrStaffDirectoryRoles)[number];
+export type AdminHrStaffDirectoryRole = (typeof adminHrStaffDirectoryRoles)[number];
 
-export type AdminHrStaffDirectoryMember = Omit<
-  AdminSchoolUser,
-  "role"
-> & {
+export type AdminHrStaffDirectoryMember = Omit<AdminSchoolUser, "role"> & {
   role: AdminHrStaffDirectoryRole;
 };
 
@@ -157,21 +125,11 @@ export interface AdminHrStaffDirectorySummary {
   staff: number;
 }
 
-export const adminUserSortColumns = [
-  "name",
-  "email",
-  "role",
-  "created_at",
-] as const;
+export const adminUserSortColumns = ["name", "email", "role", "created_at"] as const;
 
 export type AdminUserSortColumn = (typeof adminUserSortColumns)[number];
 
-export const adminInvitationStatuses = [
-  "pending",
-  "accepted",
-  "expired",
-  "revoked",
-] as const;
+export const adminInvitationStatuses = ["pending", "accepted", "expired", "revoked"] as const;
 
 export type AdminInvitationStatus = (typeof adminInvitationStatuses)[number];
 
@@ -182,9 +140,7 @@ export const adminUsersDefaultPage = 1;
 export const adminUsersDefaultLimit = 25;
 export const adminUsersMaxLimit = 100;
 
-export function isAdminSchoolUserRole(
-  value: string,
-): value is AdminSchoolUserRole {
+export function isAdminSchoolUserRole(value: string): value is AdminSchoolUserRole {
   return adminSchoolUserRoles.includes(value as AdminSchoolUserRole);
 }
 
@@ -256,20 +212,14 @@ export interface AdminInvitationCreatePayload {
   role?: AdminSchoolUserRole;
 }
 
-export type AdminSchoolUserListResponse =
-  AdminUsersPaginatedResponse<AdminSchoolUser>;
-export type AdminSchoolUserResponse =
-  AdminUsersSuccessResponse<AdminSchoolUser>;
+export type AdminSchoolUserListResponse = AdminUsersPaginatedResponse<AdminSchoolUser>;
+export type AdminSchoolUserResponse = AdminUsersSuccessResponse<AdminSchoolUser>;
 export type AdminSchoolRolePermissionsResponse =
   AdminUsersSuccessResponse<AdminSchoolRolePermissionsData>;
-export type AdminSchoolUserDeleteResponse =
-  AdminUsersSuccessResponse<AdminUsersMutationResult>;
+export type AdminSchoolUserDeleteResponse = AdminUsersSuccessResponse<AdminUsersMutationResult>;
 export type AdminSchoolUserPasswordResetResponse =
   AdminUsersSuccessResponse<AdminUsersMutationResult>;
 
-export type AdminInvitationListResponse =
-  AdminUsersSuccessResponse<AdminInvitation[]>;
-export type AdminInvitationResponse =
-  AdminUsersSuccessResponse<AdminInvitation>;
-export type AdminInvitationMutationResponse =
-  AdminUsersSuccessResponse<AdminUsersMutationResult>;
+export type AdminInvitationListResponse = AdminUsersSuccessResponse<AdminInvitation[]>;
+export type AdminInvitationResponse = AdminUsersSuccessResponse<AdminInvitation>;
+export type AdminInvitationMutationResponse = AdminUsersSuccessResponse<AdminUsersMutationResult>;

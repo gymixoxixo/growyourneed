@@ -1,17 +1,4 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
-import { AppError, catchAsync } from "../../utils/error-handler";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
-import {
-  studentContentEmptyQuerySchema,
-  studentContentListQuerySchema,
-  studentContentParamsSchema,
-} from "../../validations";
+import { type Response, Router } from "express";
 import type {
   StudentContentType,
   StudentCourseContent,
@@ -19,6 +6,16 @@ import type {
   StudentCourseContentResponse,
 } from "../../../shared/student-content";
 import { getSafeStudentContentUrl } from "../../../shared/student-content";
+import db from "../../db";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
+import { AppError, catchAsync } from "../../utils/error-handler";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
+import {
+  studentContentEmptyQuerySchema,
+  studentContentListQuerySchema,
+  studentContentParamsSchema,
+} from "../../validations";
 
 const CONTENT_COLS = `cc.id,
   cc.course_id,
@@ -43,11 +40,9 @@ interface StudentContentListFilters {
   orderByCourseSequence: boolean;
 }
 
-function parseStudentContentType(
-  value: string | undefined,
-): StudentContentType | undefined {
+function parseStudentContentType(value: string | undefined): StudentContentType | undefined {
   if (value === undefined) {
-    return undefined;
+    return;
   }
 
   switch (value) {
@@ -171,8 +166,7 @@ router.get(
     }
 
     const queryCourseId = req.query.course_id;
-    const courseId =
-      typeof queryCourseId === "string" ? queryCourseId : undefined;
+    const courseId = typeof queryCourseId === "string" ? queryCourseId : undefined;
     const queryContentType = req.query.content_type;
     const contentType = parseStudentContentType(
       typeof queryContentType === "string" ? queryContentType : undefined,

@@ -1,11 +1,11 @@
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import { parentEventsListSchema } from "../backend/validations";
 import {
   PARENT_EVENTS_QUERY_KEY,
-  useParentEvents,
   type ParentEventListResponse,
-} from "../src/hooks/parent";
+  useParentEvents,
+} from "../apps/web/src/hooks/parent";
+import { parentEventsListSchema } from "../backend/validations";
 
 describe("parent events contract wires", () => {
   it("models parent-visible events as a shared success envelope", () => {
@@ -66,15 +66,12 @@ describe("parent events contract wires", () => {
   it("keeps route, hook, dashboard, and server wired to the shared contract", () => {
     const sharedContract = readFileSync("shared/parent-events.ts", "utf8");
     const route = readFileSync("backend/routes/parent/events.ts", "utf8");
-    const hook = readFileSync("src/hooks/parent/useParentEvents.ts", "utf8");
-    const dashboard = readFileSync(
-      "src/pages/parent/Dashboard/index.tsx",
-      "utf8",
-    );
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentEvents.ts", "utf8");
+    const dashboard = readFileSync("apps/web/src/pages/parent/Dashboard/index.tsx", "utf8");
     const server = readFileSync("backend/server.ts", "utf8");
 
     expect(sharedContract).toContain("interface ParentEvent");
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentEventsListSchema)");
     expect(route).toContain("ParentEventListResponse");
     expect(hook).toContain("ParentEventListResponse");

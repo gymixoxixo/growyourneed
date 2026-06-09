@@ -1,11 +1,6 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
-import { validate } from "../../middleware/validate";
 import {
-  studentDiscussionReplyBodyMaxLength,
-  studentDiscussionTitleMaxLength,
   type StudentDiscussionEmptyResponse,
   type StudentDiscussionMutationResponse,
   type StudentDiscussionPost,
@@ -14,13 +9,15 @@ import {
   type StudentDiscussionPostResponse,
   type StudentDiscussionPostUpdatePayload,
   type StudentDiscussionReplyCreatePayload,
+  studentDiscussionReplyBodyMaxLength,
+  studentDiscussionTitleMaxLength,
 } from "../../../shared/student-discussions";
+import db from "../../db";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import type { ActiveStudentIdentity } from "../../utils/student-identity";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import {
   studentDiscussionEmptyQuerySchema,
   studentDiscussionListQuerySchema,
@@ -82,11 +79,7 @@ function getAccessibleCourse(
   return course ?? null;
 }
 
-function ensureAccessibleCourse(
-  courseId: string,
-  studentId: string,
-  schoolId: string,
-): void {
+function ensureAccessibleCourse(courseId: string, studentId: string, schoolId: string): void {
   const course = getAccessibleCourse(courseId, studentId, schoolId);
   if (!course) {
     throw new AppError("Course not found", 404);
@@ -164,10 +157,7 @@ function getOwnedDiscussionPost(
   return post ?? null;
 }
 
-function getDiscussionPostById(
-  postId: string,
-  schoolId: string,
-): StudentDiscussionPost | null {
+function getDiscussionPostById(postId: string, schoolId: string): StudentDiscussionPost | null {
   const post = db
     .prepare(
       `SELECT dp.id,
@@ -210,8 +200,7 @@ router.get(
       return;
     }
 
-    const courseId =
-      typeof req.query.course_id === "string" ? req.query.course_id : undefined;
+    const courseId = typeof req.query.course_id === "string" ? req.query.course_id : undefined;
     if (courseId) {
       ensureAccessibleCourse(courseId, student.id, schoolId);
     }
@@ -337,8 +326,7 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response<StudentDiscussionMutationResponse>) => {
     const schoolId = requireStudentSchoolId(req);
     const student = requireActiveStudent(req);
-    const { course_id, title, body } =
-      req.body as StudentDiscussionPostCreatePayload;
+    const { course_id, title, body } = req.body as StudentDiscussionPostCreatePayload;
 
     ensureAccessibleCourse(course_id, student.id, schoolId);
 
@@ -353,15 +341,7 @@ router.post(
          body,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      course_id,
-      student.id,
-      student.name,
-      title.trim(),
-      body.trim(),
-      schoolId,
-    );
+    ).run(id, course_id, student.id, student.name, title.trim(), body.trim(), schoolId);
 
     const createdPost = getDiscussionPostById(id, schoolId);
     if (!createdPost) {
@@ -436,8 +416,8 @@ router.put(
     }
 
     const payload = req.body as StudentDiscussionPostUpdatePayload;
-    const titleProvided = Object.prototype.hasOwnProperty.call(payload, "title");
-    const bodyProvided = Object.prototype.hasOwnProperty.call(payload, "body");
+    const titleProvided = Object.hasOwn(payload, "title");
+    const bodyProvided = Object.hasOwn(payload, "body");
     const trimmedTitle = titleProvided ? payload.title?.trim() : undefined;
     const trimmedBody = bodyProvided ? payload.body?.trim() : undefined;
 

@@ -1,11 +1,11 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { getSafeStudentTransportDriverPhone } from "../../../shared/student-transport";
 import type {
   TeacherTransportAssignment,
   TeacherTransportResponse,
 } from "../../../shared/teacher-transport";
-import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { qAll } from "../../db-query";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { listTransportAssignmentsForStudents } from "../../services/school-transport";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -31,17 +31,13 @@ function serializeTeacherTransportAssignment(
 router.get(
   "/",
   validate(schoolRoleStudentQuerySchema),
-  catchAsync(
-    async (req: AuthRequest, res: Response<TeacherTransportResponse>) => {
-      if (!req.user.school_id) {
-        throw new AppError("School-scoped access required", 403);
-      }
-      const studentId =
-        typeof req.query.student_id === "string"
-          ? req.query.student_id
-          : undefined;
+  catchAsync(async (req: AuthRequest, res: Response<TeacherTransportResponse>) => {
+    if (!req.user.school_id) {
+      throw new AppError("School-scoped access required", 403);
+    }
+    const studentId = typeof req.query.student_id === "string" ? req.query.student_id : undefined;
 
-      let sql = `
+    let sql = `
       SELECT DISTINCT s.id
       FROM students s
       INNER JOIN enrollments e
@@ -53,28 +49,24 @@ router.get(
       WHERE s.school_id = ?
         AND c.teacher_id = ?
     `;
-      const params: string[] = [req.user.school_id, req.user.id];
+    const params: string[] = [req.user.school_id, req.user.id];
 
-      if (studentId) {
-        sql += " AND s.id = ?";
-        params.push(studentId);
-      }
+    if (studentId) {
+      sql += " AND s.id = ?";
+      params.push(studentId);
+    }
 
-      const studentIds = (db.prepare(sql).all(...params) as StudentIdRow[]).map(
-        (row) => row.id,
-      );
-      const data = listTransportAssignmentsForStudents(
-        req.user.school_id,
-        studentIds,
-      ).map(serializeTeacherTransportAssignment);
-      const response: TeacherTransportResponse = {
-        status: "success",
-        results: data.length,
-        data,
-      };
-      res.json(response);
-    },
-  ),
+    const studentIds = (await qAll<StudentIdRow>(sql, params)).map((row) => row.id);
+    const data = (await listTransportAssignmentsForStudents(req.user.school_id, studentIds)).map(
+      serializeTeacherTransportAssignment,
+    );
+    const response: TeacherTransportResponse = {
+      status: "success",
+      results: data.length,
+      data,
+    };
+    res.json(response);
+  }),
 );
 
 export default router;

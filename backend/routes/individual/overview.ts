@@ -1,25 +1,46 @@
-import { Response, Router } from "express";
-import db from "../../db";
-import { AuthRequest } from "../../middleware/auth";
-import { getIndividualAccountById } from "../../utils/ownership";
+import { type Response, Router } from "express";
+import { qAll, qGet } from "../../db-query";
+import type { AuthRequest } from "../../middleware/auth";
+import type { IndividualAccountRow, IndividualActivityRow } from "../../types/individual";
 import { AppError, catchAsync } from "../../utils/error-handler";
-import type {
-  IndividualActivityRow,
-  IndividualAccountRow,
-} from "../../types/individual";
+import { getIndividualAccountById } from "../../utils/ownership";
+import { parseDatabaseTimestampMs } from "../../utils/timestamps";
 
 interface CountRow {
-  count: number;
+  count: number | string | null;
 }
 
-interface MemberSinceRow {
-  days: number | null;
+interface CreatedAtRow {
+  created_at: string | null;
 }
 
 const router = Router();
 
-const getAccount = (accountId: string) =>
-  getIndividualAccountById(accountId) as IndividualAccountRow | undefined;
+const getAccount = async (accountId: string) =>
+  (await getIndividualAccountById(accountId)) as IndividualAccountRow | undefined;
+
+const toFiniteNumber = (value: CountRow["count"] | undefined) => {
+  if (value == null) {
+    return 0;
+  }
+
+  const numeric = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(numeric) ? numeric : 0;
+};
+
+const getCount = async (sql: string, params: Array<string | number>) => {
+  const row = await qGet<CountRow>(sql, params);
+  return toFiniteNumber(row?.count);
+};
+
+const getDaysSince = (value: string | null | undefined) => {
+  const timestampMs = parseDatabaseTimestampMs(value);
+  if (timestampMs === null) {
+    return 0;
+  }
+
+  return Math.max(0, Math.floor((Date.now() - timestampMs) / 86_400_000));
+};
 
 router.get(
   "/overview",
@@ -29,62 +50,40 @@ router.get(
       throw new AppError("Individual account not found.", 404);
     }
 
-    const account = getAccount(accountId);
+    const account = await getAccount(accountId);
     if (!account) {
       throw new AppError("Individual account not found.", 404);
     }
 
-    const documentCount =
-      (
-        db
-          .prepare(
-            "SELECT COUNT(*) as count FROM documents WHERE individual_account_id = ?",
-          )
-          .get(accountId) as CountRow | undefined
-      )?.count ?? 0;
-    const openTicketCount =
-      (
-        db
-          .prepare(
-            "SELECT COUNT(*) as count FROM support_tickets WHERE individual_account_id = ? AND status IN ('open', 'in-progress')",
-          )
-          .get(accountId) as CountRow | undefined
-      )?.count ?? 0;
-    const unreadNotifications =
-      (
-        db
-          .prepare(
-            "SELECT COUNT(*) as count FROM notifications WHERE individual_account_id = ? AND (user_id = ? OR user_id IS NULL) AND read = 0",
-          )
-          .get(accountId, req.user.id) as CountRow | undefined
-      )?.count ?? 0;
-    const conversationCount =
-      (
-        db
-          .prepare(
-            "SELECT COUNT(*) as count FROM conversations WHERE individual_account_id = ? AND user_id = ?",
-          )
-          .get(accountId, req.user.id) as CountRow | undefined
-      )?.count ?? 0;
-    const trainingSourceCount =
-      (
-        db
-          .prepare(
-            "SELECT COUNT(*) as count FROM training_sources WHERE individual_account_id = ?",
-          )
-          .get(accountId) as CountRow | undefined
-      )?.count ?? 0;
-    const memberSince =
-      (
-        db
-          .prepare(
-            "SELECT CAST(julianday('now') - julianday(created_at) AS INTEGER) as days FROM users WHERE id = ?",
-          )
-          .get(req.user.id) as MemberSinceRow | undefined
-      )?.days ?? 0;
-
-    const recentActivity = db
-      .prepare(
+    const [
+      documentCount,
+      openTicketCount,
+      unreadNotifications,
+      conversationCount,
+      trainingSourceCount,
+      userCreatedAt,
+      recentActivity,
+    ] = await Promise.all([
+      getCount("SELECT COUNT(*) AS count FROM documents WHERE individual_account_id = ?", [
+        accountId,
+      ]),
+      getCount(
+        "SELECT COUNT(*) AS count FROM support_tickets WHERE individual_account_id = ? AND status IN ('open', 'in-progress')",
+        [accountId],
+      ),
+      getCount(
+        "SELECT COUNT(*) AS count FROM notifications WHERE individual_account_id = ? AND (user_id = ? OR user_id IS NULL) AND read = 0",
+        [accountId, req.user.id],
+      ),
+      getCount(
+        "SELECT COUNT(*) AS count FROM conversations WHERE individual_account_id = ? AND user_id = ?",
+        [accountId, req.user.id],
+      ),
+      getCount("SELECT COUNT(*) AS count FROM training_sources WHERE individual_account_id = ?", [
+        accountId,
+      ]),
+      qGet<CreatedAtRow>("SELECT created_at FROM users WHERE id = ?", [req.user.id]),
+      qAll<IndividualActivityRow>(
         `SELECT
            id,
            action,
@@ -96,8 +95,9 @@ router.get(
          WHERE individual_account_id = ?
          ORDER BY created_at DESC
          LIMIT 12`,
-      )
-      .all(accountId) as IndividualActivityRow[];
+        [accountId],
+      ),
+    ]);
 
     res.json({
       status: "success",
@@ -105,7 +105,7 @@ router.get(
         account,
         member_since: {
           created_at: account.created_at,
-          days: Math.max(memberSince, 0),
+          days: getDaysSince(userCreatedAt?.created_at ?? account.created_at),
         },
         counts: {
           documents: documentCount,

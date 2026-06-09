@@ -1,84 +1,9 @@
 import { z } from "zod";
 import {
-  appearanceSettingKeys,
-  appearanceThemeImportKeys,
-} from "../../shared/appearance";
-import {
-  individualFinanceImportCsvMaxLength,
-  individualFinanceImportSourceNameMaxLength,
-  individualHelpArticleCategoryMaxLength,
-  individualHelpArticleQueryMaxLength,
-  individualSearchQueryMaxLength,
-  individualSupportCategories,
-  individualSupportPriorities,
-  supportTicketStatuses,
-} from "../../shared/individual";
-import {
-  studentPortfolioCategories,
-  studentPortfolioDescriptionMaxLength,
-  studentPortfolioFileUrlMaxLength,
-  studentPortfolioTitleMaxLength,
-  getSafeStudentPortfolioFileUrl,
-} from "../../shared/student-portfolio";
-import {
-  studentGoalDescriptionMaxLength,
-  studentGoalStatuses,
-  studentGoalTitleMaxLength,
-} from "../../shared/student-goals";
-import {
-  studentCareerDescriptionMaxLength,
-  studentCareerMaxSteps,
-  studentCareerStatuses,
-  studentCareerStepMaxLength,
-  studentCareerTargetYearMax,
-  studentCareerTargetYearMin,
-  studentCareerTitleMaxLength,
-} from "../../shared/student-career";
-import {
-  studentAssignmentSubmissionTextMaxLength,
-} from "../../shared/student-assignments";
-import {
-  adminAssignmentDescriptionMaxLength,
-  adminAssignmentMaxScore,
-  adminAssignmentMinScore,
-  adminAssignmentStatuses,
-  adminAssignmentTitleMaxLength,
-  adminAssignmentTitleMinLength,
-} from "../../shared/admin-assignments";
-import {
-  adminSkillCategories,
-  adminSkillLevels,
-  adminStudyPlanStatuses,
-  adminWellnessCategories,
-  adminWellnessSeverities,
-} from "../../shared/admin-student-growth";
-import {
-  adminGradeCommentsMaxLength,
-  adminGradeMaxScore,
-  adminGradeMaxWeight,
-  adminGradePublishStatuses,
-  adminGradesDefaultLimit,
-  adminGradesDefaultPage,
-  adminGradesMaxLimit,
-  adminGradeSemesterMaxLength,
-  adminGradeValueMaxLength,
-  adminGradeWritablePublishStatuses,
-} from "../../shared/admin-grades";
-import {
-  adminExamResultPublishStatuses,
-  adminExamResultStatuses,
-  adminExamStatuses,
-  adminExamTypes,
-  adminReportCardStatuses,
-} from "../../shared/admin-exams";
-import {
-  adminKpiNameMaxLength,
-  adminKpiTextMaxLength,
-  adminMilestoneStatuses,
-  adminObjectiveStatuses,
-  adminStrategicDescriptionMaxLength,
-  adminStrategicTitleMaxLength,
-} from "../../shared/admin-strategic-goals";
+  adminAcademicYearNameMaxLength,
+  adminAcademicYearRolloverActions,
+  adminAcademicYearStatuses,
+} from "../../shared/admin-academic-years";
 import {
   adminActivityLogActionMaxLength,
   adminActivityLogDefaultLimit,
@@ -91,14 +16,170 @@ import {
   adminActivityLogRecentMaxLimit,
   adminActivityLogSearchMaxLength,
 } from "../../shared/admin-activity-logs";
+import {
+  adminAlumniDonationStatuses,
+  adminAlumniEmailMaxLength,
+  adminAlumniEngagementLevels,
+  adminAlumniGraduationYearMax,
+  adminAlumniGraduationYearMin,
+  adminAlumniNameMaxLength,
+  adminAlumniNotesMaxLength,
+  adminAlumniPaymentMethods,
+  adminAlumniPurposeMaxLength,
+  adminAlumniReceiptMaxLength,
+  adminAlumniTextMaxLength,
+  adminAlumniUrlMaxLength,
+} from "../../shared/admin-alumni";
 import { adminAnalyticsPeriods } from "../../shared/admin-analytics";
 import {
-  adminIdCardBatchMaxStudents,
-  adminIdCardClassNameMaxLength,
-  adminIdCardPhotoUrlMaxLength,
-  adminIdCardSearchMaxLength,
-  adminIdCardStatuses,
-} from "../../shared/admin-id-cards";
+  adminAnnouncementAudiences,
+  adminAnnouncementPriorities,
+  adminAnnouncementStatuses,
+} from "../../shared/admin-announcements";
+import {
+  adminApplicationSearchMaxLength,
+  adminApplicationStatuses,
+} from "../../shared/admin-applications";
+import {
+  adminApprovalDecisions,
+  adminApprovalStatuses,
+  adminApprovalTypes,
+} from "../../shared/admin-approvals";
+import {
+  adminAssetCategories,
+  adminAssetConditions,
+  adminAssetNotesMaxLength,
+  adminAssetStatuses,
+  adminAssetTextMaxLength,
+} from "../../shared/admin-assets";
+import {
+  adminAssignmentDescriptionMaxLength,
+  adminAssignmentMaxScore,
+  adminAssignmentMinScore,
+  adminAssignmentStatuses,
+  adminAssignmentTitleMaxLength,
+  adminAssignmentTitleMinLength,
+} from "../../shared/admin-assignments";
+import {
+  adminAttendanceBulkMaxRecords,
+  adminAttendanceStatuses,
+} from "../../shared/admin-attendance";
+import {
+  adminBudgetCategoryMaxLength,
+  adminBudgetDepartmentMaxLength,
+  adminBudgetFiscalYearMaxLength,
+  adminBudgetStatuses,
+} from "../../shared/admin-budget";
+import {
+  adminClassMaxCapacity,
+  adminClassMinCapacity,
+  adminClassRoomMaxLength,
+  adminClassScheduleMaxLength,
+} from "../../shared/admin-classes";
+import { adminCollaborationStatuses } from "../../shared/admin-collaboration";
+import {
+  adminComplianceReportStatuses,
+  adminComplianceReportTypes,
+} from "../../shared/admin-compliance";
+import {
+  adminCourseCodeMaxLength,
+  adminCourseDescriptionMaxLength,
+  adminCourseMaxCredits,
+  adminCourseNameMaxLength,
+  adminCourseSearchMaxLength,
+  adminCourseStatuses,
+  adminScheduleDays,
+  adminScheduleRoomMaxLength,
+} from "../../shared/admin-course-schedule";
+import {
+  adminCertificateStatuses,
+  adminCertificateTemplateTypes,
+  adminCredentialContentMaxLength,
+  adminCredentialDescriptionMaxLength,
+  adminCredentialSearchMaxLength,
+  adminCredentialTextMaxLength,
+} from "../../shared/admin-credentials";
+import {
+  adminCustomFormAudiences,
+  adminCustomFormDescriptionMaxLength,
+  adminCustomFormFieldHelpTextMaxLength,
+  adminCustomFormFieldLabelMaxLength,
+  adminCustomFormFieldPlaceholderMaxLength,
+  adminCustomFormFieldTypes,
+  adminCustomFormMaxFields,
+  adminCustomFormMaxOptions,
+  adminCustomFormOptionMaxLength,
+  adminCustomFormTitleMaxLength,
+  adminCustomFormTypes,
+} from "../../shared/admin-custom-forms";
+import {
+  adminCustomReportDatasetKeys,
+  adminCustomReportDatasets,
+  adminCustomReportDefaultLimit,
+  adminCustomReportDescriptionMaxLength,
+  adminCustomReportMaxColumns,
+  adminCustomReportMaxLimit,
+  adminCustomReportNameMaxLength,
+  adminCustomReportQueryTypes,
+  adminCustomReportSortDirections,
+} from "../../shared/admin-custom-reports";
+import {
+  adminDisciplineCategories,
+  adminDisciplineIncidentTypes,
+  adminDisciplineStatuses,
+} from "../../shared/admin-discipline";
+import {
+  adminEnrollmentDefaultLimit,
+  adminEnrollmentPageMaxLimit,
+  adminEnrollmentPageMin,
+  adminEnrollmentStatuses,
+} from "../../shared/admin-enrollment";
+import {
+  adminEnrollmentExpectedYearMaxLength,
+  adminEnrollmentLeadNameMaxLength,
+  adminEnrollmentLeadNotesMaxLength,
+  adminEnrollmentLeadSources,
+  adminEnrollmentLeadStages,
+  adminEnrollmentLeadTextMaxLength,
+} from "../../shared/admin-enrollment-funnel";
+import { adminEventTargetAudiences, adminEventTypes } from "../../shared/admin-events";
+import {
+  adminExamResultPublishStatuses,
+  adminExamResultStatuses,
+  adminExamStatuses,
+  adminExamTypes,
+  adminReportCardStatuses,
+} from "../../shared/admin-exams";
+import { adminExportTypes, adminImportTypes } from "../../shared/admin-exports";
+import {
+  adminFeeStructureAcademicYearMaxLength,
+  adminFeeStructureCategories,
+  adminFeeStructureFrequencies,
+  adminFeeStructureGradeMaxLength,
+  adminFeeStructureMaxAmount,
+  adminFeeStructureNameMaxLength,
+  adminFeeStructureStatuses,
+} from "../../shared/admin-fee-structures";
+import {
+  adminFundraisingCampaignStatuses,
+  adminFundraisingDescriptionMaxLength,
+  adminFundraisingDonorNameMaxLength,
+  adminFundraisingMaxAmount,
+  adminFundraisingMessageMaxLength,
+  adminFundraisingTitleMaxLength,
+} from "../../shared/admin-fundraising";
+import {
+  adminGradeCommentsMaxLength,
+  adminGradeMaxScore,
+  adminGradeMaxWeight,
+  adminGradePublishStatuses,
+  adminGradeSemesterMaxLength,
+  adminGradesDefaultLimit,
+  adminGradesDefaultPage,
+  adminGradesMaxLimit,
+  adminGradeValueMaxLength,
+  adminGradeWritablePublishStatuses,
+} from "../../shared/admin-grades";
 import {
   adminHostelAllocationStatuses,
   adminHostelMealPlans,
@@ -109,78 +190,26 @@ import {
   adminHostelTextMaxLength,
 } from "../../shared/admin-hostel";
 import {
-  adminEnrollmentExpectedYearMaxLength,
-  adminEnrollmentLeadNameMaxLength,
-  adminEnrollmentLeadNotesMaxLength,
-  adminEnrollmentLeadSources,
-  adminEnrollmentLeadStages,
-  adminEnrollmentLeadTextMaxLength,
-} from "../../shared/admin-enrollment-funnel";
+  adminProfessionalDevStatuses,
+  adminProfessionalDevTypes,
+  adminTeacherReviewStatuses,
+} from "../../shared/admin-hr-performance";
 import {
-  adminStandardsConfigDescriptionMaxLength,
-  adminStandardsConfigLevelColorMaxLength,
-  adminStandardsConfigLevelLabelMaxLength,
-  adminStandardsConfigNameMaxLength,
-} from "../../shared/admin-standards-config";
+  adminIdCardBatchMaxStudents,
+  adminIdCardClassNameMaxLength,
+  adminIdCardPhotoUrlMaxLength,
+  adminIdCardSearchMaxLength,
+  adminIdCardStatuses,
+} from "../../shared/admin-id-cards";
+import { adminInquirySearchMaxLength, adminInquiryStatuses } from "../../shared/admin-inquiries";
 import {
-  adminAttendanceBulkMaxRecords,
-  adminAttendanceStatuses,
-} from "../../shared/admin-attendance";
-import {
-  studentAnnouncementAudiences,
-  studentAnnouncementPriorities,
-  studentAnnouncementSearchMaxLength,
-} from "../../shared/student-announcements";
-import {
-  studentAttendanceStatuses,
-} from "../../shared/student-attendance";
-import {
-  studentGradeSemesterMaxLength,
-} from "../../shared/student-grades";
-import {
-  studentAiTutorConversationTitleMaxLength,
-  studentAiTutorMessageMaxLength,
-} from "../../shared/student-ai-tutor";
-import {
-  studentSupportCategories,
-  studentSupportPriorities,
-  studentSupportTicketMessageMaxLength,
-  studentSupportTicketSubjectMaxLength,
-} from "../../shared/student-support";
-import {
-  teacherSupportCategories,
-  teacherSupportPriorities,
-  teacherSupportTicketMessageMaxLength,
-  teacherSupportTicketSubjectMaxLength,
-} from "../../shared/teacher-support";
-import {
-  studentMessageSubjectMaxLength,
-} from "../../shared/student-messages";
-import {
-  parentMessageSubjectMaxLength,
-} from "../../shared/parent-messages";
-import {
-  studentContentTypes,
-} from "../../shared/student-content";
-import {
-  studentQuizMaxAnswers,
-} from "../../shared/student-quizzes";
-import {
-  studentCollaborationGroupDescriptionMaxLength,
-  studentCollaborationGroupNameMaxLength,
-  studentCollaborationTaskDescriptionMaxLength,
-  studentCollaborationTaskStatuses,
-  studentCollaborationTaskTitleMaxLength,
-} from "../../shared/student-collaboration";
-import {
-  studentDiscussionBodyMaxLength,
-  studentDiscussionReplyBodyMaxLength,
-  studentDiscussionTitleMaxLength,
-} from "../../shared/student-discussions";
-import {
-  studentTranscriptNotesMaxLength,
-  studentTranscriptPurposeMaxLength,
-} from "../../shared/student-transcript-requests";
+  adminInvoiceDefaultPage,
+  adminInvoiceDescriptionMaxLength,
+  adminInvoiceMaxLimit,
+  adminInvoiceStatuses,
+  adminInvoiceTypes,
+  adminInvoiceVendorNameMaxLength,
+} from "../../shared/admin-invoices";
 import {
   adminLeaveDecisionStatuses,
   adminLeaveReasonMaxLength,
@@ -188,6 +217,31 @@ import {
   adminLeaveStatuses,
   adminLeaveTypes,
 } from "../../shared/admin-leave";
+import {
+  adminLibraryBookStatuses,
+  adminLibraryBorrowerTypes,
+  adminLibrarySearchMaxLength,
+  adminLibraryTextMaxLength,
+  adminLibraryTransactionStatuses,
+} from "../../shared/admin-library";
+import {
+  adminPaymentCurrencyLength,
+  adminPaymentGatewayRefMaxLength,
+  adminPaymentMaxAmount,
+  adminPaymentMethods,
+  adminPaymentStatuses,
+} from "../../shared/admin-payments";
+import {
+  adminPayrollPayPeriodMaxLength,
+  adminPayrollSearchMaxLength,
+  adminPayrollStatuses,
+} from "../../shared/admin-payroll";
+import {
+  adminBuildingStatuses,
+  adminBuildingTypes,
+  adminFacilityStatuses,
+  adminInventoryStatuses,
+} from "../../shared/admin-physical-ops";
 import {
   adminRecruitmentDepartmentMaxLength,
   adminRecruitmentSalaryRangeMaxLength,
@@ -197,17 +251,195 @@ import {
   adminRecruitmentTitleMaxLength,
 } from "../../shared/admin-recruitment";
 import {
-  adminPayrollPayPeriodMaxLength,
-  adminPayrollSearchMaxLength,
-  adminPayrollStatuses,
-} from "../../shared/admin-payroll";
+  adminReportsDefaultLimit,
+  adminReportsDefaultPage,
+  adminReportsMaxLimit,
+} from "../../shared/admin-reports";
 import {
-  studentLibraryBookStatuses,
-} from "../../shared/student-library";
+  adminStandardsConfigDescriptionMaxLength,
+  adminStandardsConfigLevelColorMaxLength,
+  adminStandardsConfigLevelLabelMaxLength,
+  adminStandardsConfigNameMaxLength,
+} from "../../shared/admin-standards-config";
+import {
+  adminKpiNameMaxLength,
+  adminKpiTextMaxLength,
+  adminMilestoneStatuses,
+  adminObjectiveStatuses,
+  adminStrategicDescriptionMaxLength,
+  adminStrategicTitleMaxLength,
+} from "../../shared/admin-strategic-goals";
+import {
+  adminSkillCategories,
+  adminSkillLevels,
+  adminStudyPlanStatuses,
+  adminWellnessCategories,
+  adminWellnessSeverities,
+} from "../../shared/admin-student-growth";
+import {
+  adminAtRiskLevels,
+  adminAtRiskStatuses,
+  adminIepProgramTypes,
+  adminIepStatuses,
+} from "../../shared/admin-student-support";
+import {
+  adminStudentAddressMaxLength,
+  adminStudentEmailMaxLength,
+  adminStudentGradeMaxLength,
+  adminStudentNameMaxLength,
+  adminStudentParentNameMaxLength,
+  adminStudentParentPhoneMaxLength,
+  adminStudentSearchMaxLength,
+  adminStudentStatuses,
+  adminStudentsDefaultLimit,
+  adminStudentsDefaultPage,
+  adminStudentsMaxLimit,
+} from "../../shared/admin-students";
+import { adminSubstituteRequestStatuses } from "../../shared/admin-substitutes";
+import { adminSubstitutionStatuses } from "../../shared/admin-substitutions";
+import { adminTimetableDays, adminTimetableRoomMaxLength } from "../../shared/admin-timetable";
+import {
+  adminTransportationAssignmentStatuses,
+  adminTransportationStatuses,
+} from "../../shared/admin-transportation";
+import {
+  adminSchoolDirectoryRoles,
+  adminSchoolUserRoles,
+  adminUserNameMaxLength,
+  adminUserPhoneMaxLength,
+  adminUserSearchMaxLength,
+  adminUserSortColumns,
+  adminUsersDefaultLimit,
+  adminUsersDefaultPage,
+  adminUsersMaxLimit,
+} from "../../shared/admin-users";
+import {
+  adminVisitorIdTypes,
+  adminVisitorPurposes,
+  adminVisitorStatuses,
+} from "../../shared/admin-visitors";
+import {
+  adminServiceHourUserTypes,
+  adminServiceHourVerifiedFilters,
+} from "../../shared/admin-volunteer-hours";
+import { appearanceSettingKeys, appearanceThemeImportKeys } from "../../shared/appearance";
+import {
+  bulkNotificationAudiences,
+  bulkNotificationChannels,
+  bulkNotificationMessageMaxLength,
+  bulkNotificationStatuses,
+  bulkNotificationTitleMaxLength,
+} from "../../shared/bulk-notifications";
+import {
+  documentContentMaxLength,
+  documentFileUrlMaxLength,
+  documentSearchMaxLength,
+  documentStatuses,
+  documentTitleMaxLength,
+  documentTypeMaxLength,
+} from "../../shared/documents";
+import {
+  individualFinanceImportCsvMaxLength,
+  individualFinanceImportSourceNameMaxLength,
+  individualHelpArticleCategoryMaxLength,
+  individualHelpArticleQueryMaxLength,
+  individualSearchQueryMaxLength,
+  individualSupportCategories,
+  individualSupportPriorities,
+  supportTicketStatuses,
+} from "../../shared/individual";
+import type { ModuleConfigValue } from "../../shared/modules";
+import {
+  notificationLinkMaxLength,
+  notificationMessageMaxLength,
+  notificationTitleMaxLength,
+  notificationTypes,
+} from "../../shared/notifications";
+import { parentMessageSubjectMaxLength } from "../../shared/parent-messages";
+import {
+  parentNotificationPreferenceDefaults,
+  parentPreferenceDefaults,
+} from "../../shared/parent-preferences";
+import {
+  parentSupportCategories,
+  parentSupportTicketMessageMaxLength,
+  parentSupportTicketSubjectMaxLength,
+} from "../../shared/parent-support";
+import { paymentProviderIds } from "../../shared/payments";
+import { getSafeInternalOrHttpUrl, messageSubjectMaxLength } from "../../shared/platform";
+import { pluginIdMaxLength, pluginIdPattern } from "../../shared/plugins";
+import {
+  studentAiTutorConversationTitleMaxLength,
+  studentAiTutorMessageMaxLength,
+} from "../../shared/student-ai-tutor";
+import {
+  studentAnnouncementAudiences,
+  studentAnnouncementPriorities,
+  studentAnnouncementSearchMaxLength,
+} from "../../shared/student-announcements";
+import { studentAssignmentSubmissionTextMaxLength } from "../../shared/student-assignments";
+import { studentAttendanceStatuses } from "../../shared/student-attendance";
+import {
+  studentCareerDescriptionMaxLength,
+  studentCareerMaxSteps,
+  studentCareerStatuses,
+  studentCareerStepMaxLength,
+  studentCareerTargetYearMax,
+  studentCareerTargetYearMin,
+  studentCareerTitleMaxLength,
+} from "../../shared/student-career";
+import {
+  studentCollaborationGroupDescriptionMaxLength,
+  studentCollaborationGroupNameMaxLength,
+  studentCollaborationTaskDescriptionMaxLength,
+  studentCollaborationTaskStatuses,
+  studentCollaborationTaskTitleMaxLength,
+} from "../../shared/student-collaboration";
+import { studentContentTypes } from "../../shared/student-content";
+import {
+  studentDiscussionBodyMaxLength,
+  studentDiscussionReplyBodyMaxLength,
+  studentDiscussionTitleMaxLength,
+} from "../../shared/student-discussions";
+import {
+  studentGoalDescriptionMaxLength,
+  studentGoalStatuses,
+  studentGoalTitleMaxLength,
+} from "../../shared/student-goals";
+import { studentGradeSemesterMaxLength } from "../../shared/student-grades";
 import {
   studentHelpArticleCategoryMaxLength,
   studentHelpArticleQueryMaxLength,
 } from "../../shared/student-help";
+import { studentLibraryBookStatuses } from "../../shared/student-library";
+import { studentMessageSubjectMaxLength } from "../../shared/student-messages";
+import {
+  getSafeStudentPortfolioFileUrl,
+  studentPortfolioCategories,
+  studentPortfolioDescriptionMaxLength,
+  studentPortfolioFileUrlMaxLength,
+  studentPortfolioTitleMaxLength,
+} from "../../shared/student-portfolio";
+import {
+  studentNotificationPreferenceDefaults,
+  studentProfilePreferenceDefaults,
+} from "../../shared/student-profile";
+import { studentQuizMaxAnswers } from "../../shared/student-quizzes";
+import {
+  studentSupportCategories,
+  studentSupportPriorities,
+  studentSupportTicketMessageMaxLength,
+  studentSupportTicketSubjectMaxLength,
+} from "../../shared/student-support";
+import {
+  studentTranscriptNotesMaxLength,
+  studentTranscriptPurposeMaxLength,
+} from "../../shared/student-transcript-requests";
+import {
+  teacherAiPreferenceHistoryRetentions,
+  teacherAiPreferenceLanguages,
+  teacherAiPreferenceTones,
+} from "../../shared/teacher-ai-preferences";
 import {
   teacherHelpArticleCategoryMaxLength,
   teacherHelpArticleQueryMaxLength,
@@ -224,54 +456,6 @@ import {
   teacherMeetingVideoLinkMaxLength,
   teacherOfficeHourDays,
 } from "../../shared/teacher-meetings";
-import {
-  studentNotificationPreferenceDefaults,
-  studentProfilePreferenceDefaults,
-} from "../../shared/student-profile";
-import {
-  parentNotificationPreferenceDefaults,
-  parentPreferenceDefaults,
-} from "../../shared/parent-preferences";
-import {
-  parentSupportCategories,
-  parentSupportTicketMessageMaxLength,
-  parentSupportTicketSubjectMaxLength,
-} from "../../shared/parent-support";
-import {
-  documentContentMaxLength,
-  documentFileUrlMaxLength,
-  documentSearchMaxLength,
-  documentStatuses,
-  documentTitleMaxLength,
-  documentTypeMaxLength,
-} from "../../shared/documents";
-import { getSafeInternalOrHttpUrl } from "../../shared/platform";
-import {
-  bulkNotificationAudiences,
-  bulkNotificationChannels,
-  bulkNotificationMessageMaxLength,
-  bulkNotificationStatuses,
-  bulkNotificationTitleMaxLength,
-} from "../../shared/bulk-notifications";
-import {
-  notificationLinkMaxLength,
-  notificationMessageMaxLength,
-  notificationTitleMaxLength,
-  notificationTypes,
-} from "../../shared/notifications";
-import {
-  teacherNotificationPreferenceDefaults,
-  teacherProfilePreferenceDateFormats,
-  teacherProfilePreferenceLanguages,
-  teacherProfilePreferenceThemes,
-  teacherProfilePreferenceTimezones,
-  teacherProfilePreferenceDefaults,
-} from "../../shared/teacher-profile";
-import {
-  teacherAiPreferenceHistoryRetentions,
-  teacherAiPreferenceLanguages,
-  teacherAiPreferenceTones,
-} from "../../shared/teacher-ai-preferences";
 import {
   teacherCommentBankCategories,
   teacherCommentBankIdMaxLength,
@@ -305,245 +489,22 @@ import {
   teacherSlaPolicyPriorities,
   teacherSlaPolicyResponseTimes,
 } from "../../shared/teacher-message-preferences";
+import {
+  teacherNotificationPreferenceDefaults,
+  teacherProfilePreferenceDateFormats,
+  teacherProfilePreferenceDefaults,
+  teacherProfilePreferenceLanguages,
+  teacherProfilePreferenceThemes,
+  teacherProfilePreferenceTimezones,
+} from "../../shared/teacher-profile";
+import {
+  teacherSupportCategories,
+  teacherSupportPriorities,
+  teacherSupportTicketMessageMaxLength,
+  teacherSupportTicketSubjectMaxLength,
+} from "../../shared/teacher-support";
 import type { JsonPreferenceValue } from "../../shared/user-preferences";
-import {
-  userPreferenceCategories,
-} from "../../shared/user-preferences";
-import { adminExportTypes, adminImportTypes } from "../../shared/admin-exports";
-import {
-  adminAtRiskLevels,
-  adminAtRiskStatuses,
-  adminIepProgramTypes,
-  adminIepStatuses,
-} from "../../shared/admin-student-support";
-import {
-  adminBuildingStatuses,
-  adminBuildingTypes,
-  adminFacilityStatuses,
-  adminInventoryStatuses,
-} from "../../shared/admin-physical-ops";
-import {
-  adminTransportationAssignmentStatuses,
-  adminTransportationStatuses,
-} from "../../shared/admin-transportation";
-import {
-  adminBudgetCategoryMaxLength,
-  adminBudgetDepartmentMaxLength,
-  adminBudgetFiscalYearMaxLength,
-  adminBudgetStatuses,
-} from "../../shared/admin-budget";
-import {
-  adminFeeStructureAcademicYearMaxLength,
-  adminFeeStructureCategories,
-  adminFeeStructureFrequencies,
-  adminFeeStructureGradeMaxLength,
-  adminFeeStructureMaxAmount,
-  adminFeeStructureNameMaxLength,
-  adminFeeStructureStatuses,
-} from "../../shared/admin-fee-structures";
-import {
-  adminFundraisingCampaignStatuses,
-  adminFundraisingDescriptionMaxLength,
-  adminFundraisingDonorNameMaxLength,
-  adminFundraisingMaxAmount,
-  adminFundraisingMessageMaxLength,
-  adminFundraisingTitleMaxLength,
-} from "../../shared/admin-fundraising";
-import {
-  adminPaymentCurrencyLength,
-  adminPaymentGatewayRefMaxLength,
-  adminPaymentMaxAmount,
-  adminPaymentMethods,
-  adminPaymentStatuses,
-} from "../../shared/admin-payments";
-import {
-  adminInvoiceDefaultPage,
-  adminInvoiceDescriptionMaxLength,
-  adminInvoiceMaxLimit,
-  adminInvoiceStatuses,
-  adminInvoiceTypes,
-  adminInvoiceVendorNameMaxLength,
-} from "../../shared/admin-invoices";
-import {
-  adminTimetableDays,
-  adminTimetableRoomMaxLength,
-} from "../../shared/admin-timetable";
-import {
-  adminCourseCodeMaxLength,
-  adminCourseDescriptionMaxLength,
-  adminCourseMaxCredits,
-  adminCourseNameMaxLength,
-  adminCourseSearchMaxLength,
-  adminCourseStatuses,
-  adminScheduleDays,
-  adminScheduleRoomMaxLength,
-} from "../../shared/admin-course-schedule";
-import {
-  adminClassMaxCapacity,
-  adminClassMinCapacity,
-  adminClassRoomMaxLength,
-  adminClassScheduleMaxLength,
-} from "../../shared/admin-classes";
-import {
-  adminSchoolDirectoryRoles,
-  adminSchoolUserRoles,
-  adminUserNameMaxLength,
-  adminUserPhoneMaxLength,
-  adminUserSearchMaxLength,
-  adminUsersDefaultLimit,
-  adminUsersDefaultPage,
-  adminUsersMaxLimit,
-  adminUserSortColumns,
-} from "../../shared/admin-users";
-import {
-  adminStudentAddressMaxLength,
-  adminStudentEmailMaxLength,
-  adminStudentGradeMaxLength,
-  adminStudentNameMaxLength,
-  adminStudentParentNameMaxLength,
-  adminStudentParentPhoneMaxLength,
-  adminStudentSearchMaxLength,
-  adminStudentStatuses,
-  adminStudentsDefaultLimit,
-  adminStudentsDefaultPage,
-  adminStudentsMaxLimit,
-} from "../../shared/admin-students";
-import {
-  adminAssetCategories,
-  adminAssetConditions,
-  adminAssetNotesMaxLength,
-  adminAssetStatuses,
-  adminAssetTextMaxLength,
-} from "../../shared/admin-assets";
-import {
-  adminAcademicYearNameMaxLength,
-  adminAcademicYearRolloverActions,
-  adminAcademicYearStatuses,
-} from "../../shared/admin-academic-years";
-import {
-  adminCustomReportDatasets,
-  adminCustomReportDatasetKeys,
-  adminCustomReportDefaultLimit,
-  adminCustomReportDescriptionMaxLength,
-  adminCustomReportMaxColumns,
-  adminCustomReportMaxLimit,
-  adminCustomReportNameMaxLength,
-  adminCustomReportQueryTypes,
-  adminCustomReportSortDirections,
-} from "../../shared/admin-custom-reports";
-import {
-  adminReportsDefaultLimit,
-  adminReportsDefaultPage,
-  adminReportsMaxLimit,
-} from "../../shared/admin-reports";
-import {
-  adminCustomFormAudiences,
-  adminCustomFormDescriptionMaxLength,
-  adminCustomFormFieldHelpTextMaxLength,
-  adminCustomFormFieldLabelMaxLength,
-  adminCustomFormFieldPlaceholderMaxLength,
-  adminCustomFormFieldTypes,
-  adminCustomFormMaxFields,
-  adminCustomFormMaxOptions,
-  adminCustomFormOptionMaxLength,
-  adminCustomFormTitleMaxLength,
-  adminCustomFormTypes,
-} from "../../shared/admin-custom-forms";
-import {
-  adminLibraryBookStatuses,
-  adminLibraryBorrowerTypes,
-  adminLibrarySearchMaxLength,
-  adminLibraryTextMaxLength,
-  adminLibraryTransactionStatuses,
-} from "../../shared/admin-library";
-import {
-  adminProfessionalDevStatuses,
-  adminProfessionalDevTypes,
-  adminTeacherReviewStatuses,
-} from "../../shared/admin-hr-performance";
-import {
-  adminComplianceReportStatuses,
-  adminComplianceReportTypes,
-} from "../../shared/admin-compliance";
-import {
-  adminServiceHourUserTypes,
-  adminServiceHourVerifiedFilters,
-} from "../../shared/admin-volunteer-hours";
-import {
-  adminSubstituteRequestStatuses,
-} from "../../shared/admin-substitutes";
-import {
-  adminSubstitutionStatuses,
-} from "../../shared/admin-substitutions";
-import {
-  adminVisitorIdTypes,
-  adminVisitorPurposes,
-  adminVisitorStatuses,
-} from "../../shared/admin-visitors";
-import {
-  adminDisciplineCategories,
-  adminDisciplineIncidentTypes,
-  adminDisciplineStatuses,
-} from "../../shared/admin-discipline";
-import {
-  adminEventTargetAudiences,
-  adminEventTypes,
-} from "../../shared/admin-events";
-import {
-  adminCollaborationStatuses,
-} from "../../shared/admin-collaboration";
-import {
-  adminAnnouncementAudiences,
-  adminAnnouncementPriorities,
-  adminAnnouncementStatuses,
-} from "../../shared/admin-announcements";
-import {
-  adminApplicationSearchMaxLength,
-  adminApplicationStatuses,
-} from "../../shared/admin-applications";
-import {
-  adminInquirySearchMaxLength,
-  adminInquiryStatuses,
-} from "../../shared/admin-inquiries";
-import {
-  adminAlumniDonationStatuses,
-  adminAlumniEmailMaxLength,
-  adminAlumniEngagementLevels,
-  adminAlumniGraduationYearMax,
-  adminAlumniGraduationYearMin,
-  adminAlumniNameMaxLength,
-  adminAlumniNotesMaxLength,
-  adminAlumniPaymentMethods,
-  adminAlumniPurposeMaxLength,
-  adminAlumniReceiptMaxLength,
-  adminAlumniTextMaxLength,
-  adminAlumniUrlMaxLength,
-} from "../../shared/admin-alumni";
-import {
-  adminApprovalDecisions,
-  adminApprovalStatuses,
-  adminApprovalTypes,
-} from "../../shared/admin-approvals";
-import {
-  adminCertificateStatuses,
-  adminCertificateTemplateTypes,
-  adminCredentialContentMaxLength,
-  adminCredentialDescriptionMaxLength,
-  adminCredentialSearchMaxLength,
-  adminCredentialTextMaxLength,
-} from "../../shared/admin-credentials";
-import {
-  adminEnrollmentDefaultLimit,
-  adminEnrollmentPageMaxLimit,
-  adminEnrollmentPageMin,
-  adminEnrollmentStatuses,
-} from "../../shared/admin-enrollment";
-import { messageSubjectMaxLength } from "../../shared/platform";
-import type { ModuleConfigValue } from "../../shared/modules";
-import {
-  pluginIdMaxLength,
-  pluginIdPattern,
-} from "../../shared/plugins";
+import { userPreferenceCategories } from "../../shared/user-preferences";
 import {
   webhookNameMaxLength,
   webhookSubscriptionEvents,
@@ -613,11 +574,7 @@ export const userSchema = z.object({
       email: z.string().trim().email("Invalid email address"),
       password: z.string().min(6, "Password must be at least 6 characters"),
       role: z.enum(adminSchoolUserRoles),
-      name: z
-        .string()
-        .trim()
-        .min(2, "Name is too short")
-        .max(adminUserNameMaxLength),
+      name: z.string().trim().min(2, "Name is too short").max(adminUserNameMaxLength),
       phone: z.string().trim().max(adminUserPhoneMaxLength).optional(),
     })
     .strict(),
@@ -650,12 +607,7 @@ export const userListQuerySchema = z.object({
     .object({
       role: z.enum(adminSchoolDirectoryRoles).optional(),
       search: z.string().trim().max(adminUserSearchMaxLength).optional(),
-      page: z.coerce
-        .number()
-        .int()
-        .min(1)
-        .optional()
-        .default(adminUsersDefaultPage),
+      page: z.coerce.number().int().min(1).optional().default(adminUsersDefaultPage),
       limit: z.coerce
         .number()
         .int()
@@ -722,11 +674,7 @@ const studentDateSchema = z
     );
   }, "Invalid date of birth");
 const studentBodyFields = {
-  name: z
-    .string()
-    .trim()
-    .min(2, "Name is too short")
-    .max(adminStudentNameMaxLength),
+  name: z.string().trim().min(2, "Name is too short").max(adminStudentNameMaxLength),
   email: z
     .string()
     .trim()
@@ -735,22 +683,14 @@ const studentBodyFields = {
     .optional(),
   grade: z.string().trim().max(adminStudentGradeMaxLength).optional(),
   status: z.enum(adminStudentStatuses).optional(),
-  parent_name: z
-    .string()
-    .trim()
-    .max(adminStudentParentNameMaxLength)
-    .optional(),
+  parent_name: z.string().trim().max(adminStudentParentNameMaxLength).optional(),
   parent_email: z
     .string()
     .trim()
     .email("Invalid parent email address")
     .max(adminStudentEmailMaxLength)
     .optional(),
-  parent_phone: z
-    .string()
-    .trim()
-    .max(adminStudentParentPhoneMaxLength)
-    .optional(),
+  parent_phone: z.string().trim().max(adminStudentParentPhoneMaxLength).optional(),
   date_of_birth: studentDateSchema.optional(),
   address: z.string().trim().max(adminStudentAddressMaxLength).optional(),
 } as const;
@@ -763,12 +703,7 @@ export const studentListSchema = z
         grade: z.string().trim().max(adminStudentGradeMaxLength).optional(),
         status: z.enum(adminStudentStatuses).optional(),
         search: z.string().trim().max(adminStudentSearchMaxLength).optional(),
-        page: z.coerce
-          .number()
-          .int()
-          .min(1)
-          .optional()
-          .default(adminStudentsDefaultPage),
+        page: z.coerce.number().int().min(1).optional().default(adminStudentsDefaultPage),
         limit: z.coerce
           .number()
           .int()
@@ -827,22 +762,11 @@ const courseIdParamsSchema = z
   .strict();
 const courseTextSchema = (max: number) => z.string().trim().max(max);
 const courseBodyFields = {
-  name: courseTextSchema(adminCourseNameMaxLength).min(
-    2,
-    "Course name is too short",
-  ),
-  code: courseTextSchema(adminCourseCodeMaxLength).min(
-    2,
-    "Course code is too short",
-  ),
+  name: courseTextSchema(adminCourseNameMaxLength).min(2, "Course name is too short"),
+  code: courseTextSchema(adminCourseCodeMaxLength).min(2, "Course code is too short"),
   teacher_id: z.string().uuid("Invalid teacher ID").optional(),
   description: courseTextSchema(adminCourseDescriptionMaxLength).optional(),
-  credits: z
-    .number()
-    .int()
-    .min(0)
-    .max(adminCourseMaxCredits)
-    .optional(),
+  credits: z.number().int().min(0).max(adminCourseMaxCredits).optional(),
   status: z.enum(adminCourseStatuses).optional(),
 } as const;
 
@@ -934,8 +858,7 @@ const classIdParamsSchema = z
     id: z.string().uuid("Invalid class ID"),
   })
   .strict();
-const classOptionalTextSchema = (max: number) =>
-  z.string().trim().max(max).optional();
+const classOptionalTextSchema = (max: number) => z.string().trim().max(max).optional();
 const classCapacitySchema = z
   .number()
   .int()
@@ -1013,10 +936,7 @@ const assignmentBodyFields = {
     .trim()
     .max(adminAssignmentDescriptionMaxLength, "Description is too long"),
   due_date: assignmentDateSchema,
-  max_score: z
-    .number()
-    .min(adminAssignmentMinScore)
-    .max(adminAssignmentMaxScore),
+  max_score: z.number().min(adminAssignmentMinScore).max(adminAssignmentMaxScore),
   status: z.enum(adminAssignmentStatuses),
 } satisfies Record<string, z.ZodTypeAny>;
 
@@ -1111,10 +1031,7 @@ const gradeBodyFields = {
       adminGradeSemesterMaxLength,
       `Semester must be ${adminGradeSemesterMaxLength} characters or fewer`,
     ),
-  comments: z
-    .string()
-    .trim()
-    .max(adminGradeCommentsMaxLength, "Comments are too long"),
+  comments: z.string().trim().max(adminGradeCommentsMaxLength, "Comments are too long"),
 } satisfies Record<string, z.ZodTypeAny>;
 
 export const gradeListSchema = z
@@ -1126,12 +1043,7 @@ export const gradeListSchema = z
         course_id: gradeBodyFields.course_id.optional(),
         publish_status: z.enum(adminGradePublishStatuses).optional(),
         semester: gradeBodyFields.semester.optional(),
-        page: z.coerce
-          .number()
-          .int()
-          .min(1)
-          .default(adminGradesDefaultPage)
-          .optional(),
+        page: z.coerce.number().int().min(1).default(adminGradesDefaultPage).optional(),
         limit: z.coerce
           .number()
           .int()
@@ -1271,10 +1183,7 @@ export const studentAssignmentSubmissionParamsSchema = z.object({
 });
 
 const studentAssignmentSubmissionTextSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0
-      ? undefined
-      : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z
     .string()
     .trim()
@@ -1327,14 +1236,8 @@ const attendanceListQueryShape = {
 };
 const attendanceListQueryBaseSchema = z.object(attendanceListQueryShape);
 const attendanceRangeRefinement = (
-  query: Pick<
-    z.infer<typeof attendanceListQueryBaseSchema>,
-    "date_from" | "date_to"
-  >,
-) =>
-  !query.date_from ||
-  !query.date_to ||
-  query.date_from <= query.date_to;
+  query: Pick<z.infer<typeof attendanceListQueryBaseSchema>, "date_from" | "date_to">,
+) => !(query.date_from && query.date_to) || query.date_from <= query.date_to;
 const attendanceListQuerySchema = attendanceListQueryBaseSchema
   .strict()
   .refine(attendanceRangeRefinement, {
@@ -1427,15 +1330,9 @@ export const studentAttendanceListQuerySchema = z.object({
       status: z.enum(studentAttendanceStatuses).optional(),
     })
     .strict()
-    .refine(
-      (query) =>
-        !query.date_from ||
-        !query.date_to ||
-        query.date_from <= query.date_to,
-      {
-        message: "date_from must be on or before date_to",
-      },
-    ),
+    .refine((query) => !(query.date_from && query.date_to) || query.date_from <= query.date_to, {
+      message: "date_from must be on or before date_to",
+    }),
   body: z.object({}).strict().optional(),
 });
 
@@ -1480,17 +1377,8 @@ export const invoiceListSchema = z
         status: z.enum(adminInvoiceStatuses).optional(),
         student_id: z.string().uuid("Invalid student ID").optional(),
         type: z.enum(adminInvoiceTypes).optional(),
-        page: z.coerce
-          .number()
-          .int()
-          .min(adminInvoiceDefaultPage)
-          .optional(),
-        limit: z.coerce
-          .number()
-          .int()
-          .min(1)
-          .max(adminInvoiceMaxLimit)
-          .optional(),
+        page: z.coerce.number().int().min(adminInvoiceDefaultPage).optional(),
+        limit: z.coerce.number().int().min(1).max(adminInvoiceMaxLimit).optional(),
       })
       .strict()
       .optional(),
@@ -1513,22 +1401,12 @@ export const invoiceCreateSchema = z
     body: z
       .object(invoiceBodyFields)
       .strict()
-      .refine(
-        (body) =>
-          (body.type ?? "sent") === "received" ||
-          Boolean(body.student_id?.trim()),
-        {
-          message: "Student is required for sent invoices",
-        },
-      )
-      .refine(
-        (body) =>
-          (body.type ?? "sent") === "sent" ||
-          Boolean(body.vendor_name?.trim()),
-        {
-          message: "Vendor name is required for received invoices",
-        },
-      ),
+      .refine((body) => (body.type ?? "sent") === "received" || Boolean(body.student_id?.trim()), {
+        message: "Student is required for sent invoices",
+      })
+      .refine((body) => (body.type ?? "sent") === "sent" || Boolean(body.vendor_name?.trim()), {
+        message: "Vendor name is required for received invoices",
+      }),
   })
   .strict();
 
@@ -1564,17 +1442,11 @@ const budgetOptionalTextSchema = (maxLength: number) =>
   z.string().trim().max(maxLength, "Value is too long").optional();
 
 const budgetBodyFields = {
-  department: budgetTextSchema(
-    adminBudgetDepartmentMaxLength,
-    "Department is required",
-  ),
+  department: budgetTextSchema(adminBudgetDepartmentMaxLength, "Department is required"),
   category: budgetOptionalTextSchema(adminBudgetCategoryMaxLength),
   allocated: z.number().min(0, "Allocated amount must be non-negative"),
   spent: z.number().min(0, "Spent amount must be non-negative").optional(),
-  fiscal_year: budgetTextSchema(
-    adminBudgetFiscalYearMaxLength,
-    "Fiscal year is required",
-  ),
+  fiscal_year: budgetTextSchema(adminBudgetFiscalYearMaxLength, "Fiscal year is required"),
   status: z.enum(adminBudgetStatuses).optional(),
 };
 
@@ -1735,12 +1607,12 @@ export const payrollUpdateSchema = z
   .object({
     params: payrollIdParamsSchema,
     query: z.object({}).strict().optional(),
-    body: payrollBodySchema.partial().strict().refine(
-      (body) => Object.keys(body).length > 0,
-      {
+    body: payrollBodySchema
+      .partial()
+      .strict()
+      .refine((body) => Object.keys(body).length > 0, {
         message: "At least one payroll field is required",
-      },
-    ),
+      }),
   })
   .strict();
 
@@ -1763,11 +1635,7 @@ const leaveBodySchema = z
     type: z.enum(adminLeaveTypes),
     start_date: leaveDateSchema,
     end_date: leaveDateSchema,
-    reason: z
-      .string()
-      .trim()
-      .max(adminLeaveReasonMaxLength, "Reason is too long")
-      .optional(),
+    reason: z.string().trim().max(adminLeaveReasonMaxLength, "Reason is too long").optional(),
   })
   .strict()
   .refine((body) => body.end_date >= body.start_date, {
@@ -1856,15 +1724,11 @@ const recruitmentIdParamsSchema = z
     id: z.string().uuid("Invalid recruitment posting ID"),
   })
   .strict();
-const recruitmentOptionalTextSchema = (max: number) =>
-  z.string().trim().max(max).optional();
+const recruitmentOptionalTextSchema = (max: number) => z.string().trim().max(max).optional();
 const recruitmentDeadlineSchema = z
   .string()
   .trim()
-  .refine(
-    (value) => value === "" || /^\d{4}-\d{2}-\d{2}$/.test(value),
-    "Date must use YYYY-MM-DD",
-  )
+  .refine((value) => value === "" || /^\d{4}-\d{2}-\d{2}$/.test(value), "Date must use YYYY-MM-DD")
   .refine((value) => {
     if (value === "") return true;
     const [year, month, day] = value.split("-").map(Number);
@@ -1882,9 +1746,7 @@ const recruitmentBodyFields = {
   status: z.enum(adminRecruitmentStatuses).optional(),
   description: recruitmentOptionalTextSchema(adminRecruitmentTextMaxLength),
   requirements: recruitmentOptionalTextSchema(adminRecruitmentTextMaxLength),
-  salary_range: recruitmentOptionalTextSchema(
-    adminRecruitmentSalaryRangeMaxLength,
-  ),
+  salary_range: recruitmentOptionalTextSchema(adminRecruitmentSalaryRangeMaxLength),
   deadline: recruitmentDeadlineSchema,
 } as const;
 
@@ -1894,16 +1756,8 @@ export const recruitmentListSchema = z
     query: z
       .object({
         status: z.enum(adminRecruitmentStatuses).optional(),
-        department: z
-          .string()
-          .trim()
-          .max(adminRecruitmentDepartmentMaxLength)
-          .optional(),
-        search: z
-          .string()
-          .trim()
-          .max(adminRecruitmentSearchMaxLength)
-          .optional(),
+        department: z.string().trim().max(adminRecruitmentDepartmentMaxLength).optional(),
+        search: z.string().trim().max(adminRecruitmentSearchMaxLength).optional(),
       })
       .strict()
       .optional(),
@@ -2021,20 +1875,27 @@ export const announcementIdSchema = z
   })
   .strict();
 
-export const announcementSchema = z.object({
-  params: announcementEmptyParamsSchema,
-  query: announcementEmptyQuerySchema,
-  body: announcementBodySchema,
-}).strict();
+export const announcementSchema = z
+  .object({
+    params: announcementEmptyParamsSchema,
+    query: announcementEmptyQuerySchema,
+    body: announcementBodySchema,
+  })
+  .strict();
 
-export const announcementUpdateSchema = z.object({
-  params: announcementUuidParamsSchema,
-  query: announcementEmptyQuerySchema,
-  body: announcementBodySchema.partial().strict().refine(
-    (body) => Object.keys(body).length > 0,
-    "At least one announcement field is required",
-  ),
-}).strict();
+export const announcementUpdateSchema = z
+  .object({
+    params: announcementUuidParamsSchema,
+    query: announcementEmptyQuerySchema,
+    body: announcementBodySchema
+      .partial()
+      .strict()
+      .refine(
+        (body) => Object.keys(body).length > 0,
+        "At least one announcement field is required",
+      ),
+  })
+  .strict();
 
 // ── Facilities ──────────────────────────────────────
 export const studentAnnouncementListQuerySchema = z.object({
@@ -2063,8 +1924,7 @@ const physicalOpsUuidParamsSchema = z
   })
   .strict();
 
-const nullablePhysicalOpsTextSchema = (max: number) =>
-  z.string().trim().max(max).optional();
+const nullablePhysicalOpsTextSchema = (max: number) => z.string().trim().max(max).optional();
 
 export const facilityListSchema = z
   .object({
@@ -2131,20 +1991,13 @@ const buildingBodyFields = {
   code: nullablePhysicalOpsTextSchema(20),
   address: nullablePhysicalOpsTextSchema(255),
   floors: z.number().int().min(1).max(200).optional(),
-  year_built: z
-    .number()
-    .int()
-    .min(1800)
-    .max(currentYearWithBuffer)
-    .optional(),
+  year_built: z.number().int().min(1800).max(currentYearWithBuffer).optional(),
   area_sqft: z.number().min(0).optional(),
   building_type: z.enum(adminBuildingTypes).optional(),
   status: z.enum(adminBuildingStatuses).optional(),
   contact_name: nullablePhysicalOpsTextSchema(100),
   contact_phone: nullablePhysicalOpsTextSchema(20),
-  contact_email: z
-    .union([z.string().trim().email().max(120), z.literal("")])
-    .optional(),
+  contact_email: z.union([z.string().trim().email().max(120), z.literal("")]).optional(),
   description: nullablePhysicalOpsTextSchema(500),
 } as const;
 
@@ -2176,11 +2029,7 @@ export const buildingCreateSchema = z
     query: z.object({}).strict().optional(),
     body: z
       .object({
-        name: z
-          .string()
-          .trim()
-          .min(2, "Building name is too short")
-          .max(100),
+        name: z.string().trim().min(2, "Building name is too short").max(100),
         ...buildingBodyFields,
       })
       .strict(),
@@ -2193,12 +2042,7 @@ export const buildingUpdateSchema = z
     query: z.object({}).strict().optional(),
     body: z
       .object({
-        name: z
-          .string()
-          .trim()
-          .min(2, "Building name is too short")
-          .max(100)
-          .optional(),
+        name: z.string().trim().min(2, "Building name is too short").max(100).optional(),
         ...buildingBodyFields,
       })
       .strict()
@@ -2224,8 +2068,7 @@ const transportationAssignmentIdParamsSchema = z
     assignmentId: z.string().uuid("Invalid transport assignment ID"),
   })
   .strict();
-const transportationOptionalTextSchema = (max: number) =>
-  z.string().trim().max(max).optional();
+const transportationOptionalTextSchema = (max: number) => z.string().trim().max(max).optional();
 const transportationTimestampSchema = z
   .string()
   .trim()
@@ -2269,11 +2112,7 @@ export const transportationSchema = z
     query: transportationEmptyQuerySchema,
     body: z
       .object({
-        route_name: z
-          .string()
-          .trim()
-          .min(2, "Route name is too short")
-          .max(120),
+        route_name: z.string().trim().min(2, "Route name is too short").max(120),
         ...transportationRouteBodyFields,
       })
       .strict(),
@@ -2286,12 +2125,7 @@ export const transportationUpdateSchema = z
     query: transportationEmptyQuerySchema,
     body: z
       .object({
-        route_name: z
-          .string()
-          .trim()
-          .min(2, "Route name is too short")
-          .max(120)
-          .optional(),
+        route_name: z.string().trim().min(2, "Route name is too short").max(120).optional(),
         ...transportationRouteBodyFields,
       })
       .strict()
@@ -2360,10 +2194,7 @@ export const transportationAssignmentUpdateSchema = z
     body: z
       .object({
         student_id: z.string().uuid("Invalid student ID").optional(),
-        transport_id: z
-          .string()
-          .uuid("Invalid transportation route ID")
-          .optional(),
+        transport_id: z.string().uuid("Invalid transportation route ID").optional(),
         ...transportationAssignmentBodyFields,
       })
       .strict()
@@ -2420,11 +2251,7 @@ export const inventoryCreateSchema = z
     query: z.object({}).strict().optional(),
     body: z
       .object({
-        item_name: z
-          .string()
-          .trim()
-          .min(2, "Item name is too short")
-          .max(120),
+        item_name: z.string().trim().min(2, "Item name is too short").max(120),
         ...inventoryBodyFields,
       })
       .strict(),
@@ -2437,12 +2264,7 @@ export const inventoryUpdateSchema = z
     query: z.object({}).strict().optional(),
     body: z
       .object({
-        item_name: z
-          .string()
-          .trim()
-          .min(2, "Item name is too short")
-          .max(120)
-          .optional(),
+        item_name: z.string().trim().min(2, "Item name is too short").max(120).optional(),
         ...inventoryBodyFields,
       })
       .strict()
@@ -2464,26 +2286,13 @@ const applicationUuidParamsSchema = z
   })
   .strict();
 
-const applicationOptionalTextSchema = (max: number) =>
-  z.string().trim().max(max).optional();
+const applicationOptionalTextSchema = (max: number) => z.string().trim().max(max).optional();
 
 const applicationBodySchema = z
   .object({
-    student_name: z
-      .string()
-      .trim()
-      .min(2, "Student name is too short")
-      .max(120),
-    parent_name: z
-      .string()
-      .trim()
-      .min(2, "Parent name is too short")
-      .max(120),
-    email: z
-      .string()
-      .trim()
-      .email("Invalid email address")
-      .max(320),
+    student_name: z.string().trim().min(2, "Student name is too short").max(120),
+    parent_name: z.string().trim().min(2, "Parent name is too short").max(120),
+    email: z.string().trim().email("Invalid email address").max(320),
     phone: applicationOptionalTextSchema(40),
     grade_applying_for: applicationOptionalTextSchema(80),
     notes: applicationOptionalTextSchema(4000),
@@ -2560,19 +2369,14 @@ const inquiryUuidParamsSchema = z
   })
   .strict();
 
-const inquiryOptionalTextSchema = (max: number) =>
-  z.string().trim().max(max).optional();
+const inquiryOptionalTextSchema = (max: number) => z.string().trim().max(max).optional();
 
 const inquiryBodySchema = z
   .object({
     name: z.string().trim().min(2, "Name is too short").max(120),
     email: z.string().trim().email("Invalid email address").max(320),
     phone: inquiryOptionalTextSchema(40),
-    message: z
-      .string()
-      .trim()
-      .min(1, "Message is required")
-      .max(4000),
+    message: z.string().trim().min(1, "Message is required").max(4000),
     source: inquiryOptionalTextSchema(120),
   })
   .strict();
@@ -2651,11 +2455,7 @@ const badgeAwardIdParamsSchema = z
     awardId: z.string().uuid("Invalid award ID"),
   })
   .strict();
-const credentialOptionalTextSchema = z
-  .string()
-  .trim()
-  .max(adminCredentialTextMaxLength)
-  .optional();
+const credentialOptionalTextSchema = z.string().trim().max(adminCredentialTextMaxLength).optional();
 const credentialOptionalDescriptionSchema = z
   .string()
   .trim()
@@ -2696,11 +2496,7 @@ const nonEmptyObject = <T extends z.ZodRawShape>(
 
 const badgeBodySchema = z
   .object({
-    name: z
-      .string()
-      .trim()
-      .min(2, "Name is too short")
-      .max(adminCredentialTextMaxLength),
+    name: z.string().trim().min(2, "Name is too short").max(adminCredentialTextMaxLength),
     description: credentialOptionalDescriptionSchema,
     icon: credentialOptionalTextSchema,
     criteria: credentialOptionalDescriptionSchema,
@@ -2779,11 +2575,7 @@ export const badgeLeaderboardSchema = z
 const certificateBodySchema = z
   .object({
     student_id: z.string().uuid("Invalid student ID"),
-    title: z
-      .string()
-      .trim()
-      .min(2, "Title is too short")
-      .max(adminCredentialTextMaxLength),
+    title: z.string().trim().min(2, "Title is too short").max(adminCredentialTextMaxLength),
     type: z.string().trim().min(1).max(adminCredentialTextMaxLength).optional(),
     issue_date: credentialDateSchema,
     expiry_date: credentialOptionalDateSchema,
@@ -2835,11 +2627,7 @@ export const certificateUpdateSchema = z
 
 const certificateTemplateBodySchema = z
   .object({
-    name: z
-      .string()
-      .trim()
-      .min(2, "Name is too short")
-      .max(adminCredentialTextMaxLength),
+    name: z.string().trim().min(2, "Name is too short").max(adminCredentialTextMaxLength),
     type: z.enum(adminCertificateTemplateTypes).optional(),
     description: credentialOptionalDescriptionSchema,
     content: z.string().trim().max(adminCredentialContentMaxLength).optional(),
@@ -2873,8 +2661,7 @@ export const certificateTemplateUpdateSchema = z
   })
   .strict();
 
-export const certificateVerificationListSchema =
-  certificateTemplateListSchema;
+export const certificateVerificationListSchema = certificateTemplateListSchema;
 export const certificateVerificationIdSchema = certificateIdSchema;
 
 export const certificateSchema = certificateCreateSchema;
@@ -2904,9 +2691,7 @@ function isValidStrategicDate(value: string) {
   const date = new Date(Date.UTC(year, month - 1, day));
 
   return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
   );
 }
 
@@ -2921,10 +2706,7 @@ const strategicOptionalDateSchema = z
   .trim()
   .optional()
   .refine(
-    (value) =>
-      value === undefined ||
-      value === "" ||
-      strategicDateSchema.safeParse(value).success,
+    (value) => value === undefined || value === "" || strategicDateSchema.safeParse(value).success,
     { message: "Invalid strategic date" },
   );
 const strategicOptionalDescriptionSchema = z
@@ -3004,16 +2786,8 @@ const strategicKpiBodyFields = {
     .max(adminKpiNameMaxLength, "Name is too long"),
   value: z.number().finite().optional(),
   target: z.number().finite().optional(),
-  unit: z
-    .string()
-    .trim()
-    .max(adminKpiTextMaxLength, "Unit is too long")
-    .optional(),
-  category: z
-    .string()
-    .trim()
-    .max(adminKpiTextMaxLength, "Category is too long")
-    .optional(),
+  unit: z.string().trim().max(adminKpiTextMaxLength, "Unit is too long").optional(),
+  category: z.string().trim().max(adminKpiTextMaxLength, "Category is too long").optional(),
 };
 
 export const kpiListSchema = z
@@ -3021,11 +2795,7 @@ export const kpiListSchema = z
     params: strategicEmptyParamsSchema,
     query: z
       .object({
-        category: z
-          .string()
-          .trim()
-          .max(adminKpiTextMaxLength, "Category is too long")
-          .optional(),
+        category: z.string().trim().max(adminKpiTextMaxLength, "Category is too long").optional(),
       })
       .strict(),
     body: strategicEmptyBodySchema,
@@ -3118,9 +2888,7 @@ export const milestoneUpdateSchema = z
     body: nonEmptyObject(
       z
         .object({
-          objective_id: z
-            .union([z.string().uuid("Invalid objective ID"), z.null()])
-            .optional(),
+          objective_id: z.union([z.string().uuid("Invalid objective ID"), z.null()]).optional(),
           title: strategicMilestoneBodyFields.title.optional(),
           description: strategicMilestoneBodyFields.description,
           due_date: strategicMilestoneBodyFields.due_date,
@@ -3159,18 +2927,10 @@ const messageUuidParam = (key: string, label: string) =>
 const messageOptionalSubjectSchema = z
   .string()
   .trim()
-  .max(
-    messageSubjectMaxLength,
-    `Subject must be ${messageSubjectMaxLength} characters or fewer`,
-  )
+  .max(messageSubjectMaxLength, `Subject must be ${messageSubjectMaxLength} characters or fewer`)
   .optional();
-const messageContentSchema = z
-  .string()
-  .trim()
-  .min(1, "Message content is required");
-const messageAttachmentIdsSchema = z
-  .array(z.string().uuid("Invalid attachment ID"))
-  .optional();
+const messageContentSchema = z.string().trim().min(1, "Message content is required");
+const messageAttachmentIdsSchema = z.array(z.string().uuid("Invalid attachment ID")).optional();
 
 export const messageListSchema = z
   .object({
@@ -3294,10 +3054,7 @@ export const messageCallSchema = z
   .strict();
 
 const studentMessageOptionalSubjectSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0
-      ? undefined
-      : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z
     .string()
     .trim()
@@ -3335,10 +3092,7 @@ export const studentMessageReadParamsSchema = z.object({
 });
 
 const parentMessageOptionalSubjectSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0
-      ? undefined
-      : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z
     .string()
     .trim()
@@ -3417,6 +3171,36 @@ export const parentFeePaymentsListSchema = z.object({
   body: z.object({}).strict().optional(),
 });
 
+export const parentFeeCheckoutSchema = z
+  .object({
+    params: z
+      .object({
+        invoiceId: z.string().uuid("Invalid invoice ID"),
+      })
+      .strict(),
+    query: z.object({}).strict().optional(),
+    body: z
+      .object({
+        provider: z.enum(paymentProviderIds),
+        success_path: z.string().trim().max(255).optional(),
+        cancel_path: z.string().trim().max(255).optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export const parentFeePaymentStatusSchema = z
+  .object({
+    params: z
+      .object({
+        paymentId: z.string().uuid("Invalid payment transaction ID"),
+      })
+      .strict(),
+    query: z.object({}).strict().optional(),
+    body: z.object({}).strict().optional(),
+  })
+  .strict();
+
 export const parentAnnouncementsListSchema = z.object({
   params: z.object({}).strict().optional(),
   query: z.object({}).strict(),
@@ -3484,10 +3268,7 @@ export const studentVirtualSessionListQuerySchema = z.object({
 });
 
 const studentContentOptionalCourseQuerySchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0
-      ? undefined
-      : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z.string().uuid("Invalid content course ID").optional(),
 );
 
@@ -3537,10 +3318,7 @@ export const studentExamResultsQuerySchema = z.object({
 });
 
 const studentQuizOptionalCourseQuerySchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0
-      ? undefined
-      : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z.string().uuid("Invalid quiz course ID").optional(),
 );
 
@@ -3571,9 +3349,7 @@ export const studentQuizAttemptCreateSchema = z.object({
   body: z
     .object({
       answers: z
-        .array(
-          z.number().int("Answer indexes must be whole numbers").nonnegative(),
-        )
+        .array(z.number().int("Answer indexes must be whole numbers").nonnegative())
         .min(1, "At least one answer is required")
         .max(
           studentQuizMaxAnswers,
@@ -3594,11 +3370,7 @@ const documentParamsSchemaFields = z
   })
   .strict();
 const documentBodyFields = {
-  title: z
-    .string()
-    .trim()
-    .min(2, "Title is too short")
-    .max(documentTitleMaxLength),
+  title: z.string().trim().min(2, "Title is too short").max(documentTitleMaxLength),
   content: z.string().max(documentContentMaxLength).optional(),
   type: z.string().trim().max(documentTypeMaxLength).optional(),
   status: z.enum(documentStatuses).optional(),
@@ -3651,10 +3423,9 @@ export const documentUpdateSchema = z
   .object({
     params: documentParamsSchemaFields,
     query: documentEmptyQuerySchema,
-    body: documentBodySchema.partial().refine(
-      (body) => Object.keys(body).length > 0,
-      "At least one document field is required",
-    ),
+    body: documentBodySchema
+      .partial()
+      .refine((body) => Object.keys(body).length > 0, "At least one document field is required"),
   })
   .strict();
 
@@ -3667,9 +3438,7 @@ const scheduleIdParamsSchema = z
     id: z.string().uuid("Invalid schedule entry ID"),
   })
   .strict();
-const scheduleTimeSchema = z
-  .string()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM format");
+const scheduleTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM format");
 const scheduleBodyFields = {
   course_id: z.string().uuid("Invalid course ID").optional(),
   teacher_id: z.string().uuid("Invalid teacher ID").optional(),
@@ -3771,11 +3540,7 @@ export const enrollmentListSchema = z
         status: z.enum(adminEnrollmentStatuses).optional(),
         student_id: z.string().uuid("Invalid student ID").optional(),
         course_id: z.string().uuid("Invalid course ID").optional(),
-        page: z.coerce
-          .number()
-          .int()
-          .min(adminEnrollmentPageMin)
-          .optional(),
+        page: z.coerce.number().int().min(adminEnrollmentPageMin).optional(),
         limit: z.coerce
           .number()
           .int()
@@ -4036,10 +3801,7 @@ export const gradingBulkSchema = z.object({
           grade: z.string().min(1, "Grade is required"),
           score: z.number().min(0).max(100).optional(),
           grade_category_id: z.string().uuid("Invalid grade category ID").optional(),
-          weight: z
-            .number()
-            .positive("Grade weight must be greater than zero")
-            .optional(),
+          weight: z.number().positive("Grade weight must be greater than zero").optional(),
           comments: z.string().optional(),
         }),
       )
@@ -4061,12 +3823,7 @@ export const adminActivityLogListSchema = z
   .object({
     query: z
       .object({
-        page: z.coerce
-          .number()
-          .int()
-          .min(1)
-          .optional()
-          .default(adminActivityLogDefaultPage),
+        page: z.coerce.number().int().min(1).optional().default(adminActivityLogDefaultPage),
         limit: z.coerce
           .number()
           .int()
@@ -4074,19 +3831,11 @@ export const adminActivityLogListSchema = z
           .max(adminActivityLogMaxLimit)
           .optional()
           .default(adminActivityLogDefaultLimit),
-        action: auditLogText("Action", adminActivityLogActionMaxLength)
-          .optional(),
-        entity_type: auditLogText(
-          "Entity type",
-          adminActivityLogEntityTypeMaxLength,
-        ).optional(),
-        entity_id: auditLogText(
-          "Entity ID",
-          adminActivityLogEntityIdMaxLength,
-        ).optional(),
+        action: auditLogText("Action", adminActivityLogActionMaxLength).optional(),
+        entity_type: auditLogText("Entity type", adminActivityLogEntityTypeMaxLength).optional(),
+        entity_id: auditLogText("Entity ID", adminActivityLogEntityIdMaxLength).optional(),
         user_id: z.string().uuid("Invalid user ID").optional(),
-        search: auditLogText("Search", adminActivityLogSearchMaxLength)
-          .optional(),
+        search: auditLogText("Search", adminActivityLogSearchMaxLength).optional(),
       })
       .strict(),
     body: z.object({}).strict().optional(),
@@ -4117,16 +3866,9 @@ export const auditLogSchema = z
     body: z
       .object({
         action: auditLogText("Action", adminActivityLogActionMaxLength),
-        entity_type: auditLogText(
-          "Entity type",
-          adminActivityLogEntityTypeMaxLength,
-        ).optional(),
-        entity_id: auditLogText(
-          "Entity ID",
-          adminActivityLogEntityIdMaxLength,
-        ).optional(),
-        details: auditLogText("Details", adminActivityLogDetailsMaxLength)
-          .optional(),
+        entity_type: auditLogText("Entity type", adminActivityLogEntityTypeMaxLength).optional(),
+        entity_id: auditLogText("Entity ID", adminActivityLogEntityIdMaxLength).optional(),
+        details: auditLogText("Details", adminActivityLogDetailsMaxLength).optional(),
       })
       .strict(),
     query: z.object({}).strict().optional(),
@@ -4382,10 +4124,7 @@ const collaborationUuidParamsSchema = z
 const collaborationBodyFields = {
   description: z.string().trim().max(1000).optional(),
   max_participants: z.number().int().min(2).max(100).optional(),
-  participant_ids: z
-    .array(z.string().uuid("Invalid participant ID"))
-    .max(100)
-    .optional(),
+  participant_ids: z.array(z.string().uuid("Invalid participant ID")).max(100).optional(),
 } as const;
 
 export const collaborationListSchema = z
@@ -4428,12 +4167,7 @@ export const collaborationUpdateSchema = z
     query: collaborationEmptyQuerySchema,
     body: z
       .object({
-        name: z
-          .string()
-          .trim()
-          .min(2, "Room name is too short")
-          .max(120)
-          .optional(),
+        name: z.string().trim().min(2, "Room name is too short").max(120).optional(),
         ...collaborationBodyFields,
       })
       .strict()
@@ -4503,17 +4237,17 @@ export const profileReadSchema = z.object({
 export const profileStatsSchema = profileReadSchema;
 
 // ── Invitations ─────────────────────────────────────
-const teacherProfilePreferenceKeys = Object.keys(
-  teacherProfilePreferenceDefaults,
-) as Array<keyof typeof teacherProfilePreferenceDefaults>;
+const teacherProfilePreferenceKeys = Object.keys(teacherProfilePreferenceDefaults) as Array<
+  keyof typeof teacherProfilePreferenceDefaults
+>;
 
 const teacherNotificationPreferenceKeys = Object.keys(
   teacherNotificationPreferenceDefaults,
 ) as Array<keyof typeof teacherNotificationPreferenceDefaults>;
 
-const studentProfilePreferenceKeys = Object.keys(
-  studentProfilePreferenceDefaults,
-) as Array<keyof typeof studentProfilePreferenceDefaults>;
+const studentProfilePreferenceKeys = Object.keys(studentProfilePreferenceDefaults) as Array<
+  keyof typeof studentProfilePreferenceDefaults
+>;
 
 const studentNotificationPreferenceKeys = Object.keys(
   studentNotificationPreferenceDefaults,
@@ -4523,9 +4257,9 @@ const parentPreferenceKeys = Object.keys(parentPreferenceDefaults) as Array<
   keyof typeof parentPreferenceDefaults
 >;
 
-const parentNotificationPreferenceKeys = Object.keys(
-  parentNotificationPreferenceDefaults,
-) as Array<keyof typeof parentNotificationPreferenceDefaults>;
+const parentNotificationPreferenceKeys = Object.keys(parentNotificationPreferenceDefaults) as Array<
+  keyof typeof parentNotificationPreferenceDefaults
+>;
 
 const teacherMessageNotificationChannelKeys = Object.keys(
   teacherMessageNotificationsPreferenceDefaults.channels,
@@ -4550,17 +4284,14 @@ export const teacherProfilePreferencesObjectSchema = z
   })
   .strict();
 
-export const teacherProfilePreferencesDataSchema =
-  teacherProfilePreferencesObjectSchema.refine(
-    (body) =>
-      teacherProfilePreferenceKeys.every(
-        (key) => typeof body[key] !== "undefined",
-      ),
-    "All teacher preference values are required",
-  );
+export const teacherProfilePreferencesDataSchema = teacherProfilePreferencesObjectSchema.refine(
+  (body) => teacherProfilePreferenceKeys.every((key) => typeof body[key] !== "undefined"),
+  "All teacher preference values are required",
+);
 
-export const teacherProfilePreferencesStoredSchema =
-  teacherProfilePreferencesObjectSchema.partial().strip();
+export const teacherProfilePreferencesStoredSchema = teacherProfilePreferencesObjectSchema
+  .partial()
+  .strip();
 
 export const teacherNotificationPreferencesObjectSchema = z
   .object({
@@ -4577,15 +4308,13 @@ export const teacherNotificationPreferencesObjectSchema = z
 
 export const teacherNotificationPreferencesDataSchema =
   teacherNotificationPreferencesObjectSchema.refine(
-    (body) =>
-      teacherNotificationPreferenceKeys.every(
-        (key) => typeof body[key] !== "undefined",
-      ),
+    (body) => teacherNotificationPreferenceKeys.every((key) => typeof body[key] !== "undefined"),
     "All teacher notification preference values are required",
   );
 
-export const teacherNotificationPreferencesStoredSchema =
-  teacherNotificationPreferencesObjectSchema.partial().strip();
+export const teacherNotificationPreferencesStoredSchema = teacherNotificationPreferencesObjectSchema
+  .partial()
+  .strip();
 
 export const studentProfilePreferencesObjectSchema = z
   .object({
@@ -4595,17 +4324,14 @@ export const studentProfilePreferencesObjectSchema = z
   })
   .strict();
 
-export const studentProfilePreferencesDataSchema =
-  studentProfilePreferencesObjectSchema.refine(
-    (body) =>
-      studentProfilePreferenceKeys.every(
-        (key) => typeof body[key] === "boolean",
-      ),
-    "All student preference values are required",
-  );
+export const studentProfilePreferencesDataSchema = studentProfilePreferencesObjectSchema.refine(
+  (body) => studentProfilePreferenceKeys.every((key) => typeof body[key] === "boolean"),
+  "All student preference values are required",
+);
 
-export const studentProfilePreferencesStoredSchema =
-  studentProfilePreferencesObjectSchema.partial().strip();
+export const studentProfilePreferencesStoredSchema = studentProfilePreferencesObjectSchema
+  .partial()
+  .strip();
 
 export const studentNotificationPreferencesObjectSchema = z
   .object({
@@ -4621,15 +4347,13 @@ export const studentNotificationPreferencesObjectSchema = z
 
 export const studentNotificationPreferencesDataSchema =
   studentNotificationPreferencesObjectSchema.refine(
-    (body) =>
-      studentNotificationPreferenceKeys.every(
-        (key) => typeof body[key] === "boolean",
-      ),
+    (body) => studentNotificationPreferenceKeys.every((key) => typeof body[key] === "boolean"),
     "All student notification preference values are required",
   );
 
-export const studentNotificationPreferencesStoredSchema =
-  studentNotificationPreferencesObjectSchema.partial().strip();
+export const studentNotificationPreferencesStoredSchema = studentNotificationPreferencesObjectSchema
+  .partial()
+  .strip();
 
 export const parentPreferencesObjectSchema = z
   .object({
@@ -4640,15 +4364,12 @@ export const parentPreferencesObjectSchema = z
   })
   .strict();
 
-export const parentPreferencesDataSchema =
-  parentPreferencesObjectSchema.refine(
-    (body) =>
-      parentPreferenceKeys.every((key) => typeof body[key] !== "undefined"),
-    "All parent preference values are required",
-  );
+export const parentPreferencesDataSchema = parentPreferencesObjectSchema.refine(
+  (body) => parentPreferenceKeys.every((key) => typeof body[key] !== "undefined"),
+  "All parent preference values are required",
+);
 
-export const parentPreferencesStoredSchema =
-  parentPreferencesObjectSchema.partial().strip();
+export const parentPreferencesStoredSchema = parentPreferencesObjectSchema.partial().strip();
 
 export const parentNotificationPreferencesObjectSchema = z
   .object({
@@ -4666,15 +4387,13 @@ export const parentNotificationPreferencesObjectSchema = z
 
 export const parentNotificationPreferencesDataSchema =
   parentNotificationPreferencesObjectSchema.refine(
-    (body) =>
-      parentNotificationPreferenceKeys.every(
-        (key) => typeof body[key] === "boolean",
-      ),
+    (body) => parentNotificationPreferenceKeys.every((key) => typeof body[key] === "boolean"),
     "All parent notification preference values are required",
   );
 
-export const parentNotificationPreferencesStoredSchema =
-  parentNotificationPreferencesObjectSchema.partial().strip();
+export const parentNotificationPreferencesStoredSchema = parentNotificationPreferencesObjectSchema
+  .partial()
+  .strip();
 
 export const teacherAiPreferencesObjectSchema = z
   .object({
@@ -4686,11 +4405,9 @@ export const teacherAiPreferencesObjectSchema = z
   })
   .strict();
 
-export const teacherAiPreferencesDataSchema =
-  teacherAiPreferencesObjectSchema;
+export const teacherAiPreferencesDataSchema = teacherAiPreferencesObjectSchema;
 
-export const teacherAiPreferencesStoredSchema =
-  teacherAiPreferencesObjectSchema.partial().strip();
+export const teacherAiPreferencesStoredSchema = teacherAiPreferencesObjectSchema.partial().strip();
 
 const teacherMessageNotificationTimeSchema = z
   .string()
@@ -4733,12 +4450,8 @@ export const teacherMessageNotificationsDataSchema = z
       teacherMessageNotificationChannelKeys.every(
         (key) => typeof body.channels[key] !== "undefined",
       ) &&
-      teacherMessageNotificationRuleKeys.every(
-        (key) => typeof body.rules[key] !== "undefined",
-      ) &&
-      teacherMessageNotificationQuietKeys.every(
-        (key) => typeof body.quiet[key] !== "undefined",
-      ),
+      teacherMessageNotificationRuleKeys.every((key) => typeof body.rules[key] !== "undefined") &&
+      teacherMessageNotificationQuietKeys.every((key) => typeof body.quiet[key] !== "undefined"),
     "All teacher message notification preference values are required",
   );
 
@@ -5103,16 +4816,15 @@ export const teacherLegalTemplatesStoredSchema = z
   })
   .strip();
 
-export const jsonPreferenceValueSchema: z.ZodType<JsonPreferenceValue> = z.lazy(
-  () =>
-    z.union([
-      z.string(),
-      z.number().finite(),
-      z.boolean(),
-      z.null(),
-      z.array(jsonPreferenceValueSchema),
-      z.record(jsonPreferenceValueSchema),
-    ]),
+export const jsonPreferenceValueSchema: z.ZodType<JsonPreferenceValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number().finite(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonPreferenceValueSchema),
+    z.record(jsonPreferenceValueSchema),
+  ]),
 );
 
 export const jsonPreferenceRecordSchema = z.record(jsonPreferenceValueSchema);
@@ -5314,11 +5026,7 @@ const supportTicketMessageMaxLength = Math.min(
 export const supportTicketCreateSchema = z.object({
   body: z
     .object({
-      subject: z
-        .string()
-        .trim()
-        .min(3, "Subject is required")
-        .max(supportTicketSubjectMaxLength),
+      subject: z.string().trim().min(3, "Subject is required").max(supportTicketSubjectMaxLength),
       category: z.enum(allSupportCategories).optional(),
       priority: z
         .union([
@@ -5327,24 +5035,13 @@ export const supportTicketCreateSchema = z.object({
           z.enum(["Low", "Medium", "High", "Urgent"]),
         ])
         .optional(),
-      message: z
-        .string()
-        .trim()
-        .min(5)
-        .max(supportTicketMessageMaxLength)
-        .optional(),
-      description: z
-        .string()
-        .trim()
-        .min(5)
-        .max(supportTicketMessageMaxLength)
-        .optional(),
+      message: z.string().trim().min(5).max(supportTicketMessageMaxLength).optional(),
+      description: z.string().trim().min(5).max(supportTicketMessageMaxLength).optional(),
     })
     .strict()
-    .refine(
-      (body) => body.message !== undefined || body.description !== undefined,
-      { message: "Message is required" },
-    ),
+    .refine((body) => body.message !== undefined || body.description !== undefined, {
+      message: "Message is required",
+    }),
   query: z.object({}).strict(),
 });
 
@@ -5352,12 +5049,7 @@ export const supportTicketUpdateSchema = z.object({
   params: z.object({ id: z.string().min(1, "Ticket id is required") }).strict(),
   body: z
     .object({
-      subject: z
-        .string()
-        .trim()
-        .min(3)
-        .max(supportTicketSubjectMaxLength)
-        .optional(),
+      subject: z.string().trim().min(3).max(supportTicketSubjectMaxLength).optional(),
       category: z.enum(allSupportCategories).optional(),
       priority: z
         .union([
@@ -5366,12 +5058,7 @@ export const supportTicketUpdateSchema = z.object({
           z.enum(["Low", "Medium", "High", "Urgent"]),
         ])
         .optional(),
-      message: z
-        .string()
-        .trim()
-        .min(5)
-        .max(supportTicketMessageMaxLength)
-        .optional(),
+      message: z.string().trim().min(5).max(supportTicketMessageMaxLength).optional(),
       status: z.enum(supportTicketStatuses).optional(),
     })
     .strict()
@@ -5388,9 +5075,11 @@ export const supportTicketUpdateSchema = z.object({
 });
 
 export const supportTicketParamSchema = z.object({
-  params: z.object({
-    id: z.string().min(1, "Ticket id is required"),
-  }).strict(),
+  params: z
+    .object({
+      id: z.string().min(1, "Ticket id is required"),
+    })
+    .strict(),
   body: z.object({}).strict().optional(),
   query: z.object({}).strict(),
 });
@@ -5418,10 +5107,8 @@ export const trainingSourceSchema = z.object({
     })
     .refine(
       (data) => {
-        if (data.source_type === "qa_pair")
-          return !!data.question && !!data.answer;
-        if (data.source_type === "document" || data.source_type === "text")
-          return !!data.content;
+        if (data.source_type === "qa_pair") return !!data.question && !!data.answer;
+        if (data.source_type === "document" || data.source_type === "text") return !!data.content;
         if (data.source_type === "url") return !!data.url;
         return true;
       },
@@ -5480,11 +5167,7 @@ export const adminReportAuditLogListSchema = z
     params: adminReportEmptyParamsSchema,
     query: z
       .object({
-        page: z.coerce
-          .number()
-          .int()
-          .min(1)
-          .default(adminReportsDefaultPage),
+        page: z.coerce.number().int().min(1).default(adminReportsDefaultPage),
         limit: z.coerce
           .number()
           .int()
@@ -5530,8 +5213,7 @@ export const customReportConfigSchema = z
   .strict()
   .superRefine((config, ctx) => {
     const dataset = adminCustomReportDatasets[config.dataset];
-    const hasColumn = (column: string) =>
-      Object.prototype.hasOwnProperty.call(dataset.columns, column);
+    const hasColumn = (column: string) => Object.hasOwn(dataset.columns, column);
 
     for (const column of config.columns) {
       if (!hasColumn(column)) {
@@ -5593,16 +5275,8 @@ export const customReportIdSchema = z
 
 const customReportBodySchema = z
   .object({
-    name: z
-      .string()
-      .trim()
-      .min(2, "Report name is too short")
-      .max(adminCustomReportNameMaxLength),
-    description: z
-      .string()
-      .trim()
-      .max(adminCustomReportDescriptionMaxLength)
-      .optional(),
+    name: z.string().trim().min(2, "Report name is too short").max(adminCustomReportNameMaxLength),
+    description: z.string().trim().max(adminCustomReportDescriptionMaxLength).optional(),
     query_type: z.enum(adminCustomReportQueryTypes).default("tabular"),
     config_json: customReportConfigSchema,
   })
@@ -5674,10 +5348,12 @@ export const adminCsvImportSchema = z.object({
 export const dataKeyValueSchema = z.object({
   params: z.object({}).strict().optional(),
   query: z.object({}).strict().optional(),
-  body: z.object({
-    key: z.string().min(1, "Key is required").max(120),
-    value: z.string().min(1, "Value is required").max(4000),
-  }).strict(),
+  body: z
+    .object({
+      key: z.string().min(1, "Key is required").max(120),
+      value: z.string().min(1, "Value is required").max(4000),
+    })
+    .strict(),
 });
 
 export const dataEmptyRequestSchema = z.object({
@@ -5740,9 +5416,7 @@ export const studyPlanProgressSchema = z
 const adminExamEmptyParamsSchema = z.object({}).strict().optional();
 const adminExamEmptyQuerySchema = z.object({}).strict().optional();
 const adminExamEmptyBodySchema = z.object({}).strict().optional();
-const adminExamIdParamsSchema = z
-  .object({ id: z.string().uuid("Invalid exam ID") })
-  .strict();
+const adminExamIdParamsSchema = z.object({ id: z.string().uuid("Invalid exam ID") }).strict();
 const adminExamNestedParamsSchema = z
   .object({ examId: z.string().uuid("Invalid exam ID") })
   .strict();
@@ -5762,9 +5436,7 @@ const adminExamDateSchema = z
   .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`)), {
     message: "Invalid exam date",
   });
-const adminExamTimeSchema = z
-  .string()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm time format");
+const adminExamTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm time format");
 const adminExamOptionalTextSchema = (fieldName: string, maxLength = 1000) =>
   z
     .string()
@@ -5791,14 +5463,13 @@ const adminExamBaseBodySchema = z
   })
   .strict();
 
-const adminExamCreateBodySchema = adminExamBaseBodySchema
-  .refine(
-    (body) =>
-      body.max_marks === undefined ||
-      body.passing_marks === undefined ||
-      body.passing_marks <= body.max_marks,
-    { message: "Passing marks cannot exceed max marks" },
-  );
+const adminExamCreateBodySchema = adminExamBaseBodySchema.refine(
+  (body) =>
+    body.max_marks === undefined ||
+    body.passing_marks === undefined ||
+    body.passing_marks <= body.max_marks,
+  { message: "Passing marks cannot exceed max marks" },
+);
 
 const adminExamUpdateBodySchema = adminExamBaseBodySchema
   .partial()
@@ -5924,11 +5595,7 @@ const reportCardBodySchema = z
   .object({
     student_id: z.string().uuid("Invalid student ID"),
     term: z.string().trim().min(1, "Term is required").max(80),
-    academic_year: z
-      .string()
-      .trim()
-      .min(1, "Academic year is required")
-      .max(40),
+    academic_year: z.string().trim().min(1, "Academic year is required").max(40),
     gpa: z.number().finite().min(0).max(5).optional(),
     total_marks: z.number().finite().min(0).optional(),
     percentage: z.number().finite().min(0).max(100).optional(),
@@ -5967,10 +5634,9 @@ export const reportCardUpdateSchema = z
   .object({
     params: reportCardIdParamsSchema,
     query: reportCardEmptyQuerySchema,
-    body: reportCardBodySchema.partial().refine(
-      (body) => Object.keys(body).length > 0,
-      { message: "At least one report card field is required" },
-    ),
+    body: reportCardBodySchema.partial().refine((body) => Object.keys(body).length > 0, {
+      message: "At least one report card field is required",
+    }),
   })
   .strict();
 
@@ -5981,15 +5647,8 @@ export const reportCardGenerateSchema = z
     body: z
       .object({
         term: z.string().trim().min(1, "Term is required").max(80),
-        academic_year: z
-          .string()
-          .trim()
-          .min(1, "Academic year is required")
-          .max(40),
-        student_ids: z
-          .array(z.string().uuid("Invalid student ID"))
-          .min(1)
-          .optional(),
+        academic_year: z.string().trim().min(1, "Academic year is required").max(40),
+        student_ids: z.array(z.string().uuid("Invalid student ID")).min(1).optional(),
       })
       .strict(),
   })
@@ -6001,9 +5660,7 @@ export const reportCardSchema = reportCardCreateSchema;
 const visitorEmptyParams = z.object({}).strict();
 const visitorEmptyQuery = z.object({}).strict();
 const visitorEmptyBody = z.object({}).strict().optional();
-const visitorIdParams = z
-  .object({ id: z.string().uuid("Invalid visitor ID") })
-  .strict();
+const visitorIdParams = z.object({ id: z.string().uuid("Invalid visitor ID") }).strict();
 const visitorDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format")
@@ -6023,10 +5680,7 @@ const visitorText = (fieldName: string, maxLength = 200) =>
     .max(maxLength, `${fieldName} must be ${maxLength} characters or fewer`)
     .optional();
 const visitorEmail = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0
-      ? undefined
-      : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z.string().trim().email("Invalid visitor email").max(254).optional(),
 );
 const visitorBody = z
@@ -6110,18 +5764,14 @@ export const visitorSchema = visitorCreateSchema;
 const substitutionEmptyParams = z.object({}).strict();
 const substitutionEmptyQuery = z.object({}).strict();
 const substitutionEmptyBody = z.object({}).strict().optional();
-const substitutionIdParams = z
-  .object({ id: z.string().uuid("Invalid substitution ID") })
-  .strict();
+const substitutionIdParams = z.object({ id: z.string().uuid("Invalid substitution ID") }).strict();
 const substitutionDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format")
   .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00.000Z`)), {
     message: "Invalid date format",
   });
-const substitutionTime = z
-  .string()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM time format");
+const substitutionTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM time format");
 const substitutionOptionalText = z.string().trim().max(1000).optional();
 const substitutionBody = z
   .object({
@@ -6143,14 +5793,8 @@ export const substitutionListSchema = z
       .object({
         date: substitutionDate.optional(),
         status: z.enum(adminSubstitutionStatuses).optional(),
-        original_teacher_id: z
-          .string()
-          .uuid("Invalid original teacher ID")
-          .optional(),
-        substitute_teacher_id: z
-          .string()
-          .uuid("Invalid substitute teacher ID")
-          .optional(),
+        original_teacher_id: z.string().uuid("Invalid original teacher ID").optional(),
+        substitute_teacher_id: z.string().uuid("Invalid substitute teacher ID").optional(),
       })
       .strict(),
     body: substitutionEmptyBody,
@@ -6180,11 +5824,7 @@ export const substitutionUpdateSchema = z
     body: substitutionBody
       .partial()
       .extend({
-        course_id: z
-          .string()
-          .uuid("Invalid course ID")
-          .nullable()
-          .optional(),
+        course_id: z.string().uuid("Invalid course ID").nullable().optional(),
       })
       .strict()
       .refine((value) => Object.keys(value).length > 0, {
@@ -6219,9 +5859,7 @@ const feeStructureBodyFields = {
     .max(adminFeeStructureMaxAmount, "Amount is too large"),
   frequency: z.enum(adminFeeStructureFrequencies).optional(),
   category: z.enum(adminFeeStructureCategories).optional(),
-  academic_year: feeStructureOptionalTextSchema(
-    adminFeeStructureAcademicYearMaxLength,
-  ),
+  academic_year: feeStructureOptionalTextSchema(adminFeeStructureAcademicYearMaxLength),
   status: z.enum(adminFeeStructureStatuses).optional(),
 } as const;
 
@@ -6232,9 +5870,7 @@ export const feeStructureListSchema = z
       .object({
         grade: feeStructureOptionalTextSchema(adminFeeStructureGradeMaxLength),
         category: z.enum(adminFeeStructureCategories).optional(),
-        academic_year: feeStructureOptionalTextSchema(
-          adminFeeStructureAcademicYearMaxLength,
-        ),
+        academic_year: feeStructureOptionalTextSchema(adminFeeStructureAcademicYearMaxLength),
         status: z.enum(adminFeeStructureStatuses).optional(),
       })
       .strict(),
@@ -6301,11 +5937,7 @@ const timetableDayQuerySchema = z.union([
 const timetableTimeSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):([0-5]\d)$/, "Use HH:MM time format");
-const timetableRoomSchema = z
-  .string()
-  .trim()
-  .max(adminTimetableRoomMaxLength)
-  .optional();
+const timetableRoomSchema = z.string().trim().max(adminTimetableRoomMaxLength).optional();
 const timetableBodyFields = {
   course_id: z.string().uuid("Invalid course ID").optional(),
   teacher_id: z.string().uuid("Invalid teacher ID").optional(),
@@ -6471,16 +6103,13 @@ function isValidBulkNotificationScheduledAt(value: string): boolean {
     return false;
   }
 
-  const [, yearValue, monthValue, dayValue, hourValue, minuteValue, secondValue] =
-    match;
+  const [, yearValue, monthValue, dayValue, hourValue, minuteValue, secondValue] = match;
   const year = Number(yearValue);
   const month = Number(monthValue);
   const day = Number(dayValue);
   const date = new Date(Date.UTC(year, month - 1, day));
   const validCalendarDate =
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day;
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
   if (!validCalendarDate) {
     return false;
   }
@@ -6499,24 +6128,13 @@ function isValidBulkNotificationScheduledAt(value: string): boolean {
 const bulkNotificationScheduledAtSchema = z
   .string()
   .trim()
-  .refine(
-    (value) => value === "" || isValidBulkNotificationScheduledAt(value),
-    {
-      message: "Invalid scheduled_at date",
-    },
-  );
+  .refine((value) => value === "" || isValidBulkNotificationScheduledAt(value), {
+    message: "Invalid scheduled_at date",
+  });
 
 const bulkNotificationBodyFields = {
-  title: z
-    .string()
-    .trim()
-    .min(2, "Title is too short")
-    .max(bulkNotificationTitleMaxLength),
-  message: z
-    .string()
-    .trim()
-    .min(1, "Message is required")
-    .max(bulkNotificationMessageMaxLength),
+  title: z.string().trim().min(2, "Title is too short").max(bulkNotificationTitleMaxLength),
+  message: z.string().trim().min(1, "Message is required").max(bulkNotificationMessageMaxLength),
   channel: z.enum(bulkNotificationChannels).optional(),
   target_audience: z.enum(bulkNotificationAudiences).optional(),
   scheduled_at: bulkNotificationScheduledAtSchema.optional(),
@@ -6571,21 +6189,14 @@ export const bulkNotificationIdParamSchema = z
   .strict();
 
 // ── Hostel ──────────────────────────────────────────
-const hostelOptionalTextSchema = z
-  .string()
-  .trim()
-  .max(adminHostelTextMaxLength)
-  .optional();
+const hostelOptionalTextSchema = z.string().trim().max(adminHostelTextMaxLength).optional();
 
 const hostelDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format")
   .refine((value) => {
     const date = new Date(`${value}T00:00:00.000Z`);
-    return (
-      !Number.isNaN(date.getTime()) &&
-      date.toISOString().slice(0, 10) === value
-    );
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
   }, "Invalid date format");
 
 const hostelRoomBodySchema = z
@@ -6595,11 +6206,7 @@ const hostelRoomBodySchema = z
       .trim()
       .min(1, "Building name is required")
       .max(adminHostelTextMaxLength),
-    room_number: z
-      .string()
-      .trim()
-      .min(1, "Room number is required")
-      .max(adminHostelTextMaxLength),
+    room_number: z.string().trim().min(1, "Room number is required").max(adminHostelTextMaxLength),
     floor: z.number().int().min(0).optional(),
     room_type: z.enum(adminHostelRoomTypes).optional(),
     capacity: z.number().int().min(1).optional(),
@@ -6619,20 +6226,10 @@ const hostelRoomUpdateBodySchema = hostelRoomBodySchema
 export const hostelRoomListSchema = z.object({
   query: z
     .object({
-      building_name: z
-        .string()
-        .trim()
-        .min(1)
-        .max(adminHostelTextMaxLength)
-        .optional(),
+      building_name: z.string().trim().min(1).max(adminHostelTextMaxLength).optional(),
       status: z.enum(adminHostelRoomStatuses).optional(),
       gender: z.enum(adminHostelRoomGenders).optional(),
-      search: z
-        .string()
-        .trim()
-        .min(1)
-        .max(adminHostelSearchMaxLength)
-        .optional(),
+      search: z.string().trim().min(1).max(adminHostelSearchMaxLength).optional(),
     })
     .strict(),
 });
@@ -6692,24 +6289,12 @@ export const hostelStatsSchema = z.object({
 
 // ── Custom Forms ────────────────────────────────────
 type JsonPrimitive = string | number | boolean | null;
-type JsonValue =
-  | JsonPrimitive
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
 
-const jsonPrimitiveSchema = z.union([
-  z.string(),
-  z.number(),
-  z.boolean(),
-  z.null(),
-]);
+const jsonPrimitiveSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
 const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
-  z.union([
-    jsonPrimitiveSchema,
-    z.array(jsonValueSchema),
-    z.record(jsonValueSchema),
-  ]),
+  z.union([jsonPrimitiveSchema, z.array(jsonValueSchema), z.record(jsonValueSchema)]),
 );
 
 const jsonStringMatching = (schema: z.ZodType<JsonValue>, label: string) =>
@@ -6748,10 +6333,7 @@ const customFormIdParamsSchema = z
 
 const customFormOptionalTextSchema = (maxLength: number) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0
-        ? undefined
-        : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
     z.string().trim().max(maxLength).optional(),
   );
 
@@ -6776,16 +6358,9 @@ const customFormFieldSchema = z
       .max(adminCustomFormFieldLabelMaxLength),
     type: z.enum(adminCustomFormFieldTypes),
     required: z.boolean().optional(),
-    placeholder: customFormOptionalTextSchema(
-      adminCustomFormFieldPlaceholderMaxLength,
-    ),
-    help_text: customFormOptionalTextSchema(
-      adminCustomFormFieldHelpTextMaxLength,
-    ),
-    options: z
-      .array(customFormOptionSchema)
-      .max(adminCustomFormMaxOptions)
-      .optional(),
+    placeholder: customFormOptionalTextSchema(adminCustomFormFieldPlaceholderMaxLength),
+    help_text: customFormOptionalTextSchema(adminCustomFormFieldHelpTextMaxLength),
+    options: z.array(customFormOptionSchema).max(adminCustomFormMaxOptions).optional(),
     validation: z.record(jsonValueSchema).optional(),
     metadata: z.record(jsonValueSchema).optional(),
   })
@@ -6815,23 +6390,14 @@ const customFormAnswerValueSchema = z.union([
 
 export const customFormAnswersObjectSchema = z
   .record(customFormAnswerValueSchema)
-  .refine(
-    (answers) =>
-      Object.keys(answers).every((fieldKey) => fieldKey.trim().length > 0),
-    { message: "Answer field keys cannot be empty" },
-  );
+  .refine((answers) => Object.keys(answers).every((fieldKey) => fieldKey.trim().length > 0), {
+    message: "Answer field keys cannot be empty",
+  });
 
-const customFormActiveSchema = z.union([
-  z.boolean(),
-  z.literal(0),
-  z.literal(1),
-]);
+const customFormActiveSchema = z.union([z.boolean(), z.literal(0), z.literal(1)]);
 
 const customFormDateSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0
-      ? undefined
-      : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z
     .string()
     .trim()
@@ -6842,17 +6408,10 @@ const customFormDateSchema = z.preprocess(
 );
 
 const customFormBodyFields = {
-  title: z
-    .string()
-    .trim()
-    .min(2, "Title is too short")
-    .max(adminCustomFormTitleMaxLength),
+  title: z.string().trim().min(2, "Title is too short").max(adminCustomFormTitleMaxLength),
   description: customFormOptionalTextSchema(adminCustomFormDescriptionMaxLength),
   form_type: z.enum(adminCustomFormTypes).optional(),
-  fields: z.union([
-    customFormFieldsSchema,
-    jsonStringMatching(customFormFieldsSchema, "fields"),
-  ]),
+  fields: z.union([customFormFieldsSchema, jsonStringMatching(customFormFieldsSchema, "fields")]),
   target_audience: z.enum(adminCustomFormAudiences).optional(),
   is_active: customFormActiveSchema.optional(),
   starts_at: customFormDateSchema,
@@ -6917,9 +6476,7 @@ const customFormResponseBodySchema = z
       jsonStringMatching(customFormAnswersObjectSchema, "answers"),
     ]),
     respondent_name: customFormOptionalTextSchema(160),
-    respondent_email: z
-      .union([z.string().trim().email().max(254), z.literal("")])
-      .optional(),
+    respondent_email: z.union([z.string().trim().email().max(254), z.literal("")]).optional(),
   })
   .strict();
 
@@ -6952,21 +6509,13 @@ const alumniOptionalTextSchema = (max: number) =>
   z.string().trim().max(max, "Value is too long").optional();
 const alumniEmailSchema = z
   .union([
-    z
-      .string()
-      .trim()
-      .email("Invalid email address")
-      .max(adminAlumniEmailMaxLength),
+    z.string().trim().email("Invalid email address").max(adminAlumniEmailMaxLength),
     z.literal(""),
   ])
   .optional();
 const alumniLinkedInSchema = z
   .union([
-    z
-      .string()
-      .trim()
-      .url("Invalid LinkedIn URL")
-      .max(adminAlumniUrlMaxLength),
+    z.string().trim().url("Invalid LinkedIn URL").max(adminAlumniUrlMaxLength),
     z.literal(""),
   ])
   .optional();
@@ -6982,11 +6531,7 @@ const alumniDateSchema = z
     message: "Invalid date format",
   });
 const alumniBodyFields = {
-  name: z
-    .string()
-    .trim()
-    .min(2, "Name is too short")
-    .max(adminAlumniNameMaxLength),
+  name: z.string().trim().min(2, "Name is too short").max(adminAlumniNameMaxLength),
   email: alumniEmailSchema,
   phone: alumniOptionalTextSchema(adminAlumniTextMaxLength),
   graduation_year: alumniGraduationYearSchema,
@@ -7101,14 +6646,11 @@ const idCardIdParamsSchema = z
   })
   .strict();
 
-const idCardDateSchema = z
-  .string()
-  .refine((val) => !Number.isNaN(Date.parse(val)), {
-    message: "Invalid date format",
-  });
+const idCardDateSchema = z.string().refine((val) => !Number.isNaN(Date.parse(val)), {
+  message: "Invalid date format",
+});
 
-const idCardOptionalTextSchema = (maxLength: number) =>
-  z.string().trim().max(maxLength).optional();
+const idCardOptionalTextSchema = (maxLength: number) => z.string().trim().max(maxLength).optional();
 
 const idCardWritableFields = {
   class_name: idCardOptionalTextSchema(adminIdCardClassNameMaxLength),
@@ -7195,10 +6737,7 @@ const assetIdParamsSchema = z
   })
   .strict();
 const assetDateSchema = z
-  .union([
-    z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must use YYYY-MM-DD"),
-    z.literal(""),
-  ])
+  .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must use YYYY-MM-DD"), z.literal("")])
   .optional();
 const assetOptionalTextSchema = (max = adminAssetTextMaxLength) =>
   z.string().trim().max(max).optional();
@@ -7322,11 +6861,8 @@ const academicYearBodyFields = {
   status: z.enum(adminAcademicYearStatuses).optional(),
 } as const;
 
-function academicYearDatesAreOrdered(body: {
-  start_date?: string;
-  end_date?: string;
-}) {
-  if (!body.start_date || !body.end_date) {
+function academicYearDatesAreOrdered(body: { start_date?: string; end_date?: string }) {
+  if (!(body.start_date && body.end_date)) {
     return true;
   }
   return Date.parse(body.end_date) >= Date.parse(body.start_date);
@@ -7354,12 +6890,9 @@ export const academicYearCreateSchema = z
   .object({
     params: academicYearEmptyParamsSchema,
     query: academicYearEmptyQuerySchema,
-    body: z
-      .object(academicYearBodyFields)
-      .strict()
-      .refine(academicYearDatesAreOrdered, {
-        message: "End date must be on or after start date",
-      }),
+    body: z.object(academicYearBodyFields).strict().refine(academicYearDatesAreOrdered, {
+      message: "End date must be on or after start date",
+    }),
   })
   .strict();
 
@@ -7406,9 +6939,7 @@ export const academicYearSchema = academicYearCreateSchema;
 export const disciplineSchema = z.object({
   body: z.object({
     student_id: z.string().uuid("Invalid student ID"),
-    incident_type: z
-      .enum(["behavioral", "academic", "attendance", "other"])
-      .optional(),
+    incident_type: z.enum(["behavioral", "academic", "attendance", "other"]).optional(),
     category: z.enum(["minor", "moderate", "major", "severe"]).optional(),
     title: z.string().min(2, "Title is too short"),
     description: z.string().optional(),
@@ -7532,14 +7063,10 @@ const eventDateSchema = z
     );
   }, "Invalid date");
 
-const eventOptionalTextSchema = (maxLength: number) =>
-  z.string().trim().max(maxLength).optional();
+const eventOptionalTextSchema = (maxLength: number) => z.string().trim().max(maxLength).optional();
 
 const eventOptionalTimeSchema = z
-  .union([
-    z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Time must use HH:mm"),
-    z.literal(""),
-  ])
+  .union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Time must use HH:mm"), z.literal("")])
   .optional();
 
 const eventOptionalDateSchema = z.union([eventDateSchema, z.literal("")]).optional();
@@ -7558,10 +7085,7 @@ const eventBodyFields = {
   end_time: eventOptionalTimeSchema,
   location: eventOptionalTextSchema(255),
   organizer_id: z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0
-        ? ""
-        : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? "" : value),
     z.union([z.string().uuid("Invalid organizer ID"), z.literal("")]).optional(),
   ),
   target_audience: z.enum(adminEventTargetAudiences).optional(),
@@ -7620,12 +7144,7 @@ export const eventUpdateSchema = z
     query: eventEmptyQuerySchema,
     body: z
       .object({
-        title: z
-          .string()
-          .trim()
-          .min(2, "Title is too short")
-          .max(200)
-          .optional(),
+        title: z.string().trim().min(2, "Title is too short").max(200).optional(),
         ...eventBodyFields,
         start_date: eventDateSchema.optional(),
       })
@@ -7656,10 +7175,7 @@ const libraryIdParamsSchema = z
   })
   .strict();
 const libraryDateSchema = z
-  .union([
-    z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must use YYYY-MM-DD"),
-    z.literal(""),
-  ])
+  .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must use YYYY-MM-DD"), z.literal("")])
   .optional();
 const libraryOptionalTextSchema = (max = adminLibraryTextMaxLength) =>
   z.string().trim().max(max).optional();
@@ -7680,10 +7196,7 @@ const libraryBookBodyFields = {
   status: z.enum(adminLibraryBookStatuses).optional(),
 } as const;
 
-const libraryBookCopyRange = (body: {
-  total_copies?: number;
-  available_copies?: number;
-}) =>
+const libraryBookCopyRange = (body: { total_copies?: number; available_copies?: number }) =>
   body.available_copies === undefined ||
   body.total_copies === undefined ||
   body.available_copies <= body.total_copies;
@@ -7693,19 +7206,9 @@ export const libraryBookListSchema = z
     params: libraryEmptyParamsSchema,
     query: z
       .object({
-        category: z
-          .string()
-          .trim()
-          .min(1)
-          .max(adminLibraryTextMaxLength)
-          .optional(),
+        category: z.string().trim().min(1).max(adminLibraryTextMaxLength).optional(),
         status: z.enum(adminLibraryBookStatuses).optional(),
-        search: z
-          .string()
-          .trim()
-          .min(1)
-          .max(adminLibrarySearchMaxLength)
-          .optional(),
+        search: z.string().trim().min(1).max(adminLibrarySearchMaxLength).optional(),
       })
       .strict()
       .optional(),
@@ -7746,12 +7249,7 @@ export const libraryBookUpdateSchema = z
     body: z
       .object({
         title: z.string().trim().min(2, "Title is too short").max(200).optional(),
-        author: z
-          .string()
-          .trim()
-          .min(2, "Author is too short")
-          .max(160)
-          .optional(),
+        author: z.string().trim().min(2, "Author is too short").max(160).optional(),
         ...libraryBookBodyFields,
       })
       .strict()
@@ -7773,12 +7271,7 @@ export const libraryTransactionListSchema = z
         status: z.enum(adminLibraryTransactionStatuses).optional(),
         borrower_id: z.string().uuid("Invalid borrower ID").optional(),
         borrower_type: z.enum(adminLibraryBorrowerTypes).optional(),
-        search: z
-          .string()
-          .trim()
-          .min(1)
-          .max(adminLibrarySearchMaxLength)
-          .optional(),
+        search: z.string().trim().min(1).max(adminLibrarySearchMaxLength).optional(),
       })
       .strict()
       .optional(),
@@ -7885,12 +7378,8 @@ export const preferencesSchema = z.object({
 const emptyRouteParams = z.object({}).strict();
 const emptyRouteQuery = z.object({}).strict();
 const emptyRouteBody = z.object({}).strict().optional();
-const routeIdParams = z
-  .object({ id: z.string().uuid("Invalid record ID") })
-  .strict();
-const studentIdParams = z
-  .object({ studentId: z.string().uuid("Invalid student ID") })
-  .strict();
+const routeIdParams = z.object({ id: z.string().uuid("Invalid record ID") }).strict();
+const studentIdParams = z.object({ studentId: z.string().uuid("Invalid student ID") }).strict();
 
 export const atRiskListSchema = z
   .object({
@@ -7982,9 +7471,7 @@ export const complianceGenerateSchema = z
     body: z
       .object({
         report_type: z.enum(adminComplianceReportTypes),
-        report_year: z
-          .string()
-          .regex(/^\d{4}$/, "report_year must be a 4-digit year"),
+        report_year: z.string().regex(/^\d{4}$/, "report_year must be a 4-digit year"),
         notes: z.string().trim().max(2000).optional(),
       })
       .strict(),
@@ -8026,16 +7513,12 @@ const enrollmentLeadCreateBodySchema = z
       .max(adminEnrollmentLeadNameMaxLength, "Name is too long"),
     email: enrollmentLeadOptionalEmailSchema,
     phone: enrollmentLeadOptionalTextSchema(adminEnrollmentLeadTextMaxLength),
-    grade_level: enrollmentLeadOptionalTextSchema(
-      adminEnrollmentLeadTextMaxLength,
-    ),
+    grade_level: enrollmentLeadOptionalTextSchema(adminEnrollmentLeadTextMaxLength),
     source: z.enum(adminEnrollmentLeadSources).optional(),
     stage: z.enum(adminEnrollmentLeadStages).optional(),
     notes: enrollmentLeadOptionalTextSchema(adminEnrollmentLeadNotesMaxLength),
     assigned_to: z.string().uuid("Invalid assigned user ID").optional(),
-    expected_year: enrollmentLeadOptionalTextSchema(
-      adminEnrollmentExpectedYearMaxLength,
-    ),
+    expected_year: enrollmentLeadOptionalTextSchema(adminEnrollmentExpectedYearMaxLength),
   })
   .strict();
 
@@ -8080,12 +7563,9 @@ export const enrollmentLeadUpdateSchema = z
   .object({
     params: enrollmentLeadIdParamsSchema,
     query: enrollmentFunnelEmptyQuerySchema,
-    body: enrollmentLeadCreateBodySchema.partial().refine(
-      (body) => Object.keys(body).length > 0,
-      {
-        message: "At least one lead field is required",
-      },
-    ),
+    body: enrollmentLeadCreateBodySchema.partial().refine((body) => Object.keys(body).length > 0, {
+      message: "At least one lead field is required",
+    }),
   })
   .strict();
 
@@ -8120,9 +7600,7 @@ const fundraisingCampaignBodyFields = {
     .trim()
     .min(2, "Title is too short")
     .max(adminFundraisingTitleMaxLength, "Title is too long"),
-  description: fundraisingOptionalTextSchema(
-    adminFundraisingDescriptionMaxLength,
-  ),
+  description: fundraisingOptionalTextSchema(adminFundraisingDescriptionMaxLength),
   goal_amount: z
     .number()
     .positive("Goal amount must be positive")
@@ -8199,9 +7677,7 @@ export const fundraisingDonationSchema = z
           .positive("Amount must be positive")
           .max(adminFundraisingMaxAmount, "Amount is too large"),
         is_anonymous: z.boolean().optional(),
-        message: fundraisingOptionalTextSchema(
-          adminFundraisingMessageMaxLength,
-        ),
+        message: fundraisingOptionalTextSchema(adminFundraisingMessageMaxLength),
       })
       .strict(),
   })
@@ -8302,7 +7778,7 @@ const optionalMedicalText = z.string().max(1000).optional();
 const optionalMedicalShortText = z.string().max(200).optional();
 const optionalMedicalDate = z
   .string()
-  .refine((value) => !value.trim() || !isNaN(Date.parse(value)), {
+  .refine((value) => !(value.trim() && isNaN(Date.parse(value))), {
     message: "Invalid clinic visit date",
   })
   .optional();
@@ -8451,7 +7927,17 @@ export const paymentRefundSchema = z
   .object({
     params: paymentIdParamsSchema,
     query: paymentEmptyQuerySchema,
-    body: paymentEmptyBodySchema,
+    body: z
+      .object({
+        amount: z
+          .number()
+          .positive("Refund amount must be positive")
+          .max(adminPaymentMaxAmount, "Refund amount is too large")
+          .optional(),
+        reason: z.string().trim().max(500, "Refund reason is too long").optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -8603,11 +8089,7 @@ export const teacherReviewCreateSchema = z
     body: z
       .object({
         teacher_id: z.string().uuid("Invalid teacher ID"),
-        review_period: z
-          .string()
-          .trim()
-          .min(1, "review_period is required")
-          .max(80),
+        review_period: z.string().trim().min(1, "review_period is required").max(80),
         ...teacherReviewMutableFields,
       })
       .strict(),
@@ -8665,16 +8147,11 @@ const standardsConfigBodySchema = z
       .trim()
       .min(2, "Name is too short")
       .max(adminStandardsConfigNameMaxLength, "Name is too long"),
-    levels: z
-      .array(standardsConfigLevelSchema)
-      .min(1, "At least one level is required"),
+    levels: z.array(standardsConfigLevelSchema).min(1, "At least one level is required"),
     description: z
       .string()
       .trim()
-      .max(
-        adminStandardsConfigDescriptionMaxLength,
-        "Description is too long",
-      )
+      .max(adminStandardsConfigDescriptionMaxLength, "Description is too long")
       .optional(),
     is_default: z.boolean().optional(),
   })
@@ -8708,12 +8185,9 @@ export const standardsConfigUpdateSchema = z
   .object({
     params: standardsConfigIdParamsSchema,
     query: standardsConfigEmptyQuerySchema,
-    body: standardsConfigBodySchema.partial().refine(
-      (body) => Object.keys(body).length > 0,
-      {
-        message: "At least one standards config field is required",
-      },
-    ),
+    body: standardsConfigBodySchema.partial().refine((body) => Object.keys(body).length > 0, {
+      message: "At least one standards config field is required",
+    }),
   })
   .strict();
 
@@ -8839,11 +8313,7 @@ export const serviceHourCreateSchema = z
       .object({
         user_id: z.string().uuid("Invalid user ID"),
         user_type: z.enum(adminServiceHourUserTypes),
-        activity: z
-          .string()
-          .trim()
-          .min(2, "Activity description is too short")
-          .max(200),
+        activity: z.string().trim().min(2, "Activity description is too short").max(200),
         hours: z.number().positive("hours must be positive").max(10000),
         activity_date: serviceHourDateSchema,
         notes: z.string().trim().max(2000).optional(),
@@ -8867,22 +8337,11 @@ export const createSchoolSchema = z.object({
     slug: z
       .string()
       .min(2, "Slug must be at least 2 characters")
-      .regex(
-        /^[a-z0-9-]+$/,
-        "Slug must be lowercase letters, numbers, and hyphens only",
-      ),
+      .regex(/^[a-z0-9-]+$/, "Slug must be lowercase letters, numbers, and hyphens only"),
     plan: z.enum(["starter", "professional", "enterprise"]).default("starter"),
     admin_email: z.string().email("Invalid admin email"),
-    max_students: z
-      .number()
-      .int()
-      .min(1, "max_students must be at least 1")
-      .default(500),
-    max_teachers: z
-      .number()
-      .int()
-      .min(1, "max_teachers must be at least 1")
-      .default(50),
+    max_students: z.number().int().min(1, "max_students must be at least 1").default(500),
+    max_teachers: z.number().int().min(1, "max_teachers must be at least 1").default(50),
     timezone: z.string().min(1).default("UTC"),
     country: z.string().optional(),
     trial_ends_at: z
@@ -8929,14 +8388,12 @@ const financeBillingAddressSchema = z.object({
 
 const optionalNullableTemplateText = (maxLength: number) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0 ? null : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
     z.string().max(maxLength).optional().nullable(),
   );
 
 const optionalNullableTemplateEmail = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0 ? null : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
   z.string().email("Invalid reply-to email").optional().nullable(),
 );
 
@@ -8991,10 +8448,7 @@ export const financeClientUpdateSchema = z.object({
 export const financeClientListQuerySchema = z.object({
   query: z.object({
     search: z.string().max(100).optional(),
-    view: z
-      .enum(["all", "attention", "uninvoiced"])
-      .optional()
-      .default("all"),
+    view: z.enum(["all", "attention", "uninvoiced"]).optional().default("all"),
     page: z.coerce.number().int().min(1).optional().default(1),
     limit: z.coerce.number().int().min(1).max(100).optional().default(12),
     sortBy: z
@@ -9075,14 +8529,7 @@ export const financeInvoiceListQuerySchema = z.object({
     page: z.coerce.number().int().min(1).optional().default(1),
     limit: z.coerce.number().int().min(1).max(100).optional().default(12),
     sortBy: z
-      .enum([
-        "created_at",
-        "updated_at",
-        "due_date",
-        "total_amount",
-        "invoice_number",
-        "status",
-      ])
+      .enum(["created_at", "updated_at", "due_date", "total_amount", "invoice_number", "status"])
       .optional()
       .default("created_at"),
     sortDir: z.enum(["asc", "desc"]).optional().default("desc"),
@@ -9302,8 +8749,7 @@ export const financeReportQuerySchema = z.object({
     })
     .refine(
       (query) =>
-        !query.start_date ||
-        !query.end_date ||
+        !(query.start_date && query.end_date) ||
         new Date(query.start_date).getTime() <= new Date(query.end_date).getTime(),
       {
         message: "start_date must be before or equal to end_date",
@@ -9501,9 +8947,7 @@ export const analyticsEventSchema = z.object({
       route: z.string().max(255).optional(),
       entity_type: z.string().max(120).optional(),
       entity_id: z.string().max(120).optional(),
-      metadata: z
-        .record(z.union([z.string(), z.number(), z.boolean(), z.null()]))
-        .optional(),
+      metadata: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
     })
     .strict(),
 });
@@ -9735,10 +9179,7 @@ const teacherMeetingBodySchema = z.object({
       teacherMeetingTitleMaxLength,
       `Meeting title must be ${teacherMeetingTitleMaxLength} characters or fewer`,
     ),
-  with_name: teacherMeetingOptionalTextSchema(
-    teacherMeetingPersonMaxLength,
-    "Meeting participant",
-  ),
+  with_name: teacherMeetingOptionalTextSchema(teacherMeetingPersonMaxLength, "Meeting participant"),
   meeting_type: z.enum(teacherMeetingTypes).optional(),
   meeting_date: teacherMeetingDateSchema.optional(),
   start_time: teacherMeetingTimeSchema.optional(),
@@ -9754,18 +9195,12 @@ const teacherMeetingBodySchema = z.object({
       `Meeting duration must be ${teacherMeetingMaxDurationMinutes} minutes or fewer`,
     )
     .optional(),
-  location: teacherMeetingOptionalTextSchema(
-    teacherMeetingLocationMaxLength,
-    "Meeting location",
-  ),
+  location: teacherMeetingOptionalTextSchema(teacherMeetingLocationMaxLength, "Meeting location"),
   video_link: teacherMeetingOptionalTextSchema(
     teacherMeetingVideoLinkMaxLength,
     "Meeting video link",
   ),
-  notes: teacherMeetingOptionalTextSchema(
-    teacherMeetingNotesMaxLength,
-    "Meeting notes",
-  ),
+  notes: teacherMeetingOptionalTextSchema(teacherMeetingNotesMaxLength, "Meeting notes"),
 });
 
 export const teacherMeetingListQuerySchema = z.object({
@@ -9862,14 +9297,9 @@ export const teacherOfficeHoursSaveSchema = z.object({
     .object({
       slots: z
         .array(teacherOfficeHourSlotSchema)
-        .max(
-          teacherOfficeHourDays.length,
-          "Office hours can include each day once",
-        )
+        .max(teacherOfficeHourDays.length, "Office hours can include each day once")
         .refine(
-          (slots) =>
-            new Set(slots.map((slot) => slot.day_of_week)).size ===
-            slots.length,
+          (slots) => new Set(slots.map((slot) => slot.day_of_week)).size === slots.length,
           "Office hours cannot include duplicate days",
         ),
     })
@@ -10034,10 +9464,7 @@ export const studentSupportTicketUpdateSchema = z.object({
 });
 
 const studentDiscussionOptionalCourseQuerySchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0
-      ? undefined
-      : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z.string().uuid("Invalid discussion course ID").optional(),
 );
 
@@ -10147,23 +9574,18 @@ export const studentDiscussionPostUpdateSchema = z.object({
 
 const studentPortfolioOptionalTextSchema = (maxLength: number) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0
-        ? undefined
-        : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
     z.string().trim().max(maxLength).optional(),
   );
 
 const studentPortfolioClearableTextSchema = (maxLength: number) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0 ? null : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
     z.union([z.string().trim().max(maxLength), z.null()]).optional(),
   );
 
 const studentPortfolioOptionalFileUrlSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0 ? undefined : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z
     .string()
     .trim()
@@ -10172,15 +9594,13 @@ const studentPortfolioOptionalFileUrlSchema = z.preprocess(
       `Portfolio file URL must be ${studentPortfolioFileUrlMaxLength} characters or fewer`,
     )
     .refine((value) => getSafeStudentPortfolioFileUrl(value) !== null, {
-      message:
-        "Portfolio file URL must be an http(s) URL or internal file path",
+      message: "Portfolio file URL must be an http(s) URL or internal file path",
     })
     .optional(),
 );
 
 const studentPortfolioClearableFileUrlSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0 ? null : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
   z
     .union([
       z
@@ -10191,8 +9611,7 @@ const studentPortfolioClearableFileUrlSchema = z.preprocess(
           `Portfolio file URL must be ${studentPortfolioFileUrlMaxLength} characters or fewer`,
         )
         .refine((text) => getSafeStudentPortfolioFileUrl(text) !== null, {
-          message:
-            "Portfolio file URL must be an http(s) URL or internal file path",
+          message: "Portfolio file URL must be an http(s) URL or internal file path",
         }),
       z.null(),
     ])
@@ -10200,8 +9619,7 @@ const studentPortfolioClearableFileUrlSchema = z.preprocess(
 );
 
 const studentPortfolioOptionalDateSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0 ? undefined : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z
     .string()
     .trim()
@@ -10212,13 +9630,15 @@ const studentPortfolioOptionalDateSchema = z.preprocess(
 );
 
 const studentPortfolioClearableDateSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0 ? null : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
   z
     .union([
-      z.string().trim().refine((text) => !Number.isNaN(Date.parse(text)), {
-        message: "Invalid achievement date",
-      }),
+      z
+        .string()
+        .trim()
+        .refine((text) => !Number.isNaN(Date.parse(text)), {
+          message: "Invalid achievement date",
+        }),
       z.null(),
     ])
     .optional(),
@@ -10235,9 +9655,7 @@ export const studentPortfolioCreateSchema = z.object({
           studentPortfolioTitleMaxLength,
           `Portfolio title must be ${studentPortfolioTitleMaxLength} characters or fewer`,
         ),
-      description: studentPortfolioOptionalTextSchema(
-        studentPortfolioDescriptionMaxLength,
-      ),
+      description: studentPortfolioOptionalTextSchema(studentPortfolioDescriptionMaxLength),
       category: z.enum(studentPortfolioCategories, {
         errorMap: () => ({ message: "Invalid portfolio category" }),
       }),
@@ -10280,9 +9698,7 @@ export const studentPortfolioUpdateSchema = z.object({
           `Portfolio title must be ${studentPortfolioTitleMaxLength} characters or fewer`,
         )
         .optional(),
-      description: studentPortfolioClearableTextSchema(
-        studentPortfolioDescriptionMaxLength,
-      ),
+      description: studentPortfolioClearableTextSchema(studentPortfolioDescriptionMaxLength),
       category: z
         .enum(studentPortfolioCategories, {
           errorMap: () => ({ message: "Invalid portfolio category" }),
@@ -10300,18 +9716,12 @@ export const studentPortfolioUpdateSchema = z.object({
 
 const studentGoalOptionalTextSchema = (maxLength: number) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0
-        ? undefined
-        : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
     z.string().trim().max(maxLength).optional(),
   );
 
 const studentGoalOptionalDateSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0
-      ? undefined
-      : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z
     .string()
     .trim()
@@ -10323,19 +9733,20 @@ const studentGoalOptionalDateSchema = z.preprocess(
 
 const studentGoalClearableTextSchema = (maxLength: number) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0 ? null : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
     z.union([z.string().trim().max(maxLength), z.null()]).optional(),
   );
 
 const studentGoalClearableDateSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0 ? null : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
   z
     .union([
-      z.string().trim().refine((text) => !Number.isNaN(Date.parse(text)), {
-        message: "Invalid goal target date",
-      }),
+      z
+        .string()
+        .trim()
+        .refine((text) => !Number.isNaN(Date.parse(text)), {
+          message: "Invalid goal target date",
+        }),
       z.null(),
     ])
     .optional(),
@@ -10352,9 +9763,7 @@ export const studentGoalCreateSchema = z.object({
           studentGoalTitleMaxLength,
           `Goal title must be ${studentGoalTitleMaxLength} characters or fewer`,
         ),
-      description: studentGoalOptionalTextSchema(
-        studentGoalDescriptionMaxLength,
-      ),
+      description: studentGoalOptionalTextSchema(studentGoalDescriptionMaxLength),
       target_date: studentGoalOptionalDateSchema,
     })
     .strict(),
@@ -10383,9 +9792,7 @@ export const studentGoalUpdateSchema = z.object({
           `Goal title must be ${studentGoalTitleMaxLength} characters or fewer`,
         )
         .optional(),
-      description: studentGoalClearableTextSchema(
-        studentGoalDescriptionMaxLength,
-      ),
+      description: studentGoalClearableTextSchema(studentGoalDescriptionMaxLength),
       target_date: studentGoalClearableDateSchema,
       progress: z.coerce.number().int().min(0).max(100).optional(),
       status: z.enum(studentGoalStatuses).optional(),
@@ -10409,17 +9816,13 @@ export const studentGoalItemParamsSchema = z.object({
 
 const studentCareerOptionalTextSchema = (maxLength: number) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0
-        ? undefined
-        : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
     z.string().trim().max(maxLength).optional(),
   );
 
 const studentCareerNullableTextSchema = (maxLength: number) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0 ? null : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
     z.string().trim().max(maxLength).nullable().optional(),
   );
 
@@ -10434,22 +9837,13 @@ const studentCareerStepsSchema = z
         `Career step must be ${studentCareerStepMaxLength} characters or fewer`,
       ),
   )
-  .max(
-    studentCareerMaxSteps,
-    `Career goals support up to ${studentCareerMaxSteps} steps`,
-  );
+  .max(studentCareerMaxSteps, `Career goals support up to ${studentCareerMaxSteps} steps`);
 
 const studentCareerTargetYearSchema = z
   .number()
   .int("Target year must be a whole year")
-  .min(
-    studentCareerTargetYearMin,
-    `Target year must be ${studentCareerTargetYearMin} or later`,
-  )
-  .max(
-    studentCareerTargetYearMax,
-    `Target year must be ${studentCareerTargetYearMax} or earlier`,
-  );
+  .min(studentCareerTargetYearMin, `Target year must be ${studentCareerTargetYearMin} or later`)
+  .max(studentCareerTargetYearMax, `Target year must be ${studentCareerTargetYearMax} or earlier`);
 
 export const studentCareerGoalCreateSchema = z.object({
   body: z
@@ -10462,9 +9856,7 @@ export const studentCareerGoalCreateSchema = z.object({
           studentCareerTitleMaxLength,
           `Career title must be ${studentCareerTitleMaxLength} characters or fewer`,
         ),
-      description: studentCareerOptionalTextSchema(
-        studentCareerDescriptionMaxLength,
-      ),
+      description: studentCareerOptionalTextSchema(studentCareerDescriptionMaxLength),
       steps: studentCareerStepsSchema.optional(),
       target_year: studentCareerTargetYearSchema.optional(),
       status: z.enum(studentCareerStatuses).optional(),
@@ -10495,9 +9887,7 @@ export const studentCareerGoalUpdateSchema = z.object({
           `Career title must be ${studentCareerTitleMaxLength} characters or fewer`,
         )
         .optional(),
-      description: studentCareerNullableTextSchema(
-        studentCareerDescriptionMaxLength,
-      ),
+      description: studentCareerNullableTextSchema(studentCareerDescriptionMaxLength),
       steps: studentCareerStepsSchema.nullable().optional(),
       target_year: studentCareerTargetYearSchema.nullable().optional(),
       status: z.enum(studentCareerStatuses).optional(),
@@ -10521,41 +9911,30 @@ export const studentCareerGoalItemParamsSchema = z.object({
 
 const studentCollaborationOptionalTextSchema = (maxLength: number) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0
-        ? undefined
-        : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
     z.string().trim().max(maxLength).optional(),
   );
 
 const studentCollaborationOptionalUuidSchema = (label: string) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0
-        ? undefined
-        : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
     z.string().uuid(`Invalid ${label}`).optional(),
   );
 
 const studentCollaborationClearableTextSchema = (maxLength: number) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0 ? null : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
     z.string().trim().max(maxLength).nullable().optional(),
   );
 
 const studentCollaborationClearableUuidSchema = (label: string) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0 ? null : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
     z.string().uuid(`Invalid ${label}`).nullable().optional(),
   );
 
 const studentCollaborationOptionalDateSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0
-      ? undefined
-      : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
   z
     .string()
     .trim()
@@ -10566,8 +9945,7 @@ const studentCollaborationOptionalDateSchema = z.preprocess(
 );
 
 const studentCollaborationClearableDateSchema = z.preprocess(
-  (value) =>
-    typeof value === "string" && value.trim().length === 0 ? null : value,
+  (value) => (typeof value === "string" && value.trim().length === 0 ? null : value),
   z
     .string()
     .trim()
@@ -10722,9 +10100,7 @@ export const studentCollaborationTaskUpdateSchema = z.object({
       description: studentCollaborationClearableTextSchema(
         studentCollaborationTaskDescriptionMaxLength,
       ),
-      assigned_to: studentCollaborationClearableUuidSchema(
-        "assigned student ID",
-      ),
+      assigned_to: studentCollaborationClearableUuidSchema("assigned student ID"),
       due_date: studentCollaborationClearableDateSchema,
       status: z.enum(studentCollaborationTaskStatuses).optional(),
     })
@@ -10737,10 +10113,7 @@ export const studentCollaborationTaskUpdateSchema = z.object({
 
 const studentTranscriptOptionalTextSchema = (maxLength: number) =>
   z.preprocess(
-    (value) =>
-      typeof value === "string" && value.trim().length === 0
-        ? undefined
-        : value,
+    (value) => (typeof value === "string" && value.trim().length === 0 ? undefined : value),
     z.string().trim().max(maxLength).optional(),
   );
 
@@ -10755,9 +10128,7 @@ export const studentTranscriptRequestCreateSchema = z.object({
           studentTranscriptPurposeMaxLength,
           `Transcript request purpose must be ${studentTranscriptPurposeMaxLength} characters or fewer`,
         ),
-      notes: studentTranscriptOptionalTextSchema(
-        studentTranscriptNotesMaxLength,
-      ),
+      notes: studentTranscriptOptionalTextSchema(studentTranscriptNotesMaxLength),
     })
     .strict(),
   query: z.object({}).strict(),

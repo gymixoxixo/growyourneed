@@ -23,8 +23,7 @@ export const adminEventTargetAudiences = [
   "staff",
 ] as const;
 
-export type AdminEventTargetAudience =
-  (typeof adminEventTargetAudiences)[number];
+export type AdminEventTargetAudience = (typeof adminEventTargetAudiences)[number];
 
 export type AdminSchoolEvent = {
   id: string;
@@ -83,8 +82,6 @@ export type AdminEventDeleteResult = {
   id: string;
 };
 
-export type AdminEventListResponse =
-  AdminEventSuccessResponse<AdminSchoolEvent[]>;
+export type AdminEventListResponse = AdminEventSuccessResponse<AdminSchoolEvent[]>;
 export type AdminEventResponse = AdminEventSuccessResponse<AdminSchoolEvent>;
-export type AdminEventDeleteResponse =
-  AdminEventSuccessResponse<AdminEventDeleteResult>;
+export type AdminEventDeleteResponse = AdminEventSuccessResponse<AdminEventDeleteResult>;

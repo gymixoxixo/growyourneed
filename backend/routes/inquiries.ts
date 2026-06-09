@@ -1,9 +1,9 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { z } from "zod";
+import type { z } from "zod";
 import type { AdminInquiry } from "../../shared/admin-inquiries";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -14,14 +14,10 @@ import {
   inquiryUpdateSchema,
 } from "../validations";
 
-type InquiryListQuery = NonNullable<
-  z.infer<typeof inquiryListSchema>["query"]
->;
+type InquiryListQuery = NonNullable<z.infer<typeof inquiryListSchema>["query"]>;
 type InquiryCreateBody = z.infer<typeof inquiryCreateSchema>["body"];
 type InquiryUpdateBody = z.infer<typeof inquiryUpdateSchema>["body"];
-type InquiryStatusUpdateBody = z.infer<
-  typeof inquiryStatusUpdateSchema
->["body"];
+type InquiryStatusUpdateBody = z.infer<typeof inquiryStatusUpdateSchema>["body"];
 
 const INQUIRY_COLUMNS =
   "id, name, email, phone, message, status, notes, source, school_id, created_at, updated_at";
@@ -220,10 +216,7 @@ router.delete(
     const existing = getInquiry(req.params.id, schoolId);
     if (!existing) throw new AppError("Inquiry not found", 404);
 
-    db.prepare("DELETE FROM inquiries WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM inquiries WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

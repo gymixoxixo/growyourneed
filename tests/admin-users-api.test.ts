@@ -1,6 +1,6 @@
 import request from "supertest";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { v4 as uuidv4 } from "uuid";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
 import invitationsRouter from "../backend/routes/invitations";
 import usersRouter from "../backend/routes/users";
@@ -21,9 +21,7 @@ function uniqueEmail(prefix: string) {
   return `${prefix}-${uuidv4()}@${EMAIL_DOMAIN}`;
 }
 
-function trackUser(
-  user: ReturnType<typeof createTestUser>,
-): ReturnType<typeof createTestUser> {
+function trackUser(user: ReturnType<typeof createTestUser>): ReturnType<typeof createTestUser> {
   trackedUserIds.add(user.id);
   return user;
 }
@@ -45,18 +43,9 @@ describe("Admin school users and invitations API", () => {
   });
 
   afterEach(() => {
-    db.prepare("DELETE FROM invitations WHERE school_id IN (?, ?)").run(
-      SCHOOL,
-      FOREIGN_SCHOOL,
-    );
-    db.prepare("DELETE FROM audit_logs WHERE school_id IN (?, ?)").run(
-      SCHOOL,
-      FOREIGN_SCHOOL,
-    );
-    db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(
-      SCHOOL,
-      FOREIGN_SCHOOL,
-    );
+    db.prepare("DELETE FROM invitations WHERE school_id IN (?, ?)").run(SCHOOL, FOREIGN_SCHOOL);
+    db.prepare("DELETE FROM audit_logs WHERE school_id IN (?, ?)").run(SCHOOL, FOREIGN_SCHOOL);
+    db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(SCHOOL, FOREIGN_SCHOOL);
 
     for (const userId of trackedUserIds) {
       cleanupUser(userId);
@@ -97,9 +86,7 @@ describe("Admin school users and invitations API", () => {
       email: uniqueEmail("foreign-teacher"),
     });
 
-    const res = await request(app)
-      .get("/api/users")
-      .set(auth(admin.token));
+    const res = await request(app).get("/api/users").set(auth(admin.token));
 
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("success");
@@ -123,9 +110,7 @@ describe("Admin school users and invitations API", () => {
   it("returns system role permissions for school admins", async () => {
     const admin = createAdmin();
 
-    const res = await request(app)
-      .get("/api/users/role-permissions")
-      .set(auth(admin.token));
+    const res = await request(app).get("/api/users/role-permissions").set(auth(admin.token));
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -135,20 +120,14 @@ describe("Admin school users and invitations API", () => {
           expect.objectContaining({
             key: "academics",
             label: "Academics",
-            permissions: expect.arrayContaining([
-              "view_courses",
-              "manage_grades",
-            ]),
+            permissions: expect.arrayContaining(["view_courses", "manage_grades"]),
           }),
         ]),
         roles: expect.arrayContaining([
           expect.objectContaining({
             role: "teacher",
             description: "Academic management",
-            permissions: expect.arrayContaining([
-              "view_students",
-              "manage_attendance",
-            ]),
+            permissions: expect.arrayContaining(["view_students", "manage_attendance"]),
           }),
           expect.objectContaining({
             role: "parent",
@@ -183,9 +162,7 @@ describe("Admin school users and invitations API", () => {
       .get("/api/users/role-permissions")
       .query({ surprise: "true" })
       .set(auth(admin.token));
-    const badId = await request(app)
-      .get("/api/users/not-a-uuid")
-      .set(auth(admin.token));
+    const badId = await request(app).get("/api/users/not-a-uuid").set(auth(admin.token));
     const emptyUpdate = await request(app)
       .put(`/api/users/${teacher.id}`)
       .set(auth(admin.token))
@@ -202,16 +179,13 @@ describe("Admin school users and invitations API", () => {
     const admin = createAdmin();
     const email = uniqueEmail("created-teacher");
 
-    const createRes = await request(app)
-      .post("/api/users")
-      .set(auth(admin.token))
-      .send({
-        email,
-        password: "StrongPass123!",
-        role: "teacher",
-        name: "Created Teacher",
-        phone: "555-0100",
-      });
+    const createRes = await request(app).post("/api/users").set(auth(admin.token)).send({
+      email,
+      password: "StrongPass123!",
+      role: "teacher",
+      name: "Created Teacher",
+      phone: "555-0100",
+    });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.status).toBe("success");
@@ -220,13 +194,10 @@ describe("Admin school users and invitations API", () => {
     expect(createRes.body.data.school_id).toBe(SCHOOL);
 
     const userId = createRes.body.data.id as string;
-    const updateRes = await request(app)
-      .put(`/api/users/${userId}`)
-      .set(auth(admin.token))
-      .send({
-        name: "Updated Teacher",
-        phone: "",
-      });
+    const updateRes = await request(app).put(`/api/users/${userId}`).set(auth(admin.token)).send({
+      name: "Updated Teacher",
+      phone: "",
+    });
 
     expect(updateRes.status).toBe(200);
     expect(updateRes.body.data.name).toBe("Updated Teacher");
@@ -243,9 +214,7 @@ describe("Admin school users and invitations API", () => {
       data: { id: userId },
     });
 
-    const deleteRes = await request(app)
-      .delete(`/api/users/${userId}`)
-      .set(auth(admin.token));
+    const deleteRes = await request(app).delete(`/api/users/${userId}`).set(auth(admin.token));
 
     expect(deleteRes.status).toBe(200);
     expect(deleteRes.body).toEqual({
@@ -253,9 +222,9 @@ describe("Admin school users and invitations API", () => {
       data: { id: userId },
     });
 
-    const deleted = db
-      .prepare("SELECT id FROM users WHERE id = ?")
-      .get(userId) as { id: string } | undefined;
+    const deleted = db.prepare("SELECT id FROM users WHERE id = ?").get(userId) as
+      | { id: string }
+      | undefined;
     expect(deleted).toBeUndefined();
   });
 
@@ -296,9 +265,7 @@ describe("Admin school users and invitations API", () => {
       }),
     );
 
-    const schoollessUsers = await request(app)
-      .get("/api/users")
-      .set(auth(schoollessAdmin.token));
+    const schoollessUsers = await request(app).get("/api/users").set(auth(schoollessAdmin.token));
     const schoollessRolePermissions = await request(app)
       .get("/api/users/role-permissions")
       .set(auth(schoollessAdmin.token));
@@ -307,25 +274,17 @@ describe("Admin school users and invitations API", () => {
       .set(auth(schoollessAdmin.token));
 
     expect(schoollessUsers.status).toBe(403);
-    expect(schoollessUsers.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessUsers.body.message).toContain("School-scoped admin access required");
     expect(schoollessRolePermissions.status).toBe(403);
-    expect(schoollessRolePermissions.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRolePermissions.body.message).toContain("School-scoped admin access required");
     expect(schoollessInvitations.status).toBe(403);
 
     for (const user of [teacher, student, parent, staff, provider]) {
-      const usersRes = await request(app)
-        .get("/api/users")
-        .set(auth(user.token));
+      const usersRes = await request(app).get("/api/users").set(auth(user.token));
       const rolePermissionsRes = await request(app)
         .get("/api/users/role-permissions")
         .set(auth(user.token));
-      const invitationsRes = await request(app)
-        .get("/api/invitations")
-        .set(auth(user.token));
+      const invitationsRes = await request(app).get("/api/invitations").set(auth(user.token));
 
       expect(usersRes.status).toBe(403);
       expect(rolePermissionsRes.status).toBe(403);
@@ -346,9 +305,7 @@ describe("Admin school users and invitations API", () => {
       email: uniqueEmail("same-school-staff"),
     });
 
-    const readAdmin = await request(app)
-      .get(`/api/users/${otherAdmin.id}`)
-      .set(auth(admin.token));
+    const readAdmin = await request(app).get(`/api/users/${otherAdmin.id}`).set(auth(admin.token));
     const updateStaff = await request(app)
       .put(`/api/users/${staff.id}`)
       .set(auth(admin.token))
@@ -366,12 +323,12 @@ describe("Admin school users and invitations API", () => {
     expect(resetStaff.status).toBe(404);
     expect(deleteAdmin.status).toBe(404);
 
-    const staffRow = db
-      .prepare("SELECT name, role FROM users WHERE id = ?")
-      .get(staff.id) as { name: string; role: string } | undefined;
-    const adminRow = db
-      .prepare("SELECT id, role FROM users WHERE id = ?")
-      .get(otherAdmin.id) as { id: string; role: string } | undefined;
+    const staffRow = db.prepare("SELECT name, role FROM users WHERE id = ?").get(staff.id) as
+      | { name: string; role: string }
+      | undefined;
+    const adminRow = db.prepare("SELECT id, role FROM users WHERE id = ?").get(otherAdmin.id) as
+      | { id: string; role: string }
+      | undefined;
 
     expect(staffRow).toEqual({ name: staff.name, role: "staff" });
     expect(adminRow).toEqual({ id: otherAdmin.id, role: "admin" });
@@ -394,9 +351,7 @@ describe("Admin school users and invitations API", () => {
     expect(createRes.body.data.school_id).toBe(SCHOOL);
 
     const invitationId = createRes.body.data.id as string;
-    const listRes = await request(app)
-      .get("/api/invitations")
-      .set(auth(admin.token));
+    const listRes = await request(app).get("/api/invitations").set(auth(admin.token));
 
     expect(listRes.status).toBe(200);
     expect(listRes.body.data.map((invitation: { id: string }) => invitation.id)).toEqual([
@@ -421,9 +376,9 @@ describe("Admin school users and invitations API", () => {
       data: { id: invitationId },
     });
 
-    const revoked = db
-      .prepare("SELECT status FROM invitations WHERE id = ?")
-      .get(invitationId) as { status: string } | undefined;
+    const revoked = db.prepare("SELECT status FROM invitations WHERE id = ?").get(invitationId) as
+      | { status: string }
+      | undefined;
     expect(revoked?.status).toBe("revoked");
   });
 
@@ -432,13 +387,7 @@ describe("Admin school users and invitations API", () => {
     const foreignId = uuidv4();
     db.prepare(
       "INSERT INTO invitations (id, email, role, status, school_id) VALUES (?, ?, ?, ?, ?)",
-    ).run(
-      foreignId,
-      uniqueEmail("foreign-invite"),
-      "teacher",
-      "pending",
-      FOREIGN_SCHOOL,
-    );
+    ).run(foreignId, uniqueEmail("foreign-invite"), "teacher", "pending", FOREIGN_SCHOOL);
 
     for (const role of ["admin", "staff", "provider", "individual"]) {
       const res = await request(app)

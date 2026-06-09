@@ -28,9 +28,7 @@ function read(relativePath: string) {
 
 function cleanStudentTransportTables() {
   for (const schoolId of [SCHOOL, OTHER_SCHOOL]) {
-    db.prepare("DELETE FROM student_transport_assignments WHERE school_id = ?").run(
-      schoolId,
-    );
+    db.prepare("DELETE FROM student_transport_assignments WHERE school_id = ?").run(schoolId);
     db.prepare("DELETE FROM transportation WHERE school_id = ?").run(schoolId);
     db.prepare("DELETE FROM students WHERE school_id = ?").run(schoolId);
     db.prepare("DELETE FROM users WHERE school_id = ?").run(schoolId);
@@ -303,18 +301,16 @@ describe("student transport wires", () => {
       .set("Authorization", `Bearer ${unsafe.user.token}`);
 
     expect(unsafeRes.status).toBe(200);
-    expect(
-      (unsafeRes.body.data as StudentTransportAssignment).driver_phone,
-    ).toBeNull();
+    expect((unsafeRes.body.data as StudentTransportAssignment).driver_phone).toBeNull();
 
     const safeRes = await request(app)
       .get("/api/student/transport")
       .set("Authorization", `Bearer ${safe.user.token}`);
 
     expect(safeRes.status).toBe(200);
-    expect(
-      (safeRes.body.data as StudentTransportAssignment).driver_phone,
-    ).toBe("+1 (555) 170-0000");
+    expect((safeRes.body.data as StudentTransportAssignment).driver_phone).toBe(
+      "+1 (555) 170-0000",
+    );
   });
 
   it("returns null for missing inactive or unassigned active student transport records", async () => {
@@ -393,13 +389,13 @@ describe("student transport wires", () => {
   it("uses safe driver phones before rendering transport call links", () => {
     const shared = read("shared/student-transport.ts");
     const route = read("backend/routes/student/transport.ts");
-    const page = read("src/pages/student/Transport/index.tsx");
+    const page = read("apps/web/src/pages/student/Transport/index.tsx");
 
     expect(shared).toContain("getSafeStudentTransportDriverPhone");
     expect(shared).toContain("getStudentTransportDriverPhoneHref");
     expect(route).toContain("getSafeStudentTransportDriverPhone");
     expect(page).toContain("getStudentTransportDriverPhoneHref");
     expect(page).toContain('data-testid="student-transport-driver-phone-link"');
-    expect(page).not.toContain('href={`tel:${transport.driver_phone}`}');
+    expect(page).not.toContain("href={`tel:${transport.driver_phone}`}");
   });
 });

@@ -27,25 +27,19 @@ describe("parent profile preference wires", () => {
     expect(route).toContain('category === "parent_preferences"');
     expect(route).toContain('category === "parent_notifications"');
     expect(route).toContain("Stored parent preferences are malformed");
-    expect(route).toContain(
-      "Stored parent notification preferences are malformed",
-    );
+    expect(route).toContain("Stored parent notification preferences are malformed");
   });
 
   it("uses a parent-named hook on the existing user-preferences API", () => {
-    const hook = read("src/hooks/parent/useParentPreferences.ts");
-    const barrel = read("src/hooks/parent/index.ts");
+    const hook = read("apps/web/src/hooks/parent/useParentPreferences.ts");
+    const barrel = read("apps/web/src/hooks/parent/index.ts");
 
     expect(hook).toContain("ParentPreferences");
     expect(hook).toContain("ParentNotificationPreferences");
     expect(hook).toContain("PARENT_PREFERENCES_QUERY_KEY");
     expect(hook).toContain("PARENT_NOTIFICATION_PREFERENCES_QUERY_KEY");
-    expect(hook).toContain(
-      '"/user-preferences/parent_preferences"',
-    );
-    expect(hook).toContain(
-      '"/user-preferences/parent_notifications"',
-    );
+    expect(hook).toContain('"/user-preferences/parent_preferences"');
+    expect(hook).toContain('"/user-preferences/parent_notifications"');
     expect(hook).toContain("UserPreferenceResponse");
     expect(hook).toContain("UserPreferenceUpdateResponse");
     expect(hook).toContain("parentPreferenceDefaults");
@@ -54,7 +48,7 @@ describe("parent profile preference wires", () => {
   });
 
   it("removes browser-only parent preference persistence from the profile page", () => {
-    const profile = read("src/pages/parent/Profile/index.tsx");
+    const profile = read("apps/web/src/pages/parent/Profile/index.tsx");
     const browserStorageApi = ["local", "Storage"].join("");
 
     expect(profile).toContain("useParentPreferences");

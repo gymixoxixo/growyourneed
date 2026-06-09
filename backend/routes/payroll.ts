@@ -1,12 +1,9 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { z } from "zod";
-import type {
-  AdminPayrollRecord,
-  AdminPayrollStatus,
-} from "../../shared/admin-payroll";
-import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import type { z } from "zod";
+import type { AdminPayrollRecord, AdminPayrollStatus } from "../../shared/admin-payroll";
+import { qAll, qGet, qRun } from "../db-query";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -71,10 +68,7 @@ function normalizeOptionalDate(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function nextOptionalDate(
-  value: string | undefined,
-  fallback: string | null,
-): string | null {
+function nextOptionalDate(value: string | undefined, fallback: string | null): string | null {
   if (value === undefined) return fallback;
   return normalizeOptionalDate(value);
 }
@@ -83,50 +77,49 @@ function calculateNetAmount(amount: number, deductions: number | undefined) {
   return amount - (deductions ?? 0);
 }
 
-function getPayrollRecord(
+async function getPayrollRecord(
   id: string,
   schoolId: string,
-): AdminPayrollRecord | undefined {
-  return db
-    .prepare(
-      `SELECT ${PAYROLL_COLUMNS}
+): Promise<AdminPayrollRecord | undefined> {
+  return qGet<AdminPayrollRecord>(
+    `SELECT ${PAYROLL_COLUMNS}
        FROM payroll p
        LEFT JOIN users u ON p.user_id = u.id AND u.school_id = p.school_id
        WHERE p.id = ? AND p.school_id = ? AND p.deleted_at IS NULL`,
-    )
-    .get(id, schoolId) as AdminPayrollRecord | undefined;
+    [id, schoolId],
+  );
 }
 
-function ensurePayrollUser(userId: string, schoolId: string) {
-  const user = db
-    .prepare(
-      "SELECT id FROM users WHERE id = ? AND school_id = ? AND is_active = 1",
-    )
-    .get(userId, schoolId) as PayrollUserRow | undefined;
+async function ensurePayrollUser(userId: string, schoolId: string): Promise<void> {
+  const user = await qGet<PayrollUserRow>(
+    "SELECT id FROM users WHERE id = ? AND school_id = ? AND is_active = 1",
+    [userId, schoolId],
+  );
   if (!user) {
     throw new AppError("Payroll user not found for this school", 404);
   }
 }
 
-function writeAuditLog(params: {
+async function writeAuditLog(params: {
   actorId: string;
   action: "CREATE" | "UPDATE" | "DELETE";
   entityId: string;
   details: string;
   schoolId: string;
-}) {
-  db.prepare(
+}): Promise<void> {
+  await qRun(
     `INSERT INTO audit_logs (
        id, user_id, action, entity_type, entity_id, details, school_id
      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    uuidv4(),
-    params.actorId,
-    params.action,
-    "PAYROLL",
-    params.entityId,
-    params.details,
-    params.schoolId,
+    [
+      uuidv4(),
+      params.actorId,
+      params.action,
+      "PAYROLL",
+      params.entityId,
+      params.details,
+      params.schoolId,
+    ],
   );
 }
 
@@ -165,25 +158,24 @@ router.get(
       params.push(searchTerm, searchTerm, searchTerm, searchTerm);
     }
 
-    const { count: total } = db
-      .prepare(
-        `SELECT COUNT(*) as count
+    const countRow = await qGet<CountRow>(
+      `SELECT COUNT(*) as count
          FROM payroll p
          LEFT JOIN users u ON p.user_id = u.id AND u.school_id = p.school_id
          ${whereClause}`,
-      )
-      .get(...params) as CountRow;
+      params,
+    );
+    const total = Number(countRow?.count ?? 0);
 
-    const data = db
-      .prepare(
-        `SELECT ${PAYROLL_COLUMNS}
+    const data = await qAll<AdminPayrollRecord>(
+      `SELECT ${PAYROLL_COLUMNS}
          FROM payroll p
          LEFT JOIN users u ON p.user_id = u.id AND u.school_id = p.school_id
          ${whereClause}
          ORDER BY p.created_at DESC
          LIMIT ? OFFSET ?`,
-      )
-      .all(...params, limit, offset) as AdminPayrollRecord[];
+      [...params, limit, offset],
+    );
 
     res.json({
       status: "success",
@@ -203,7 +195,7 @@ router.get(
   validate(payrollIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = getPayrollRecord(req.params.id, schoolId);
+    const data = await getPayrollRecord(req.params.id, schoolId);
     if (!data) throw new AppError("Payroll record not found", 404);
     res.json({ status: "success", data });
   }),
@@ -215,31 +207,32 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const body = parsePayrollBody(req);
-    ensurePayrollUser(body.user_id, schoolId);
+    await ensurePayrollUser(body.user_id, schoolId);
 
     const id = uuidv4();
     const deductions = body.deductions ?? 0;
     const status: AdminPayrollStatus = body.status ?? "pending";
     const netAmount = calculateNetAmount(body.amount, body.deductions);
 
-    db.prepare(
+    await qRun(
       `INSERT INTO payroll (
          id, user_id, amount, status, pay_period, pay_date, deductions,
          net_amount, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      body.user_id,
-      body.amount,
-      status,
-      body.pay_period,
-      normalizeOptionalDate(body.pay_date),
-      deductions,
-      netAmount,
-      schoolId,
+      [
+        id,
+        body.user_id,
+        body.amount,
+        status,
+        body.pay_period,
+        normalizeOptionalDate(body.pay_date),
+        deductions,
+        netAmount,
+        schoolId,
+      ],
     );
 
-    writeAuditLog({
+    await writeAuditLog({
       actorId: req.user.id,
       action: "CREATE",
       entityId: id,
@@ -247,7 +240,7 @@ router.post(
       schoolId,
     });
 
-    const data = getPayrollRecord(id, schoolId);
+    const data = await getPayrollRecord(id, schoolId);
     if (!data) throw new AppError("Created payroll record could not be loaded", 500);
     res.status(201).json({ status: "success", data });
   }),
@@ -258,12 +251,12 @@ router.put(
   validate(payrollUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getPayrollRecord(req.params.id, schoolId);
+    const existing = await getPayrollRecord(req.params.id, schoolId);
     if (!existing) throw new AppError("Payroll record not found", 404);
 
     const body = parsePayrollUpdateBody(req);
     const userId = body.user_id ?? existing.user_id;
-    ensurePayrollUser(userId, schoolId);
+    await ensurePayrollUser(userId, schoolId);
 
     const amount = body.amount ?? existing.amount;
     const deductions = body.deductions ?? existing.deductions ?? 0;
@@ -272,7 +265,7 @@ router.put(
     const payDate = nextOptionalDate(body.pay_date, existing.pay_date);
     const netAmount = calculateNetAmount(amount, deductions);
 
-    db.prepare(
+    await qRun(
       `UPDATE payroll
        SET user_id = ?,
            amount = ?,
@@ -283,19 +276,10 @@ router.put(
            net_amount = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ? AND deleted_at IS NULL`,
-    ).run(
-      userId,
-      amount,
-      status,
-      payPeriod,
-      payDate,
-      deductions,
-      netAmount,
-      req.params.id,
-      schoolId,
+      [userId, amount, status, payPeriod, payDate, deductions, netAmount, req.params.id, schoolId],
     );
 
-    writeAuditLog({
+    await writeAuditLog({
       actorId: req.user.id,
       action: "UPDATE",
       entityId: req.params.id,
@@ -303,7 +287,7 @@ router.put(
       schoolId,
     });
 
-    const data = getPayrollRecord(req.params.id, schoolId);
+    const data = await getPayrollRecord(req.params.id, schoolId);
     if (!data) throw new AppError("Updated payroll record could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -314,17 +298,18 @@ router.delete(
   validate(payrollIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getPayrollRecord(req.params.id, schoolId);
+    const existing = await getPayrollRecord(req.params.id, schoolId);
     if (!existing) throw new AppError("Payroll record not found", 404);
 
-    db.prepare(
+    await qRun(
       `UPDATE payroll
        SET deleted_at = CURRENT_TIMESTAMP,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ? AND deleted_at IS NULL`,
-    ).run(req.params.id, schoolId);
+      [req.params.id, schoolId],
+    );
 
-    writeAuditLog({
+    await writeAuditLog({
       actorId: req.user.id,
       action: "DELETE",
       entityId: req.params.id,

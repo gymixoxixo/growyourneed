@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin grades wires", () => {
   it("uses shared grade contracts and typed hook envelopes", () => {
     const shared = read("shared/admin-grades.ts");
-    const srcTypes = read("src/types/index.ts");
-    const hook = read("src/hooks/admin-school/useGrades.ts");
+    const srcTypes = read("apps/web/src/types/index.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useGrades.ts");
 
     expect(shared).toContain("AdminGradeRecord");
     expect(shared).toContain("AdminGradeCreatePayload");
@@ -34,9 +34,9 @@ describe("admin grades wires", () => {
   });
 
   it("wires the admin grading UI to selectors, real status mutations, and create/edit/delete widgets", () => {
-    const page = read("src/pages/admin-school/TeacherCockpit/Grading/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/TeacherCockpit/Grading/index.tsx");
     const modal = read(
-      "src/pages/admin-school/TeacherCockpit/Grading/GradeEditorModal.tsx",
+      "apps/web/src/pages/admin-school/TeacherCockpit/Grading/GradeEditorModal.tsx",
     );
 
     expect(page).toContain('useGrades({ publish_status: "draft" })');
@@ -54,7 +54,7 @@ describe("admin grades wires", () => {
     expect(page).not.toContain("setPendingFilter");
     expect(page).not.toContain('t("subnav.filter") +');
     expect(page).not.toContain("editingGradeId");
-    expect(page).not.toContain("â€”");
+    expect(page).not.toContain("Ã¢â‚¬â€");
 
     expect(modal).toContain("useStudents");
     expect(modal).toContain("useCourses");
@@ -88,7 +88,7 @@ describe("admin grades wires", () => {
     expect(route).toContain("data: { id: existing.id }");
     expect(route).not.toContain('restrictTo("admin", "teacher")');
     expect(route).not.toContain("results:");
-    expect(route).not.toContain("message: \"Grade deleted\"");
+    expect(route).not.toContain('message: "Grade deleted"');
 
     expect(validations).toContain("export const gradeListSchema");
     expect(validations).toContain("export const gradeSummarySchema");

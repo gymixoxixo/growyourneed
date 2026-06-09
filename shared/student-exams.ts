@@ -1,10 +1,4 @@
-export const studentExamTypes = [
-  "midterm",
-  "final",
-  "quiz",
-  "practical",
-  "mock",
-] as const;
+export const studentExamTypes = ["midterm", "final", "quiz", "practical", "mock"] as const;
 
 export const studentExamStatuses = [
   "scheduled",
@@ -14,17 +8,11 @@ export const studentExamStatuses = [
   "postponed",
 ] as const;
 
-export const studentExamResultStatuses = [
-  "pending",
-  "graded",
-  "absent",
-  "disqualified",
-] as const;
+export const studentExamResultStatuses = ["pending", "graded", "absent", "disqualified"] as const;
 
 export type StudentExamType = (typeof studentExamTypes)[number];
 export type StudentExamStatus = (typeof studentExamStatuses)[number];
-export type StudentExamResultStatus =
-  (typeof studentExamResultStatuses)[number];
+export type StudentExamResultStatus = (typeof studentExamResultStatuses)[number];
 
 export interface StudentExam {
   id: string;

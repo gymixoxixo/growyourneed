@@ -1,6 +1,6 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface StudentRow {
@@ -30,12 +30,9 @@ router.use(protect);
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const class_id =
-      typeof req.query.class_id === "string" ? req.query.class_id : undefined;
-    const status =
-      typeof req.query.status === "string" ? req.query.status : undefined;
-    const search =
-      typeof req.query.search === "string" ? req.query.search : undefined;
+    const class_id = typeof req.query.class_id === "string" ? req.query.class_id : undefined;
+    const status = typeof req.query.status === "string" ? req.query.status : undefined;
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
 
     let query = `SELECT DISTINCT ${STUDENT_COLS}
       FROM students s
@@ -76,9 +73,7 @@ router.get(
          JOIN courses c ON e.course_id = c.id
          WHERE s.id = ? AND s.school_id = ? AND c.teacher_id = ?`,
       )
-      .get(req.params.id, req.user.school_id, req.user.id) as
-      | StudentRow
-      | undefined;
+      .get(req.params.id, req.user.school_id, req.user.id) as StudentRow | undefined;
     if (!data) return next(new AppError("Student not found", 404));
     res.json({ status: "success", data });
   }),

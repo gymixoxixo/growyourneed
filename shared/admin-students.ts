@@ -1,9 +1,4 @@
-export const adminStudentStatuses = [
-  "active",
-  "inactive",
-  "graduated",
-  "transferred",
-] as const;
+export const adminStudentStatuses = ["active", "inactive", "graduated", "transferred"] as const;
 
 export type AdminStudentStatus = (typeof adminStudentStatuses)[number];
 
@@ -66,8 +61,7 @@ export interface AdminStudentCreatePayload {
   address?: string;
 }
 
-export interface AdminStudentUpdatePayload
-  extends Partial<AdminStudentCreatePayload> {
+export interface AdminStudentUpdatePayload extends Partial<AdminStudentCreatePayload> {
   id: string;
 }
 
@@ -75,13 +69,10 @@ export interface AdminStudentDeleteResult {
   id: string;
 }
 
-export interface AdminStudentListResponse
-  extends AdminStudentsSuccessResponse<AdminStudent[]> {
+export interface AdminStudentListResponse extends AdminStudentsSuccessResponse<AdminStudent[]> {
   pagination: AdminStudentsPagination;
 }
 
-export type AdminStudentResponse =
-  AdminStudentsSuccessResponse<AdminStudent>;
+export type AdminStudentResponse = AdminStudentsSuccessResponse<AdminStudent>;
 
-export type AdminStudentDeleteResponse =
-  AdminStudentsSuccessResponse<AdminStudentDeleteResult>;
+export type AdminStudentDeleteResponse = AdminStudentsSuccessResponse<AdminStudentDeleteResult>;

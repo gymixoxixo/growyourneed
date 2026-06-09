@@ -131,7 +131,9 @@ describe("SaaS admin API", () => {
       .set("Authorization", `Bearer ${superProvider.token}`);
     expect(billingListRes.status).toBe(200);
     expect(billingListRes.body.status).toBe("success");
-    expect((billingListRes.body.data as Array<{ event_type: string }>).length).toBeGreaterThanOrEqual(2);
+    expect(
+      (billingListRes.body.data as Array<{ event_type: string }>).length,
+    ).toBeGreaterThanOrEqual(2);
     expect(billingListRes.body.meta).toEqual(
       expect.objectContaining({
         page: 1,

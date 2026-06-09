@@ -8,6 +8,9 @@ import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture
 
 const BASE = process.env.AUDIT_BASE_URL || "http://localhost:5000";
 const TEACHER_DEMO = getDemoAuthFixture("teacher");
+const SEPARATOR = "=".repeat(67);
+const SUBSEPARATOR = "-".repeat(67);
+const REQUEST_DELAY_MS = 150;
 
 interface TestResult {
   endpoint: string;
@@ -16,215 +19,245 @@ interface TestResult {
   error?: string;
 }
 
-const teacherFooterAppReadEndpoints = footerAppIds.flatMap(
-  (appId): string[] => [
-    `GET /api/teacher/apps/${appId}`,
-    `GET /api/teacher/apps/${appId}/preferences`,
-  ],
-);
+interface TeacherLoginResponse {
+  token: string;
+  user: {
+    name: string;
+    role: string;
+  };
+}
 
-async function main() {
-  console.log("═══════════════════════════════════════════════════════════");
-  console.log("        TEACHER PORTAL API DEEP AUDIT");
-  console.log("═══════════════════════════════════════════════════════════\n");
+interface AuditErrorDetails {
+  status: number | "NETWORK";
+  message: string;
+}
 
-  // Login as teacher
-  let token: string;
+const teacherFooterAppReadEndpoints = footerAppIds.flatMap((appId): string[] => [
+  `GET /api/teacher/apps/${appId}`,
+  `GET /api/teacher/apps/${appId}/preferences`,
+]);
+
+const teacherShellReadEndpoints = [
+  "GET /api/settings/appearance",
+  "GET /api/notifications",
+  "GET /api/user-preferences/teacher_preferences",
+  "GET /api/user-preferences/teacher_notifications",
+];
+
+const teacherCoreReadEndpoints = [
+  "GET /api/teacher/classes",
+  "GET /api/teacher/classes/my",
+  "GET /api/teacher/students",
+  "GET /api/teacher/schedule",
+  "GET /api/teacher/schedule/week",
+  "GET /api/teacher/attendance",
+  "GET /api/teacher/attendance/my-classes",
+  "GET /api/teacher/assignments",
+  "GET /api/teacher/grades",
+  "GET /api/teacher/exams",
+  "GET /api/teacher/messages",
+  "GET /api/teacher/messages/inbox",
+  "GET /api/teacher/messages/sent",
+  "GET /api/teacher/announcements",
+  "GET /api/teacher/behavior",
+  "GET /api/teacher/behavior/stats",
+  "GET /api/teacher/behavior/praise",
+  "GET /api/teacher/lessons",
+  "GET /api/teacher/meetings",
+  "GET /api/teacher/meetings/upcoming",
+  "GET /api/teacher/meetings/office-hours",
+];
+
+const teacherReportsReadEndpoints = [
+  "GET /api/teacher/reports/class-analytics",
+  "GET /api/teacher/reports/student-progress",
+  "GET /api/teacher/reports/stats",
+  "GET /api/teacher/reports/at-risk",
+  "GET /api/teacher/reports/grade-distribution",
+  "GET /api/teacher/reports/attendance-trend",
+];
+
+const teacherPreferenceReadEndpoints = [
+  "GET /api/teacher/profile",
+  "GET /api/user-preferences/teacher_ai_preferences",
+  "GET /api/user-preferences/teacher_comment_bank",
+  "GET /api/user-preferences/teacher_email_templates",
+  "GET /api/user-preferences/teacher_legal_templates",
+  "GET /api/user-preferences/teacher_message_defaults",
+  "GET /api/user-preferences/teacher_message_notifications",
+  "GET /api/user-preferences/teacher_messages_appearance",
+  "GET /api/user-preferences/teacher_sla_policies",
+];
+
+const teacherToolReadEndpoints = [
+  "GET /api/teacher/help/categories",
+  "GET /api/teacher/help/articles",
+  "GET /api/support/tickets",
+  "GET /api/teacher/standards-gradebook/standards",
+  "GET /api/teacher/ai-lesson-plans",
+  "GET /api/teacher/ai-quiz-gen",
+  "GET /api/teacher/rubrics",
+  "GET /api/teacher/ptc/slots",
+  "GET /api/teacher/ptc/bookings",
+  "GET /api/teacher/portfolios",
+  "GET /api/teacher/polls",
+  "GET /api/teacher/seating",
+  "GET /api/teacher/blueprints",
+  "GET /api/teacher/integrity",
+];
+
+function writeLine(message = "") {
+  process.stdout.write(`${message}\n`);
+}
+
+function writeErrorLine(message = "") {
+  process.stderr.write(`${message}\n`);
+}
+
+function getAuditErrorDetails(error: unknown): AuditErrorDetails {
+  if (axios.isAxiosError<{ message?: string }>(error)) {
+    return {
+      status: error.response?.status ?? "NETWORK",
+      message: error.response?.data?.message ?? error.message ?? "Unknown error",
+    };
+  }
+
+  if (error instanceof Error) {
+    return { status: "NETWORK", message: error.message };
+  }
+
+  return { status: "NETWORK", message: "Unknown error" };
+}
+
+function writeHeader() {
+  writeLine(SEPARATOR);
+  writeLine("        TEACHER PORTAL API DEEP AUDIT");
+  writeLine(SEPARATOR);
+  writeLine();
+}
+
+async function loginTeacher(): Promise<string> {
   try {
-    const loginRes = await axios.post(
+    const loginRes = await axios.post<TeacherLoginResponse>(
       `${BASE}/api/auth/login`,
       getDemoLoginCredentials("teacher"),
     );
-    token = loginRes.data.token;
-    console.log(
-      `✅ Logged in as: ${loginRes.data.user.name} (role: ${loginRes.data.user.role})\n`,
-    );
-    if (loginRes.data.user.role !== TEACHER_DEMO.role) {
-      console.error(
-        "❌ CRITICAL: Login returned wrong role:",
-        loginRes.data.user.role,
-      );
+    const { token, user } = loginRes.data;
+    writeLine(`PASS Logged in as: ${user.name} (role: ${user.role})`);
+    writeLine();
+
+    if (user.role !== TEACHER_DEMO.role) {
+      writeErrorLine(`FAIL CRITICAL: Login returned wrong role: ${user.role}`);
       process.exit(1);
     }
-  } catch (err: unknown) {
-    const error = err as {
-      response?: { status: number; data: { message?: string } };
-    };
-    console.error(
-      "❌ Login failed:",
-      error.response?.status,
-      error.response?.data?.message,
-    );
+
+    return token;
+  } catch (error: unknown) {
+    const details = getAuditErrorDetails(error);
+    writeErrorLine(`FAIL Login failed: ${details.status} ${details.message}`);
     process.exit(1);
   }
+}
 
-  const headers = { Authorization: `Bearer ${token}` };
-  const results: TestResult[] = [];
-
-  const endpoints = [
-    // Teacher shell shared services
-    "GET /api/settings/appearance",
-    "GET /api/notifications",
-    "GET /api/user-preferences/teacher_preferences",
-    "GET /api/user-preferences/teacher_notifications",
-
-    // Core teaching
-    "GET /api/teacher/classes",
-    "GET /api/teacher/classes/my",
-    "GET /api/teacher/students",
-    "GET /api/teacher/schedule",
-    "GET /api/teacher/schedule/week",
-
-    // Attendance
-    "GET /api/teacher/attendance",
-    "GET /api/teacher/attendance/my-classes",
-
-    // Assignments
-    "GET /api/teacher/assignments",
-
-    // Grades
-    "GET /api/teacher/grades",
-
-    // Exams
-    "GET /api/teacher/exams",
-
-    // Messages
-    "GET /api/teacher/messages",
-    "GET /api/teacher/messages/inbox",
-    "GET /api/teacher/messages/sent",
-
-    // Announcements
-    "GET /api/teacher/announcements",
-
-    // Behavior
-    "GET /api/teacher/behavior",
-    "GET /api/teacher/behavior/stats",
-    "GET /api/teacher/behavior/praise",
-
-    // Lessons
-    "GET /api/teacher/lessons",
-
-    // Meetings
-    "GET /api/teacher/meetings",
-    "GET /api/teacher/meetings/upcoming",
-    "GET /api/teacher/meetings/office-hours",
-
-    // Reports
-    "GET /api/teacher/reports/class-analytics",
-    "GET /api/teacher/reports/student-progress",
-    "GET /api/teacher/reports/stats",
-    "GET /api/teacher/reports/at-risk",
-    "GET /api/teacher/reports/grade-distribution",
-    "GET /api/teacher/reports/attendance-trend",
-
-    // Profile
-    "GET /api/teacher/profile",
-
-    // Teacher saved preferences
-    "GET /api/user-preferences/teacher_ai_preferences",
-    "GET /api/user-preferences/teacher_comment_bank",
-    "GET /api/user-preferences/teacher_email_templates",
-    "GET /api/user-preferences/teacher_legal_templates",
-    "GET /api/user-preferences/teacher_message_defaults",
-    "GET /api/user-preferences/teacher_message_notifications",
-    "GET /api/user-preferences/teacher_messages_appearance",
-    "GET /api/user-preferences/teacher_sla_policies",
-
-    // Help Center
-    "GET /api/teacher/help/categories",
-    "GET /api/teacher/help/articles",
-
-    // Support Tickets
-    "GET /api/support/tickets",
-
-    // Standards Gradebook
-    "GET /api/teacher/standards-gradebook/standards",
-
-    // AI Lesson Plans
-    "GET /api/teacher/ai-lesson-plans",
-
-    // AI Quiz Gen
-    "GET /api/teacher/ai-quiz-gen",
-
-    // Rubrics
-    "GET /api/teacher/rubrics",
-
-    // PTC (Parent-Teacher Conference)
-    "GET /api/teacher/ptc/slots",
-    "GET /api/teacher/ptc/bookings",
-
-    // Portfolios
-    "GET /api/teacher/portfolios",
-
-    // Polls
-    "GET /api/teacher/polls",
-
-    // Seating
-    "GET /api/teacher/seating",
-
-    // Blueprints
-    "GET /api/teacher/blueprints",
-
-    // Integrity
-    "GET /api/teacher/integrity",
-
-    // Shared footer app platform for the teacher workspace
+function buildTeacherAuditEndpoints(): string[] {
+  return [
+    ...teacherShellReadEndpoints,
+    ...teacherCoreReadEndpoints,
+    ...teacherReportsReadEndpoints,
+    ...teacherPreferenceReadEndpoints,
+    ...teacherToolReadEndpoints,
     ...teacherFooterAppReadEndpoints,
   ];
+}
 
-  for (const ep of endpoints) {
-    const [method, path] = ep.split(" ");
-    const result: TestResult = { endpoint: ep, status: 0, pass: false };
+function parseEndpointPath(endpoint: string): string {
+  const [method, path] = endpoint.split(" ");
+  if (method !== "GET" || !path) {
+    throw new Error(`Unsupported audit endpoint: ${endpoint}`);
+  }
 
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 150));
+  return path;
+}
 
-      const resp = await axios({
-        method: method.toLowerCase() as "get",
-        url: `${BASE}${path}`,
-        headers,
-        timeout: 10000,
-      });
-      result.status = resp.status;
-      result.pass = resp.status >= 200 && resp.status < 300;
-    } catch (err: unknown) {
-      const error = err as {
-        response?: { status: number; data?: { message?: string } };
-        message?: string;
-      };
-      result.status = error.response?.status || "NETWORK";
-      result.error =
-        error.response?.data?.message || error.message || "Unknown error";
-      result.pass = false;
-    }
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
 
-    const icon = result.pass ? "✅" : "❌";
-    const extra = result.error ? ` → ${result.error}` : "";
-    console.log(`${icon} ${result.status} ${ep}${extra}`);
+async function auditEndpoint(endpoint: string, token: string): Promise<TestResult> {
+  try {
+    await delay(REQUEST_DELAY_MS);
+    const resp = await axios.get(`${BASE}${parseEndpointPath(endpoint)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: 10000,
+    });
+
+    return {
+      endpoint,
+      status: resp.status,
+      pass: resp.status >= 200 && resp.status < 300,
+    };
+  } catch (error: unknown) {
+    const details = getAuditErrorDetails(error);
+    return {
+      endpoint,
+      status: details.status,
+      pass: false,
+      error: details.message,
+    };
+  }
+}
+
+function writeResult(result: TestResult) {
+  const statusLabel = result.pass ? "PASS" : "FAIL";
+  const extra = result.error ? ` -> ${result.error}` : "";
+  writeLine(`${statusLabel} ${result.status} ${result.endpoint}${extra}`);
+}
+
+async function auditEndpoints(endpoints: string[], token: string): Promise<TestResult[]> {
+  const results: TestResult[] = [];
+
+  for (const endpoint of endpoints) {
+    const result = await auditEndpoint(endpoint, token);
+    writeResult(result);
     results.push(result);
   }
 
-  // Summary
-  const passed = results.filter((r) => r.pass);
-  const failed = results.filter((r) => !r.pass);
+  return results;
+}
 
-  console.log("\n═══════════════════════════════════════════════════════════");
-  console.log("                    API AUDIT SUMMARY");
-  console.log("═══════════════════════════════════════════════════════════\n");
-  console.log(`Total:  ${results.length}`);
-  console.log(`✅ Pass: ${passed.length}`);
-  console.log(`❌ Fail: ${failed.length}`);
-  console.log(
-    `Rate:   ${((passed.length / results.length) * 100).toFixed(1)}%\n`,
-  );
+function writeSummary(results: TestResult[]) {
+  const passed = results.filter((result) => result.pass);
+  const failed = results.filter((result) => !result.pass);
 
-  if (failed.length > 0) {
-    console.log("FAILED ENDPOINTS:");
-    console.log("────────────────────────────────────────────────────────");
-    for (const f of failed) {
-      console.log(`  ${f.status} ${f.endpoint} → ${f.error}`);
-    }
+  writeLine();
+  writeLine(SEPARATOR);
+  writeLine("                    API AUDIT SUMMARY");
+  writeLine(SEPARATOR);
+  writeLine();
+  writeLine(`Total:  ${results.length}`);
+  writeLine(`Pass:   ${passed.length}`);
+  writeLine(`Fail:   ${failed.length}`);
+  writeLine(`Rate:   ${((passed.length / results.length) * 100).toFixed(1)}%`);
+  writeLine();
+
+  if (failed.length === 0) {
+    return;
   }
+
+  writeLine("FAILED ENDPOINTS:");
+  writeLine(SUBSEPARATOR);
+  for (const failure of failed) {
+    writeLine(`  ${failure.status} ${failure.endpoint} -> ${failure.error}`);
+  }
+}
+
+async function main() {
+  writeHeader();
+  const token = await loginTeacher();
+  const results = await auditEndpoints(buildTeacherAuditEndpoints(), token);
+  writeSummary(results);
 }
 
 main();

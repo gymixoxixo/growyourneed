@@ -172,15 +172,7 @@ describe("Parent dashboard data APIs", () => {
       `INSERT INTO academic_years (
          id, name, start_date, end_date, is_current, status, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      academicYearId,
-      "2025-2026",
-      formatIsoDate(-90),
-      formatIsoDate(260),
-      1,
-      "active",
-      SCHOOL,
-    );
+    ).run(academicYearId, "2025-2026", formatIsoDate(-90), formatIsoDate(260), 1, "active", SCHOOL);
 
     cardId = uuidv4();
     db.prepare(
@@ -260,15 +252,7 @@ describe("Parent dashboard data APIs", () => {
       `INSERT INTO submissions (
          id, assignment_id, student_id, file_url, text_content, status, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      assignmentId,
-      childId,
-      null,
-      "Completed first worksheet",
-      "submitted",
-      SCHOOL,
-    );
+    ).run(uuidv4(), assignmentId, childId, null, "Completed first worksheet", "submitted", SCHOOL);
 
     const examId = uuidv4();
     db.prepare(
@@ -315,16 +299,7 @@ describe("Parent dashboard data APIs", () => {
       `INSERT INTO exam_results (
          id, exam_id, student_id, marks_obtained, grade, remarks, status, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      examId,
-      childId,
-      91,
-      "A",
-      "Strong work",
-      "graded",
-      SCHOOL,
-    );
+    ).run(uuidv4(), examId, childId, 91, "A", "Strong work", "graded", SCHOOL);
 
     const pendingInvoiceId = uuidv4();
     db.prepare(
@@ -424,17 +399,7 @@ describe("Parent dashboard data APIs", () => {
       `INSERT INTO timetable_slots (
          id, course_id, teacher_id, room, day_of_week, period, start_time, end_time, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      courseId,
-      reporterId,
-      "Room 12",
-      todayDayName(),
-      1,
-      "08:00",
-      "08:45",
-      SCHOOL,
-    );
+    ).run(uuidv4(), courseId, reporterId, "Room 12", todayDayName(), 1, "08:00", "08:45", SCHOOL);
 
     db.prepare(
       `INSERT INTO medical_records (
@@ -506,17 +471,7 @@ describe("Parent dashboard data APIs", () => {
          id, student_id, transport_id, pickup_stop, dropoff_stop,
          pickup_time, dropoff_time, status, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      childId,
-      routeId,
-      "Oak Stop",
-      "Campus",
-      "07:15",
-      "15:25",
-      "active",
-      SCHOOL,
-    );
+    ).run(uuidv4(), childId, routeId, "Oak Stop", "Campus", "07:15", "15:25", "active", SCHOOL);
 
     const badgeId = uuidv4();
     db.prepare(
@@ -756,8 +711,7 @@ describe("Parent dashboard data APIs", () => {
     expect(
       res.body.data.every(
         (record: { student_id: string; student_name: string }) =>
-          record.student_id === childId &&
-          record.student_name === "Amina ParentChild",
+          record.student_id === childId && record.student_name === "Amina ParentChild",
       ),
     ).toBe(true);
     expect(res.body.summary).toEqual(
@@ -812,39 +766,18 @@ describe("Parent dashboard data APIs", () => {
       examResultsRes,
       feesRes,
       feePaymentsRes,
-    ] =
-      await Promise.all([
-        request(app)
-          .get("/api/parent/children")
-          .set("Authorization", `Bearer ${parentToken}`),
-        request(app)
-          .get("/api/parent/health")
-          .set("Authorization", `Bearer ${parentToken}`),
-        request(app)
-          .get("/api/parent/schedule")
-          .set("Authorization", `Bearer ${parentToken}`),
-        request(app)
-          .get("/api/parent/transport")
-          .set("Authorization", `Bearer ${parentToken}`),
-        request(app)
-          .get("/api/parent/achievements")
-          .set("Authorization", `Bearer ${parentToken}`),
-        request(app)
-          .get("/api/parent/assignments")
-          .set("Authorization", `Bearer ${parentToken}`),
-        request(app)
-          .get("/api/parent/exams")
-          .set("Authorization", `Bearer ${parentToken}`),
-        request(app)
-          .get("/api/parent/exams/results")
-          .set("Authorization", `Bearer ${parentToken}`),
-        request(app)
-          .get("/api/parent/fees")
-          .set("Authorization", `Bearer ${parentToken}`),
-        request(app)
-          .get("/api/parent/fees/payments")
-          .set("Authorization", `Bearer ${parentToken}`),
-      ]);
+    ] = await Promise.all([
+      request(app).get("/api/parent/children").set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/parent/health").set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/parent/schedule").set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/parent/transport").set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/parent/achievements").set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/parent/assignments").set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/parent/exams").set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/parent/exams/results").set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/parent/fees").set("Authorization", `Bearer ${parentToken}`),
+      request(app).get("/api/parent/fees/payments").set("Authorization", `Bearer ${parentToken}`),
+    ]);
 
     expect(childrenRes.status).toBe(200);
     expect(childrenRes.body.data).toHaveLength(1);
@@ -930,9 +863,7 @@ describe("Parent dashboard data APIs", () => {
       ]),
     );
     expect(
-      examsRes.body.data.some(
-        (exam: { title: string }) => exam.title === "Unlinked History Exam",
-      ),
+      examsRes.body.data.some((exam: { title: string }) => exam.title === "Unlinked History Exam"),
     ).toBe(false);
 
     expect(examResultsRes.status).toBe(200);
@@ -974,8 +905,7 @@ describe("Parent dashboard data APIs", () => {
     );
     expect(
       feesRes.body.data.some(
-        (fee: { invoice_number: string }) =>
-          fee.invoice_number === "INV-PARENT-VOIDED",
+        (fee: { invoice_number: string }) => fee.invoice_number === "INV-PARENT-VOIDED",
       ),
     ).toBe(false);
 
@@ -1239,9 +1169,7 @@ describe("Parent dashboard data APIs", () => {
       ]),
     );
     expect(
-      batchRes.body.data.some(
-        (card: { student_id: string }) => card.student_id === childId,
-      ),
+      batchRes.body.data.some((card: { student_id: string }) => card.student_id === childId),
     ).toBe(false);
 
     const childrenRes = await request(app)

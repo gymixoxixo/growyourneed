@@ -50,8 +50,9 @@ export interface AdminGradingStandardsConfigUpdatePayload
   id: string;
 }
 
-export type AdminGradingStandardsConfigListResponse =
-  AdminStandardsConfigSuccessResponse<AdminGradingStandardsConfig[]>;
+export type AdminGradingStandardsConfigListResponse = AdminStandardsConfigSuccessResponse<
+  AdminGradingStandardsConfig[]
+>;
 
 export type AdminGradingStandardsConfigResponse =
   AdminStandardsConfigSuccessResponse<AdminGradingStandardsConfig>;

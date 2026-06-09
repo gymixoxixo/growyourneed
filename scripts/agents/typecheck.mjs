@@ -39,7 +39,6 @@ if (!fs.existsSync(LOG_DIR)) fs.mkdirSync(LOG_DIR, { recursive: true });
 // ── Error state ───────────────────────────────────────────────────────────────
 let currentErrors = [];
 let compileCount = 0;
-let inCompilePass = false;
 let passErrors = [];
 
 // Error line regex: "path/to/file.ts(line,col): error TS####: message"
@@ -49,7 +48,6 @@ function flushPass() {
   currentErrors = passErrors;
   passErrors = [];
   compileCount++;
-  inCompilePass = false;
 
   // Write JSON snapshot
   const snapshot = {
@@ -77,7 +75,7 @@ function flushPass() {
     });
     if (currentErrors.length > 5) {
       console.log(
-        `  ${color(C.gray, `… and ${currentErrors.length - 5} more. See ${ERROR_FILE}`)}`
+        `  ${color(C.gray, `… and ${currentErrors.length - 5} more. See ${ERROR_FILE}`)}`,
       );
     }
   }
@@ -102,8 +100,10 @@ function handleLine(line) {
   if (!line) return;
 
   // Detect start of a new compile pass
-  if (line.includes("Starting compilation in watch mode") || line.includes("File change detected")) {
-    inCompilePass = true;
+  if (
+    line.includes("Starting compilation in watch mode") ||
+    line.includes("File change detected")
+  ) {
     passErrors = [];
     console.log(`${stamp()} ${color(C.cyan, "⟳")} Compiling…`);
     return;
@@ -122,7 +122,6 @@ function handleLine(line) {
   // Parse error line
   const match = ERROR_REGEX.exec(line);
   if (match) {
-    inCompilePass = true; // ensure we're tracking
     passErrors.push({
       file: match[1].replace(ROOT + path.sep, "").replace(ROOT + "/", ""),
       line: parseInt(match[2], 10),

@@ -1,11 +1,11 @@
 import { v4 as uuidv4 } from "uuid";
-import db from "../db";
-import logger from "../utils/logger";
 import type {
   AnalyticsEventRecord,
   AnalyticsEventRequest,
   ProviderEngagementMetrics,
 } from "../../shared/platform";
+import { qAll, qGet, qRun } from "../db-query";
+import logger from "../utils/logger";
 
 interface TrackAnalyticsEventInput extends AnalyticsEventRequest {
   user_id?: string | null;
@@ -15,6 +15,7 @@ interface TrackAnalyticsEventInput extends AnalyticsEventRequest {
 }
 
 type AnalyticsValue = string | number | boolean | null;
+type NumericRowValue = string | number | null;
 
 interface AnalyticsEventRow {
   id: string;
@@ -30,6 +31,41 @@ interface AnalyticsEventRow {
   metadata_json: string;
   created_at: string;
 }
+
+interface AnalyticsEventCountRow {
+  event_name: string;
+  count: NumericRowValue;
+}
+
+interface CountStorageRow {
+  count: NumericRowValue;
+}
+
+interface ProviderEngagementByRoleRow {
+  role: string;
+  users: NumericRowValue;
+  page_views: NumericRowValue;
+  messages_sent: NumericRowValue;
+  uploads: NumericRowValue;
+}
+
+const toFiniteNumber = (value: NumericRowValue | undefined): number => {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const formatUtcSqlTimestamp = (date: Date): string => {
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  const hours = String(date.getUTCHours()).padStart(2, "0");
+  const minutes = String(date.getUTCMinutes()).padStart(2, "0");
+  const seconds = String(date.getUTCSeconds()).padStart(2, "0");
+  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+};
+
+const getProviderEngagementWindowStart = () =>
+  formatUtcSqlTimestamp(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
 
 const sanitizeMetadata = (
   metadata: Record<string, AnalyticsValue> | undefined,
@@ -50,9 +86,7 @@ const sanitizeMetadata = (
   );
 };
 
-const mapAnalyticsEventRow = (
-  row: AnalyticsEventRow,
-): AnalyticsEventRecord => ({
+const mapAnalyticsEventRow = (row: AnalyticsEventRow): AnalyticsEventRecord => ({
   id: row.id,
   event_name: row.event_name,
   event_source: row.event_source,
@@ -63,10 +97,7 @@ const mapAnalyticsEventRow = (
   route: row.route ?? undefined,
   entity_type: row.entity_type ?? undefined,
   entity_id: row.entity_id ?? undefined,
-  metadata: JSON.parse(row.metadata_json || "{}") as Record<
-    string,
-    AnalyticsValue
-  >,
+  metadata: JSON.parse(row.metadata_json || "{}") as Record<string, AnalyticsValue>,
   created_at: row.created_at,
 });
 
@@ -89,12 +120,12 @@ const buildUnpersistedAnalyticsEvent = (
   created_at: new Date().toISOString(),
 });
 
-const insertAnalyticsEvent = (
+const insertAnalyticsEvent = async (
   input: TrackAnalyticsEventInput,
   id: string,
   metadata: Record<string, AnalyticsValue>,
 ) => {
-  db.prepare(
+  await qRun(
     `INSERT INTO analytics_events (
        id,
        event_name,
@@ -108,25 +139,25 @@ const insertAnalyticsEvent = (
        entity_id,
        metadata_json
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    id,
-    input.event_name,
-    input.event_source ?? "web",
-    input.user_id ?? null,
-    input.school_id ?? null,
-    input.individual_account_id ?? null,
-    input.session_id ?? null,
-    input.route ?? null,
-    input.entity_type ?? null,
-    input.entity_id ?? null,
-    JSON.stringify(metadata),
+    [
+      id,
+      input.event_name,
+      input.event_source ?? "web",
+      input.user_id ?? null,
+      input.school_id ?? null,
+      input.individual_account_id ?? null,
+      input.session_id ?? null,
+      input.route ?? null,
+      input.entity_type ?? null,
+      input.entity_id ?? null,
+      JSON.stringify(metadata),
+    ],
   );
 };
 
 const readAnalyticsEvent = (id: string) =>
-  db
-    .prepare(
-      `SELECT
+  qGet<AnalyticsEventRow>(
+    `SELECT
          id,
          event_name,
          event_source,
@@ -141,18 +172,18 @@ const readAnalyticsEvent = (id: string) =>
          created_at
        FROM analytics_events
        WHERE id = ?`,
-    )
-    .get(id) as AnalyticsEventRow | undefined;
+    [id],
+  );
 
-export const recordAnalyticsEvent = (
+export const recordAnalyticsEvent = async (
   input: TrackAnalyticsEventInput,
-): AnalyticsEventRecord => {
+): Promise<AnalyticsEventRecord> => {
   const id = uuidv4();
   const metadata = sanitizeMetadata(input.metadata);
 
-  insertAnalyticsEvent(input, id, metadata);
+  await insertAnalyticsEvent(input, id, metadata);
 
-  const created = readAnalyticsEvent(id);
+  const created = await readAnalyticsEvent(id);
   if (!created) {
     throw new Error("Analytics event was not persisted");
   }
@@ -160,15 +191,15 @@ export const recordAnalyticsEvent = (
   return mapAnalyticsEventRow(created);
 };
 
-export const trackAnalyticsEvent = (
+export const trackAnalyticsEvent = async (
   input: TrackAnalyticsEventInput,
-): AnalyticsEventRecord => {
+): Promise<AnalyticsEventRecord> => {
   const id = uuidv4();
   const metadata = sanitizeMetadata(input.metadata);
 
   try {
-    insertAnalyticsEvent(input, id, metadata);
-    const created = readAnalyticsEvent(id);
+    await insertAnalyticsEvent(input, id, metadata);
+    const created = await readAnalyticsEvent(id);
     if (created) {
       return mapAnalyticsEventRow(created);
     }
@@ -191,62 +222,46 @@ export const trackAnalyticsEvent = (
   return buildUnpersistedAnalyticsEvent(input, id, metadata);
 };
 
-export const getProviderEngagementMetrics = (): ProviderEngagementMetrics => {
-  const last30Rows = db
-    .prepare(
+export const getProviderEngagementMetrics = async (): Promise<ProviderEngagementMetrics> => {
+  const windowStart = getProviderEngagementWindowStart();
+  const [last30Rows, activeUsersRow, activeSessionsRow, byRoleRows] = await Promise.all([
+    qAll<AnalyticsEventCountRow>(
       `SELECT event_name, COUNT(*) as count
        FROM analytics_events
-       WHERE created_at >= datetime('now', '-30 days')
+       WHERE created_at >= ?
        GROUP BY event_name`,
-    )
-    .all() as Array<{ event_name: string; count: number }>;
-  const countMap = new Map(last30Rows.map((row) => [row.event_name, Number(row.count)]));
-
-  const activeUsers =
-    (
-      db
-        .prepare(
-          `SELECT COUNT(DISTINCT user_id) as count
-           FROM analytics_events
-           WHERE created_at >= datetime('now', '-30 days')
-             AND user_id IS NOT NULL`,
-        )
-        .get() as { count: number } | undefined
-    )?.count ?? 0;
-
-  const activeSessions =
-    (
-      db
-        .prepare(
-          `SELECT COUNT(DISTINCT session_id) as count
-           FROM analytics_events
-           WHERE created_at >= datetime('now', '-30 days')
-             AND session_id IS NOT NULL`,
-        )
-        .get() as { count: number } | undefined
-    )?.count ?? 0;
-
-  const byRole = db
-    .prepare(
+      [windowStart],
+    ),
+    qGet<CountStorageRow>(
+      `SELECT COUNT(DISTINCT user_id) as count
+       FROM analytics_events
+       WHERE created_at >= ?
+         AND user_id IS NOT NULL`,
+      [windowStart],
+    ),
+    qGet<CountStorageRow>(
+      `SELECT COUNT(DISTINCT session_id) as count
+       FROM analytics_events
+       WHERE created_at >= ?
+         AND session_id IS NOT NULL`,
+      [windowStart],
+    ),
+    qAll<ProviderEngagementByRoleRow>(
       `SELECT
          u.role as role,
          COUNT(DISTINCT ae.user_id) as users,
-         SUM(CASE WHEN ae.event_name = 'page_view' THEN 1 ELSE 0 END) as page_views,
-         SUM(CASE WHEN ae.event_name = 'message.sent' THEN 1 ELSE 0 END) as messages_sent,
-         SUM(CASE WHEN ae.event_name = 'upload.completed' THEN 1 ELSE 0 END) as uploads
+         COALESCE(SUM(CASE WHEN ae.event_name = 'page_view' THEN 1 ELSE 0 END), 0) as page_views,
+         COALESCE(SUM(CASE WHEN ae.event_name = 'message.sent' THEN 1 ELSE 0 END), 0) as messages_sent,
+         COALESCE(SUM(CASE WHEN ae.event_name = 'upload.completed' THEN 1 ELSE 0 END), 0) as uploads
        FROM analytics_events ae
        JOIN users u ON u.id = ae.user_id
-       WHERE ae.created_at >= datetime('now', '-30 days')
+       WHERE ae.created_at >= ?
        GROUP BY u.role
        ORDER BY page_views DESC, users DESC`,
-    )
-    .all() as Array<{
-    role: string;
-    users: number;
-    page_views: number;
-    messages_sent: number;
-    uploads: number;
-  }>;
+      [windowStart],
+    ),
+  ]);
+  const countMap = new Map(last30Rows.map((row) => [row.event_name, toFiniteNumber(row.count)]));
 
   return {
     last_30_days: {
@@ -260,9 +275,15 @@ export const getProviderEngagementMetrics = (): ProviderEngagementMetrics => {
         (countMap.get("support.ticket_created") ?? 0) +
         (countMap.get("support.ticket_updated") ?? 0),
       calls_started: countMap.get("call.started") ?? 0,
-      active_users: activeUsers,
-      active_sessions: activeSessions,
+      active_users: toFiniteNumber(activeUsersRow?.count),
+      active_sessions: toFiniteNumber(activeSessionsRow?.count),
     },
-    by_role: byRole,
+    by_role: byRoleRows.map((row) => ({
+      role: row.role,
+      users: toFiniteNumber(row.users),
+      page_views: toFiniteNumber(row.page_views),
+      messages_sent: toFiniteNumber(row.messages_sent),
+      uploads: toFiniteNumber(row.uploads),
+    })),
   };
 };

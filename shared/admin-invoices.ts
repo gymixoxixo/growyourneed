@@ -10,8 +10,7 @@ export interface AdminInvoicePagination {
   totalPages: number;
 }
 
-export interface AdminInvoicePaginatedSuccessResponse<T>
-  extends AdminInvoiceSuccessResponse<T> {
+export interface AdminInvoicePaginatedSuccessResponse<T> extends AdminInvoiceSuccessResponse<T> {
   pagination: AdminInvoicePagination;
 }
 
@@ -22,12 +21,7 @@ export interface AdminInvoiceDeleteResult {
 export const adminInvoiceTypes = ["sent", "received"] as const;
 export type AdminInvoiceType = (typeof adminInvoiceTypes)[number];
 
-export const adminInvoiceStatuses = [
-  "paid",
-  "pending",
-  "overdue",
-  "cancelled",
-] as const;
+export const adminInvoiceStatuses = ["paid", "pending", "overdue", "cancelled"] as const;
 export type AdminInvoiceStatus = (typeof adminInvoiceStatuses)[number];
 
 export const adminInvoiceDescriptionMaxLength = 500;
@@ -70,15 +64,12 @@ export interface AdminInvoiceCreatePayload {
   description?: string;
 }
 
-export interface AdminInvoiceUpdatePayload
-  extends Partial<AdminInvoiceCreatePayload> {
+export interface AdminInvoiceUpdatePayload extends Partial<AdminInvoiceCreatePayload> {
   id: string;
 }
 
-export type AdminInvoiceListResponse =
-  AdminInvoicePaginatedSuccessResponse<AdminInvoice[]>;
+export type AdminInvoiceListResponse = AdminInvoicePaginatedSuccessResponse<AdminInvoice[]>;
 
 export type AdminInvoiceResponse = AdminInvoiceSuccessResponse<AdminInvoice>;
 
-export type AdminInvoiceDeleteResponse =
-  AdminInvoiceSuccessResponse<AdminInvoiceDeleteResult>;
+export type AdminInvoiceDeleteResponse = AdminInvoiceSuccessResponse<AdminInvoiceDeleteResult>;

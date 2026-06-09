@@ -1,7 +1,7 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface BlueprintRow {
@@ -57,15 +57,14 @@ router.get(
 router.post(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { title, description, subject, grade_level, lessons, status } =
-      req.body as {
-        title: string;
-        description?: string;
-        subject?: string;
-        grade_level?: string;
-        lessons?: unknown[];
-        status?: string;
-      };
+    const { title, description, subject, grade_level, lessons, status } = req.body as {
+      title: string;
+      description?: string;
+      subject?: string;
+      grade_level?: string;
+      lessons?: unknown[];
+      status?: string;
+    };
     if (!title) throw new AppError("title is required", 400);
     const id = uuidv4();
     db.prepare(
@@ -99,19 +98,16 @@ router.put(
       .prepare(
         `SELECT id, teacher_id, title, description, subject, grade_level, lessons_json, status, school_id, created_at, updated_at FROM curriculum_blueprints WHERE id = ? AND teacher_id = ? AND school_id = ?`,
       )
-      .get(req.params.id, req.user.id, req.user.school_id) as
-      | BlueprintRow
-      | undefined;
+      .get(req.params.id, req.user.id, req.user.school_id) as BlueprintRow | undefined;
     if (!existing) throw new AppError("Blueprint not found", 404);
-    const { title, description, subject, grade_level, lessons, status } =
-      req.body as {
-        title?: string;
-        description?: string;
-        subject?: string;
-        grade_level?: string;
-        lessons?: unknown[];
-        status?: string;
-      };
+    const { title, description, subject, grade_level, lessons, status } = req.body as {
+      title?: string;
+      description?: string;
+      subject?: string;
+      grade_level?: string;
+      lessons?: unknown[];
+      status?: string;
+    };
     db.prepare(
       `UPDATE curriculum_blueprints SET title = ?, description = ?, subject = ?, grade_level = ?, lessons_json = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
     ).run(
@@ -137,9 +133,7 @@ router.delete(
       )
       .get(req.params.id, req.user.id, req.user.school_id);
     if (!existing) throw new AppError("Blueprint not found", 404);
-    db.prepare(`DELETE FROM curriculum_blueprints WHERE id = ?`).run(
-      req.params.id,
-    );
+    db.prepare(`DELETE FROM curriculum_blueprints WHERE id = ?`).run(req.params.id);
     res.json({ status: "success", data: null });
   }),
 );

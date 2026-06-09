@@ -17,12 +17,7 @@ export const adminSkillCategories = [
 
 export type AdminSkillCategory = (typeof adminSkillCategories)[number];
 
-export const adminSkillLevels = [
-  "beginner",
-  "intermediate",
-  "advanced",
-  "expert",
-] as const;
+export const adminSkillLevels = ["beginner", "intermediate", "advanced", "expert"] as const;
 
 export type AdminSkillLevel = (typeof adminSkillLevels)[number];
 
@@ -70,12 +65,7 @@ export const adminWellnessCategories = [
 
 export type AdminWellnessCategory = (typeof adminWellnessCategories)[number];
 
-export const adminWellnessSeverities = [
-  "low",
-  "moderate",
-  "high",
-  "critical",
-] as const;
+export const adminWellnessSeverities = ["low", "moderate", "high", "critical"] as const;
 
 export type AdminWellnessSeverity = (typeof adminWellnessSeverities)[number];
 
@@ -115,12 +105,7 @@ export type AdminWellnessUpdatePayload = Partial<AdminWellnessCreatePayload> & {
   id: string;
 };
 
-export const adminStudyPlanStatuses = [
-  "active",
-  "completed",
-  "paused",
-  "archived",
-] as const;
+export const adminStudyPlanStatuses = ["active", "completed", "paused", "archived"] as const;
 
 export type AdminStudyPlanStatus = (typeof adminStudyPlanStatuses)[number];
 
@@ -155,10 +140,9 @@ export type AdminStudyPlanCreatePayload = {
   end_date?: string;
 };
 
-export type AdminStudyPlanUpdatePayload =
-  Partial<AdminStudyPlanCreatePayload> & {
-    id: string;
-  };
+export type AdminStudyPlanUpdatePayload = Partial<AdminStudyPlanCreatePayload> & {
+  id: string;
+};
 
 export type AdminStudyPlanProgressPayload = {
   id: string;
@@ -173,22 +157,17 @@ export type AdminStudyPlanGeneratePayload = {
   duration_weeks: number;
 };
 
-export type AdminSkillListResponse =
-  AdminStudentGrowthSuccessResponse<AdminSkill[]>;
+export type AdminSkillListResponse = AdminStudentGrowthSuccessResponse<AdminSkill[]>;
 export type AdminSkillResponse = AdminStudentGrowthSuccessResponse<AdminSkill>;
 export type AdminSkillDeleteResponse =
   AdminStudentGrowthSuccessResponse<AdminStudentGrowthDeleteResult>;
 
-export type AdminWellnessListResponse =
-  AdminStudentGrowthSuccessResponse<AdminWellnessRecord[]>;
-export type AdminWellnessResponse =
-  AdminStudentGrowthSuccessResponse<AdminWellnessRecord>;
+export type AdminWellnessListResponse = AdminStudentGrowthSuccessResponse<AdminWellnessRecord[]>;
+export type AdminWellnessResponse = AdminStudentGrowthSuccessResponse<AdminWellnessRecord>;
 export type AdminWellnessDeleteResponse =
   AdminStudentGrowthSuccessResponse<AdminStudentGrowthDeleteResult>;
 
-export type AdminStudyPlanListResponse =
-  AdminStudentGrowthSuccessResponse<AdminStudyPlan[]>;
-export type AdminStudyPlanResponse =
-  AdminStudentGrowthSuccessResponse<AdminStudyPlan>;
+export type AdminStudyPlanListResponse = AdminStudentGrowthSuccessResponse<AdminStudyPlan[]>;
+export type AdminStudyPlanResponse = AdminStudentGrowthSuccessResponse<AdminStudyPlan>;
 export type AdminStudyPlanDeleteResponse =
   AdminStudentGrowthSuccessResponse<AdminStudentGrowthDeleteResult>;

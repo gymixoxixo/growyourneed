@@ -61,27 +61,19 @@ function createStudentWorkspace(
          status,
          school_id
        ) VALUES (?, ?, ?, 'Grade 10', ?, ?)`,
-    ).run(
-      studentId,
-      user.name,
-      email,
-      options.studentStatus ?? "active",
-      schoolId,
-    );
+    ).run(studentId, user.name, email, options.studentStatus ?? "active", schoolId);
   }
 
   return { user, studentId };
 }
 
-function seedAttendance(
-  overrides: {
-    schoolId?: string;
-    studentId: string;
-    date: string;
-    status: "present" | "absent" | "late" | "excused";
-    notes?: string | null;
-  },
-) {
+function seedAttendance(overrides: {
+  schoolId?: string;
+  studentId: string;
+  date: string;
+  status: "present" | "absent" | "late" | "excused";
+  notes?: string | null;
+}) {
   const id = uuidv4();
   const schoolId = overrides.schoolId ?? SCHOOL;
   db.prepare(
@@ -112,14 +104,12 @@ afterEach(() => {
 describe("student attendance wires", () => {
   it("lists only the signed-in active student's school-scoped records with a full summary", async () => {
     cleanStudentAttendanceTables();
-    const { user, studentId } = createStudentWorkspace(
-      "attendance-student@test.edu",
-      { name: "Primary Attendance Student" },
-    );
-    const { studentId: classmateId } = createStudentWorkspace(
-      "attendance-classmate@test.edu",
-      { name: "Classmate Attendance Student" },
-    );
+    const { user, studentId } = createStudentWorkspace("attendance-student@test.edu", {
+      name: "Primary Attendance Student",
+    });
+    const { studentId: classmateId } = createStudentWorkspace("attendance-classmate@test.edu", {
+      name: "Classmate Attendance Student",
+    });
     const { studentId: otherSchoolStudentId } = createStudentWorkspace(
       "attendance-other-school@test.edu",
       {
@@ -168,12 +158,7 @@ describe("student attendance wires", () => {
 
     expect(res.status).toBe(200);
     const records = res.body.data as StudentAttendanceResponse[];
-    expect(records.map((record) => record.id)).toEqual([
-      excusedId,
-      lateId,
-      absentId,
-      presentId,
-    ]);
+    expect(records.map((record) => record.id)).toEqual([excusedId, lateId, absentId, presentId]);
     expect(records[0]).toEqual(
       expect.objectContaining({
         student_id: studentId,
@@ -195,9 +180,7 @@ describe("student attendance wires", () => {
 
   it("applies strict status and date filters", async () => {
     cleanStudentAttendanceTables();
-    const { user, studentId } = createStudentWorkspace(
-      "attendance-filter-student@test.edu",
-    );
+    const { user, studentId } = createStudentWorkspace("attendance-filter-student@test.edu");
     const lateId = seedAttendance({
       studentId,
       date: "2026-05-02",
@@ -210,16 +193,12 @@ describe("student attendance wires", () => {
     });
 
     const filteredRes = await request(app)
-      .get(
-        "/api/student/attendance?status=late&date_from=2026-05-01&date_to=2026-05-02",
-      )
+      .get("/api/student/attendance?status=late&date_from=2026-05-01&date_to=2026-05-02")
       .set("Authorization", `Bearer ${user.token}`);
 
     expect(filteredRes.status).toBe(200);
     expect(
-      (filteredRes.body.data as StudentAttendanceResponse[]).map(
-        (record) => record.id,
-      ),
+      (filteredRes.body.data as StudentAttendanceResponse[]).map((record) => record.id),
     ).toEqual([lateId]);
     expect(filteredRes.body.summary).toEqual({
       total: 1,
@@ -265,18 +244,12 @@ describe("student attendance wires", () => {
       email: "attendance-admin@test.edu",
       name: "Attendance Admin",
     });
-    const missingProfile = createStudentWorkspace(
-      "attendance-missing-profile@test.edu",
-      {
-        seedStudent: false,
-      },
-    );
-    const inactiveProfile = createStudentWorkspace(
-      "attendance-inactive-profile@test.edu",
-      {
-        studentStatus: "inactive",
-      },
-    );
+    const missingProfile = createStudentWorkspace("attendance-missing-profile@test.edu", {
+      seedStudent: false,
+    });
+    const inactiveProfile = createStudentWorkspace("attendance-inactive-profile@test.edu", {
+      studentStatus: "inactive",
+    });
 
     const adminRes = await request(app)
       .get("/api/student/attendance")

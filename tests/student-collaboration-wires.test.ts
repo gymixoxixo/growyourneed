@@ -1,5 +1,5 @@
-import request from "supertest";
 import { readFileSync } from "fs";
+import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
@@ -66,12 +66,7 @@ function seedCourse(schoolId = SCHOOL) {
   return id;
 }
 
-function seedGroup(
-  creatorStudentId: string,
-  schoolId: string,
-  name: string,
-  addCreator = true,
-) {
+function seedGroup(creatorStudentId: string, schoolId: string, name: string, addCreator = true) {
   const id = uuidv4();
   db.prepare(
     `INSERT INTO collab_groups (
@@ -184,9 +179,7 @@ describe("student collaboration wires", () => {
   afterEach(() => {
     for (const schoolId of [SCHOOL, OTHER_SCHOOL]) {
       db.prepare("DELETE FROM collab_tasks WHERE school_id = ?").run(schoolId);
-      db.prepare("DELETE FROM collab_group_members WHERE school_id = ?").run(
-        schoolId,
-      );
+      db.prepare("DELETE FROM collab_group_members WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM collab_groups WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM courses WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM students WHERE school_id = ?").run(schoolId);
@@ -196,13 +189,9 @@ describe("student collaboration wires", () => {
   });
 
   it("creates groups transactionally and lists only signed-in memberships", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `collab-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`collab-${uuidv4()}@example.com`);
     const courseId = seedCourse();
-    const otherStudent = createStudentWorkspace(
-      `collab-other-${uuidv4()}@example.com`,
-    );
+    const otherStudent = createStudentWorkspace(`collab-other-${uuidv4()}@example.com`);
     seedGroup(otherStudent.studentId, SCHOOL, "Other student group");
     const otherSchool = createStudentWorkspace(
       `collab-foreign-${uuidv4()}@example.com`,
@@ -242,9 +231,7 @@ describe("student collaboration wires", () => {
          FROM collab_group_members
          WHERE group_id = ? AND student_id = ? AND school_id = ?`,
       )
-      .get(createdGroupId, studentId, SCHOOL) as
-      | { role: string }
-      | undefined;
+      .get(createdGroupId, studentId, SCHOOL) as { role: string } | undefined;
 
     expect(membership).toEqual({ role: "owner" });
 
@@ -268,18 +255,10 @@ describe("student collaboration wires", () => {
   });
 
   it("lets students join scoped groups without duplicating membership", async () => {
-    const owner = createStudentWorkspace(
-      `collab-owner-${uuidv4()}@example.com`,
-    );
-    const joiner = createStudentWorkspace(
-      `collab-joiner-${uuidv4()}@example.com`,
-    );
+    const owner = createStudentWorkspace(`collab-owner-${uuidv4()}@example.com`);
+    const joiner = createStudentWorkspace(`collab-joiner-${uuidv4()}@example.com`);
     const groupId = seedGroup(owner.studentId, SCHOOL, "Joinable group");
-    const joinedGroupId = seedGroup(
-      joiner.studentId,
-      SCHOOL,
-      "Already joined group",
-    );
+    const joinedGroupId = seedGroup(joiner.studentId, SCHOOL, "Already joined group");
     const otherSchool = createStudentWorkspace(
       `collab-join-foreign-${uuidv4()}@example.com`,
       OTHER_SCHOOL,
@@ -310,9 +289,7 @@ describe("student collaboration wires", () => {
     expect(availableBeforeIds).not.toContain(joinedGroupId);
     expect(availableBeforeIds).not.toContain(otherSchoolGroupId);
     expect(
-      availableBeforeJoin.body.data.find(
-        (group: { id: string }) => group.id === groupId,
-      ),
+      availableBeforeJoin.body.data.find((group: { id: string }) => group.id === groupId),
     ).toMatchObject({ current_member_role: null });
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -359,22 +336,14 @@ describe("student collaboration wires", () => {
       .set("Authorization", `Bearer ${joiner.user.token}`);
 
     expect(availableAfterJoin.status).toBe(200);
-    const availableAfterIds = availableAfterJoin.body.data.map(
-      (group: { id: string }) => group.id,
-    );
+    const availableAfterIds = availableAfterJoin.body.data.map((group: { id: string }) => group.id);
     expect(availableAfterIds).not.toContain(groupId);
   });
 
   it("updates and deletes collaboration groups only for owners", async () => {
-    const owner = createStudentWorkspace(
-      `collab-group-owner-${uuidv4()}@example.com`,
-    );
-    const member = createStudentWorkspace(
-      `collab-group-member-${uuidv4()}@example.com`,
-    );
-    const outsider = createStudentWorkspace(
-      `collab-group-outsider-${uuidv4()}@example.com`,
-    );
+    const owner = createStudentWorkspace(`collab-group-owner-${uuidv4()}@example.com`);
+    const member = createStudentWorkspace(`collab-group-member-${uuidv4()}@example.com`);
+    const outsider = createStudentWorkspace(`collab-group-outsider-${uuidv4()}@example.com`);
     const groupId = seedGroup(owner.studentId, SCHOOL, "Original group");
     seedMembership(groupId, member.studentId, SCHOOL);
     const courseId = seedCourse();
@@ -503,15 +472,9 @@ describe("student collaboration wires", () => {
   });
 
   it("protects task reads, creates, assignments, and status updates by group membership", async () => {
-    const owner = createStudentWorkspace(
-      `collab-task-owner-${uuidv4()}@example.com`,
-    );
-    const member = createStudentWorkspace(
-      `collab-task-member-${uuidv4()}@example.com`,
-    );
-    const outsider = createStudentWorkspace(
-      `collab-task-outsider-${uuidv4()}@example.com`,
-    );
+    const owner = createStudentWorkspace(`collab-task-owner-${uuidv4()}@example.com`);
+    const member = createStudentWorkspace(`collab-task-member-${uuidv4()}@example.com`);
+    const outsider = createStudentWorkspace(`collab-task-outsider-${uuidv4()}@example.com`);
     const groupId = seedGroup(owner.studentId, SCHOOL, "Task group");
     seedMembership(groupId, member.studentId, SCHOOL);
 
@@ -616,23 +579,15 @@ describe("student collaboration wires", () => {
          FROM collab_tasks
          WHERE id = ? AND school_id = ?`,
       )
-      .get(createdTaskId, SCHOOL) as
-      | { status: string }
-      | undefined;
+      .get(createdTaskId, SCHOOL) as { status: string } | undefined;
 
     expect(updated).toEqual({ status: "done" });
   });
 
   it("updates and deletes collaboration tasks only for group members", async () => {
-    const owner = createStudentWorkspace(
-      `collab-edit-owner-${uuidv4()}@example.com`,
-    );
-    const member = createStudentWorkspace(
-      `collab-edit-member-${uuidv4()}@example.com`,
-    );
-    const outsider = createStudentWorkspace(
-      `collab-edit-outsider-${uuidv4()}@example.com`,
-    );
+    const owner = createStudentWorkspace(`collab-edit-owner-${uuidv4()}@example.com`);
+    const member = createStudentWorkspace(`collab-edit-member-${uuidv4()}@example.com`);
+    const outsider = createStudentWorkspace(`collab-edit-outsider-${uuidv4()}@example.com`);
     const groupId = seedGroup(owner.studentId, SCHOOL, "Editable task group");
     seedMembership(groupId, member.studentId, SCHOOL);
     const taskId = seedTask(groupId, SCHOOL, "Original task");
@@ -739,9 +694,7 @@ describe("student collaboration wires", () => {
   });
 
   it("validates group, task, and status inputs strictly", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `collab-validate-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`collab-validate-${uuidv4()}@example.com`);
     const groupId = seedGroup(studentId, SCHOOL, "Validation group");
     const taskId = seedTask(groupId, SCHOOL, "Validation task");
 
@@ -948,25 +901,14 @@ describe("student collaboration wires", () => {
   });
 
   it("wires collaboration task editing and deleting through hooks and the task board UI", () => {
-    const route = readFileSync(
-      "backend/routes/student/collaborate.ts",
-      "utf8",
-    );
+    const route = readFileSync("backend/routes/student/collaborate.ts", "utf8");
     const shared = readFileSync("shared/student-collaboration.ts", "utf8");
-    const hook = readFileSync(
-      "src/hooks/student/useStudentCollaboration.ts",
-      "utf8",
-    );
-    const page = readFileSync(
-      "src/pages/student/Collaborate/index.tsx",
-      "utf8",
-    );
+    const hook = readFileSync("apps/web/src/hooks/student/useStudentCollaboration.ts", "utf8");
+    const page = readFileSync("apps/web/src/pages/student/Collaborate/index.tsx", "utf8");
     const validations = readFileSync("backend/validations/index.ts", "utf8");
 
     expect(shared).not.toContain("StudentCollaborationMutationResult");
-    expect(shared).toContain(
-      "data: StudentCollaborationGroup | StudentCollaborationTask",
-    );
+    expect(shared).toContain("data: StudentCollaborationGroup | StudentCollaborationTask");
     expect(validations).toContain("studentCollaborationTaskUpdateSchema");
     expect(validations).toContain("studentCollaborationTaskParamsSchema");
     expect(validations).toContain("studentCollaborationGroupUpdateSchema");
@@ -980,9 +922,7 @@ describe("student collaboration wires", () => {
     expect(route).toContain(
       "const createdGroup = getCollaborationGroupById(groupId, schoolId, student.id)",
     );
-    expect(route).toContain(
-      "const createdTask = getCollaborationTaskById(taskId, schoolId)",
-    );
+    expect(route).toContain("const createdTask = getCollaborationTaskById(taskId, schoolId)");
     expect(route).toContain("data: updatedTask");
     expect(hook).toContain("useUpdateStudentCollaborationGroup");
     expect(hook).toContain("useDeleteStudentCollaborationGroup");

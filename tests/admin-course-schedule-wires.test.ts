@@ -11,9 +11,9 @@ function read(relativePath: string) {
 describe("admin course and schedule wires", () => {
   it("uses shared course and schedule contracts in legacy type exports and hooks", () => {
     const shared = read("shared/admin-course-schedule.ts");
-    const types = read("src/types/index.ts");
-    const courseHook = read("src/hooks/admin-school/useCourses.ts");
-    const scheduleHook = read("src/hooks/admin-school/useSchedule.ts");
+    const types = read("apps/web/src/types/index.ts");
+    const courseHook = read("apps/web/src/hooks/admin-school/useCourses.ts");
+    const scheduleHook = read("apps/web/src/hooks/admin-school/useSchedule.ts");
 
     expect(shared).toContain("AdminCourse");
     expect(shared).toContain("AdminScheduleEntry");
@@ -59,7 +59,7 @@ describe("admin course and schedule wires", () => {
     expect(courseRoute).toContain("c.school_id = u.school_id");
     expect(courseRoute).toContain("data: { id: req.params.id }");
     expect(courseRoute).not.toContain("results:");
-    expect(courseRoute).not.toContain("message: \"Course deleted\"");
+    expect(courseRoute).not.toContain('message: "Course deleted"');
     expect(courseRoute).not.toContain("credits || 0");
 
     expect(scheduleRoute).toContain('router.use(restrictTo("admin", "teacher"))');
@@ -71,7 +71,7 @@ describe("admin course and schedule wires", () => {
     expect(scheduleRoute).toContain("getScheduleEntry");
     expect(scheduleRoute).toContain("data: { id: req.params.id }");
     expect(scheduleRoute).not.toContain("results:");
-    expect(scheduleRoute).not.toContain("message: \"Schedule entry deleted\"");
+    expect(scheduleRoute).not.toContain('message: "Schedule entry deleted"');
     expect(scheduleRoute).not.toContain("SELECT *");
 
     expect(validations).toContain("export const courseListSchema");

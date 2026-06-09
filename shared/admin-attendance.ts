@@ -10,12 +10,7 @@ export interface AdminAttendancePaginationMeta {
   totalPages: number;
 }
 
-export const adminAttendanceStatuses = [
-  "present",
-  "absent",
-  "late",
-  "excused",
-] as const;
+export const adminAttendanceStatuses = ["present", "absent", "late", "excused"] as const;
 
 export type AdminAttendanceStatus = (typeof adminAttendanceStatuses)[number];
 
@@ -54,8 +49,7 @@ export interface AdminAttendanceBulkCreatePayload {
   records: AdminAttendanceCreatePayload[];
 }
 
-export interface AdminAttendanceUpdatePayload
-  extends AdminAttendanceCreatePayload {
+export interface AdminAttendanceUpdatePayload extends AdminAttendanceCreatePayload {
   id: string;
 }
 
@@ -68,11 +62,11 @@ export interface AdminAttendanceListResponse
   pagination: AdminAttendancePaginationMeta;
 }
 
-export type AdminAttendanceRecordResponse =
-  AdminAttendanceSuccessResponse<AdminAttendanceRecord>;
+export type AdminAttendanceRecordResponse = AdminAttendanceSuccessResponse<AdminAttendanceRecord>;
 
-export type AdminAttendanceBulkCreateResponse =
-  AdminAttendanceSuccessResponse<AdminAttendanceRecord[]>;
+export type AdminAttendanceBulkCreateResponse = AdminAttendanceSuccessResponse<
+  AdminAttendanceRecord[]
+>;
 
 export type AdminAttendanceDeleteResponse =
   AdminAttendanceSuccessResponse<AdminAttendanceDeleteResult>;

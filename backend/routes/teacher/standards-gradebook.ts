@@ -1,7 +1,7 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import db from "../../db";
-import { AuthRequest, protect } from "../../middleware/auth";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface StandardRow {
@@ -55,7 +55,7 @@ router.post(
       subject?: string;
       grade_level?: string;
     };
-    if (!code || !title) throw new AppError("code and title are required", 400);
+    if (!(code && title)) throw new AppError("code and title are required", 400);
     const id = uuidv4();
     db.prepare(
       `INSERT INTO standards (id, code, title, description, subject, grade_level, school_id)
@@ -140,11 +140,7 @@ router.get(
          WHERE sg.course_id = ? AND sg.teacher_id = ? AND sg.school_id = ?
          ORDER BY s.name, st.code`,
       )
-      .all(
-        req.params.courseId,
-        req.user.id,
-        req.user.school_id,
-      ) as (StandardGradeRow & {
+      .all(req.params.courseId, req.user.id, req.user.school_id) as (StandardGradeRow & {
       student_name: string;
       standard_code: string;
       standard_title: string;
@@ -157,22 +153,17 @@ router.get(
 router.post(
   "/grades",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { student_id, standard_id, course_id, mastery_level, evidence } =
-      req.body as {
-        student_id: string;
-        standard_id: string;
-        course_id: string;
-        mastery_level: string;
-        evidence?: string;
-      };
-    if (!student_id || !standard_id || !course_id || !mastery_level)
-      throw new AppError(
-        "student_id, standard_id, course_id, mastery_level are required",
-        400,
-      );
+    const { student_id, standard_id, course_id, mastery_level, evidence } = req.body as {
+      student_id: string;
+      standard_id: string;
+      course_id: string;
+      mastery_level: string;
+      evidence?: string;
+    };
+    if (!(student_id && standard_id && course_id && mastery_level))
+      throw new AppError("student_id, standard_id, course_id, mastery_level are required", 400);
     const validLevels = ["not-yet", "developing", "proficient", "mastered"];
-    if (!validLevels.includes(mastery_level))
-      throw new AppError("Invalid mastery_level", 400);
+    if (!validLevels.includes(mastery_level)) throw new AppError("Invalid mastery_level", 400);
 
     const id = uuidv4();
     db.prepare(

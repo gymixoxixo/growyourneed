@@ -66,15 +66,7 @@ describe("admin academic year APIs", () => {
       `INSERT INTO academic_years (
         id, name, start_date, end_date, is_current, status, school_id
       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      foreignYearId,
-      "Foreign 2026",
-      "2026-01-01",
-      "2026-12-31",
-      1,
-      "active",
-      OTHER_SCHOOL,
-    );
+    ).run(foreignYearId, "Foreign 2026", "2026-01-01", "2026-12-31", 1, "active", OTHER_SCHOOL);
   });
 
   afterAll(() => {
@@ -213,31 +205,18 @@ describe("admin academic year APIs", () => {
       .set("Authorization", `Bearer ${adminToken}`);
 
     expect(deleteCurrentRes.status).toBe(400);
-    expect(deleteCurrentRes.body.message).toContain(
-      "Cannot delete the current academic year",
-    );
+    expect(deleteCurrentRes.body.message).toContain("Cannot delete the current academic year");
   });
 
   it("denies academic-year reads and writes to non-admin roles and schoolless admins", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       const [listRes, createRes] = await Promise.all([
-        request(app)
-          .get("/api/academic-years")
-          .set("Authorization", `Bearer ${token}`),
-        request(app)
-          .post("/api/academic-years")
-          .set("Authorization", `Bearer ${token}`)
-          .send({
-            name: "Denied",
-            start_date: "2026-01-01",
-            end_date: "2026-12-31",
-          }),
+        request(app).get("/api/academic-years").set("Authorization", `Bearer ${token}`),
+        request(app).post("/api/academic-years").set("Authorization", `Bearer ${token}`).send({
+          name: "Denied",
+          start_date: "2026-01-01",
+          end_date: "2026-12-31",
+        }),
       ]);
 
       expect(listRes.status).toBe(403);
@@ -249,9 +228,7 @@ describe("admin academic year APIs", () => {
       .set("Authorization", `Bearer ${schoollessAdminToken}`);
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(schoollessRes.body.message).toContain("School-scoped admin access required");
 
     const anonymousRes = await request(app).get("/api/academic-years");
     expect(anonymousRes.status).toBe(401);
@@ -327,19 +304,18 @@ describe("admin academic year APIs", () => {
   });
 
   it("keeps academic years school-scoped", async () => {
-    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] =
-      await Promise.all([
-        request(app)
-          .get(`/api/academic-years/${foreignYearId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-        request(app)
-          .put(`/api/academic-years/${foreignYearId}`)
-          .set("Authorization", `Bearer ${adminToken}`)
-          .send({ name: "Should not update" }),
-        request(app)
-          .delete(`/api/academic-years/${foreignYearId}`)
-          .set("Authorization", `Bearer ${adminToken}`),
-      ]);
+    const [foreignReadRes, foreignUpdateRes, foreignDeleteRes] = await Promise.all([
+      request(app)
+        .get(`/api/academic-years/${foreignYearId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+      request(app)
+        .put(`/api/academic-years/${foreignYearId}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ name: "Should not update" }),
+      request(app)
+        .delete(`/api/academic-years/${foreignYearId}`)
+        .set("Authorization", `Bearer ${adminToken}`),
+    ]);
 
     expect(foreignReadRes.status).toBe(404);
     expect(foreignUpdateRes.status).toBe(404);

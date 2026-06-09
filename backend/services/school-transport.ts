@@ -1,5 +1,5 @@
-import db from "../db";
 import type { StudentTransportAssignment } from "../../shared/student-transport";
+import { qAll, qGet } from "../db-query";
 
 export type StudentTransportAssignmentRow = StudentTransportAssignment;
 
@@ -30,10 +30,10 @@ const ASSIGNMENT_SELECT = `
   a.updated_at
 `;
 
-export function listTransportAssignmentsForSchool(
+export async function listTransportAssignmentsForSchool(
   schoolId: string | null,
   filters: { studentId?: string; transportId?: string } = {},
-): StudentTransportAssignmentRow[] {
+): Promise<StudentTransportAssignmentRow[]> {
   if (!schoolId) return [];
   let sql = `
     SELECT ${ASSIGNMENT_SELECT}
@@ -54,43 +54,41 @@ export function listTransportAssignmentsForSchool(
   }
 
   sql += " ORDER BY s.name ASC, t.route_name ASC";
-  return db.prepare(sql).all(...params) as StudentTransportAssignmentRow[];
+  return qAll<StudentTransportAssignmentRow>(sql, params);
 }
 
-export function listTransportAssignmentsForStudents(
+export async function listTransportAssignmentsForStudents(
   schoolId: string | null,
   studentIds: string[],
-): StudentTransportAssignmentRow[] {
+): Promise<StudentTransportAssignmentRow[]> {
   if (!schoolId || studentIds.length === 0) return [];
   const placeholders = studentIds.map(() => "?").join(", ");
-  return db
-    .prepare(
-      `SELECT ${ASSIGNMENT_SELECT}
+  return qAll<StudentTransportAssignmentRow>(
+    `SELECT ${ASSIGNMENT_SELECT}
        FROM student_transport_assignments a
        INNER JOIN students s ON s.id = a.student_id AND s.school_id = a.school_id
        INNER JOIN transportation t ON t.id = a.transport_id AND t.school_id = a.school_id
        WHERE a.school_id = ?
          AND a.student_id IN (${placeholders})
        ORDER BY s.name ASC, t.route_name ASC`,
-    )
-    .all(schoolId, ...studentIds) as StudentTransportAssignmentRow[];
+    [schoolId, ...studentIds],
+  );
 }
 
-export function getTransportAssignmentForStudent(
+export async function getTransportAssignmentForStudent(
   schoolId: string | null,
   studentId: string,
-): StudentTransportAssignmentRow | null {
+): Promise<StudentTransportAssignmentRow | null> {
   if (!schoolId) return null;
-  const row = db
-    .prepare(
-      `SELECT ${ASSIGNMENT_SELECT}
+  const row = await qGet<StudentTransportAssignmentRow>(
+    `SELECT ${ASSIGNMENT_SELECT}
        FROM student_transport_assignments a
        INNER JOIN students s ON s.id = a.student_id AND s.school_id = a.school_id
        INNER JOIN transportation t ON t.id = a.transport_id AND t.school_id = a.school_id
        WHERE a.school_id = ?
          AND a.student_id = ?
        LIMIT 1`,
-    )
-    .get(schoolId, studentId) as StudentTransportAssignmentRow | undefined;
+    [schoolId, studentId],
+  );
   return row ?? null;
 }

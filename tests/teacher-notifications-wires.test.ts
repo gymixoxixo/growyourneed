@@ -1,5 +1,5 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
@@ -10,7 +10,7 @@ function read(relativePath: string) {
 
 describe("teacher notification wires", () => {
   it("wires the Teacher shell notification button to real teacher notification data", () => {
-    const app = read("src/pages/teacher/TeacherApp.tsx");
+    const app = read("apps/web/src/pages/teacher/TeacherApp.tsx");
 
     expect(app).toContain("useTeacherNotifications");
     expect(app).toContain("useRealtimeTeacherNotifications");
@@ -18,7 +18,7 @@ describe("teacher notification wires", () => {
     expect(app).toContain("unreadNotificationCount > 0");
     expect(app).toContain("aria-label={notificationButtonLabel}");
     expect(app).toContain("<TeacherNotificationCenterPanel");
-    expect(app).toContain("variant=\"drawer\"");
+    expect(app).toContain('variant="drawer"');
     expect(app).not.toContain('aria-label="Open notifications"');
     expect(app).not.toContain(
       '<span className="absolute -top-0.5 -inset-e-0.5 w-1.5 h-1.5 xl:w-2 xl:h-2 bg-red-500 rounded-full border-2 border-gray-100" />',
@@ -26,7 +26,7 @@ describe("teacher notification wires", () => {
   });
 
   it("uses a teacher-specific panel with shared notification view contracts and real delete confirmation", () => {
-    const panel = read("src/pages/teacher/TeacherNotificationCenterPanel.tsx");
+    const panel = read("apps/web/src/pages/teacher/TeacherNotificationCenterPanel.tsx");
     const nativeConfirmCall = ["window", "confirm"].join(".");
     const nativePromptCall = ["window", "prompt"].join(".");
 
@@ -45,8 +45,8 @@ describe("teacher notification wires", () => {
   });
 
   it("keeps teacher notification hooks on the shared notifications API contract", () => {
-    const hook = read("src/hooks/teacher/useTeacherNotifications.ts");
-    const barrel = read("src/hooks/teacher/index.ts");
+    const hook = read("apps/web/src/hooks/teacher/useTeacherNotifications.ts");
+    const barrel = read("apps/web/src/hooks/teacher/index.ts");
 
     expect(hook).toContain("../../../shared/notifications");
     expect(hook).toContain("NotificationListResponse");

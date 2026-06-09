@@ -1,15 +1,11 @@
 import request from "supertest";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import adminFooterAppsRouter from "../backend/routes/admin/apps";
+import parentFooterAppsRouter from "../backend/routes/parent/apps";
 import providerFooterAppsRouter from "../backend/routes/provider/apps";
 import studentFooterAppsRouter from "../backend/routes/student/apps";
 import teacherFooterAppsRouter from "../backend/routes/teacher/apps";
-import {
-  buildApp,
-  cleanupSchoolWorkspace,
-  cleanupUser,
-  createTestUser,
-} from "./helpers";
+import { buildApp, cleanupSchoolWorkspace, cleanupUser, createTestUser } from "./helpers";
 
 let app: ReturnType<typeof buildApp>;
 const createdUserIds = new Set<string>();
@@ -21,6 +17,7 @@ describe("Multi-role footer apps", () => {
       { path: "/api/provider/apps", router: providerFooterAppsRouter },
       { path: "/api/teacher/apps", router: teacherFooterAppsRouter },
       { path: "/api/student/apps", router: studentFooterAppsRouter },
+      { path: "/api/parent/apps", router: parentFooterAppsRouter },
       { path: "/api/admin/apps", router: adminFooterAppsRouter },
     );
   });
@@ -68,6 +65,15 @@ describe("Multi-role footer apps", () => {
           role: "student",
           school_id: schoolId,
           email: `student-footer-${Date.now()}@example.com`,
+        }),
+      },
+      {
+        label: "parent",
+        apiBase: "/api/parent/apps",
+        user: createTestUser({
+          role: "parent",
+          school_id: schoolId,
+          email: `parent-footer-${Date.now()}@example.com`,
         }),
       },
       {
@@ -130,15 +136,11 @@ describe("Multi-role footer apps", () => {
       expect(readRes.status).toBe(200);
       expect(readRes.body.data.preference.last_tab_id).toBe("series");
       expect(readRes.body.data.saved_items).toHaveLength(1);
-      expect(readRes.body.data.saved_items[0].title).toBe(
-        `${testCase.label} title`,
-      );
+      expect(readRes.body.data.saved_items[0].title).toBe(`${testCase.label} title`);
 
       const removeRes = await request(app)
         .delete(
-          `${testCase.apiBase}/media/saved-items/${encodeURIComponent(
-            `media-${testCase.label}`,
-          )}`,
+          `${testCase.apiBase}/media/saved-items/${encodeURIComponent(`media-${testCase.label}`)}`,
         )
         .set("Authorization", `Bearer ${testCase.user.token}`);
 
@@ -161,6 +163,11 @@ describe("Multi-role footer apps", () => {
       school_id: schoolId,
       email: `student-isolation-${Date.now()}@example.com`,
     });
+    const parent = createTestUser({
+      role: "parent",
+      school_id: schoolId,
+      email: `parent-isolation-${Date.now()}@example.com`,
+    });
     const admin = createTestUser({
       role: "admin",
       school_id: schoolId,
@@ -169,6 +176,7 @@ describe("Multi-role footer apps", () => {
 
     createdUserIds.add(teacher.id);
     createdUserIds.add(student.id);
+    createdUserIds.add(parent.id);
     createdUserIds.add(admin.id);
 
     await request(app)
@@ -190,6 +198,15 @@ describe("Multi-role footer apps", () => {
       });
 
     await request(app)
+      .post("/api/parent/apps/media/saved-items")
+      .set("Authorization", `Bearer ${parent.token}`)
+      .send({
+        tab_id: "movies",
+        external_id: "shared-item",
+        title: "Parent item",
+      });
+
+    await request(app)
       .post("/api/admin/apps/media/saved-items")
       .set("Authorization", `Bearer ${admin.token}`)
       .send({
@@ -204,20 +221,26 @@ describe("Multi-role footer apps", () => {
     const studentRead = await request(app)
       .get("/api/student/apps/media")
       .set("Authorization", `Bearer ${student.token}`);
+    const parentRead = await request(app)
+      .get("/api/parent/apps/media")
+      .set("Authorization", `Bearer ${parent.token}`);
     const adminRead = await request(app)
       .get("/api/admin/apps/media")
       .set("Authorization", `Bearer ${admin.token}`);
 
     expect(teacherRead.status).toBe(200);
     expect(studentRead.status).toBe(200);
+    expect(parentRead.status).toBe(200);
     expect(adminRead.status).toBe(200);
 
     expect(teacherRead.body.data.saved_items).toHaveLength(1);
     expect(studentRead.body.data.saved_items).toHaveLength(1);
+    expect(parentRead.body.data.saved_items).toHaveLength(1);
     expect(adminRead.body.data.saved_items).toHaveLength(1);
 
     expect(teacherRead.body.data.saved_items[0].title).toBe("Teacher item");
     expect(studentRead.body.data.saved_items[0].title).toBe("Student item");
+    expect(parentRead.body.data.saved_items[0].title).toBe("Parent item");
     expect(adminRead.body.data.saved_items[0].title).toBe("Admin item");
   });
 });

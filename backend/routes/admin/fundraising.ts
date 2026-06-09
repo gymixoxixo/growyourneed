@@ -1,4 +1,4 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminFundraisingCampaign,
@@ -10,7 +10,7 @@ import type {
   AdminFundraisingDonationCreatePayload,
 } from "../../../shared/admin-fundraising";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
 import {
@@ -22,10 +22,7 @@ import {
   fundraisingDonationSchema,
 } from "../../validations";
 
-type DonationCreateBody = Omit<
-  AdminFundraisingDonationCreatePayload,
-  "campaign_id"
->;
+type DonationCreateBody = Omit<AdminFundraisingDonationCreatePayload, "campaign_id">;
 
 const CAMPAIGN_COLUMNS =
   "c.id, c.title, c.description, c.goal_amount, c.raised_amount, c.start_date, c.end_date, c.status, c.school_id, c.created_at, c.updated_at, (SELECT COUNT(*) FROM fundraising_donations d WHERE d.campaign_id = c.id AND d.school_id = c.school_id) AS donor_count";
@@ -52,17 +49,11 @@ function normalizeOptionalText(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function textOrExisting(
-  value: string | undefined,
-  existing: string | null,
-): string | null {
+function textOrExisting(value: string | undefined, existing: string | null): string | null {
   return value === undefined ? existing : normalizeOptionalText(value);
 }
 
-function selectCampaignById(
-  id: string,
-  schoolId: string,
-): AdminFundraisingCampaign | undefined {
+function selectCampaignById(id: string, schoolId: string): AdminFundraisingCampaign | undefined {
   return db
     .prepare(
       `SELECT ${CAMPAIGN_COLUMNS}
@@ -72,10 +63,7 @@ function selectCampaignById(
     .get(id, schoolId) as AdminFundraisingCampaign | undefined;
 }
 
-function getCampaignOrThrow(
-  id: string,
-  schoolId: string,
-): AdminFundraisingCampaign {
+function getCampaignOrThrow(id: string, schoolId: string): AdminFundraisingCampaign {
   const campaign = selectCampaignById(id, schoolId);
   if (!campaign) {
     throw new AppError("Campaign not found", 404);
@@ -176,12 +164,14 @@ router.delete(
     getCampaignOrThrow(req.params.id, schoolId);
 
     db.transaction(() => {
-      db.prepare(
-        "DELETE FROM fundraising_donations WHERE campaign_id = ? AND school_id = ?",
-      ).run(req.params.id, schoolId);
-      db.prepare(
-        "DELETE FROM fundraising_campaigns WHERE id = ? AND school_id = ?",
-      ).run(req.params.id, schoolId);
+      db.prepare("DELETE FROM fundraising_donations WHERE campaign_id = ? AND school_id = ?").run(
+        req.params.id,
+        schoolId,
+      );
+      db.prepare("DELETE FROM fundraising_campaigns WHERE id = ? AND school_id = ?").run(
+        req.params.id,
+        schoolId,
+      );
     })();
 
     res.json({ status: "success", data: { id: req.params.id } });

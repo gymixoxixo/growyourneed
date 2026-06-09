@@ -7,9 +7,7 @@ const transporter = nodemailer.createTransport({
   host: config.smtpHost,
   port: config.smtpPort,
   secure: config.smtpPort === 465,
-  auth: config.smtpUser
-    ? { user: config.smtpUser, pass: config.smtpPass }
-    : undefined,
+  auth: config.smtpUser ? { user: config.smtpUser, pass: config.smtpPass } : undefined,
 });
 
 export interface EmailOptions {
@@ -49,11 +47,7 @@ export async function sendEmail(options: EmailOptions): Promise<void> {
 
 export async function _sendEmailNow(options: EmailOptions): Promise<void> {
   if (!config.smtpHost) {
-    logger.warn(
-      "SMTP not configured - email not sent: %s -> %s",
-      options.subject,
-      options.to,
-    );
+    logger.warn("SMTP not configured - email not sent: %s -> %s", options.subject, options.to);
     return;
   }
 
@@ -149,11 +143,7 @@ export function invitationEmail(
   );
 }
 
-export function announcementEmail(
-  title: string,
-  body: string,
-  schoolName: string,
-): string {
+export function announcementEmail(title: string, body: string, schoolName: string): string {
   return emailLayout(
     `Announcement: ${title}`,
     `

@@ -87,9 +87,7 @@ describe("student portfolio wires", () => {
 
   afterEach(() => {
     for (const schoolId of [SCHOOL, OTHER_SCHOOL]) {
-      db.prepare("DELETE FROM portfolio_items WHERE school_id = ?").run(
-        schoolId,
-      );
+      db.prepare("DELETE FROM portfolio_items WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM students WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM users WHERE school_id = ?").run(schoolId);
       db.prepare("DELETE FROM schools WHERE id = ?").run(schoolId);
@@ -97,9 +95,7 @@ describe("student portfolio wires", () => {
   });
 
   it("creates and lists only the signed-in student's portfolio items", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `portfolio-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`portfolio-${uuidv4()}@example.com`);
     const otherStudentId = uuidv4();
     db.prepare(
       `INSERT INTO students (
@@ -113,15 +109,8 @@ describe("student portfolio wires", () => {
     ).run(otherStudentId, `other-${uuidv4()}@example.com`, SCHOOL);
     seedPortfolioItem(otherStudentId, SCHOOL, "Other student's project");
 
-    const otherSchool = createStudentWorkspace(
-      `foreign-${uuidv4()}@example.com`,
-      OTHER_SCHOOL,
-    );
-    seedPortfolioItem(
-      otherSchool.studentId,
-      OTHER_SCHOOL,
-      "Other school project",
-    );
+    const otherSchool = createStudentWorkspace(`foreign-${uuidv4()}@example.com`, OTHER_SCHOOL);
+    seedPortfolioItem(otherSchool.studentId, OTHER_SCHOOL, "Other school project");
 
     const createRes = await request(app)
       .post("/api/student/portfolio")
@@ -181,9 +170,7 @@ describe("student portfolio wires", () => {
   });
 
   it("validates create payloads and delete params", async () => {
-    const { user } = createStudentWorkspace(
-      `portfolio-validate-${uuidv4()}@example.com`,
-    );
+    const { user } = createStudentWorkspace(`portfolio-validate-${uuidv4()}@example.com`);
 
     const unsupportedListQuery = await request(app)
       .get("/api/student/portfolio?unexpected=true")
@@ -280,12 +267,7 @@ describe("student portfolio wires", () => {
     const { user, studentId } = createStudentWorkspace(
       `portfolio-safe-url-${uuidv4()}@example.com`,
     );
-    const unsafeId = seedPortfolioItem(
-      studentId,
-      SCHOOL,
-      "Unsafe project",
-      "javascript:alert(1)",
-    );
+    const unsafeId = seedPortfolioItem(studentId, SCHOOL, "Unsafe project", "javascript:alert(1)");
     const safeId = seedPortfolioItem(
       studentId,
       SCHOOL,
@@ -299,21 +281,14 @@ describe("student portfolio wires", () => {
 
     expect(listRes.status).toBe(200);
     const itemsById = new Map(
-      ((listRes.body as { data: StudentPortfolioItem[] }).data).map((item) => [
-        item.id,
-        item,
-      ]),
+      (listRes.body as { data: StudentPortfolioItem[] }).data.map((item) => [item.id, item]),
     );
     expect(itemsById.get(unsafeId)?.file_url).toBeNull();
-    expect(itemsById.get(safeId)?.file_url).toBe(
-      "https://example.com/safe-project",
-    );
+    expect(itemsById.get(safeId)?.file_url).toBe("https://example.com/safe-project");
   });
 
   it("updates only owned portfolio items and clears nullable details", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `portfolio-update-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`portfolio-update-${uuidv4()}@example.com`);
     const otherStudentId = uuidv4();
     db.prepare(
       `INSERT INTO students (
@@ -331,11 +306,7 @@ describe("student portfolio wires", () => {
       "Owned portfolio project",
       "/uploads/portfolio/original.pdf",
     );
-    const foreignId = seedPortfolioItem(
-      otherStudentId,
-      SCHOOL,
-      "Foreign portfolio project",
-    );
+    const foreignId = seedPortfolioItem(otherStudentId, SCHOOL, "Foreign portfolio project");
 
     const foreignUpdate = await request(app)
       .put(`/api/student/portfolio/${foreignId}`)
@@ -424,9 +395,7 @@ describe("student portfolio wires", () => {
   });
 
   it("deletes only owned portfolio items", async () => {
-    const { user, studentId } = createStudentWorkspace(
-      `portfolio-delete-${uuidv4()}@example.com`,
-    );
+    const { user, studentId } = createStudentWorkspace(`portfolio-delete-${uuidv4()}@example.com`);
     const ownedId = seedPortfolioItem(studentId, SCHOOL, "Owned project");
     const otherStudentId = uuidv4();
     db.prepare(
@@ -439,11 +408,7 @@ describe("student portfolio wires", () => {
          school_id
        ) VALUES (?, 'Other Student', ?, 'Grade 10', 'active', ?)`,
     ).run(otherStudentId, `other-delete-${uuidv4()}@example.com`, SCHOOL);
-    const foreignId = seedPortfolioItem(
-      otherStudentId,
-      SCHOOL,
-      "Foreign project",
-    );
+    const foreignId = seedPortfolioItem(otherStudentId, SCHOOL, "Foreign project");
 
     const foreignDelete = await request(app)
       .delete(`/api/student/portfolio/${foreignId}`)
@@ -458,9 +423,7 @@ describe("student portfolio wires", () => {
     expect(ownedDelete.status).toBe(200);
     expect(ownedDelete.body).toEqual({ status: "success", data: null });
 
-    const remaining = db
-      .prepare("SELECT id FROM portfolio_items WHERE id = ?")
-      .get(ownedId);
+    const remaining = db.prepare("SELECT id FROM portfolio_items WHERE id = ?").get(ownedId);
     expect(remaining).toBeUndefined();
   });
 
@@ -502,7 +465,7 @@ describe("student portfolio wires", () => {
     const shared = read("shared/student-portfolio.ts");
     const validations = read("backend/validations/index.ts");
     const route = read("backend/routes/student/portfolio.ts");
-    const page = read("src/pages/student/Portfolio/index.tsx");
+    const page = read("apps/web/src/pages/student/Portfolio/index.tsx");
 
     expect(shared).toContain("getSafeStudentPortfolioFileUrl");
     expect(validations).toContain("getSafeStudentPortfolioFileUrl");
@@ -514,8 +477,8 @@ describe("student portfolio wires", () => {
 
   it("wires portfolio item editing through the student update hook", () => {
     const route = read("backend/routes/student/portfolio.ts");
-    const hook = read("src/hooks/student/useStudentPortfolio.ts");
-    const page = read("src/pages/student/Portfolio/index.tsx");
+    const hook = read("apps/web/src/hooks/student/useStudentPortfolio.ts");
+    const page = read("apps/web/src/pages/student/Portfolio/index.tsx");
     const validations = read("backend/validations/index.ts");
 
     expect(validations).toContain("studentPortfolioUpdateSchema");
@@ -531,7 +494,7 @@ describe("student portfolio wires", () => {
 
   it("keeps portfolio mutation responses wired into the list cache", () => {
     const route = read("backend/routes/student/portfolio.ts");
-    const hook = read("src/hooks/student/useStudentPortfolio.ts");
+    const hook = read("apps/web/src/hooks/student/useStudentPortfolio.ts");
     const shared = read("shared/student-portfolio.ts");
 
     expect(shared).not.toContain("StudentPortfolioCreateResult");

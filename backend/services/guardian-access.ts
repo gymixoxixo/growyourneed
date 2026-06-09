@@ -1,4 +1,4 @@
-import db from "../db";
+import { qAll, qGet } from "../db-query";
 import type { AuthUser } from "../middleware/auth";
 import { AppError } from "../utils/error-handler";
 
@@ -85,54 +85,51 @@ function buildChildAccessWhere(user: AuthUser, scope: GuardianAccessScope) {
   };
 }
 
-export function listGuardianChildIds(
+export async function listGuardianChildIds(
   user: AuthUser,
   scope: GuardianAccessScope,
-): string[] {
+): Promise<string[]> {
   const access = buildChildAccessWhere(user, scope);
-  return (
-    db
-      .prepare(
-        `SELECT DISTINCT s.id
+  const rows = await qAll<ChildIdRow>(
+    `SELECT DISTINCT s.id
          FROM students s
          WHERE ${access.sql}
          ORDER BY s.name ASC`,
-      )
-      .all(...access.params) as ChildIdRow[]
-  ).map((child) => child.id);
+    access.params,
+  );
+
+  return rows.map((child) => child.id);
 }
 
-export function listGuardianChildren<T extends object>(
+export async function listGuardianChildren<T extends object>(
   user: AuthUser,
   selectColumns: string,
   scope: GuardianAccessScope,
   orderBy = "s.name ASC",
-): T[] {
+): Promise<T[]> {
   const access = buildChildAccessWhere(user, scope);
-  return db
-    .prepare(
-      `SELECT DISTINCT ${selectColumns}
+  return qAll<T>(
+    `SELECT DISTINCT ${selectColumns}
        FROM students s
        WHERE ${access.sql}
        ORDER BY ${orderBy}`,
-    )
-    .all(...access.params) as T[];
+    access.params,
+  );
 }
 
-export function parentCanAccessStudent(
+export async function parentCanAccessStudent(
   user: AuthUser,
   studentId: string,
   scope: GuardianAccessScope,
-): boolean {
+): Promise<boolean> {
   const access = buildChildAccessWhere(user, scope);
-  const row = db
-    .prepare(
-      `SELECT s.id
+  const row = await qGet<ChildIdRow>(
+    `SELECT s.id
        FROM students s
        WHERE s.id = ?
          AND ${access.sql}
        LIMIT 1`,
-    )
-    .get(studentId, ...access.params) as ChildIdRow | undefined;
+    [studentId, ...access.params],
+  );
   return Boolean(row);
 }

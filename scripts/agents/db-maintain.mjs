@@ -60,7 +60,7 @@ if (dbClient === "pg") {
   }, INTERVAL_MS);
   process.on("SIGINT", () => process.exit(0));
   // Keep alive
-  return;
+  await new Promise(() => {});
 }
 
 // ── Open database ─────────────────────────────────────────────────────────────
@@ -88,9 +88,10 @@ function runIntegrityCheck() {
     const rows = db.prepare("PRAGMA integrity_check").all();
     const ms = Date.now() - start;
     const firstRow = rows[0];
-    const result = firstRow && typeof firstRow === "object" && "integrity_check" in firstRow
-      ? String(firstRow.integrity_check)
-      : "ok";
+    const result =
+      firstRow && typeof firstRow === "object" && "integrity_check" in firstRow
+        ? String(firstRow.integrity_check)
+        : "ok";
 
     if (result === "ok") {
       console.log(
@@ -98,9 +99,7 @@ function runIntegrityCheck() {
       );
       appendLog({ type: "integrity_check", result: "ok", ms });
     } else {
-      console.log(
-        `${stamp()} ${color(C.red, "✖")} integrity_check  ${color(C.red, result)}`,
-      );
+      console.log(`${stamp()} ${color(C.red, "✖")} integrity_check  ${color(C.red, result)}`);
       appendLog({ type: "integrity_check", result, ms });
     }
   } catch (err) {

@@ -3,18 +3,18 @@ import path from "path";
 import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { PARENT_ABSENCES_QUERY_KEY } from "../apps/web/src/hooks/parent/useParentAbsences";
 import db from "../backend/db";
 import parentAbsencesRouter from "../backend/routes/parent/absences";
 import {
-  parentAbsenceNotesMaxLength,
-  parentAbsenceReasons,
-  parentAbsenceStatuses,
   type ParentAbsenceReport,
   type ParentAbsenceReportEmptyResponse,
   type ParentAbsenceReportResponse,
   type ParentAbsenceReportsResponse,
+  parentAbsenceNotesMaxLength,
+  parentAbsenceReasons,
+  parentAbsenceStatuses,
 } from "../shared/parent-absences";
-import { PARENT_ABSENCES_QUERY_KEY } from "../src/hooks/parent/useParentAbsences";
 import { buildApp, createTestUser } from "./helpers";
 
 const RUN_ID = uuidv4().slice(0, 8);
@@ -128,17 +128,12 @@ function cleanSafeArrivalTables() {
           SELECT id FROM users WHERE school_id IN (?, ?)
         )`,
   ).run(SCHOOL, OTHER_SCHOOL, SCHOOL, OTHER_SCHOOL);
-  db.prepare(
-    "DELETE FROM guardian_student_relationships WHERE school_id IN (?, ?)",
-  ).run(SCHOOL, OTHER_SCHOOL);
-  db.prepare("DELETE FROM students WHERE school_id IN (?, ?)").run(
+  db.prepare("DELETE FROM guardian_student_relationships WHERE school_id IN (?, ?)").run(
     SCHOOL,
     OTHER_SCHOOL,
   );
-  db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(
-    SCHOOL,
-    OTHER_SCHOOL,
-  );
+  db.prepare("DELETE FROM students WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
+  db.prepare("DELETE FROM users WHERE school_id IN (?, ?)").run(SCHOOL, OTHER_SCHOOL);
 }
 
 describe("parent Safe Arrival wires", () => {
@@ -163,11 +158,7 @@ describe("parent Safe Arrival wires", () => {
       "travel",
       "other",
     ]);
-    expect(Array.from(parentAbsenceStatuses)).toEqual([
-      "pending",
-      "confirmed",
-      "rejected",
-    ]);
+    expect(Array.from(parentAbsenceStatuses)).toEqual(["pending", "confirmed", "rejected"]);
     expect(parentAbsenceNotesMaxLength).toBe(500);
 
     const report = buildReport();
@@ -295,9 +286,7 @@ describe("parent Safe Arrival wires", () => {
       .set("Authorization", `Bearer ${parent.token}`);
 
     expect(listRes.status).toBe(200);
-    const reportIds = (listRes.body.data as ParentAbsenceReport[]).map(
-      (report) => report.id,
-    );
+    const reportIds = (listRes.body.data as ParentAbsenceReport[]).map((report) => report.id);
     expect(reportIds).toEqual([created.id]);
     expect(reportIds).not.toContain(otherReportId);
     expect(reportIds).not.toContain(crossSchoolReportId);
@@ -435,15 +424,15 @@ describe("parent Safe Arrival wires", () => {
 
   it("keeps Safe Arrival frontend on typed hooks, shared constants, and modal cancellation", () => {
     const page = fs.readFileSync(
-      path.join(process.cwd(), "src/pages/parent/SafeArrival/index.tsx"),
+      path.join(process.cwd(), "apps/web/src/pages/parent/SafeArrival/index.tsx"),
       "utf8",
     );
     const hook = fs.readFileSync(
-      path.join(process.cwd(), "src/hooks/parent/useParentAbsences.ts"),
+      path.join(process.cwd(), "apps/web/src/hooks/parent/useParentAbsences.ts"),
       "utf8",
     );
     const barrel = fs.readFileSync(
-      path.join(process.cwd(), "src/hooks/parent/index.ts"),
+      path.join(process.cwd(), "apps/web/src/hooks/parent/index.ts"),
       "utf8",
     );
     const route = fs.readFileSync(

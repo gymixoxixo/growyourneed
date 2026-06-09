@@ -1,9 +1,9 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { z } from "zod";
+import type { z } from "zod";
 import type { AdminLeaveRequest } from "../../shared/admin-leave";
 import { qAll, qGet, qRun } from "../db-query";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { notifyUser } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -253,15 +253,8 @@ router.patch(
     if (userRecord?.phone) {
       sendSms(
         userRecord.phone,
-        leaveDecisionSms(
-          userRecord.name,
-          status,
-          data.start_date,
-          data.end_date,
-        ),
-      ).catch((error: unknown) =>
-        logAsyncFailure("Leave decision SMS delivery failed", error),
-      );
+        leaveDecisionSms(userRecord.name, status, data.start_date, data.end_date),
+      ).catch((error: unknown) => logAsyncFailure("Leave decision SMS delivery failed", error));
     }
 
     res.json({ status: "success", data });

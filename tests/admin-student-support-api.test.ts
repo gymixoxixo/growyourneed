@@ -115,21 +115,13 @@ describe("admin student support and safety APIs", () => {
   });
 
   it("allows only school admins to access support and safety routes", async () => {
-    const deniedTokens = [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ];
+    const deniedTokens = [staffToken, teacherToken, studentToken, parentToken, providerToken];
 
     for (const token of deniedTokens) {
       const [medicalRes, iepRes, atRiskRes] = await Promise.all([
         request(app).get("/api/admin/medical").set("Authorization", `Bearer ${token}`),
         request(app).get("/api/admin/iep").set("Authorization", `Bearer ${token}`),
-        request(app)
-          .get("/api/admin/at-risk/stats")
-          .set("Authorization", `Bearer ${token}`),
+        request(app).get("/api/admin/at-risk/stats").set("Authorization", `Bearer ${token}`),
       ]);
 
       expect(medicalRes.status).toBe(403);

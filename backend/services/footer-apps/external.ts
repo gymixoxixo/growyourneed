@@ -1,16 +1,12 @@
-import config from "../../config";
-import { AppError } from "../../utils/error-handler";
 import type {
   FooterAppAccessContext,
   FooterAppId,
   FooterAppProviderStatus,
 } from "../../../shared/footer-apps";
+import config from "../../config";
+import { AppError } from "../../utils/error-handler";
 
-const requestWithTimeout = async (
-  url: string,
-  init: RequestInit,
-  timeoutMs = 8000,
-) => {
+const requestWithTimeout = async (url: string, init: RequestInit, timeoutMs = 8000) => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -24,10 +20,7 @@ const requestWithTimeout = async (
   }
 };
 
-export const buildUnavailableProviderStatus = (
-  provider: string,
-  message: string,
-) =>
+export const buildUnavailableProviderStatus = (provider: string, message: string) =>
   ({
     provider,
     configured: false,
@@ -41,7 +34,7 @@ export async function fetchExternalAppPayload<T>(
 ) {
   const providerRuntime = config.footerAppProviders[appId];
 
-  if (!providerRuntime.enabled || !providerRuntime.url) {
+  if (!(providerRuntime.enabled && providerRuntime.url)) {
     return null;
   }
 
@@ -58,28 +51,20 @@ export async function fetchExternalAppPayload<T>(
           "X-Footer-App-Role": context.workspace_role,
           "X-Actor-Role": context.actor_role,
           "X-User-Id": context.user_id,
-          ...(context.school_id
-            ? { "X-School-Id": context.school_id }
-            : {}),
+          ...(context.school_id ? { "X-School-Id": context.school_id } : {}),
           ...(context.individual_account_id
             ? {
                 "X-Individual-Account-Id": context.individual_account_id,
               }
             : {}),
-          ...(providerRuntime.token
-            ? { Authorization: `Bearer ${providerRuntime.token}` }
-            : {}),
+          ...(providerRuntime.token ? { Authorization: `Bearer ${providerRuntime.token}` } : {}),
         },
       },
       providerRuntime.timeoutMs,
     );
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unknown provider error";
-    throw new AppError(
-      `The ${appId} provider is currently unreachable: ${message}`,
-      502,
-    );
+    const message = error instanceof Error ? error.message : "Unknown provider error";
+    throw new AppError(`The ${appId} provider is currently unreachable: ${message}`, 502);
   }
 
   if (!response.ok) {

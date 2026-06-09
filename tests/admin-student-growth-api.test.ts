@@ -102,25 +102,20 @@ describe("admin student growth APIs", () => {
   });
 
   it("lets school admins manage skills with exact envelopes", async () => {
-    const emptyRes = await request(app)
-      .get("/api/skills")
-      .set(authHeader(adminToken));
+    const emptyRes = await request(app).get("/api/skills").set(authHeader(adminToken));
 
     expect(emptyRes.status).toBe(200);
     expect(emptyRes.body).toEqual({ status: "success", data: [] });
     expect(emptyRes.body).not.toHaveProperty("results");
 
-    const createRes = await request(app)
-      .post("/api/skills")
-      .set(authHeader(adminToken))
-      .send({
-        student_id: studentId,
-        name: "Peer Leadership",
-        category: "leadership",
-        level: "intermediate",
-        progress: 0,
-        notes: "",
-      });
+    const createRes = await request(app).post("/api/skills").set(authHeader(adminToken)).send({
+      student_id: studentId,
+      name: "Peer Leadership",
+      category: "leadership",
+      level: "intermediate",
+      progress: 0,
+      notes: "",
+    });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.data).toEqual(
@@ -140,18 +135,14 @@ describe("admin student growth APIs", () => {
       .get(`/api/skills?category=leadership&search=Peer`)
       .set(authHeader(adminToken));
     expect(filteredRes.status).toBe(200);
-    expect(filteredRes.body.data).toEqual([
-      expect.objectContaining({ id: skillId }),
-    ]);
+    expect(filteredRes.body.data).toEqual([expect.objectContaining({ id: skillId })]);
 
     const updateRes = await request(app)
       .put(`/api/skills/${skillId}`)
       .set(authHeader(adminToken))
       .send({ progress: 0, notes: "Verified in advisory" });
     expect(updateRes.status).toBe(200);
-    expect(updateRes.body.data).toEqual(
-      expect.objectContaining({ id: skillId, progress: 0 }),
-    );
+    expect(updateRes.body.data).toEqual(expect.objectContaining({ id: skillId, progress: 0 }));
 
     const verifyRes = await request(app)
       .patch(`/api/skills/${skillId}/verify`)
@@ -176,17 +167,14 @@ describe("admin student growth APIs", () => {
   });
 
   it("lets school admins manage wellness records with exact envelopes", async () => {
-    const createRes = await request(app)
-      .post("/api/wellness")
-      .set(authHeader(adminToken))
-      .send({
-        student_id: studentId,
-        title: "Exam stress support",
-        category: "academic-stress",
-        severity: "moderate",
-        description: "Needs check-ins before finals",
-        recommendations: "",
-      });
+    const createRes = await request(app).post("/api/wellness").set(authHeader(adminToken)).send({
+      student_id: studentId,
+      title: "Exam stress support",
+      category: "academic-stress",
+      severity: "moderate",
+      description: "Needs check-ins before finals",
+      recommendations: "",
+    });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.data).toEqual(
@@ -204,9 +192,7 @@ describe("admin student growth APIs", () => {
       .get("/api/wellness?resolved=false&severity=moderate")
       .set(authHeader(adminToken));
     expect(filteredRes.status).toBe(200);
-    expect(filteredRes.body.data).toEqual([
-      expect.objectContaining({ id: recordId }),
-    ]);
+    expect(filteredRes.body.data).toEqual([expect.objectContaining({ id: recordId })]);
 
     const updateRes = await request(app)
       .put(`/api/wellness/${recordId}`)
@@ -243,16 +229,13 @@ describe("admin student growth APIs", () => {
   });
 
   it("lets school admins manage study plans and generated plans", async () => {
-    const createRes = await request(app)
-      .post("/api/study-plans")
-      .set(authHeader(adminToken))
-      .send({
-        student_id: studentId,
-        title: "Algebra recovery plan",
-        goals: "linear equations, word problems",
-        start_date: "2999-09-01",
-        end_date: "",
-      });
+    const createRes = await request(app).post("/api/study-plans").set(authHeader(adminToken)).send({
+      student_id: studentId,
+      title: "Algebra recovery plan",
+      goals: "linear equations, word problems",
+      start_date: "2999-09-01",
+      end_date: "",
+    });
 
     expect(createRes.status).toBe(201);
     expect(createRes.body.data).toEqual(
@@ -318,13 +301,7 @@ describe("admin student growth APIs", () => {
   });
 
   it("enforces admin-only school scope and strict validation", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       for (const path of ["/api/skills", "/api/wellness", "/api/study-plans"]) {
         const res = await request(app).get(path).set(authHeader(token));
         expect(res.status).toBe(403);
@@ -335,9 +312,7 @@ describe("admin student growth APIs", () => {
       .get("/api/skills")
       .set(authHeader(schoollessAdminToken));
     expect(schoollessRes.status).toBe(403);
-    expect(String(schoollessRes.body.message)).toContain(
-      "School-scoped admin access required",
-    );
+    expect(String(schoollessRes.body.message)).toContain("School-scoped admin access required");
 
     const badQueryRes = await request(app)
       .get("/api/skills?unexpected=1")
@@ -354,14 +329,11 @@ describe("admin student growth APIs", () => {
       .set(authHeader(adminToken));
     expect(badIdRes.status).toBe(400);
 
-    const badEnumRes = await request(app)
-      .post("/api/skills")
-      .set(authHeader(adminToken))
-      .send({
-        student_id: studentId,
-        name: "Invalid category",
-        category: "language",
-      });
+    const badEnumRes = await request(app).post("/api/skills").set(authHeader(adminToken)).send({
+      student_id: studentId,
+      name: "Invalid category",
+      category: "language",
+    });
     expect(badEnumRes.status).toBe(400);
 
     const emptyUpdateRes = await request(app)

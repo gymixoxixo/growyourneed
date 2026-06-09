@@ -1,12 +1,12 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { z } from "zod";
+import type { z } from "zod";
 import type {
   AdminStudentGrowthDeleteResult,
   AdminWellnessRecord,
 } from "../../shared/admin-student-growth";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -19,9 +19,7 @@ import {
 const WELLNESS_COLUMNS =
   "id, student_id, category, severity, title, description, recommendations, resolved, resolved_at, counselor_id, school_id, created_at, updated_at";
 
-type WellnessListQuery = NonNullable<
-  z.infer<typeof wellnessListSchema>["query"]
->;
+type WellnessListQuery = NonNullable<z.infer<typeof wellnessListSchema>["query"]>;
 type WellnessCreateBody = z.infer<typeof wellnessCreateSchema>["body"];
 type WellnessUpdateBody = z.infer<typeof wellnessUpdateSchema>["body"];
 
@@ -77,10 +75,7 @@ function assertStudentBelongsToSchool(studentId: string, schoolId: string): void
   }
 }
 
-function getWellnessById(
-  id: string,
-  schoolId: string,
-): AdminWellnessRecord | undefined {
+function getWellnessById(id: string, schoolId: string): AdminWellnessRecord | undefined {
   return db
     .prepare(
       `SELECT ${WELLNESS_COLUMNS}
@@ -253,9 +248,10 @@ router.delete(
     const existing = getWellnessById(req.params.id, schoolId);
     if (!existing) throw new AppError("Wellness record not found", 404);
 
-    db.prepare(
-      "DELETE FROM wellness_records WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, schoolId);
+    db.prepare("DELETE FROM wellness_records WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      schoolId,
+    );
     res.json({ status: "success", data: getDeleteResult(req.params.id) });
   }),
 );

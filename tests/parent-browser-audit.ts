@@ -1,19 +1,19 @@
 import {
-  chromium,
   type Browser,
   type BrowserContext,
   type ConsoleMessage,
+  chromium,
   type Page,
   type Request as PlaywrightRequest,
   type Response as PlaywrightResponse,
 } from "playwright";
+import { v4 as uuidv4 } from "uuid";
 import {
   parentHeaderButtonsConfig,
   parentPageToPathMap,
-} from "../src/pages/parent/ParentApp";
+} from "../apps/web/src/pages/parent/ParentApp";
 import db from "../backend/db";
 import { getDemoAuthFixture, getDemoLoginCredentials } from "./demo-auth-fixture";
-import { v4 as uuidv4 } from "uuid";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
 const BASE_ORIGIN = new URL(BASE_URL).origin;
@@ -111,20 +111,18 @@ const parentApiEndpoints = [
 ];
 
 function createParentShellRoutes(): ParentRouteConfig[] {
-  return Object.entries(parentHeaderButtonsConfig).flatMap(
-    ([section, buttons]) => {
-      const pagePath = parentPageToPathMap[section];
-      if (!pagePath) {
-        throw new Error(`Parent audit route map is missing section ${section}`);
-      }
+  return Object.entries(parentHeaderButtonsConfig).flatMap(([section, buttons]) => {
+    const pagePath = parentPageToPathMap[section];
+    if (!pagePath) {
+      throw new Error(`Parent audit route map is missing section ${section}`);
+    }
 
-      return buttons.map((button) => ({
-        route: `/p/${pagePath}/${button.key}`,
-        section,
-        key: button.key,
-      }));
-    },
-  );
+    return buttons.map((button) => ({
+      route: `/p/${pagePath}/${button.key}`,
+      section,
+      key: button.key,
+    }));
+  });
 }
 
 function isSameOrigin(url: string) {
@@ -157,7 +155,7 @@ function attachObservers(page: Page): ParentFlowObserver {
   const pageErrorHandler = (error: Error) => pageErrors.push(error.message);
   const responseHandler = (response: PlaywrightResponse) => {
     const url = response.url();
-    if (!isSameOrigin(url) || !url.includes("/api/")) return;
+    if (!(isSameOrigin(url) && url.includes("/api/"))) return;
     if (response.status() >= 400) {
       apiFailures.push(`${response.status()} ${url}`);
     }
@@ -189,22 +187,18 @@ function attachObservers(page: Page): ParentFlowObserver {
   };
 }
 
-function createSessionFromLoginResponse(
-  response: ParentLoginResponse,
-): ParentAuditSession {
+function createSessionFromLoginResponse(response: ParentLoginResponse): ParentAuditSession {
   const token = response.token ?? response.data?.token;
   const refreshToken = response.refreshToken ?? response.data?.refreshToken ?? null;
   const user = response.user ?? response.data?.user ?? null;
 
-  if (!token || !user) {
+  if (!(token && user)) {
     throw new Error("Parent login did not return a complete auth session");
   }
 
   if (user.role !== PARENT_DEMO.role) {
     throw new Error(
-      `Parent login returned role ${user.role ?? "unknown"} instead of ${
-        PARENT_DEMO.role
-      }`,
+      `Parent login returned role ${user.role ?? "unknown"} instead of ${PARENT_DEMO.role}`,
     );
   }
 
@@ -222,10 +216,8 @@ function createParentAuditChild(session: ParentAuditSession): ParentAuditChild {
   const parentName = user?.name || "Parent Audit Guardian";
   const schoolId = user?.school_id;
 
-  if (!parentId || !parentEmail || !schoolId) {
-    throw new Error(
-      "Parent write-flow audit requires a school-scoped parent session",
-    );
+  if (!(parentId && parentEmail && schoolId)) {
+    throw new Error("Parent write-flow audit requires a school-scoped parent session");
   }
 
   const id = uuidv4();
@@ -269,10 +261,7 @@ function cleanupParentAuditChild(child: ParentAuditChild | null) {
   ).run(child.id, child.email, child.schoolId);
 }
 
-async function seedParentSession(
-  context: BrowserContext,
-  page: Page,
-): Promise<ParentAuditSession> {
+async function seedParentSession(context: BrowserContext, page: Page): Promise<ParentAuditSession> {
   const response = await page.request.post(`${BASE_URL}/api/auth/login`, {
     data: getDemoLoginCredentials("parent"),
   });
@@ -281,9 +270,7 @@ async function seedParentSession(
     throw new Error(`Parent login failed with status ${response.status()}`);
   }
 
-  const session = createSessionFromLoginResponse(
-    (await response.json()) as ParentLoginResponse,
-  );
+  const session = createSessionFromLoginResponse((await response.json()) as ParentLoginResponse);
 
   await context.addInitScript((authSession: ParentAuditSession) => {
     localStorage.setItem("auth_token", authSession.token);
@@ -349,14 +336,11 @@ async function auditRoute(
       }
     } catch (routeError) {
       error =
-        routeError instanceof Error
-          ? routeError.message
-          : "Parent route audit failed unexpectedly";
+        routeError instanceof Error ? routeError.message : "Parent route audit failed unexpectedly";
     } finally {
       observers.detach();
       await page.close().catch((closeError: unknown) => {
-        const message =
-          closeError instanceof Error ? closeError.message : String(closeError);
+        const message = closeError instanceof Error ? closeError.message : String(closeError);
         console.warn(`Failed to close parent audit page: ${message}`);
       });
     }
@@ -369,10 +353,7 @@ async function auditRoute(
       ...observers.consoleErrors,
     ];
 
-    if (
-      attempt === 0 &&
-      issues.some((message) => isRetryableBrowserResourceIssue(message))
-    ) {
+    if (attempt === 0 && issues.some((message) => isRetryableBrowserResourceIssue(message))) {
       await new Promise((resolve) => setTimeout(resolve, 1200));
       continue;
     }
@@ -414,14 +395,11 @@ async function auditFlow(
     await run(page);
   } catch (flowError) {
     error =
-      flowError instanceof Error
-        ? flowError.message
-        : "Parent browser flow failed unexpectedly";
+      flowError instanceof Error ? flowError.message : "Parent browser flow failed unexpectedly";
   } finally {
     observers.detach();
     await page.close().catch((closeError: unknown) => {
-      const message =
-        closeError instanceof Error ? closeError.message : String(closeError);
+      const message = closeError instanceof Error ? closeError.message : String(closeError);
       console.warn(`Failed to close parent flow audit page: ${message}`);
     });
   }
@@ -455,9 +433,11 @@ async function runSupportTicketFlow(page: Page) {
   await page.locator('input[placeholder="Brief description of your issue"]').fill(subject);
   await page.locator("select").nth(0).selectOption("technical");
   await page.locator("select").nth(1).selectOption("high");
-  await page.locator('textarea[placeholder="Describe your issue in detail"]').fill(
-    "Created by the parent browser audit to verify the real support-ticket submit and delete flow.",
-  );
+  await page
+    .locator('textarea[placeholder="Describe your issue in detail"]')
+    .fill(
+      "Created by the parent browser audit to verify the real support-ticket submit and delete flow.",
+    );
 
   await Promise.all([
     page.waitForResponse(
@@ -487,10 +467,7 @@ async function runSupportTicketFlow(page: Page) {
         response.status() < 400,
       { timeout: 45000 },
     ),
-    page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Delete ticket" })
-      .click(),
+    page.getByRole("dialog").getByRole("button", { name: "Delete ticket" }).click(),
   ]);
 
   await page.getByText(subject).first().waitFor({
@@ -549,10 +526,7 @@ async function runSafeArrivalFlow(page: Page, childId: string) {
         response.status() < 400,
       { timeout: 45000 },
     ),
-    page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Cancel report" })
-      .click(),
+    page.getByRole("dialog").getByRole("button", { name: "Cancel report" }).click(),
   ]);
 
   await page.getByText(absenceNote).first().waitFor({
@@ -699,8 +673,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(
-    error instanceof Error ? error.message : "Parent browser audit failed",
-  );
+  console.error(error instanceof Error ? error.message : "Parent browser audit failed");
   process.exit(1);
 });

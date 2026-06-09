@@ -10,7 +10,7 @@ function readRepoFile(relativePath: string): string {
 
 describe("admin concierge frontend wires", () => {
   it("uses the shared auth-session token reader in the shared stream hook", () => {
-    const hookSource = readRepoFile("src/hooks/useConciergeStream.ts");
+    const hookSource = readRepoFile("apps/web/src/hooks/useConciergeStream.ts");
 
     expect(hookSource).toContain("readAuthToken");
     expect(hookSource).toContain('from "../lib/auth-session"');
@@ -22,9 +22,7 @@ describe("admin concierge frontend wires", () => {
   });
 
   it("routes admin concierge streaming through the shared hook", () => {
-    const pageSource = readRepoFile(
-      "src/pages/admin-school/ConciergeAI/index.tsx",
-    );
+    const pageSource = readRepoFile("apps/web/src/pages/admin-school/ConciergeAI/index.tsx");
 
     expect(pageSource).toContain("useConciergeStream");
     expect(pageSource).toContain("streamWithFile(");
@@ -39,7 +37,7 @@ describe("admin concierge frontend wires", () => {
     expect(pageSource).toContain("loading={deleteConversation.isPending}");
     expect(pageSource).toContain("loading={deleteDocument.isPending}");
     expect(pageSource).toContain("loading={deleteSource.isPending}");
-    expect(pageSource).toContain("deleteConversation.mutateAsync(targetId)");
+    expect(pageSource).toContain("deleteConversation.mutate(targetId,");
     expect(pageSource).toContain("deleteDocument.mutate(targetId");
     expect(pageSource).toContain("deleteSource.mutate(targetId");
     expect(pageSource).not.toContain("localStorage.getItem");
@@ -53,12 +51,8 @@ describe("admin concierge frontend wires", () => {
   });
 
   it("uses real document mutation states for admin concierge ingestion", () => {
-    const pageSource = readRepoFile(
-      "src/pages/admin-school/ConciergeAI/index.tsx",
-    );
-    const documentHookSource = readRepoFile(
-      "src/hooks/admin-school/useDocuments.ts",
-    );
+    const pageSource = readRepoFile("apps/web/src/pages/admin-school/ConciergeAI/index.tsx");
+    const documentHookSource = readRepoFile("apps/web/src/hooks/admin-school/useDocuments.ts");
 
     expect(pageSource).not.toContain("Math.random");
     expect(pageSource).not.toContain("uploadProgress");

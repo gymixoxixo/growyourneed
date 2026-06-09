@@ -1,21 +1,10 @@
-export const studentLibraryBookStatuses = [
-  "available",
-  "low-stock",
-  "unavailable",
-] as const;
+export const studentLibraryBookStatuses = ["available", "low-stock", "unavailable"] as const;
 
-export type StudentLibraryBookStatus =
-  (typeof studentLibraryBookStatuses)[number];
+export type StudentLibraryBookStatus = (typeof studentLibraryBookStatuses)[number];
 
-export const studentLibraryTransactionStatuses = [
-  "issued",
-  "returned",
-  "overdue",
-  "lost",
-] as const;
+export const studentLibraryTransactionStatuses = ["issued", "returned", "overdue", "lost"] as const;
 
-export type StudentLibraryTransactionStatus =
-  (typeof studentLibraryTransactionStatuses)[number];
+export type StudentLibraryTransactionStatus = (typeof studentLibraryTransactionStatuses)[number];
 
 export interface StudentLibraryBookFilters {
   search?: string;

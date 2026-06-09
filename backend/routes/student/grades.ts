@@ -1,19 +1,15 @@
-import { Response, Router } from "express";
-import type { ParsedQs } from "qs";
+import { type Response, Router } from "express";
 import type {
   StudentGrade,
   StudentGradeListResponse,
   StudentGradePublishStatus,
 } from "../../../shared/student-grades";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { VISIBLE_GRADE_SQL } from "../../services/gradebook";
-import {
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import { studentGradeListQuerySchema } from "../../validations";
 
 interface StudentGradeRow {
@@ -48,19 +44,11 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("student"));
 
-type StudentGradeQueryValue =
-  | string
-  | string[]
-  | ParsedQs
-  | ParsedQs[]
-  | undefined;
+type StudentGradeQueryValue = AuthRequest["query"][string];
 
-function getOptionalQueryString(
-  value: StudentGradeQueryValue,
-  label: string,
-): string | undefined {
+function getOptionalQueryString(value: StudentGradeQueryValue, label: string): string | undefined {
   if (value === undefined) {
-    return undefined;
+    return;
   }
 
   if (typeof value !== "string") {

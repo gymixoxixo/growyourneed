@@ -1,12 +1,9 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { z } from "zod";
-import type {
-  AdminEventDeleteResult,
-  AdminSchoolEvent,
-} from "../../shared/admin-events";
+import type { z } from "zod";
+import type { AdminEventDeleteResult, AdminSchoolEvent } from "../../shared/admin-events";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitToSchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -99,10 +96,7 @@ function getEventById(id: string, schoolId: string): AdminSchoolEvent | undefine
     .get(id, schoolId) as AdminSchoolEvent | undefined;
 }
 
-function assertOrganizerBelongsToSchool(
-  organizerId: string | null,
-  schoolId: string,
-) {
+function assertOrganizerBelongsToSchool(organizerId: string | null, schoolId: string) {
   if (!organizerId) return;
   const organizer = db
     .prepare("SELECT id FROM users WHERE id = ? AND school_id = ?")
@@ -140,12 +134,8 @@ router.get(
     }
 
     if (queryFilters.month && queryFilters.year) {
-      query +=
-        " AND strftime('%m', start_date) = ? AND strftime('%Y', start_date) = ?";
-      params.push(
-        String(queryFilters.month).padStart(2, "0"),
-        String(queryFilters.year),
-      );
+      query += " AND strftime('%m', start_date) = ? AND strftime('%Y', start_date) = ?";
+      params.push(String(queryFilters.month).padStart(2, "0"), String(queryFilters.year));
     } else if (queryFilters.year) {
       query += " AND strftime('%Y', start_date) = ?";
       params.push(String(queryFilters.year));
@@ -279,25 +269,13 @@ router.put(
         : existing.description,
       eventType,
       startDate,
-      body.start_time !== undefined
-        ? normalizeOptionalTime(body.start_time)
-        : existing.start_time,
-      body.end_date !== undefined
-        ? normalizeOptionalDate(body.end_date)
-        : existing.end_date,
-      body.end_time !== undefined
-        ? normalizeOptionalTime(body.end_time)
-        : existing.end_time,
-      body.location !== undefined
-        ? normalizeOptionalText(body.location)
-        : existing.location,
+      body.start_time !== undefined ? normalizeOptionalTime(body.start_time) : existing.start_time,
+      body.end_date !== undefined ? normalizeOptionalDate(body.end_date) : existing.end_date,
+      body.end_time !== undefined ? normalizeOptionalTime(body.end_time) : existing.end_time,
+      body.location !== undefined ? normalizeOptionalText(body.location) : existing.location,
       organizerId,
       targetAudience,
-      body.is_holiday !== undefined
-        ? body.is_holiday
-          ? 1
-          : 0
-        : existing.is_holiday,
+      body.is_holiday !== undefined ? (body.is_holiday ? 1 : 0) : existing.is_holiday,
       body.color ?? existing.color,
       req.params.id,
       schoolId,

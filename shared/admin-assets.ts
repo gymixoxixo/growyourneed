@@ -19,14 +19,7 @@ export const adminAssetCategories = [
 
 export type AdminAssetCategory = (typeof adminAssetCategories)[number];
 
-export const adminAssetConditions = [
-  "new",
-  "good",
-  "fair",
-  "poor",
-  "damaged",
-  "retired",
-] as const;
+export const adminAssetConditions = ["new", "good", "fair", "poor", "damaged", "retired"] as const;
 
 export type AdminAssetCondition = (typeof adminAssetConditions)[number];
 
@@ -104,8 +97,7 @@ export interface AdminAssetCreatePayload {
   notes?: string;
 }
 
-export interface AdminAssetUpdatePayload
-  extends Partial<AdminAssetCreatePayload> {
+export interface AdminAssetUpdatePayload extends Partial<AdminAssetCreatePayload> {
   id: string;
 }
 
@@ -119,5 +111,4 @@ export interface AdminAssetAssignPayload {
 export type AdminAssetListResponse = AdminAssetsSuccessResponse<AdminAsset[]>;
 export type AdminAssetResponse = AdminAssetsSuccessResponse<AdminAsset>;
 export type AdminAssetStatsResponse = AdminAssetsSuccessResponse<AdminAssetStats>;
-export type AdminAssetDeleteResponse =
-  AdminAssetsSuccessResponse<AdminAssetDeleteResult>;
+export type AdminAssetDeleteResponse = AdminAssetsSuccessResponse<AdminAssetDeleteResult>;

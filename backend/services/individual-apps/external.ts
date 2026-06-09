@@ -1,14 +1,10 @@
-import { AppError } from "../../utils/error-handler";
 import type {
   IndividualFooterAppId,
   IndividualFooterAppProviderStatus,
 } from "../../../shared/individual-footer-apps";
+import { AppError } from "../../utils/error-handler";
 
-const requestWithTimeout = async (
-  url: string,
-  init: RequestInit,
-  timeoutMs = 8000,
-) => {
+const requestWithTimeout = async (url: string, init: RequestInit, timeoutMs = 8000) => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -78,9 +74,7 @@ const resolveTimeoutMs = (value: string | undefined) => {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 8000;
 };
 
-const resolveProviderRuntime = (
-  appId: Exclude<IndividualFooterAppId, "wallet">,
-) => {
+const resolveProviderRuntime = (appId: Exclude<IndividualFooterAppId, "wallet">) => {
   const providerConfig = providerEnvMap[appId];
   const baseUrl = process.env[providerConfig.url]?.trim();
   const token = process.env[providerConfig.token]?.trim();
@@ -90,7 +84,7 @@ const resolveProviderRuntime = (
   const isExplicitlyEnabled = enabledValue === "true";
   const isExplicitlyDisabled = enabledValue === "false";
 
-  if (isExplicitlyDisabled || (!isExplicitlyEnabled && !baseUrl)) {
+  if (isExplicitlyDisabled || !(isExplicitlyEnabled || baseUrl)) {
     return null;
   }
 
@@ -99,17 +93,12 @@ const resolveProviderRuntime = (
     baseUrl,
     token,
     timeoutMs: resolveTimeoutMs(
-      providerConfig.timeoutMs
-        ? process.env[providerConfig.timeoutMs]
-        : undefined,
+      providerConfig.timeoutMs ? process.env[providerConfig.timeoutMs] : undefined,
     ),
   };
 };
 
-export const buildUnavailableProviderStatus = (
-  provider: string,
-  message: string,
-) =>
+export const buildUnavailableProviderStatus = (provider: string, message: string) =>
   ({
     provider,
     configured: false,
@@ -138,16 +127,13 @@ export async function fetchExternalAppPayload<T>(
           Accept: "application/json",
           "Content-Type": "application/json",
           "X-Individual-Account-Id": accountId,
-          ...(providerRuntime.token
-            ? { Authorization: `Bearer ${providerRuntime.token}` }
-            : {}),
+          ...(providerRuntime.token ? { Authorization: `Bearer ${providerRuntime.token}` } : {}),
         },
       },
       providerRuntime.timeoutMs,
     );
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unknown provider error";
+    const message = error instanceof Error ? error.message : "Unknown provider error";
     throw new AppError(
       `The ${providerRuntime.label} provider is currently unreachable: ${message}`,
       502,

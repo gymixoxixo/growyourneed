@@ -1,4 +1,4 @@
-import db from "../db";
+import { knex, qAll, qGet } from "../db-query";
 import type { AuthUser } from "../middleware/auth";
 import { AppError } from "../utils/error-handler";
 
@@ -19,8 +19,20 @@ export interface ExamResultAccessRow {
   publish_status: ExamResultPublishStatus | null;
 }
 
-export const VISIBLE_EXAM_RESULT_SQL =
-  "COALESCE(er.publish_status, 'published') = 'published'";
+interface IdRow {
+  id: string;
+}
+
+interface CourseOwnerRow {
+  id: string;
+  teacher_id: string | null;
+}
+
+interface EnrollmentStudentRow {
+  student_id: string;
+}
+
+export const VISIBLE_EXAM_RESULT_SQL = "COALESCE(er.publish_status, 'published') = 'published'";
 
 export const EXAM_JOIN_COLS = `e.id, e.title, e.course_id, e.exam_type,
   e.date, e.start_time, e.end_time, e.room, e.max_marks, e.passing_marks,
@@ -66,56 +78,55 @@ export function assertExamScore(value: number | undefined, maxMarks: number) {
   }
 }
 
-export function getManageableExam(
+export async function getManageableExam(
   user: AuthUser,
   examId: string,
-): ExamAccessRow | undefined {
+): Promise<ExamAccessRow | undefined> {
   const schoolId = requireExamSchoolId(user);
   if (user.role === "admin") {
-    return db
-      .prepare(
-        `SELECT id, course_id, invigilator_id, max_marks, status
-         FROM exams
-         WHERE id = ? AND school_id = ?`,
-      )
-      .get(examId, schoolId) as ExamAccessRow | undefined;
+    return qGet<ExamAccessRow>(
+      `SELECT id, course_id, invigilator_id, max_marks, status
+       FROM exams
+       WHERE id = ? AND school_id = ?`,
+      [examId, schoolId],
+    );
   }
 
   if (user.role === "teacher") {
-    return db
-      .prepare(
-        `SELECT e.id, e.course_id, e.invigilator_id, e.max_marks, e.status
-         FROM exams e
-         LEFT JOIN courses c
-           ON c.id = e.course_id
-          AND c.school_id = e.school_id
-         WHERE e.id = ?
-           AND e.school_id = ?
-           AND (c.teacher_id = ? OR e.invigilator_id = ?)`,
-      )
-      .get(examId, schoolId, user.id, user.id) as ExamAccessRow | undefined;
+    return qGet<ExamAccessRow>(
+      `SELECT e.id, e.course_id, e.invigilator_id, e.max_marks, e.status
+       FROM exams e
+       LEFT JOIN courses c
+         ON c.id = e.course_id
+        AND c.school_id = e.school_id
+       WHERE e.id = ?
+         AND e.school_id = ?
+         AND (c.teacher_id = ? OR e.invigilator_id = ?)`,
+      [examId, schoolId, user.id, user.id],
+    );
   }
 
-  return undefined;
+  return;
 }
 
-export function assertManageableExam(user: AuthUser, examId: string): ExamAccessRow {
-  const exam = getManageableExam(user, examId);
+export async function assertManageableExam(user: AuthUser, examId: string): Promise<ExamAccessRow> {
+  const exam = await getManageableExam(user, examId);
   if (!exam) {
     throw new AppError("Exam not found", 404);
   }
   return exam;
 }
 
-export function assertCanManageExamCourse(
+export async function assertCanManageExamCourse(
   user: AuthUser,
   courseId: string | null | undefined,
-) {
+): Promise<void> {
   if (!courseId) return;
   const schoolId = requireExamSchoolId(user);
-  const course = db
-    .prepare("SELECT id, teacher_id FROM courses WHERE id = ? AND school_id = ?")
-    .get(courseId, schoolId) as { id: string; teacher_id: string | null } | undefined;
+  const course = await qGet<CourseOwnerRow>(
+    "SELECT id, teacher_id FROM courses WHERE id = ? AND school_id = ?",
+    [courseId, schoolId],
+  );
   if (!course) {
     throw new AppError("Course not found", 404);
   }
@@ -124,78 +135,79 @@ export function assertCanManageExamCourse(
   }
 }
 
-export function assertExamStudentEligible(
+export async function assertExamStudentEligible(
   user: AuthUser,
   exam: ExamAccessRow,
   studentId: string,
-) {
+): Promise<void> {
   const schoolId = requireExamSchoolId(user);
-  assertActiveStudentInSchool(studentId, schoolId);
+  await assertActiveStudentInSchool(studentId, schoolId);
 
-  const attendee = db
-    .prepare(
-      `SELECT id
-       FROM exam_attendees
-       WHERE exam_id = ?
-         AND student_id = ?
-         AND school_id = ?
-         AND attendance_status != 'excused'`,
-    )
-    .get(exam.id, studentId, schoolId) as { id: string } | undefined;
+  const attendee = await qGet<IdRow>(
+    `SELECT id
+     FROM exam_attendees
+     WHERE exam_id = ?
+       AND student_id = ?
+       AND school_id = ?
+       AND attendance_status != 'excused'`,
+    [exam.id, studentId, schoolId],
+  );
   if (attendee) return;
 
   if (!exam.course_id) {
     throw new AppError("Student is not an attendee for this exam", 403);
   }
 
-  const enrollment = db
-    .prepare(
-      `SELECT id
-       FROM enrollments
-       WHERE student_id = ?
-         AND course_id = ?
-         AND school_id = ?
-         AND status = 'active'`,
-    )
-    .get(studentId, exam.course_id, schoolId) as { id: string } | undefined;
+  const enrollment = await qGet<IdRow>(
+    `SELECT id
+     FROM enrollments
+     WHERE student_id = ?
+       AND course_id = ?
+       AND school_id = ?
+       AND status = 'active'`,
+    [studentId, exam.course_id, schoolId],
+  );
   if (!enrollment) {
     throw new AppError("Student is not actively enrolled for this exam", 403);
   }
 
-  upsertExamAttendee(exam.id, studentId, schoolId);
+  await upsertExamAttendee(exam.id, studentId, schoolId);
 }
 
-export function assertActiveStudentInSchool(studentId: string, schoolId: string) {
-  const student = db
-    .prepare("SELECT id FROM students WHERE id = ? AND school_id = ? AND status = 'active'")
-    .get(studentId, schoolId) as { id: string } | undefined;
+export async function assertActiveStudentInSchool(
+  studentId: string,
+  schoolId: string,
+): Promise<void> {
+  const student = await qGet<IdRow>(
+    "SELECT id FROM students WHERE id = ? AND school_id = ? AND status = 'active'",
+    [studentId, schoolId],
+  );
   if (!student) {
     throw new AppError("Student not found", 404);
   }
 }
 
-export function assertStudentEnrolledForExamCourse(
+export async function assertStudentEnrolledForExamCourse(
   exam: ExamAccessRow,
   studentId: string,
   schoolId: string,
-) {
+): Promise<void> {
   if (!exam.course_id) return;
-  const enrollment = db
-    .prepare(
-      `SELECT id
-       FROM enrollments
-       WHERE student_id = ?
-         AND course_id = ?
-         AND school_id = ?
-         AND status = 'active'`,
-    )
-    .get(studentId, exam.course_id, schoolId) as { id: string } | undefined;
+  const enrollment = await qGet<IdRow>(
+    `SELECT id
+     FROM enrollments
+     WHERE student_id = ?
+       AND course_id = ?
+       AND school_id = ?
+       AND status = 'active'`,
+    [studentId, exam.course_id, schoolId],
+  );
   if (!enrollment) {
     throw new AppError("Student is not actively enrolled for this exam", 403);
   }
 }
 
-export function upsertExamAttendee(
+export async function upsertExamAttendee(
   examId: string,
   studentId: string,
   schoolId: string,
@@ -205,92 +217,107 @@ export function upsertExamAttendee(
     room?: string | null;
     notes?: string | null;
   } = {},
-) {
-  db.prepare(
-    `INSERT INTO exam_attendees (
-       id, exam_id, student_id, attendance_status, seat_number, room, notes,
-       school_id
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(exam_id, student_id, school_id)
-     DO UPDATE SET
-       attendance_status = excluded.attendance_status,
-       seat_number = excluded.seat_number,
-       room = excluded.room,
-       notes = excluded.notes,
-       updated_at = CURRENT_TIMESTAMP`,
-  ).run(
-    `${examId}:${studentId}`,
-    examId,
-    studentId,
-    options.attendance_status ?? "registered",
-    options.seat_number ?? null,
-    options.room ?? null,
-    options.notes ?? null,
-    schoolId,
-  );
+): Promise<void> {
+  await upsertExamAttendees(examId, [studentId], schoolId, options);
 }
 
-export function seedExamAttendeesFromEnrollments(
+export async function upsertExamAttendees(
+  examId: string,
+  studentIds: string[],
+  schoolId: string,
+  options: {
+    attendance_status?: "registered" | "checked_in" | "absent" | "excused";
+    seat_number?: string | null;
+    room?: string | null;
+    notes?: string | null;
+  } = {},
+): Promise<void> {
+  if (studentIds.length === 0) return;
+
+  await knex.transaction(async (trx) => {
+    for (const studentId of studentIds) {
+      await trx.raw(
+        `INSERT INTO exam_attendees (
+           id, exam_id, student_id, attendance_status, seat_number, room, notes,
+           school_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(exam_id, student_id, school_id)
+         DO UPDATE SET
+           attendance_status = excluded.attendance_status,
+           seat_number = excluded.seat_number,
+           room = excluded.room,
+           notes = excluded.notes,
+           updated_at = CURRENT_TIMESTAMP`,
+        [
+          `${examId}:${studentId}`,
+          examId,
+          studentId,
+          options.attendance_status ?? "registered",
+          options.seat_number ?? null,
+          options.room ?? null,
+          options.notes ?? null,
+          schoolId,
+        ],
+      );
+    }
+  });
+}
+
+export async function seedExamAttendeesFromEnrollments(
   examId: string,
   courseId: string | null | undefined,
   schoolId: string,
-): number {
+): Promise<number> {
   if (!courseId) return 0;
-  const students = db
-    .prepare(
-      `SELECT student_id
-       FROM enrollments
-       WHERE course_id = ?
-         AND school_id = ?
-         AND status = 'active'`,
-    )
-    .all(courseId, schoolId) as { student_id: string }[];
+  const students = await qAll<EnrollmentStudentRow>(
+    `SELECT student_id
+     FROM enrollments
+     WHERE course_id = ?
+       AND school_id = ?
+       AND status = 'active'`,
+    [courseId, schoolId],
+  );
 
-  const insertMany = db.transaction((rows: { student_id: string }[]) => {
-    for (const row of rows) {
-      upsertExamAttendee(examId, row.student_id, schoolId);
-    }
-  });
-  insertMany(students);
+  await upsertExamAttendees(
+    examId,
+    students.map((student) => student.student_id),
+    schoolId,
+  );
   return students.length;
 }
 
-export function getManageableExamResult(
+export async function getManageableExamResult(
   user: AuthUser,
   resultId: string,
-): ExamResultAccessRow | undefined {
+): Promise<ExamResultAccessRow | undefined> {
   const schoolId = requireExamSchoolId(user);
   if (user.role === "admin") {
-    return db
-      .prepare(
-        `SELECT id, exam_id, student_id,
-                COALESCE(publish_status, 'published') AS publish_status
-         FROM exam_results
-         WHERE id = ? AND school_id = ?`,
-      )
-      .get(resultId, schoolId) as ExamResultAccessRow | undefined;
+    return qGet<ExamResultAccessRow>(
+      `SELECT id, exam_id, student_id,
+              COALESCE(publish_status, 'published') AS publish_status
+       FROM exam_results
+       WHERE id = ? AND school_id = ?`,
+      [resultId, schoolId],
+    );
   }
 
   if (user.role === "teacher") {
-    return db
-      .prepare(
-        `SELECT er.id, er.exam_id, er.student_id,
-                COALESCE(er.publish_status, 'published') AS publish_status
-         FROM exam_results er
-         INNER JOIN exams e
-           ON e.id = er.exam_id
-          AND e.school_id = er.school_id
-         LEFT JOIN courses c
-           ON c.id = e.course_id
-          AND c.school_id = e.school_id
-         WHERE er.id = ?
-           AND er.school_id = ?
-           AND (c.teacher_id = ? OR e.invigilator_id = ?)`,
-      )
-      .get(resultId, schoolId, user.id, user.id) as
-      | ExamResultAccessRow
-      | undefined;
+    return qGet<ExamResultAccessRow>(
+      `SELECT er.id, er.exam_id, er.student_id,
+              COALESCE(er.publish_status, 'published') AS publish_status
+       FROM exam_results er
+       INNER JOIN exams e
+         ON e.id = er.exam_id
+        AND e.school_id = er.school_id
+       LEFT JOIN courses c
+         ON c.id = e.course_id
+        AND c.school_id = e.school_id
+       WHERE er.id = ?
+         AND er.school_id = ?
+         AND (c.teacher_id = ? OR e.invigilator_id = ?)`,
+      [resultId, schoolId, user.id, user.id],
+    );
   }
 
-  return undefined;
+  return;
 }

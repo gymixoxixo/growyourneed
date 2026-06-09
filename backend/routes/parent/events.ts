@@ -1,13 +1,10 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
+import type { ParentEvent, ParentEventListResponse } from "../../../shared/parent-events";
 import db from "../../db";
-import { AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
-import {
-  type ParentEvent,
-  type ParentEventListResponse,
-} from "../../../shared/parent-events";
-import { parentEventsListSchema } from "../../validations";
 import { AppError, catchAsync } from "../../utils/error-handler";
+import { parentEventsListSchema } from "../../validations";
 
 const COLS = `id, title, description, event_type, start_date, end_date,
   start_time, end_time, location, organizer_id, target_audience,

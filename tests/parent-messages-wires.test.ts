@@ -177,9 +177,7 @@ describe("parent messages wires", () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("success");
     const messages = (res.body as { data: ParentMessage[] }).data;
-    expect(messages.map((message) => message.id).sort()).toEqual(
-      [inboundId, outboundId].sort(),
-    );
+    expect(messages.map((message) => message.id).sort()).toEqual([inboundId, outboundId].sort());
     expect(messages).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -347,9 +345,7 @@ describe("parent messages wires", () => {
     }>;
     expect(contacts.map((contact) => contact.id)).toContain(teacher.id);
     expect(contacts.some((contact) => contact.id === student.id)).toBe(false);
-    expect(contacts.some((contact) => contact.id === otherParent.id)).toBe(
-      false,
-    );
+    expect(contacts.some((contact) => contact.id === otherParent.id)).toBe(false);
 
     const allowedThreadRes = await request(app)
       .post("/api/messages/threads")
@@ -474,11 +470,11 @@ describe("parent messages wires", () => {
     const contract = readFileSync("shared/parent-messages.ts", "utf8");
     const route = readFileSync("backend/routes/parent/messages.ts", "utf8");
     const service = readFileSync("backend/services/messaging.ts", "utf8");
-    const hook = readFileSync("src/hooks/parent/useParentMessages.ts", "utf8");
-    const page = readFileSync("src/pages/parent/Messages/index.tsx", "utf8");
+    const hook = readFileSync("apps/web/src/hooks/parent/useParentMessages.ts", "utf8");
+    const page = readFileSync("apps/web/src/pages/parent/Messages/index.tsx", "utf8");
 
     expect(contract).toContain("parentMessageAllowedRecipientRoles");
-    expect(route).toContain("restrictTo(\"parent\")");
+    expect(route).toContain('restrictTo("parent")');
     expect(route).toContain("validate(parentMessageCreateSchema)");
     expect(service).toContain("isParentMessageAllowedRecipientRole");
     expect(service).toContain(
@@ -487,8 +483,6 @@ describe("parent messages wires", () => {
     expect(hook).toContain("ParentMessageListResponse");
     expect(hook).toContain("PARENT_MESSAGES_QUERY_KEY");
     expect(page).toContain("parentMessageAllowedRecipientRoles");
-    expect(page).not.toContain(
-      'allowedRoles={["admin", "teacher", "staff"]}',
-    );
+    expect(page).not.toContain('allowedRoles={["admin", "teacher", "staff"]}');
   });
 });

@@ -24,14 +24,16 @@ function authHeader(token: string) {
   return { Authorization: `Bearer ${token}` };
 }
 
-function applicationPayload(overrides: Partial<{
-  student_name: string;
-  parent_name: string;
-  email: string;
-  phone: string;
-  grade_applying_for: string;
-  notes: string;
-}> = {}) {
+function applicationPayload(
+  overrides: Partial<{
+    student_name: string;
+    parent_name: string;
+    email: string;
+    phone: string;
+    grade_applying_for: string;
+    notes: string;
+  }> = {},
+) {
   return {
     student_name: "Casey Rivera",
     parent_name: "Morgan Rivera",
@@ -113,9 +115,7 @@ describe("admin applications APIs", () => {
   });
 
   it("allows school admins to create, list, filter, read, update, status-update, and delete applications", async () => {
-    const emptyRes = await request(app)
-      .get("/api/applications")
-      .set(authHeader(adminToken));
+    const emptyRes = await request(app).get("/api/applications").set(authHeader(adminToken));
 
     expect(emptyRes.status).toBe(200);
     expect(emptyRes.body).toEqual({ status: "success", data: [] });
@@ -150,9 +150,7 @@ describe("admin applications APIs", () => {
       data: [expect.objectContaining({ id })],
     });
 
-    const getRes = await request(app)
-      .get(`/api/applications/${id}`)
-      .set(authHeader(adminToken));
+    const getRes = await request(app).get(`/api/applications/${id}`).set(authHeader(adminToken));
     expect(getRes.status).toBe(200);
     expect(getRes.body).toEqual({
       status: "success",
@@ -208,16 +206,8 @@ describe("admin applications APIs", () => {
   });
 
   it("allows only school admins and denies schoolless admins", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
-      const res = await request(app)
-        .get("/api/applications")
-        .set(authHeader(token));
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
+      const res = await request(app).get("/api/applications").set(authHeader(token));
       expect(res.status).toBe(403);
     }
 
@@ -225,9 +215,7 @@ describe("admin applications APIs", () => {
       .get("/api/applications")
       .set(authHeader(adminNoSchoolToken));
     expect(schoollessRes.status).toBe(403);
-    expect(String(schoollessRes.body.message)).toContain(
-      "School-scoped access required",
-    );
+    expect(String(schoollessRes.body.message)).toContain("School-scoped access required");
   });
 
   it("rejects invalid inputs and cross-school records", async () => {

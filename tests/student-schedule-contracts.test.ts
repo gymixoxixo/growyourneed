@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { studentScheduleListQuerySchema } from "../backend/validations";
 import {
   STUDENT_SCHEDULE_QUERY_KEY,
-  studentScheduleDays,
   type StudentScheduleListResponse,
-} from "../src/hooks/student/useStudentSchedule";
+  studentScheduleDays,
+} from "../apps/web/src/hooks/student/useStudentSchedule";
+import { studentScheduleListQuerySchema } from "../backend/validations";
 
 describe("student schedule contracts", () => {
   it("uses the student-specific schedule query key", () => {

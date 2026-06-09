@@ -10,7 +10,7 @@ function readRepoFile(relativePath: string): string {
 
 describe("admin activity export frontend wires", () => {
   it("downloads activity exports through authenticated apiClient hooks", () => {
-    const hookSource = readRepoFile("src/hooks/admin-school/useActivityLogs.ts");
+    const hookSource = readRepoFile("apps/web/src/hooks/admin-school/useActivityLogs.ts");
 
     expect(hookSource).toContain("export function useDownloadAdminExport");
     expect(hookSource).toContain("apiClient.get<Blob>(`/exports/${type}`");
@@ -20,7 +20,7 @@ describe("admin activity export frontend wires", () => {
 
   it("does not navigate directly to protected export API URLs", () => {
     const pageSource = readRepoFile(
-      "src/pages/admin-school/ActivityLogs/Export/index.tsx",
+      "apps/web/src/pages/admin-school/ActivityLogs/Export/index.tsx",
     );
 
     expect(pageSource).not.toContain("window.location.href = `/api/exports/${type}`");

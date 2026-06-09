@@ -6,8 +6,7 @@ export const studentStandardMasteryLevels = [
   "not-started",
 ] as const;
 
-export type StudentStandardMasteryLevel =
-  (typeof studentStandardMasteryLevels)[number];
+export type StudentStandardMasteryLevel = (typeof studentStandardMasteryLevels)[number];
 
 export interface StudentStandardMastery {
   course_id: string;

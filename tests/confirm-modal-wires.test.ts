@@ -1,5 +1,5 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
@@ -10,7 +10,7 @@ function read(relativePath: string) {
 
 describe("ConfirmModal wires", () => {
   it("keeps shared modal labels translation-backed and overrideable", () => {
-    const modal = read("src/components/ConfirmModal.tsx");
+    const modal = read("apps/web/src/components/ConfirmModal.tsx");
 
     expect(modal).toContain("useTranslation");
     expect(modal).toContain("cancelLabel?: string");
@@ -18,7 +18,8 @@ describe("ConfirmModal wires", () => {
     expect(modal).toContain('t("common.delete", "Delete")');
     expect(modal).toContain('t("common.cancel", "Cancel")');
     expect(modal).toContain('t("common.close", "Close")');
-    expect(modal).toContain("aria-label={resolvedCloseLabel}");
+    expect(modal).toContain("closeLabel={resolvedCloseLabel}");
+    expect(modal).toContain("aria-label={closeLabel}");
     expect(modal).toContain("{resolvedCancelLabel}");
     expect(modal).toContain("{resolvedConfirmLabel}");
     expect(modal).not.toContain('confirmLabel = "Delete"');

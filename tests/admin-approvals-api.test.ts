@@ -194,9 +194,7 @@ describe("admin approvals APIs", () => {
   });
 
   it("lists normalized approval rows and supports server filters", async () => {
-    const listRes = await request(app)
-      .get("/api/approvals")
-      .set(authHeader(adminToken));
+    const listRes = await request(app).get("/api/approvals").set(authHeader(adminToken));
 
     expect(listRes.status).toBe(200);
     expect(listRes.body).not.toHaveProperty("results");
@@ -269,12 +267,8 @@ describe("admin approvals APIs", () => {
     });
 
     const leaveRow = db
-      .prepare(
-        "SELECT status, approved_by FROM leave_requests WHERE id = ? AND school_id = ?",
-      )
-      .get(pendingLeaveId, SCHOOL) as
-      | { status: string; approved_by: string | null }
-      | undefined;
+      .prepare("SELECT status, approved_by FROM leave_requests WHERE id = ? AND school_id = ?")
+      .get(pendingLeaveId, SCHOOL) as { status: string; approved_by: string | null } | undefined;
     expect(leaveRow).toEqual({
       status: "approved",
       approved_by: adminUserId,
@@ -297,9 +291,7 @@ describe("admin approvals APIs", () => {
     });
 
     const applicationRow = db
-      .prepare(
-        "SELECT status FROM applications WHERE id = ? AND school_id = ?",
-      )
+      .prepare("SELECT status FROM applications WHERE id = ? AND school_id = ?")
       .get(submittedApplicationId, SCHOOL) as { status: string } | undefined;
     expect(applicationRow?.status).toBe("rejected");
 
@@ -312,16 +304,8 @@ describe("admin approvals APIs", () => {
   });
 
   it("allows only school admins and denies schoolless admins", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
-      const res = await request(app)
-        .get("/api/approvals")
-        .set(authHeader(token));
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
+      const res = await request(app).get("/api/approvals").set(authHeader(token));
       expect(res.status).toBe(403);
     }
 
@@ -329,9 +313,7 @@ describe("admin approvals APIs", () => {
       .get("/api/approvals")
       .set(authHeader(adminNoSchoolToken));
     expect(schoollessRes.status).toBe(403);
-    expect(String(schoollessRes.body.message)).toContain(
-      "School-scoped access required",
-    );
+    expect(String(schoollessRes.body.message)).toContain("School-scoped access required");
   });
 
   it("rejects invalid inputs and cross-school records", async () => {

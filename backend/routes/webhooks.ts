@@ -1,18 +1,6 @@
 import crypto from "crypto";
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
-import { validate } from "../middleware/validate";
-import { pingWebhook } from "../utils/webhook-delivery";
-import { AppError, catchAsync } from "../utils/error-handler";
-import {
-  webhookCreateSchema,
-  webhookDeliveriesQuerySchema,
-  webhookListSchema,
-  webhookParamsSchema,
-  webhookUpdateSchema,
-} from "../validations";
 import type {
   Webhook,
   WebhookDeleteResult,
@@ -21,11 +9,20 @@ import type {
   WebhookPayloadValue,
   WebhookSubscriptionEvent,
 } from "../../shared/webhooks";
-import {
-  isWebhookSubscriptionEvent,
-  webhookDeliveryPageSize,
-} from "../../shared/webhooks";
+import { isWebhookSubscriptionEvent, webhookDeliveryPageSize } from "../../shared/webhooks";
+import db from "../db";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { validate } from "../middleware/validate";
 import type { IdRow, TotalRow } from "../types/db-rows";
+import { AppError, catchAsync } from "../utils/error-handler";
+import { pingWebhook } from "../utils/webhook-delivery";
+import {
+  webhookCreateSchema,
+  webhookDeliveriesQuerySchema,
+  webhookListSchema,
+  webhookParamsSchema,
+  webhookUpdateSchema,
+} from "../validations";
 
 const router = Router();
 router.use(protect);
@@ -154,20 +151,10 @@ router.post(
     db.prepare(
       `INSERT INTO webhooks (id, name, url, secret, events, is_active, school_id)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      name,
-      url,
-      secret,
-      JSON.stringify(events),
-      isActive ? 1 : 0,
-      schoolId,
-    );
+    ).run(id, name, url, secret, JSON.stringify(events), isActive ? 1 : 0, schoolId);
 
     const row = db
-      .prepare(
-        `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`)
       .get(id, schoolId) as WebhookRow;
 
     res.status(201).json({ status: "success", data: parseWebhook(row) });
@@ -180,9 +167,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const row = db
-      .prepare(
-        `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`)
       .get(req.params.id, schoolId) as WebhookRow | undefined;
 
     if (!row) throw new AppError("Webhook not found", 404);
@@ -196,9 +181,7 @@ router.put(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const existing = db
-      .prepare(
-        `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`)
       .get(req.params.id, schoolId) as WebhookRow | undefined;
 
     if (!existing) throw new AppError("Webhook not found", 404);
@@ -212,9 +195,7 @@ router.put(
 
     if (url !== existing.url) {
       const conflict = db
-        .prepare(
-          "SELECT id FROM webhooks WHERE url = ? AND school_id = ? AND id != ?",
-        )
+        .prepare("SELECT id FROM webhooks WHERE url = ? AND school_id = ? AND id != ?")
         .get(url, schoolId, req.params.id) as IdRow | undefined;
       if (conflict) {
         throw new AppError("Another webhook already uses this URL", 409);
@@ -235,9 +216,7 @@ router.put(
     );
 
     const updated = db
-      .prepare(
-        `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`)
       .get(req.params.id, schoolId) as WebhookRow;
 
     res.json({ status: "success", data: parseWebhook(updated) });
@@ -256,13 +235,11 @@ router.delete(
     if (!existing) throw new AppError("Webhook not found", 404);
 
     const deleteWebhook = db.transaction((id: string, targetSchoolId: string) => {
-      db.prepare(
-        "DELETE FROM webhook_deliveries WHERE webhook_id = ? AND school_id = ?",
-      ).run(id, targetSchoolId);
-      db.prepare("DELETE FROM webhooks WHERE id = ? AND school_id = ?").run(
+      db.prepare("DELETE FROM webhook_deliveries WHERE webhook_id = ? AND school_id = ?").run(
         id,
         targetSchoolId,
       );
+      db.prepare("DELETE FROM webhooks WHERE id = ? AND school_id = ?").run(id, targetSchoolId);
     });
 
     deleteWebhook(req.params.id, schoolId);
@@ -277,9 +254,7 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const row = db
-      .prepare(
-        `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`,
-      )
+      .prepare(`SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`)
       .get(req.params.id, schoolId) as WebhookRow | undefined;
 
     if (!row) throw new AppError("Webhook not found", 404);

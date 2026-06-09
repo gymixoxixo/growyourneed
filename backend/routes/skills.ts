@@ -1,12 +1,9 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { z } from "zod";
-import type {
-  AdminSkill,
-  AdminStudentGrowthDeleteResult,
-} from "../../shared/admin-student-growth";
+import type { z } from "zod";
+import type { AdminSkill, AdminStudentGrowthDeleteResult } from "../../shared/admin-student-growth";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -187,9 +184,7 @@ router.put(
       body.category ?? existing.category,
       body.level ?? existing.level,
       body.progress ?? existing.progress,
-      body.notes !== undefined
-        ? normalizeOptionalText(body.notes)
-        : existing.notes,
+      body.notes !== undefined ? normalizeOptionalText(body.notes) : existing.notes,
       req.params.id,
       schoolId,
     );
@@ -230,10 +225,7 @@ router.delete(
     const existing = getSkillById(req.params.id, schoolId);
     if (!existing) throw new AppError("Skill not found", 404);
 
-    db.prepare("DELETE FROM skills WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM skills WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: getDeleteResult(req.params.id) });
   }),
 );

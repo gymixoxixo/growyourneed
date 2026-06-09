@@ -10,8 +10,7 @@ export const adminSubstitutionStatuses = [
   "completed",
 ] as const;
 
-export type AdminSubstitutionStatus =
-  (typeof adminSubstitutionStatuses)[number];
+export type AdminSubstitutionStatus = (typeof adminSubstitutionStatuses)[number];
 
 export interface AdminSubstitution {
   id: string;
@@ -60,11 +59,9 @@ export interface AdminSubstitutionDeleteResult {
   id: string;
 }
 
-export type AdminSubstitutionListResponse =
-  AdminSubstitutionSuccessResponse<AdminSubstitution[]>;
+export type AdminSubstitutionListResponse = AdminSubstitutionSuccessResponse<AdminSubstitution[]>;
 
-export type AdminSubstitutionResponse =
-  AdminSubstitutionSuccessResponse<AdminSubstitution>;
+export type AdminSubstitutionResponse = AdminSubstitutionSuccessResponse<AdminSubstitution>;
 
 export type AdminSubstitutionDeleteResponse =
   AdminSubstitutionSuccessResponse<AdminSubstitutionDeleteResult>;

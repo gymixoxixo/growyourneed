@@ -1,8 +1,5 @@
 import { chromium } from "playwright";
-import {
-  USER_FACING_DEMO_ACCOUNTS,
-  type DemoAuthFixture,
-} from "./demo-auth-fixture";
+import { type DemoAuthFixture, USER_FACING_DEMO_ACCOUNTS } from "./demo-auth-fixture";
 
 const BASE_URL = process.env.AUDIT_BASE_URL || "http://localhost:5000";
 const BASE_ORIGIN = new URL(BASE_URL).origin;
@@ -130,12 +127,9 @@ async function assertStableDuringIdle(
   issues: string[],
   label: string,
 ) {
-  const { documentLoadUrls } = await captureDocumentLoads(
-    page,
-    async () => {
-      await page.waitForTimeout(idleMs);
-    },
-  );
+  const { documentLoadUrls } = await captureDocumentLoads(page, async () => {
+    await page.waitForTimeout(idleMs);
+  });
 
   const matchingLoads = documentLoadUrls.filter(
     (url) => normalizeUrlPath(url) === normalizePath(expectedPath),
@@ -162,9 +156,7 @@ async function clearSession(
   await page.waitForTimeout(500);
 }
 
-async function readStoredSession(
-  page: import("playwright").Page,
-): Promise<StoredSessionSnapshot> {
+async function readStoredSession(page: import("playwright").Page): Promise<StoredSessionSnapshot> {
   return page.evaluate((keys) => {
     const userRaw = localStorage.getItem(keys.user);
     let userRole: string | null = null;
@@ -222,7 +214,7 @@ async function auditRoleLogin(
   };
   const onResponse = (response: import("playwright").Response) => {
     const url = response.url();
-    if (!isSameOrigin(url) || !url.includes("/api/")) return;
+    if (!(isSameOrigin(url) && url.includes("/api/"))) return;
     if (response.status() >= 400) {
       result.apiFailures.push(`${response.status()} ${url}`);
     }
@@ -249,14 +241,7 @@ async function auditRoleLogin(
     const emailInput = loginForm.locator(LOGIN_EMAIL_SELECTOR);
     await emailInput.waitFor({ state: "visible", timeout: 10000 });
     await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
-    await assertStableDuringIdle(
-      page,
-      "/login",
-      3000,
-      0,
-      result.storageIssues,
-      "Login page",
-    );
+    await assertStableDuringIdle(page, "/login", 3000, 0, result.storageIssues, "Login page");
 
     const passwordInput = loginForm.locator(LOGIN_PASSWORD_SELECTOR);
     const submitButton = loginForm.locator(LOGIN_SUBMIT_SELECTOR);
@@ -267,30 +252,24 @@ async function auditRoleLogin(
     try {
       await Promise.all([
         page.waitForURL(
-          (url) =>
-            normalizePath(url.pathname) ===
-            normalizePath(fixture.expectedRoute),
+          (url) => normalizePath(url.pathname) === normalizePath(fixture.expectedRoute),
           { timeout: 30000 },
         ),
         submitButton.click(),
       ]);
     } catch (error) {
       result.error =
-        error instanceof Error
-          ? error.message
-          : "Login did not reach the expected route";
+        error instanceof Error ? error.message : "Login did not reach the expected route";
     }
 
-    await page
-      .waitForLoadState("networkidle", { timeout: 15000 })
-      .catch(() => {});
+    await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
     await page
       .waitForFunction(
         (keys) =>
           Boolean(
             localStorage.getItem(keys.token) &&
-            localStorage.getItem(keys.refreshToken) &&
-            localStorage.getItem(keys.user),
+              localStorage.getItem(keys.refreshToken) &&
+              localStorage.getItem(keys.user),
           ),
         STORAGE_KEYS,
         { timeout: 10000 },
@@ -310,9 +289,7 @@ async function auditRoleLogin(
         result.storageIssues,
         `${fixture.role} landing page`,
       );
-      await page
-        .waitForLoadState("networkidle", { timeout: 15000 })
-        .catch(() => {});
+      await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
       await assertStableDuringIdle(
         page,
         fixture.expectedRoute,
@@ -324,9 +301,7 @@ async function auditRoleLogin(
     }
 
     const loginAlerts = await page.locator('[role="alert"]').allTextContents();
-    result.loginErrors.push(
-      ...loginAlerts.map((text) => text.trim()).filter(Boolean),
-    );
+    result.loginErrors.push(...loginAlerts.map((text) => text.trim()).filter(Boolean));
 
     if (finalPath !== normalizePath(fixture.expectedRoute)) {
       result.storageIssues.push(

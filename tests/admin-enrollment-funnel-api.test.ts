@@ -236,18 +236,10 @@ describe("admin enrollment funnel APIs", () => {
   });
 
   it("denies enrollment funnel routes to non-admin roles, schoolless admins, and anonymous users", async () => {
-    for (const token of [
-      teacherToken,
-      studentToken,
-      parentToken,
-      staffToken,
-      providerToken,
-    ]) {
+    for (const token of [teacherToken, studentToken, parentToken, staffToken, providerToken]) {
       const [listRes, statsRes, createRes] = await Promise.all([
         request(app).get("/api/admin/enrollment-funnel").set(authHeader(token)),
-        request(app)
-          .get("/api/admin/enrollment-funnel/stats")
-          .set(authHeader(token)),
+        request(app).get("/api/admin/enrollment-funnel/stats").set(authHeader(token)),
         request(app)
           .post("/api/admin/enrollment-funnel")
           .set(authHeader(token))
@@ -263,9 +255,7 @@ describe("admin enrollment funnel APIs", () => {
       .set(authHeader(adminNoSchoolToken));
 
     expect(schoollessRes.status).toBe(403);
-    expect(schoollessRes.body.message).toBe(
-      "School-scoped enrollment funnel access required",
-    );
+    expect(schoollessRes.body.message).toBe("School-scoped enrollment funnel access required");
 
     const anonymousRes = await request(app).get("/api/admin/enrollment-funnel");
     expect(anonymousRes.status).toBe(401);
@@ -282,9 +272,7 @@ describe("admin enrollment funnel APIs", () => {
     expect(foreignListRes.body.data).toEqual([]);
 
     for (const reqBuilder of [
-      request(app)
-        .put(`/api/admin/enrollment-funnel/${foreignLeadId}`)
-        .send({ stage: "lost" }),
+      request(app).put(`/api/admin/enrollment-funnel/${foreignLeadId}`).send({ stage: "lost" }),
       request(app).delete(`/api/admin/enrollment-funnel/${foreignLeadId}`),
     ]) {
       const res = await reqBuilder.set(authHeader(adminToken));
@@ -303,15 +291,9 @@ describe("admin enrollment funnel APIs", () => {
   it("rejects invalid query params, UUID params, malformed bodies, and empty updates", async () => {
     const leadId = seedLead({ name: "Validation Lead" });
     const invalidRequests = [
-      request(app)
-        .get("/api/admin/enrollment-funnel?unexpected=1")
-        .set(authHeader(adminToken)),
-      request(app)
-        .get("/api/admin/enrollment-funnel?stage=visited")
-        .set(authHeader(adminToken)),
-      request(app)
-        .get("/api/admin/enrollment-funnel?source=Website")
-        .set(authHeader(adminToken)),
+      request(app).get("/api/admin/enrollment-funnel?unexpected=1").set(authHeader(adminToken)),
+      request(app).get("/api/admin/enrollment-funnel?stage=visited").set(authHeader(adminToken)),
+      request(app).get("/api/admin/enrollment-funnel?source=Website").set(authHeader(adminToken)),
       request(app)
         .get("/api/admin/enrollment-funnel/stats?unexpected=1")
         .set(authHeader(adminToken)),
@@ -339,9 +321,7 @@ describe("admin enrollment funnel APIs", () => {
         .put(`/api/admin/enrollment-funnel/${leadId}`)
         .set(authHeader(adminToken))
         .send({}),
-      request(app)
-        .delete("/api/admin/enrollment-funnel/not-a-uuid")
-        .set(authHeader(adminToken)),
+      request(app).delete("/api/admin/enrollment-funnel/not-a-uuid").set(authHeader(adminToken)),
     ];
 
     const responses = await Promise.all(invalidRequests);

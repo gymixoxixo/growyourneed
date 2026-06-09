@@ -8,19 +8,23 @@ function read(relativePath: string) {
   return fs.readFileSync(path.join(root, relativePath), "utf8");
 }
 
+function compactSource(source: string) {
+  return source.replace(/\s+/g, " ");
+}
+
 describe("admin and provider notification shell wires", () => {
   it("wires the admin shell bell to real school-scoped notification data", () => {
-    const app = read("src/App.tsx");
+    const app = read("apps/web/src/App.tsx");
+    const compactApp = compactSource(app);
 
     expect(app).toContain("canUseSchoolNotifications");
     expect(app).toContain("useNotifications(");
-    expect(app).toContain("canUseSchoolNotifications,");
-    expect(app).toContain(
-      "useRealtimeNotifications(canUseSchoolNotifications)",
-    );
+    expect(compactApp).toContain("useNotifications(canUseSchoolNotifications)");
+    expect(app).toContain("useRealtimeNotifications(canUseSchoolNotifications)");
     expect(app).toContain("shellNotifications.filter");
-    expect(app).toContain("unreadNotificationCount > 0");
-    expect(app).toContain("aria-label={notificationButtonLabel}");
+    expect(app).toContain("unreadCount > 0");
+    expect(app).toContain("aria-label={notifications.label}");
+    expect(app).toContain("notifications.unreadCount > 0");
     expect(app).toContain("<NotificationCenterPanel");
     expect(app).toContain("<NotificationUnavailablePanel");
     expect(app).not.toContain("New notifications available");
@@ -28,7 +32,7 @@ describe("admin and provider notification shell wires", () => {
   });
 
   it("keeps provider owner notifications truthful while the API is school-scoped", () => {
-    const providerApp = read("src/pages/provider/ProviderApp.tsx");
+    const providerApp = read("apps/web/src/pages/provider/ProviderApp.tsx");
     const notificationRouteTest = read("tests/notifications.test.ts");
 
     expect(providerApp).toContain("<NotificationUnavailablePanel");
@@ -43,7 +47,7 @@ describe("admin and provider notification shell wires", () => {
   });
 
   it("lets notification hooks opt out before calling unsupported scopes", () => {
-    const hook = read("src/hooks/admin-school/useNotifications.ts");
+    const hook = read("apps/web/src/hooks/admin-school/useNotifications.ts");
 
     expect(hook).toContain("useSocket(enabled = true)");
     expect(hook).toContain("if (!enabled)");

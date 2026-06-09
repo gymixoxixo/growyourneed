@@ -9,42 +9,44 @@ function read(relativePath: string) {
 }
 
 describe("parent footer app platform wiring", () => {
-  it("keeps the parent shell out of the unsupported footer app platform fork", () => {
-    const parentApp = read("src/pages/parent/ParentApp.tsx");
+  it("mounts the parent shell on the shared route-backed footer app platform", () => {
+    const parentApp = read("apps/web/src/pages/parent/ParentApp.tsx");
 
     expect(parentApp).toContain("<RightSidebarRail");
     expect(parentApp).toContain("<NotificationDrawer");
+    expect(parentApp).toContain('createFooterAppPlatform("parent")');
+    expect(parentApp).toContain('useUpdateAnyFooterAppPreference("parent")');
+    expect(parentApp).toContain("<FooterAppsPanel");
+    expect(parentApp).toContain("FooterAppWindowFrame");
+    expect(parentApp).toContain('path="/p/apps/:appId"');
+    expect(parentApp).toContain('path="/p/apps/:appId/:tabId"');
     expect(parentApp).not.toContain("ParentFooterAppsPanel");
-    expect(parentApp).not.toContain("useFooterAppManager");
-    expect(parentApp).not.toContain("FooterAppWindowFrame");
-    expect(parentApp).not.toContain("ActionToolbar");
     expect(parentApp).not.toContain("gamification");
     expect(parentApp).not.toContain("leisure");
     expect(parentApp).not.toContain("lifestyle");
-    expect(parentApp).not.toContain("/p/apps");
   });
 
-  it("keeps shared footer app support limited to documented route-backed roles", () => {
+  it("documents parent as a shared footer app role", () => {
     const docs = read("docs/FOOTER_APPS.md");
     const sharedContracts = read("shared/footer-apps.ts");
-    const platform = read("src/footer-apps/platform.tsx");
+    const platform = read("apps/web/src/footer-apps/platform.tsx");
 
     expect(docs).toContain("- `Individual`");
     expect(docs).toContain("- `Provider`");
     expect(docs).toContain("- `Teacher`");
     expect(docs).toContain("- `Student`");
+    expect(docs).toContain("- `Parent`");
     expect(docs).toContain("- school `Admin`");
-    expect(docs).not.toContain("- `Parent`");
-    expect(docs).not.toContain("/api/parent/apps");
+    expect(docs).toContain("/p/apps/:appId/:tabId");
 
-    expect(sharedContracts).not.toContain('"parent"');
-    expect(platform).not.toContain('"parent"');
-    expect(platform).not.toContain('routePrefix: "/p"');
+    expect(sharedContracts).toContain('"parent"');
+    expect(platform).toContain("parent:");
+    expect(platform).toContain('routePrefix: "/p"');
   });
 
   it("removes the old parent-only static preview panel", () => {
-    expect(
-      fs.existsSync(path.join(root, "src/pages/parent/FooterAppsPanel.tsx")),
-    ).toBe(false);
+    expect(fs.existsSync(path.join(root, "apps/web/src/pages/parent/FooterAppsPanel.tsx"))).toBe(
+      false,
+    );
   });
 });

@@ -1,5 +1,4 @@
-import { Response, Router } from "express";
-import type { Query } from "express-serve-static-core";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   AdminHostelAllocation,
@@ -12,7 +11,7 @@ import type {
   AdminHostelRoomUpdatePayload,
 } from "../../shared/admin-hostel";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
@@ -65,15 +64,12 @@ function requireSchoolId(req: AuthRequest): string {
 }
 
 function normalizeOptionalText(value: string | undefined): string | null | undefined {
-  if (value === undefined) return undefined;
+  if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function nextOptionalText(
-  value: string | undefined,
-  fallback: string | null,
-): string | null {
+function nextOptionalText(value: string | undefined, fallback: string | null): string | null {
   const normalized = normalizeOptionalText(value);
   return normalized === undefined ? fallback : normalized;
 }
@@ -82,7 +78,7 @@ function nextRequiredText(value: string | undefined, fallback: string): string {
   return value === undefined ? fallback : value.trim();
 }
 
-function queryText(value: Query[string]): string | undefined {
+function queryText(value: AuthRequest["query"][string]): string | undefined {
   const candidate = Array.isArray(value) ? value[0] : value;
   return typeof candidate === "string" && candidate.trim().length > 0
     ? candidate.trim()
@@ -107,10 +103,7 @@ function fetchRoom(id: string, schoolId: string): AdminHostelRoom {
   return room;
 }
 
-function getAllocation(
-  id: string,
-  schoolId: string,
-): AdminHostelAllocation | undefined {
+function getAllocation(id: string, schoolId: string): AdminHostelAllocation | undefined {
   return db
     .prepare(
       `SELECT ${ALLOC_JOIN_COLS}
@@ -427,15 +420,7 @@ router.post(
         `INSERT INTO hostel_allocations (
            id, room_id, student_id, bed_number, check_in, meal_plan, school_id
          ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        id,
-        room_id,
-        student_id,
-        normalizedBedNumber,
-        check_in,
-        meal_plan ?? "full",
-        schoolId,
-      );
+      ).run(id, room_id, student_id, normalizedBedNumber, check_in, meal_plan ?? "full", schoolId);
       db.prepare(
         `UPDATE hostel_rooms
          SET occupied = occupied + 1,
@@ -449,9 +434,7 @@ router.post(
     });
     createAllocation();
 
-    res
-      .status(201)
-      .json({ status: "success", data: fetchAllocation(id, schoolId) });
+    res.status(201).json({ status: "success", data: fetchAllocation(id, schoolId) });
   }),
 );
 
@@ -513,14 +496,10 @@ router.get(
       .prepare("SELECT COUNT(*) as cnt FROM hostel_rooms WHERE school_id = ?")
       .get(schoolId) as CountRow;
     const totalBeds = db
-      .prepare(
-        "SELECT COALESCE(SUM(capacity), 0) as cnt FROM hostel_rooms WHERE school_id = ?",
-      )
+      .prepare("SELECT COALESCE(SUM(capacity), 0) as cnt FROM hostel_rooms WHERE school_id = ?")
       .get(schoolId) as CountRow;
     const occupied = db
-      .prepare(
-        "SELECT COALESCE(SUM(occupied), 0) as cnt FROM hostel_rooms WHERE school_id = ?",
-      )
+      .prepare("SELECT COALESCE(SUM(occupied), 0) as cnt FROM hostel_rooms WHERE school_id = ?")
       .get(schoolId) as CountRow;
     const activeAlloc = db
       .prepare(

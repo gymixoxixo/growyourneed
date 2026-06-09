@@ -195,16 +195,11 @@ export const appearanceThemeImportKeys = [
 ] as const;
 
 export type AppearanceSettingKey = (typeof appearanceSettingKeys)[number];
-export type AppearanceThemeImportKey =
-  (typeof appearanceThemeImportKeys)[number];
+export type AppearanceThemeImportKey = (typeof appearanceThemeImportKeys)[number];
 
-export type AppearanceSettingsUpdatePayload = Partial<
-  Record<AppearanceSettingKey, string>
->;
+export type AppearanceSettingsUpdatePayload = Partial<Record<AppearanceSettingKey, string>>;
 
-export type AppearanceThemeImportPayload = Partial<
-  Record<AppearanceThemeImportKey, string>
->;
+export type AppearanceThemeImportPayload = Partial<Record<AppearanceThemeImportKey, string>>;
 
 export interface AppearanceSettingsResponse {
   status: "success";
@@ -220,10 +215,7 @@ export interface AppearanceUploadResponse {
   data: AppearanceUploadResult;
 }
 
-export type AppearanceThemeExport = Pick<
-  AppearanceSettings,
-  AppearanceThemeImportKey
->;
+export type AppearanceThemeExport = Pick<AppearanceSettings, AppearanceThemeImportKey>;
 
 export interface AppearanceThemeExportResponse {
   status: "success";

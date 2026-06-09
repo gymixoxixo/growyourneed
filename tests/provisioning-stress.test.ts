@@ -31,11 +31,7 @@ describe("Provisioning stress test", () => {
         body: r.body,
       }));
       // Print detailed failures to test output for debugging
-      // eslint-disable-next-line no-console
-      console.error(
-        "Provisioning stress failures:",
-        JSON.stringify(summary, null, 2),
-      );
+      console.error("Provisioning stress failures:", JSON.stringify(summary, null, 2));
     }
 
     expect(serverErrors.length).toBe(0);

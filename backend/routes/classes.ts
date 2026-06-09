@@ -1,12 +1,9 @@
-import { NextFunction, Response, Router } from "express";
+import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import { type AdminClassRecord, adminClassDefaultCapacity } from "../../shared/admin-classes";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import {
-  adminClassDefaultCapacity,
-  type AdminClassRecord,
-} from "../../shared/admin-classes";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
   classCreateSchema,
@@ -57,10 +54,7 @@ function ensureCourse(courseId: string, schoolId: string) {
   }
 }
 
-function selectClass(
-  id: string,
-  schoolId: string,
-): AdminClassRecord | undefined {
+function selectClass(id: string, schoolId: string): AdminClassRecord | undefined {
   return db
     .prepare(
       `SELECT ${CLASS_SELECT}
@@ -162,13 +156,13 @@ router.put(
               updated_at = CURRENT_TIMESTAMP
         WHERE id = ? AND school_id = ?`,
     ).run(
-      Object.prototype.hasOwnProperty.call(req.body, "course_id") ? 1 : 0,
+      Object.hasOwn(req.body, "course_id") ? 1 : 0,
       req.body.course_id ?? null,
-      Object.prototype.hasOwnProperty.call(req.body, "room") ? 1 : 0,
+      Object.hasOwn(req.body, "room") ? 1 : 0,
       normalizeOptionalText(req.body.room),
-      Object.prototype.hasOwnProperty.call(req.body, "schedule") ? 1 : 0,
+      Object.hasOwn(req.body, "schedule") ? 1 : 0,
       normalizeOptionalText(req.body.schedule),
-      Object.prototype.hasOwnProperty.call(req.body, "capacity") ? 1 : 0,
+      Object.hasOwn(req.body, "capacity") ? 1 : 0,
       req.body.capacity ?? null,
       req.params.id,
       schoolId,
@@ -188,10 +182,7 @@ router.delete(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireAdminClassSchoolId(req);
     ensureClass(req.params.id, schoolId);
-    db.prepare("DELETE FROM classes WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    db.prepare("DELETE FROM classes WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

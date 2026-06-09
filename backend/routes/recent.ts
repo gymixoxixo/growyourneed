@@ -1,8 +1,8 @@
-import { Response, Router } from "express";
+import { type Response, Router } from "express";
 import type { AdminActivityLog } from "../../shared/admin-activity-logs";
 import { adminActivityLogRecentDefaultLimit } from "../../shared/admin-activity-logs";
 import db from "../db";
-import { AuthRequest, protect, restrictTo } from "../middleware/auth";
+import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { adminRecentActivityLogSchema } from "../validations";
@@ -27,10 +27,7 @@ router.get(
   validate(adminRecentActivityLogSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const limit = queryNumber(
-      req.query.limit,
-      adminActivityLogRecentDefaultLimit,
-    );
+    const limit = queryNumber(req.query.limit, adminActivityLogRecentDefaultLimit);
     const data = db
       .prepare(
         `SELECT

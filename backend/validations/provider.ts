@@ -1,37 +1,20 @@
 import { z } from "zod";
-import { PROVIDER_ACTIVITY_ENTITY_FILTERS } from "../../shared/provider";
+import { adminPaymentMaxAmount } from "../../shared/admin-payments";
+import {
+  PROVIDER_ACTIVITY_ENTITY_FILTERS,
+  providerBillingPlans,
+  providerLifecycleStatuses,
+  providerTicketPriorities,
+  providerTicketStatuses,
+} from "../../shared/provider";
 
-const providerPlanSchema = z.enum(["starter", "professional", "enterprise"]);
-const providerLifecycleSchema = z.enum([
-  "trial",
-  "active",
-  "suspended",
-  "cancelled",
-]);
-const providerTicketStatusSchema = z.enum([
-  "open",
-  "in-progress",
-  "resolved",
-  "closed",
-]);
-const providerTicketPrioritySchema = z.enum([
-  "Low",
-  "Medium",
-  "High",
-  "Urgent",
-]);
-const providerBroadcastAudienceSchema = z.enum([
-  "schools",
-  "individuals",
-  "all",
-]);
+const providerPlanSchema = z.enum(providerBillingPlans);
+const providerLifecycleSchema = z.enum(providerLifecycleStatuses);
+const providerTicketStatusSchema = z.enum(providerTicketStatuses);
+const providerTicketPrioritySchema = z.enum(providerTicketPriorities);
+const providerBroadcastAudienceSchema = z.enum(["schools", "individuals", "all"]);
 const providerBroadcastTargetModeSchema = z.enum(["all", "selected"]);
-const providerBroadcastTypeSchema = z.enum([
-  "info",
-  "warning",
-  "success",
-  "error",
-]);
+const providerBroadcastTypeSchema = z.enum(["info", "warning", "success", "error"]);
 const providerIntegrationKeySchema = z.enum([
   "jwt",
   "database",
@@ -57,9 +40,7 @@ const providerSchoolTransportParams = z.object({
   id: z.string().trim().min(1, "A school id is required"),
   routeId: z.string().trim().min(1, "A route id is required"),
 });
-const providerBroadcastTargetIdsSchema = z
-  .array(z.string().trim().min(1).max(120))
-  .max(500);
+const providerBroadcastTargetIdsSchema = z.array(z.string().trim().min(1).max(120)).max(500);
 
 export const providerStatsQuerySchema = z.object({
   query: z.object({}).optional().default({}),
@@ -198,15 +179,7 @@ export const providerListClientsQuerySchema = z.object({
     q: z.string().trim().max(120).optional(),
     audience: z.enum(["provider", "school", "individual"]).optional(),
     role: z
-      .enum([
-        "provider",
-        "admin",
-        "teacher",
-        "parent",
-        "student",
-        "staff",
-        "individual",
-      ])
+      .enum(["provider", "admin", "teacher", "parent", "student", "staff", "individual"])
       .optional(),
   }),
 });
@@ -250,6 +223,24 @@ export const providerBillingInvoicesQuerySchema = z.object({
   query: z.object({
     limit: z.coerce.number().int().min(1).max(500).optional().default(200),
   }),
+});
+
+export const providerPaymentRefundSchema = z.object({
+  params: z.object({
+    paymentId: z.string().uuid("Invalid payment transaction ID"),
+  }),
+  query: z.object({}).strict().optional(),
+  body: z
+    .object({
+      amount: z
+        .number()
+        .positive("Refund amount must be positive")
+        .max(adminPaymentMaxAmount, "Refund amount is too large")
+        .optional(),
+      reason: z.string().trim().max(500, "Refund reason is too long").optional(),
+    })
+    .strict()
+    .optional(),
 });
 
 export const providerBroadcastsQuerySchema = z.object({

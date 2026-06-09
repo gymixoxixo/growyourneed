@@ -138,9 +138,7 @@ describe("admin visitor APIs", () => {
       }),
     });
     const id = String(createRes.body.data.id);
-    const checkInDate = new Date(String(createRes.body.data.check_in))
-      .toISOString()
-      .split("T")[0];
+    const checkInDate = new Date(String(createRes.body.data.check_in)).toISOString().split("T")[0];
 
     const updateRes = await request(app)
       .put(`/api/visitors/${id}`)
@@ -169,9 +167,7 @@ describe("admin visitor APIs", () => {
     );
 
     const listRes = await request(app)
-      .get(
-        `/api/visitors?status=checked-in&purpose=meeting&date=${checkInDate}`,
-      )
+      .get(`/api/visitors?status=checked-in&purpose=meeting&date=${checkInDate}`)
       .set("Authorization", `Bearer ${adminToken}`);
 
     expect(listRes.status).toBe(200);
@@ -231,16 +227,8 @@ describe("admin visitor APIs", () => {
   });
 
   it("allows only school admins and denies schoolless admins", async () => {
-    for (const token of [
-      staffToken,
-      teacherToken,
-      studentToken,
-      parentToken,
-      providerToken,
-    ]) {
-      const res = await request(app)
-        .get("/api/visitors")
-        .set("Authorization", `Bearer ${token}`);
+    for (const token of [staffToken, teacherToken, studentToken, parentToken, providerToken]) {
+      const res = await request(app).get("/api/visitors").set("Authorization", `Bearer ${token}`);
 
       expect(res.status).toBe(403);
     }
@@ -250,9 +238,7 @@ describe("admin visitor APIs", () => {
       .set("Authorization", `Bearer ${adminNoSchoolToken}`);
 
     expect(noSchoolRes.status).toBe(403);
-    expect(noSchoolRes.body.message).toContain(
-      "School-scoped admin access required",
-    );
+    expect(noSchoolRes.body.message).toContain("School-scoped admin access required");
   });
 
   it("rejects invalid filters, params, bodies, empty updates, and cross-school records", async () => {
@@ -271,26 +257,19 @@ describe("admin visitor APIs", () => {
       request(app)
         .get("/api/visitors?status=checked_in")
         .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .get("/api/visitors?unexpected=1")
-        .set("Authorization", `Bearer ${adminToken}`),
+      request(app).get("/api/visitors?unexpected=1").set("Authorization", `Bearer ${adminToken}`),
       request(app)
         .get("/api/visitors?date=06-05-2026")
         .set("Authorization", `Bearer ${adminToken}`),
       request(app)
         .get("/api/visitors?date=2026-02-30")
         .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .get("/api/visitors/not-a-uuid")
-        .set("Authorization", `Bearer ${adminToken}`),
-      request(app)
-        .post("/api/visitors")
-        .set("Authorization", `Bearer ${adminToken}`)
-        .send({
-          name: "A",
-          email: "not-an-email",
-          purpose: "unknown",
-        }),
+      request(app).get("/api/visitors/not-a-uuid").set("Authorization", `Bearer ${adminToken}`),
+      request(app).post("/api/visitors").set("Authorization", `Bearer ${adminToken}`).send({
+        name: "A",
+        email: "not-an-email",
+        purpose: "unknown",
+      }),
       request(app)
         .put(`/api/visitors/${uuidv4()}`)
         .set("Authorization", `Bearer ${adminToken}`)

@@ -1,20 +1,10 @@
-export const studentTransportAssignmentStatuses = [
-  "active",
-  "paused",
-  "inactive",
-] as const;
+export const studentTransportAssignmentStatuses = ["active", "paused", "inactive"] as const;
 
-export type StudentTransportAssignmentStatus =
-  (typeof studentTransportAssignmentStatuses)[number];
+export type StudentTransportAssignmentStatus = (typeof studentTransportAssignmentStatuses)[number];
 
-export const studentTransportRouteStatuses = [
-  "active",
-  "inactive",
-  "maintenance",
-] as const;
+export const studentTransportRouteStatuses = ["active", "inactive", "maintenance"] as const;
 
-export type StudentTransportRouteStatus =
-  (typeof studentTransportRouteStatuses)[number];
+export type StudentTransportRouteStatus = (typeof studentTransportRouteStatuses)[number];
 
 export interface StudentTransportAssignment {
   assignment_id: string;

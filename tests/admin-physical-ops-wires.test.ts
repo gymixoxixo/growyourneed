@@ -11,10 +11,10 @@ function read(relativePath: string) {
 describe("admin physical operations wires", () => {
   it("uses shared physical-ops contracts in hooks, aliases, and pages", () => {
     const shared = read("shared/admin-physical-ops.ts");
-    const srcTypes = read("src/types/index.ts");
-    const hooks = read("src/hooks/admin-school/useAdminOps.ts");
-    const inventoryPage = read("src/pages/admin-school/AdminOps/Inventory/index.tsx");
-    const facilitiesPage = read("src/pages/admin-school/AdminOps/Facilities/index.tsx");
+    const srcTypes = read("apps/web/src/types/index.ts");
+    const hooks = read("apps/web/src/hooks/admin-school/useAdminOps.ts");
+    const inventoryPage = read("apps/web/src/pages/admin-school/AdminOps/Inventory/index.tsx");
+    const facilitiesPage = read("apps/web/src/pages/admin-school/AdminOps/Facilities/index.tsx");
 
     expect(shared).toContain("AdminPhysicalOpsSuccessResponse");
     expect(shared).toContain("AdminInventoryItem");
@@ -43,7 +43,7 @@ describe("admin physical operations wires", () => {
     expect(inventoryPage).toContain("useInventory(inventoryFilters)");
     expect(inventoryPage).not.toContain("const filtered = (items ?? []).filter");
     expect(inventoryPage).toContain("setEditItem");
-    expect(inventoryPage).toContain("item={editItem}");
+    expect(inventoryPage).toContain("item={model.modals.editItem}");
     expect(inventoryPage).toContain("<Pencil");
     expect(inventoryPage).toContain("onRetry");
     expect(inventoryPage).not.toContain("catch {");
@@ -51,24 +51,24 @@ describe("admin physical operations wires", () => {
     expect(facilitiesPage).toContain("AdminFacilityDetailItem");
     expect(facilitiesPage).toContain("setEditBuilding");
     expect(facilitiesPage).toContain("setEditSpace");
-    expect(facilitiesPage).toContain("building={editBuilding}");
-    expect(facilitiesPage).toContain("facility={editSpace}");
+    expect(facilitiesPage).toContain("building={model.modals.editBuilding}");
+    expect(facilitiesPage).toContain("facility={model.modals.editSpace}");
     expect(facilitiesPage).toContain("<Pencil");
     expect(facilitiesPage).toContain("onRetry");
-    expect(facilitiesPage).toContain("b.area_sqft !== null");
-    expect(facilitiesPage).toContain("detailItem.area_sqft !== null");
+    expect(facilitiesPage).toContain("formatArea(building.area_sqft, t)");
+    expect(facilitiesPage).toContain("area: area.toLocaleString()");
     expect(facilitiesPage).not.toContain("catch {");
   });
 
   it("keeps create and edit modals wired to real mutations", () => {
     const inventoryModal = read(
-      "src/pages/admin-school/AdminOps/Inventory/AddInventoryItemModal.tsx",
+      "apps/web/src/pages/admin-school/AdminOps/Inventory/AddInventoryItemModal.tsx",
     );
     const buildingModal = read(
-      "src/pages/admin-school/AdminOps/Facilities/AddBuildingModal.tsx",
+      "apps/web/src/pages/admin-school/AdminOps/Facilities/AddBuildingModal.tsx",
     );
     const spaceModal = read(
-      "src/pages/admin-school/AdminOps/Facilities/AddSpaceModal.tsx",
+      "apps/web/src/pages/admin-school/AdminOps/Facilities/AddSpaceModal.tsx",
     );
 
     expect(inventoryModal).toContain("useCreateInventory");

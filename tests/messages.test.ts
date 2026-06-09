@@ -87,9 +87,9 @@ describe("Messages API", () => {
     db.prepare("DELETE FROM notifications WHERE school_id = ?").run(SCHOOL);
     db.prepare("DELETE FROM uploaded_files WHERE school_id = ?").run(SCHOOL);
     db.prepare("DELETE FROM messages WHERE school_id = ?").run(SCHOOL);
-    db.prepare("DELETE FROM message_thread_participants WHERE thread_id IN (SELECT id FROM message_threads WHERE school_id = ?)").run(
-      SCHOOL,
-    );
+    db.prepare(
+      "DELETE FROM message_thread_participants WHERE thread_id IN (SELECT id FROM message_threads WHERE school_id = ?)",
+    ).run(SCHOOL);
     db.prepare("DELETE FROM message_threads WHERE school_id = ?").run(SCHOOL);
     db.prepare("DELETE FROM users WHERE school_id = ?").run(SCHOOL);
     db.prepare("DELETE FROM users WHERE school_id = ?").run(OTHER_SCHOOL);
@@ -277,9 +277,7 @@ describe("Messages API", () => {
     expect(threads.some((thread) => thread.id === forbiddenThreadId)).toBe(false);
     expect(
       threads.some((thread) =>
-        thread.participants.some(
-          (participant) => participant.user_id === classmateId,
-        ),
+        thread.participants.some((participant) => participant.user_id === classmateId),
       ),
     ).toBe(false);
 
@@ -325,9 +323,7 @@ describe("Messages API", () => {
     expect(sendRes.status).toBe(201);
     expect(sendRes.body.data.attachments).toHaveLength(1);
     expect(sendRes.body.data.attachments[0].original_name).toBe("note.txt");
-    expect(sendRes.body.data.attachments[0].file_url).toMatch(
-      /^\/uploads\/general\//,
-    );
+    expect(sendRes.body.data.attachments[0].file_url).toMatch(/^\/uploads\/general\//);
   });
 
   it("sanitizes unsafe stored attachment URLs in thread responses", async () => {
@@ -409,35 +405,30 @@ describe("Messages API", () => {
 
     expect(crossSchoolRes.status).toBe(404);
 
-    const [
-      unknownQueryRes,
-      invalidThreadRes,
-      invalidCallRes,
-      emptyUpdateRes,
-      extraCreateKeyRes,
-    ] = await Promise.all([
-      request(app)
-        .get("/api/messages?unexpected=1")
-        .set("Authorization", `Bearer ${senderToken}`),
-      request(app)
-        .get("/api/messages/threads/not-a-thread")
-        .set("Authorization", `Bearer ${senderToken}`),
-      request(app)
-        .post(`/api/messages/calls/${uuidv4()}/join?unexpected=1`)
-        .set("Authorization", `Bearer ${senderToken}`),
-      request(app)
-        .put(`/api/messages/${legacyMessageId}`)
-        .set("Authorization", `Bearer ${senderToken}`)
-        .send({}),
-      request(app)
-        .post("/api/messages/threads")
-        .set("Authorization", `Bearer ${senderToken}`)
-        .send({
-          participant_ids: [receiverId],
-          content: "Extra key",
-          unsupported: true,
-        }),
-    ]);
+    const [unknownQueryRes, invalidThreadRes, invalidCallRes, emptyUpdateRes, extraCreateKeyRes] =
+      await Promise.all([
+        request(app)
+          .get("/api/messages?unexpected=1")
+          .set("Authorization", `Bearer ${senderToken}`),
+        request(app)
+          .get("/api/messages/threads/not-a-thread")
+          .set("Authorization", `Bearer ${senderToken}`),
+        request(app)
+          .post(`/api/messages/calls/${uuidv4()}/join?unexpected=1`)
+          .set("Authorization", `Bearer ${senderToken}`),
+        request(app)
+          .put(`/api/messages/${legacyMessageId}`)
+          .set("Authorization", `Bearer ${senderToken}`)
+          .send({}),
+        request(app)
+          .post("/api/messages/threads")
+          .set("Authorization", `Bearer ${senderToken}`)
+          .send({
+            participant_ids: [receiverId],
+            content: "Extra key",
+            unsupported: true,
+          }),
+      ]);
 
     expect(unknownQueryRes.status).toBe(400);
     expect(invalidThreadRes.status).toBe(400);

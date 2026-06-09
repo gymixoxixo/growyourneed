@@ -11,8 +11,8 @@ function read(relativePath: string) {
 describe("admin school messaging wires", () => {
   it("uses shared message contracts in platform and legacy admin hooks", () => {
     const shared = read("shared/platform.ts");
-    const platformHook = read("src/hooks/platform/useMessageThreads.ts");
-    const adminHook = read("src/hooks/admin-school/useMessages.ts");
+    const platformHook = read("apps/web/src/hooks/platform/useMessageThreads.ts");
+    const adminHook = read("apps/web/src/hooks/admin-school/useMessages.ts");
 
     expect(shared).toContain("PlatformSuccessResponse");
     expect(shared).toContain("LegacyMessageItem");
@@ -32,9 +32,9 @@ describe("admin school messaging wires", () => {
   });
 
   it("keeps the admin page on the shared route-backed thread workspace", () => {
-    const page = read("src/pages/admin-school/TeacherCockpit/Messages/index.tsx");
+    const page = read("apps/web/src/pages/admin-school/TeacherCockpit/Messages/index.tsx");
     const compose = read(
-      "src/pages/admin-school/TeacherCockpit/Messages/ComposeMessageModal.tsx",
+      "apps/web/src/pages/admin-school/TeacherCockpit/Messages/ComposeMessageModal.tsx",
     );
 
     expect(page).toContain("ThreadWorkspace");

@@ -1,5 +1,5 @@
-import request from "supertest";
 import bcrypt from "bcryptjs";
+import request from "supertest";
 import { v4 as uuidv4 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
@@ -77,9 +77,7 @@ describe("admin exports API", () => {
     seedStudent("Ada Lovelace");
     seedStudent("Other School Student", OTHER_SCHOOL);
 
-    const res = await request(app)
-      .get("/api/exports/students")
-      .set(authHeader(adminToken));
+    const res = await request(app).get("/api/exports/students").set(authHeader(adminToken));
 
     expect(res.status).toBe(200);
     expect(res.headers["content-type"]).toContain("text/csv");
@@ -100,23 +98,17 @@ describe("admin exports API", () => {
     seedAuditLog("LOGIN");
     seedAuditLog("OTHER_SCHOOL_LOGIN", OTHER_SCHOOL);
 
-    const res = await request(app)
-      .get("/api/exports/all")
-      .set(authHeader(adminToken));
+    const res = await request(app).get("/api/exports/all").set(authHeader(adminToken));
 
     expect(res.status).toBe(200);
-    expect(res.headers["content-disposition"]).toContain(
-      "activity-log-export.csv",
-    );
+    expect(res.headers["content-disposition"]).toContain("activity-log-export.csv");
     expect(res.text).toContain("id,user_id,user_name,action");
     expect(res.text).toContain("LOGIN");
     expect(res.text).not.toContain("OTHER_SCHOOL_LOGIN");
   });
 
   it("returns a header-only CSV for empty exports", async () => {
-    const res = await request(app)
-      .get("/api/exports/invoices")
-      .set(authHeader(adminToken));
+    const res = await request(app).get("/api/exports/invoices").set(authHeader(adminToken));
 
     expect(res.status).toBe(200);
     expect(res.text).toBe(
@@ -159,9 +151,7 @@ describe("admin exports API", () => {
     expect(res.body.data.errors).toEqual([]);
     expect(res.body.data.temporary_credentials).toHaveLength(1);
     expect(res.body.data.temporary_credentials[0].email).toBe(generatedEmail);
-    expect(res.body.data.temporary_credentials[0].temporary_password).not.toBe(
-      "changeme123",
-    );
+    expect(res.body.data.temporary_credentials[0].temporary_password).not.toBe("changeme123");
 
     const generatedUser = db
       .prepare("SELECT password FROM users WHERE email = ? AND school_id = ?")
@@ -178,11 +168,7 @@ describe("admin exports API", () => {
         generatedUser?.password ?? "",
       ),
     ).toBe(true);
-    expect(bcrypt.compareSync("changeme123", generatedUser?.password ?? "")).toBe(
-      false,
-    );
-    expect(bcrypt.compareSync(suppliedPassword, suppliedUser?.password ?? "")).toBe(
-      true,
-    );
+    expect(bcrypt.compareSync("changeme123", generatedUser?.password ?? "")).toBe(false);
+    expect(bcrypt.compareSync(suppliedPassword, suppliedUser?.password ?? "")).toBe(true);
   });
 });

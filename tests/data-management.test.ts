@@ -1,29 +1,29 @@
-import fs from "fs";
-import path from "path";
+import fs from "node:fs";
+import path from "node:path";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import db from "../backend/db";
+import { qRun } from "../backend/db-query";
 import dataRouter from "../backend/routes/data";
 import supportRouter from "../backend/routes/support";
 import { SCHOOL_DATA_BACKUP_DIR } from "../backend/services/school-data-export";
-import {
-  schoolDataExportTables,
-  type SchoolDataSnapshot,
-} from "../shared/data-management";
+import { upsertSchoolSetting } from "../backend/services/school-settings";
+import type { BackupDeleteResponse } from "../shared/data-management";
+import { type SchoolDataSnapshot, schoolDataExportTables } from "../shared/data-management";
 import {
   buildApp,
   cleanTable,
-  cleanupUser,
   cleanupSchoolWorkspace,
+  cleanupUser,
   createTestUser,
 } from "./helpers";
-import type { BackupDeleteResponse } from "../shared/data-management";
 
 interface BackupFileRow {
   file_path: string;
 }
 
 const SCHOOL_ID = "data-management-school";
+const OTHER_SCHOOL_ID = "data-management-other-school";
 const app = buildApp(
   { path: "/api/data", router: dataRouter },
   { path: "/api/support", router: supportRouter },
@@ -47,8 +47,14 @@ function removeBackupFiles(): void {
   }
 }
 
-beforeAll(() => {
+async function clearDataSettings(): Promise<void> {
+  await qRun("DELETE FROM settings WHERE school_id IN (?, ?)", [SCHOOL_ID, OTHER_SCHOOL_ID]);
+}
+
+beforeAll(async () => {
   cleanupSchoolWorkspace(SCHOOL_ID);
+  cleanupSchoolWorkspace(OTHER_SCHOOL_ID);
+  await clearDataSettings();
   const admin = createTestUser({
     role: "admin",
     school_id: SCHOOL_ID,
@@ -73,14 +79,88 @@ beforeAll(() => {
   schoollessAdminId = schoollessAdmin.id;
 });
 
-afterAll(() => {
+afterAll(async () => {
   removeBackupFiles();
   cleanTable("backups", SCHOOL_ID);
+  await clearDataSettings();
   cleanupSchoolWorkspace(SCHOOL_ID);
+  cleanupSchoolWorkspace(OTHER_SCHOOL_ID);
   cleanupUser(schoollessAdminId);
 });
 
 describe("school admin data management", () => {
+  it("lists, upserts, and counts only the signed-in school's data settings", async () => {
+    await upsertSchoolSetting(SCHOOL_ID, "retention_window_days", "90");
+    await upsertSchoolSetting(OTHER_SCHOOL_ID, "retention_window_days", "7");
+
+    const listRes = await request(app)
+      .get("/api/data")
+      .set("Authorization", `Bearer ${adminToken}`);
+
+    expect(listRes.status).toBe(200);
+    expect(listRes.body).toEqual({
+      status: "success",
+      data: expect.arrayContaining([
+        { key: "retention_window_days", value: "90", school_id: SCHOOL_ID },
+      ]),
+    });
+    expect(listRes.body.data).not.toContainEqual({
+      key: "retention_window_days",
+      value: "7",
+      school_id: OTHER_SCHOOL_ID,
+    });
+
+    const upsertRes = await request(app)
+      .post("/api/data")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({ key: "retention_window_days", value: "120" });
+
+    expect(upsertRes.status).toBe(200);
+    expect(upsertRes.body).toEqual({
+      status: "success",
+      data: { key: "retention_window_days", school_id: SCHOOL_ID },
+    });
+
+    const updatedRes = await request(app)
+      .get("/api/data")
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(updatedRes.body.data).toContainEqual({
+      key: "retention_window_days",
+      value: "120",
+      school_id: SCHOOL_ID,
+    });
+
+    const statsRes = await request(app)
+      .get("/api/data/stats")
+      .set("Authorization", `Bearer ${adminToken}`);
+
+    expect(statsRes.status).toBe(200);
+    expect(statsRes.body.data).toEqual(
+      expect.objectContaining({
+        engine: "SQLite",
+        settings_count: expect.any(Number),
+        multi_tenant: true,
+      }),
+    );
+    expect(statsRes.body.data.settings_count).toBeGreaterThanOrEqual(1);
+  });
+
+  it("reports database integration status from the active database engine", async () => {
+    const res = await request(app)
+      .get("/api/data/integrations")
+      .set("Authorization", `Bearer ${adminToken}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "SQLite Database",
+          connected: true,
+        }),
+      ]),
+    );
+  });
+
   it("exports an explicit school snapshot without browser-download auth secrets", async () => {
     const res = await request(app)
       .get("/api/data/export-all")
@@ -168,9 +248,7 @@ describe("school admin data management", () => {
     ] as const;
 
     for (const endpoint of endpoints) {
-      const res = await request(app)
-        .get(endpoint)
-        .set("Authorization", `Bearer ${teacherToken}`);
+      const res = await request(app).get(endpoint).set("Authorization", `Bearer ${teacherToken}`);
 
       expect(res.status).toBe(403);
     }

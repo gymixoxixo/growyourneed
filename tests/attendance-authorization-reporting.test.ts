@@ -119,12 +119,7 @@ describe("Attendance authorization and reporting", () => {
       `INSERT INTO courses (
          id, name, code, teacher_id, description, credits, status, school_id
        ) VALUES (?, 'Unassigned Attendance Course', ?, ?, 'Other course', 3, 'active', ?)`,
-    ).run(
-      unassignedCourseId,
-      `UAC-${unassignedCourseId.slice(0, 8)}`,
-      otherTeacherId,
-      SCHOOL,
-    );
+    ).run(unassignedCourseId, `UAC-${unassignedCourseId.slice(0, 8)}`, otherTeacherId, SCHOOL);
 
     db.prepare(
       `INSERT INTO enrollments (
@@ -177,9 +172,9 @@ describe("Attendance authorization and reporting", () => {
 
     expect(listRes.status).toBe(200);
     expect(listRes.body.data).toHaveLength(2);
-    expect(
-      listRes.body.data.map((row: { student_id: string }) => row.student_id),
-    ).toEqual(expect.arrayContaining([assignedStudentId, unassignedStudentId]));
+    expect(listRes.body.data.map((row: { student_id: string }) => row.student_id)).toEqual(
+      expect.arrayContaining([assignedStudentId, unassignedStudentId]),
+    );
 
     const reportRes = await request(app)
       .get("/api/attendance/report?date_from=2026-05-01&date_to=2026-05-02")

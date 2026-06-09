@@ -10,7 +10,7 @@ function read(relativePath: string) {
 
 describe("individual notification wires", () => {
   it("wires the Individual shell notification button to real individual notification data", () => {
-    const app = read("src/pages/individual/IndividualApp.tsx");
+    const app = read("apps/web/src/pages/individual/IndividualApp.tsx");
 
     expect(app).toContain("useIndividualNotifications");
     expect(app).toContain("useRealtimeIndividualNotifications");
@@ -18,12 +18,12 @@ describe("individual notification wires", () => {
     expect(app).toContain("unreadNotificationCount > 0");
     expect(app).toContain("aria-label={notificationButtonLabel}");
     expect(app).toContain("<IndividualNotificationCenterPanel");
-    expect(app).toContain("variant=\"drawer\"");
+    expect(app).toContain('variant="drawer"');
     expect(app).not.toContain('aria-label="Open notifications"');
   });
 
   it("uses an individual-specific panel with shared notification view contracts and real delete confirmation", () => {
-    const panel = read("src/pages/individual/IndividualNotificationCenterPanel.tsx");
+    const panel = read("apps/web/src/pages/individual/IndividualNotificationCenterPanel.tsx");
     const nativeConfirmCall = ["window", "confirm"].join(".");
     const nativePromptCall = ["window", "prompt"].join(".");
 
@@ -43,9 +43,9 @@ describe("individual notification wires", () => {
   });
 
   it("keeps individual notification hooks on the shared notifications API contract", () => {
-    const hook = read("src/hooks/individual/useIndividualNotifications.ts");
-    const barrel = read("src/hooks/individual/index.ts");
-    const cache = read("src/hooks/individual/cache.ts");
+    const hook = read("apps/web/src/hooks/individual/useIndividualNotifications.ts");
+    const barrel = read("apps/web/src/hooks/individual/index.ts");
+    const cache = read("apps/web/src/hooks/individual/cache.ts");
 
     expect(hook).toContain("../../../shared/notifications");
     expect(hook).toContain("NotificationListResponse");
