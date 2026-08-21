@@ -1,5 +1,4 @@
 import { isAxiosError } from "axios";
-import type { TFunction } from "i18next";
 import {
   Activity,
   AlertTriangle,
@@ -45,140 +44,11 @@ interface ApiErrorResponse {
   message?: string;
 }
 
-interface KpiTargetRowProps {
-  kpi: AdminKpi;
-  t: TFunction;
-}
-
-interface KpiDashboardCardProps {
-  kpi: AdminKpi;
-  t: TFunction;
-}
-
-function getErrorMessage(error: unknown, fallback: string) {
+function getErrorMessage(error: Error, fallback: string) {
   if (isAxiosError<ApiErrorResponse>(error)) {
     return error.response?.data?.message ?? fallback;
   }
-  if (!(error instanceof Error)) {
-    return fallback;
-  }
   return error.message || fallback;
-}
-
-function getKpiProgress(kpi: AdminKpi, capped = false) {
-  const progress = kpi.target ? Math.round(((kpi.value || 0) / kpi.target) * 100) : 0;
-  return capped ? Math.min(progress, 100) : progress;
-}
-
-function KpiTargetRow({ kpi, t }: KpiTargetRowProps) {
-  const pct = getKpiProgress(kpi);
-  const isGood = pct >= 75;
-
-  return (
-    <tr className="hover:bg-gray-50/50 transition-colors">
-      <td className="py-3 px-5 font-medium text-gray-900">{kpi.name}</td>
-      <td className="py-3 px-5">
-        <span
-          className={`text-xs px-2 py-0.5 rounded-lg font-medium border ${CATEGORY_COLORS[(kpi.category || "").toLowerCase()] || "bg-gray-50 text-gray-600 border-gray-200"}`}
-        >
-          {kpi.category || "General"}
-        </span>
-      </td>
-      <td className="py-3 px-5 text-end font-bold text-gray-900">
-        {kpi.value ?? 0} <span className="text-xs text-gray-400 font-normal">{kpi.unit}</span>
-      </td>
-      <td className="py-3 px-5 text-end text-gray-500">
-        {kpi.target ?? "-"} <span className="text-xs text-gray-400">{kpi.unit}</span>
-      </td>
-      <td className="py-3 px-5">
-        <div className="flex items-center gap-2">
-          <div className="flex-1 bg-gray-200 rounded-full h-2 max-w-30">
-            <div
-              className={`h-2 rounded-full ${isGood ? "bg-emerald-500" : "bg-amber-500"}`}
-              style={{ width: `${Math.min(pct, 100)}%` }}
-            />
-          </div>
-          <span className="text-xs font-medium text-gray-600 w-10 text-end">{pct}%</span>
-        </div>
-      </td>
-      <td className="py-3 px-5 text-end">
-        {isGood ? (
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
-            <CheckCircle className="w-3.5 h-3.5" />
-            {t("strategic.on_track", "On Track")}
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-600">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            {t("strategic.at_risk", "At Risk")}
-          </span>
-        )}
-      </td>
-    </tr>
-  );
-}
-
-function KpiDashboardCard({ kpi, t }: KpiDashboardCardProps) {
-  const pct = getKpiProgress(kpi, true);
-  const radius = 40;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (pct / 100) * circumference;
-  const color = pct >= 75 ? "#10b981" : pct >= 50 ? "#f59e0b" : "#ef4444";
-  const statusLabel =
-    pct >= 75
-      ? t("strategic.on_track", "On Track")
-      : t("strategic.needs_attention", "Needs Attention");
-
-  return (
-    <div className="border border-gray-100 rounded-2xl p-5 flex items-center gap-5 hover:shadow-md transition-shadow">
-      <div className="relative w-24 h-24 shrink-0">
-        <svg
-          aria-label={t("strategic.kpi_progress_for", "{{name}} progress: {{progress}}%", {
-            name: kpi.name,
-            progress: pct,
-          })}
-          role="img"
-          className="w-24 h-24 -rotate-90"
-          viewBox="0 0 100 100"
-        >
-          <circle cx="50" cy="50" r={radius} fill="none" stroke="#f3f4f6" strokeWidth="8" />
-          <circle
-            cx="50"
-            cy="50"
-            r={radius}
-            fill="none"
-            stroke={color}
-            strokeWidth="8"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={offset}
-            className="transition-all duration-500"
-          />
-        </svg>
-        <div className="absolute inset-0 flex items-center justify-center">
-          <span className="text-lg font-bold text-gray-900">{pct}%</span>
-        </div>
-      </div>
-      <div className="flex-1 min-w-0">
-        <h4 className="font-bold text-gray-900 mb-1">{kpi.name}</h4>
-        <p className="text-sm text-gray-500">
-          {kpi.value ?? 0} / {kpi.target ?? "-"} {kpi.unit}
-        </p>
-        <div className="flex items-center gap-1 mt-2">
-          {pct >= 75 ? (
-            <ArrowUpRight className="w-3.5 h-3.5 text-emerald-500" />
-          ) : (
-            <ArrowDownRight className="w-3.5 h-3.5 text-amber-500" />
-          )}
-          <span
-            className={`text-xs font-medium ${pct >= 75 ? "text-emerald-600" : "text-amber-600"}`}
-          >
-            {statusLabel}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 export default function KPIs() {
@@ -212,6 +82,7 @@ export default function KPIs() {
   const [formTarget, setFormTarget] = useState("");
   const [formUnit, setFormUnit] = useState("");
   const [formCategory, setFormCategory] = useState("");
+  const overlayRef = useRef<HTMLDivElement>(null);
   const firstInputRef = useRef<HTMLInputElement>(null);
   const isPending = createKPI.isPending || updateKPI.isPending;
 
@@ -287,11 +158,11 @@ export default function KPIs() {
 
   const grouped = useMemo(() => {
     const groups: Record<string, AdminKpi[]> = {};
-    for (const kpi of kpis ?? []) {
+    kpis?.forEach((kpi) => {
       const cat = (kpi.category || "general").toLowerCase();
       if (!groups[cat]) groups[cat] = [];
       groups[cat].push(kpi);
-    }
+    });
     return groups;
   }, [kpis]);
 
@@ -307,11 +178,11 @@ export default function KPIs() {
       return { total: 0, onTrack: 0, atRisk: 0, avgProgress: 0 };
     let onTrack = 0,
       totalPct = 0;
-    for (const kpi of allKpis) {
-      const pct = kpi.target ? ((kpi.value || 0) / kpi.target) * 100 : 0;
+    allKpis.forEach((k) => {
+      const pct = k.target ? ((k.value || 0) / k.target) * 100 : 0;
       totalPct += pct;
       if (pct >= 75) onTrack++;
-    }
+    });
     return {
       total: allKpis.length,
       onTrack,
@@ -322,12 +193,6 @@ export default function KPIs() {
 
   const isLoading = kpisLoading || statsLoading;
   const isError = kpisError || statsError;
-
-  const retryKpis = () => {
-    Promise.all([refetchKpis(), refetchAllKpis()]).catch((error: unknown) => {
-      toast.error(getErrorMessage(error, t("strategic.kpis_load_failed", "Failed to load KPIs.")));
-    });
-  };
 
   const renderContent = () => {
     if (isLoading)
@@ -383,9 +248,56 @@ export default function KPIs() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {kpis?.map((kpi: AdminKpi) => (
-                    <KpiTargetRow key={kpi.id} kpi={kpi} t={t} />
-                  ))}
+                  {kpis?.map((kpi: AdminKpi) => {
+                    const pct = kpi.target ? Math.round(((kpi.value || 0) / kpi.target) * 100) : 0;
+                    const isGood = pct >= 75;
+                    return (
+                      <tr key={kpi.id} className="hover:bg-gray-50/50 transition-colors">
+                        <td className="py-3 px-5 font-medium text-gray-900">{kpi.name}</td>
+                        <td className="py-3 px-5">
+                          <span
+                            className={`text-xs px-2 py-0.5 rounded-lg font-medium border ${CATEGORY_COLORS[(kpi.category || "").toLowerCase()] || "bg-gray-50 text-gray-600 border-gray-200"}`}
+                          >
+                            {kpi.category || "General"}
+                          </span>
+                        </td>
+                        <td className="py-3 px-5 text-end font-bold text-gray-900">
+                          {kpi.value ?? 0}{" "}
+                          <span className="text-xs text-gray-400 font-normal">{kpi.unit}</span>
+                        </td>
+                        <td className="py-3 px-5 text-end text-gray-500">
+                          {kpi.target ?? "-"}{" "}
+                          <span className="text-xs text-gray-400">{kpi.unit}</span>
+                        </td>
+                        <td className="py-3 px-5">
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1 bg-gray-200 rounded-full h-2 max-w-30">
+                              <div
+                                className={`h-2 rounded-full ${isGood ? "bg-emerald-500" : "bg-amber-500"}`}
+                                style={{ width: `${Math.min(pct, 100)}%` }}
+                              />
+                            </div>
+                            <span className="text-xs font-medium text-gray-600 w-10 text-end">
+                              {pct}%
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-5 text-end">
+                          {isGood ? (
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600">
+                              <CheckCircle className="w-3.5 h-3.5" />
+                              {t("strategic.on_track", "On Track")}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-600">
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              {t("strategic.at_risk", "At Risk")}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                   {(!kpis || kpis.length === 0) && (
                     <tr>
                       <td colSpan={6} className="py-12 text-center text-gray-400 italic">
@@ -451,9 +363,69 @@ export default function KPIs() {
                     {category}
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {items.map((kpi: AdminKpi) => (
-                      <KpiDashboardCard key={kpi.id} kpi={kpi} t={t} />
-                    ))}
+                    {items.map((kpi: AdminKpi) => {
+                      const pct = kpi.target
+                        ? Math.min(Math.round(((kpi.value || 0) / kpi.target) * 100), 100)
+                        : 0;
+                      const radius = 40;
+                      const circumference = 2 * Math.PI * radius;
+                      const offset = circumference - (pct / 100) * circumference;
+                      const color = pct >= 75 ? "#10b981" : pct >= 50 ? "#f59e0b" : "#ef4444";
+                      return (
+                        <div
+                          key={kpi.id}
+                          className="border border-gray-100 rounded-2xl p-5 flex items-center gap-5 hover:shadow-md transition-shadow"
+                        >
+                          <div className="relative w-24 h-24 shrink-0">
+                            <svg className="w-24 h-24 -rotate-90" viewBox="0 0 100 100">
+                              <circle
+                                cx="50"
+                                cy="50"
+                                r={radius}
+                                fill="none"
+                                stroke="#f3f4f6"
+                                strokeWidth="8"
+                              />
+                              <circle
+                                cx="50"
+                                cy="50"
+                                r={radius}
+                                fill="none"
+                                stroke={color}
+                                strokeWidth="8"
+                                strokeLinecap="round"
+                                strokeDasharray={circumference}
+                                strokeDashoffset={offset}
+                                className="transition-all duration-500"
+                              />
+                            </svg>
+                            <div className="absolute inset-0 flex items-center justify-center">
+                              <span className="text-lg font-bold text-gray-900">{pct}%</span>
+                            </div>
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <h4 className="font-bold text-gray-900 mb-1">{kpi.name}</h4>
+                            <p className="text-sm text-gray-500">
+                              {kpi.value ?? 0} / {kpi.target ?? "-"} {kpi.unit}
+                            </p>
+                            <div className="flex items-center gap-1 mt-2">
+                              {pct >= 75 ? (
+                                <ArrowUpRight className="w-3.5 h-3.5 text-emerald-500" />
+                              ) : (
+                                <ArrowDownRight className="w-3.5 h-3.5 text-amber-500" />
+                              )}
+                              <span
+                                className={`text-xs font-medium ${pct >= 75 ? "text-emerald-600" : "text-amber-600"}`}
+                              >
+                                {pct >= 75
+                                  ? t("strategic.on_track", "On Track")
+                                  : t("strategic.needs_attention", "Needs Attention")}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               ))}
@@ -466,6 +438,7 @@ export default function KPIs() {
             </div>
           </>
         );
+      case "metrics":
       default:
         return (
           <>
@@ -546,7 +519,10 @@ export default function KPIs() {
     return (
       <ErrorState
         message={t("strategic.kpis_load_failed", "Failed to load KPIs.")}
-        onRetry={retryKpis}
+        onRetry={() => {
+          void refetchKpis();
+          void refetchAllKpis();
+        }}
       />
     );
   }
@@ -662,14 +638,12 @@ export default function KPIs() {
       </div>
 
       {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-          <button
-            type="button"
-            aria-label={t("common.close", "Close")}
-            className="absolute inset-0 h-full w-full cursor-default"
-            onClick={() => closeModal()}
-          />
-          <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+        <div
+          ref={overlayRef}
+          onClick={(e) => e.target === overlayRef.current && closeModal()}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+        >
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="flex items-center justify-between p-6 border-b border-gray-100">
               <h2 className="text-lg font-bold text-gray-900">
                 {editTarget
@@ -688,14 +662,8 @@ export default function KPIs() {
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               <div>
-                <label
-                  htmlFor="strategic-kpi-name"
-                  className="block text-sm font-medium text-gray-700 mb-1.5"
-                >
-                  {t("common.name", "Name")} *
-                </label>
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">Name *</label>
                 <input
-                  id="strategic-kpi-name"
                   ref={firstInputRef}
                   type="text"
                   required
@@ -706,14 +674,10 @@ export default function KPIs() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label
-                    htmlFor="strategic-kpi-value"
-                    className="block text-sm font-medium text-gray-700 mb-1.5"
-                  >
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
                     {t("strategic.current_value", "Current Value")}
                   </label>
                   <input
-                    id="strategic-kpi-value"
                     type="number"
                     value={formValue}
                     onChange={(e) => setFormValue(e.target.value)}
@@ -721,14 +685,10 @@ export default function KPIs() {
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="strategic-kpi-target"
-                    className="block text-sm font-medium text-gray-700 mb-1.5"
-                  >
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
                     {t("strategic.target", "Target")}
                   </label>
                   <input
-                    id="strategic-kpi-target"
                     type="number"
                     value={formTarget}
                     onChange={(e) => setFormTarget(e.target.value)}
@@ -738,14 +698,10 @@ export default function KPIs() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label
-                    htmlFor="strategic-kpi-unit"
-                    className="block text-sm font-medium text-gray-700 mb-1.5"
-                  >
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
                     {t("strategic.unit", "Unit")}
                   </label>
                   <input
-                    id="strategic-kpi-unit"
                     type="text"
                     value={formUnit}
                     onChange={(e) => setFormUnit(e.target.value)}
@@ -754,14 +710,10 @@ export default function KPIs() {
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="strategic-kpi-category"
-                    className="block text-sm font-medium text-gray-700 mb-1.5"
-                  >
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
                     {t("strategic.category", "Category")}
                   </label>
                   <input
-                    id="strategic-kpi-category"
                     type="text"
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
@@ -797,7 +749,7 @@ export default function KPIs() {
       )}
 
       <ConfirmModal
-        isOpen={Boolean(deleteTarget)}
+        isOpen={!!deleteTarget}
         title={t("strategic.delete_kpi", "Delete KPI")}
         message={t("strategic.delete_kpi_confirm", "Are you sure you want to delete this KPI?")}
         confirmLabel={t("common.delete")}

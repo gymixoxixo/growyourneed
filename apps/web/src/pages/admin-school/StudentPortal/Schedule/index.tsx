@@ -36,20 +36,14 @@ export default function Schedule() {
 
   const courseMap = useMemo(() => {
     const m = new Map<string, Course>();
-    for (const course of courses ?? []) {
-      m.set(course.id, course);
-    }
+    courses?.forEach((c) => m.set(c.id, c));
     return m;
   }, [courses]);
 
   const colorMap = useMemo(() => {
     const m = new Map<string, string>();
-    const courseIds = Array.from(
-      new Set((scheduleItems ?? []).flatMap((entry) => (entry.course_id ? [entry.course_id] : []))),
-    );
-    for (const [index, id] of courseIds.entries()) {
-      m.set(id, COURSE_COLORS[index % COURSE_COLORS.length]);
-    }
+    const courseIds = [...new Set(scheduleItems?.map((e) => e.course_id).filter(Boolean) || [])];
+    courseIds.forEach((id, i) => m.set(id!, COURSE_COLORS[i % COURSE_COLORS.length]));
     return m;
   }, [scheduleItems]);
 
@@ -157,7 +151,6 @@ export default function Schedule() {
         <div className="flex gap-2 mb-4 shrink-0">
           {DAY_LABELS.map((d, i) => (
             <button
-              type="button"
               key={d}
               onClick={() => setSelectedDay(i)}
               className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${selectedDay === i ? "bg-indigo-600 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200"}`}
@@ -229,7 +222,6 @@ export default function Schedule() {
           { key: "Day" as const, label: t("student.today"), icon: Clock },
         ].map((tab) => (
           <button
-            type="button"
             key={tab.key}
             onClick={() => setView(tab.key)}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${
@@ -250,18 +242,14 @@ export default function Schedule() {
           <h2 className="text-2xl font-bold text-gray-900">{t("student.academic_schedule")}</h2>
           <div className="flex items-center gap-2">
             <button
-              type="button"
               onClick={() => setWeekOffset((w) => w - 1)}
-              aria-label={t("student.previous_week", "Previous week")}
               className="p-2 border border-gray-200 rounded-xl hover:bg-gray-50"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
             <span className="text-sm font-bold text-gray-700 mx-2">{getWeekRange()}</span>
             <button
-              type="button"
               onClick={() => setWeekOffset((w) => w + 1)}
-              aria-label={t("student.next_week", "Next week")}
               className="p-2 border border-gray-200 rounded-xl hover:bg-gray-50"
             >
               <ChevronRight className="w-4 h-4" />

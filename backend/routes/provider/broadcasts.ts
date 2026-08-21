@@ -26,7 +26,7 @@ router.get(
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await listProviderBroadcastTargets({
+      data: listProviderBroadcastTargets({
         q: typeof req.query.q === "string" ? req.query.q : undefined,
         limit: Number(req.query.limit) || 200,
       }),
@@ -40,7 +40,7 @@ router.post(
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await previewProviderBroadcast(req.body ?? {}),
+      data: previewProviderBroadcast(req.body ?? {}),
     });
   }),
 );
@@ -52,7 +52,7 @@ router.get(
     const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 300);
     res.json({
       status: "success",
-      data: await listProviderBroadcasts(limit),
+      data: listProviderBroadcasts(limit),
     });
   }),
 );
@@ -63,7 +63,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.status(201).json({
       status: "success",
-      data: await createProviderBroadcast(req.body ?? {}, req.user.id),
+      data: createProviderBroadcast(req.body ?? {}, req.user.id),
     });
   }),
 );

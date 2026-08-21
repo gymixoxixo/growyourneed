@@ -1,14 +1,11 @@
 import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import type {
-  IndividualTrainingSourceType,
-  UpdateIndividualTrainingSourcePayload,
-} from "../../shared/individual";
-import { qAll, qGet, qRun } from "../db-query";
+import type { UpdateIndividualTrainingSourcePayload } from "../../shared/individual";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import * as conciergeProvider from "../services/concierge-provider";
-import type { TrainingJobRow, TrainingSourceRow } from "../types/db-rows";
+import type { TrainingSourceRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import logger from "../utils/logger";
 import { getOwnershipScope, isIndividualRole, type OwnershipScope } from "../utils/ownership";
@@ -37,15 +34,6 @@ interface TrainingScope {
 
 type TrainingSourcePatchBody = Omit<UpdateIndividualTrainingSourcePayload, "id">;
 
-interface TrainingSourceCreateBody {
-  source_type: IndividualTrainingSourceType;
-  title: string;
-  content?: string;
-  url?: string;
-  question?: string;
-  answer?: string;
-}
-
 interface GeneratedTrainingDocument {
   id: string;
   title: string;
@@ -69,14 +57,10 @@ const getTrainingScope = (req: AuthRequest): TrainingScope => {
 
 // ── Training Sources CRUD ───────────────────────────
 
-const readTrainingSource = (
-  id: string,
-  scope: TrainingScope,
-): Promise<TrainingSourceRow | undefined> =>
-  qGet<TrainingSourceRow>(
-    `SELECT ${SRC_COLS} FROM training_sources WHERE id = ? AND ${scope.scopeColumn} = ?`,
-    [id, scope.scopeId],
-  );
+const readTrainingSource = (id: string, scope: TrainingScope): TrainingSourceRow | undefined =>
+  db
+    .prepare(`SELECT ${SRC_COLS} FROM training_sources WHERE id = ? AND ${scope.scopeColumn} = ?`)
+    .get(id, scope.scopeId) as TrainingSourceRow | undefined;
 
 const trimPatchField = (value: string | undefined) =>
   value === undefined ? undefined : value.trim();
@@ -177,57 +161,8 @@ const buildGeneratedTrainingDocument = (
   };
 };
 
-const buildNewGeneratedTrainingDocument = (
-  sourceId: string,
-  body: TrainingSourceCreateBody,
-): GeneratedTrainingDocument | null => {
-  if ((body.source_type === "document" || body.source_type === "text") && body.content) {
-    return {
-      id: `src_${sourceId}`,
-      title: body.title,
-      content: body.content,
-      type: "training_text",
-    };
-  }
-
-  if (body.source_type === "qa_pair" && body.question && body.answer) {
-    return {
-      id: `qa_${sourceId}`,
-      title: `Q&A: ${body.question.substring(0, 50)}`,
-      content: `Question: ${body.question}\nAnswer: ${body.answer}`,
-      type: "qa_pair",
-    };
-  }
-
-  return null;
-};
-
-const createGeneratedTrainingDocument = async (
-  generated: GeneratedTrainingDocument,
-  sourceId: string,
-  scope: TrainingScope,
-): Promise<void> => {
-  await qRun(
-    "INSERT INTO documents (id, title, content, type, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
-    [
-      generated.id,
-      generated.title,
-      generated.content,
-      generated.type,
-      scope.ownership.schoolId,
-      scope.ownership.individualAccountId,
-    ],
-  );
-
-  const result = await ingestDocument(generated.id, generated.content, scope.scopeId);
-  await qRun(
-    `UPDATE training_sources SET chunk_count = ?, embedded = ? WHERE id = ? AND ${scope.scopeColumn} = ?`,
-    [result.chunkCount, result.embeddedCount > 0 ? 1 : 0, sourceId, scope.scopeId],
-  );
-};
-
-const updateTrainingSourceRow = (source: TrainingSourceRow, scope: TrainingScope): Promise<void> =>
-  qRun(
+const updateTrainingSourceRow = (source: TrainingSourceRow, scope: TrainingScope) => {
+  db.prepare(
     `UPDATE training_sources
      SET title = ?,
          content = ?,
@@ -237,45 +172,43 @@ const updateTrainingSourceRow = (source: TrainingSourceRow, scope: TrainingScope
          status = ?,
          updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND ${scope.scopeColumn} = ?`,
-    [
-      source.title.trim(),
-      source.content,
-      source.url,
-      source.question,
-      source.answer,
-      source.status,
-      source.id,
-      scope.scopeId,
-    ],
+  ).run(
+    source.title.trim(),
+    source.content,
+    source.url,
+    source.question,
+    source.answer,
+    source.status,
+    source.id,
+    scope.scopeId,
   );
+};
 
-const removeGeneratedTrainingDocument = async (
+const removeGeneratedTrainingDocument = (
   source: TrainingSourceRow,
   scope: TrainingScope,
   resetSourceCounts: boolean,
-): Promise<void> => {
+) => {
   const docId = getGeneratedTrainingDocumentId(source);
 
   if (docId) {
-    await qRun(`DELETE FROM document_chunks WHERE document_id = ? AND ${scope.scopeColumn} = ?`, [
+    db.prepare(
+      `DELETE FROM document_chunks WHERE document_id = ? AND ${scope.scopeColumn} = ?`,
+    ).run(docId, scope.scopeId);
+    db.prepare(`DELETE FROM documents WHERE id = ? AND ${scope.scopeColumn} = ?`).run(
       docId,
       scope.scopeId,
-    ]);
-    await qRun(`DELETE FROM documents WHERE id = ? AND ${scope.scopeColumn} = ?`, [
-      docId,
-      scope.scopeId,
-    ]);
+    );
   }
 
   if (resetSourceCounts) {
-    await qRun(
+    db.prepare(
       `UPDATE training_sources
        SET chunk_count = 0,
            embedded = 0,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND ${scope.scopeColumn} = ?`,
-      [source.id, scope.scopeId],
-    );
+    ).run(source.id, scope.scopeId);
   }
 };
 
@@ -283,24 +216,22 @@ const syncGeneratedTrainingDocument = async (source: TrainingSourceRow, scope: T
   const generated = buildGeneratedTrainingDocument(source);
 
   if (!generated) {
-    await qRun(
+    db.prepare(
       `UPDATE training_sources
        SET chunk_count = 0,
            embedded = 0,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND ${scope.scopeColumn} = ?`,
-      [source.id, scope.scopeId],
-    );
+    ).run(source.id, scope.scopeId);
     return;
   }
 
-  const existing = await qGet<{ id: string }>(
-    `SELECT id FROM documents WHERE id = ? AND ${scope.scopeColumn} = ?`,
-    [generated.id, scope.scopeId],
-  );
+  const existing = db
+    .prepare(`SELECT id FROM documents WHERE id = ? AND ${scope.scopeColumn} = ?`)
+    .get(generated.id, scope.scopeId) as { id: string } | undefined;
 
   if (existing) {
-    await qRun(
+    db.prepare(
       `UPDATE documents
        SET title = ?,
            content = ?,
@@ -308,37 +239,30 @@ const syncGeneratedTrainingDocument = async (source: TrainingSourceRow, scope: T
            status = 'active',
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND ${scope.scopeColumn} = ?`,
-      [generated.title, generated.content, generated.type, generated.id, scope.scopeId],
-    );
+    ).run(generated.title, generated.content, generated.type, generated.id, scope.scopeId);
   } else {
-    await qRun(
+    db.prepare(
       "INSERT INTO documents (id, title, content, type, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
-      [
-        generated.id,
-        generated.title,
-        generated.content,
-        generated.type,
-        scope.ownership.schoolId,
-        scope.ownership.individualAccountId,
-      ],
+    ).run(
+      generated.id,
+      generated.title,
+      generated.content,
+      generated.type,
+      scope.ownership.schoolId,
+      scope.ownership.individualAccountId,
     );
   }
 
   const result = await ingestDocument(generated.id, generated.content, scope.scopeId);
 
-  await qRun(
+  db.prepare(
     `UPDATE training_sources
      SET chunk_count = ?,
          embedded = ?,
          updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND ${scope.scopeColumn} = ?`,
-    [result.chunkCount, result.embeddedCount > 0 ? 1 : 0, source.id, scope.scopeId],
-  );
+  ).run(result.chunkCount, result.embeddedCount > 0 ? 1 : 0, source.id, scope.scopeId);
 };
-
-function getErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 // List all training sources
 router.get(
@@ -346,10 +270,11 @@ router.get(
   restrictTo("admin", "individual"),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const { scopeId, scopeColumn } = getTrainingScope(req);
-    const data = await qAll<TrainingSourceRow>(
-      `SELECT ${SRC_COLS} FROM training_sources WHERE ${scopeColumn} = ? ORDER BY created_at DESC`,
-      [scopeId],
-    );
+    const data = db
+      .prepare(
+        `SELECT ${SRC_COLS} FROM training_sources WHERE ${scopeColumn} = ? ORDER BY created_at DESC`,
+      )
+      .all(scopeId);
     res.json({ status: "success", data });
   }),
 );
@@ -360,47 +285,76 @@ router.post(
   restrictTo("admin", "individual"),
   validate(trainingSourceSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const scope = getTrainingScope(req);
-    const { scopeColumn } = scope;
-    const { source_type, title, content, url, question, answer } =
-      req.body as TrainingSourceCreateBody;
+    const { ownership, scopeId, scopeColumn } = getTrainingScope(req);
+    const { source_type, title, content, url, question, answer } = req.body;
     const id = uuidv4();
-    const generated = buildNewGeneratedTrainingDocument(id, {
-      source_type,
-      title,
-      content,
-      url,
-      question,
-      answer,
-    });
 
-    if (generated) {
+    const shouldEmbedTextSource =
+      (source_type === "document" || source_type === "text") && Boolean(content);
+    const shouldEmbedQaSource = source_type === "qa_pair" && Boolean(question) && Boolean(answer);
+
+    if (shouldEmbedTextSource || shouldEmbedQaSource) {
       await conciergeProvider.assertConciergeTrainingReady();
     }
 
-    await qRun(
+    db.prepare(
       "INSERT INTO training_sources (id, school_id, individual_account_id, source_type, title, content, url, question, answer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [
-        id,
-        scope.ownership.schoolId,
-        scope.ownership.individualAccountId,
-        source_type,
-        title,
-        content || null,
-        url || null,
-        question || null,
-        answer || null,
-      ],
+    ).run(
+      id,
+      ownership.schoolId,
+      ownership.individualAccountId,
+      source_type,
+      title,
+      content || null,
+      url || null,
+      question || null,
+      answer || null,
     );
 
-    if (generated) {
-      await createGeneratedTrainingDocument(generated, id, scope);
+    // If it's a document or text, auto-ingest (chunk + embed)
+    if ((source_type === "document" || source_type === "text") && content) {
+      const docId = `src_${id}`;
+      db.prepare(
+        "INSERT INTO documents (id, title, content, type, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
+      ).run(
+        docId,
+        title,
+        content,
+        "training_text",
+        ownership.schoolId,
+        ownership.individualAccountId,
+      );
+
+      const result = await ingestDocument(docId, content, scopeId);
+      db.prepare(
+        `UPDATE training_sources SET chunk_count = ?, embedded = ? WHERE id = ? AND ${scopeColumn} = ?`,
+      ).run(result.chunkCount, result.embeddedCount > 0 ? 1 : 0, id, scopeId);
     }
 
-    const source = await qGet<TrainingSourceRow>(
-      `SELECT ${SRC_COLS} FROM training_sources WHERE id = ? AND ${scopeColumn} = ?`,
-      [id, scope.scopeId],
-    );
+    // If it's a Q&A pair, auto-ingest as well
+    if (source_type === "qa_pair" && question && answer) {
+      const combined = `Question: ${question}\nAnswer: ${answer}`;
+      const qaDocId = `qa_${id}`;
+      db.prepare(
+        "INSERT INTO documents (id, title, content, type, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
+      ).run(
+        qaDocId,
+        `Q&A: ${question.substring(0, 50)}`,
+        combined,
+        "qa_pair",
+        ownership.schoolId,
+        ownership.individualAccountId,
+      );
+
+      const result = await ingestDocument(qaDocId, combined, scopeId);
+      db.prepare(
+        `UPDATE training_sources SET chunk_count = ?, embedded = ? WHERE id = ? AND ${scopeColumn} = ?`,
+      ).run(result.chunkCount, result.embeddedCount > 0 ? 1 : 0, id, scopeId);
+    }
+
+    const source = db
+      .prepare(`SELECT ${SRC_COLS} FROM training_sources WHERE id = ? AND ${scopeColumn} = ?`)
+      .get(id, scopeId);
     res.status(201).json({ status: "success", data: source });
   }),
 );
@@ -412,7 +366,7 @@ router.patch(
   validate(trainingSourceUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getTrainingScope(req);
-    const source = await readTrainingSource(req.params.id, scope);
+    const source = readTrainingSource(req.params.id, scope);
 
     if (!source) {
       throw new AppError("Training source not found", 404);
@@ -428,20 +382,20 @@ router.patch(
       await conciergeProvider.assertConciergeTrainingReady();
     }
 
-    await updateTrainingSourceRow(nextSource, scope);
+    updateTrainingSourceRow(nextSource, scope);
 
-    const persistedSource = await readTrainingSource(nextSource.id, scope);
+    const persistedSource = readTrainingSource(nextSource.id, scope);
     if (!persistedSource) {
       throw new AppError("Training source not found", 404);
     }
 
     if (persistedSource.status === "archived") {
-      await removeGeneratedTrainingDocument(persistedSource, scope, true);
+      removeGeneratedTrainingDocument(persistedSource, scope, true);
     } else {
       await syncGeneratedTrainingDocument(persistedSource, scope);
     }
 
-    const updatedSource = await readTrainingSource(nextSource.id, scope);
+    const updatedSource = readTrainingSource(nextSource.id, scope);
     if (!updatedSource) {
       throw new AppError("Training source not found", 404);
     }
@@ -457,17 +411,17 @@ router.delete(
   validate(trainingSourceParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getTrainingScope(req);
-    const source = await readTrainingSource(req.params.id, scope);
+    const source = readTrainingSource(req.params.id, scope);
 
     if (!source) {
       throw new AppError("Training source not found", 404);
     }
 
-    await removeGeneratedTrainingDocument(source, scope, false);
-    await qRun(`DELETE FROM training_sources WHERE id = ? AND ${scope.scopeColumn} = ?`, [
+    removeGeneratedTrainingDocument(source, scope, false);
+    db.prepare(`DELETE FROM training_sources WHERE id = ? AND ${scope.scopeColumn} = ?`).run(
       req.params.id,
       scope.scopeId,
-    ]);
+    );
 
     res.json({ status: "success" });
   }),
@@ -481,10 +435,11 @@ router.get(
   restrictTo("admin", "individual"),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const { scopeId, scopeColumn } = getTrainingScope(req);
-    const data = await qAll<TrainingJobRow>(
-      `SELECT ${JOB_COLS} FROM training_jobs WHERE ${scopeColumn} = ? ORDER BY created_at DESC LIMIT 20`,
-      [scopeId],
-    );
+    const data = db
+      .prepare(
+        `SELECT ${JOB_COLS} FROM training_jobs WHERE ${scopeColumn} = ? ORDER BY created_at DESC LIMIT 20`,
+      )
+      .all(scopeId);
     res.json({ status: "success", data });
   }),
 );
@@ -497,10 +452,9 @@ router.post(
     const { ownership, scopeId, scopeColumn } = getTrainingScope(req);
     await conciergeProvider.assertConciergeTrainingReady();
     // Check if there's already a processing job
-    const active = await qGet<{ id: string }>(
-      `SELECT id FROM training_jobs WHERE ${scopeColumn} = ? AND status = 'processing'`,
-      [scopeId],
-    );
+    const active = db
+      .prepare(`SELECT id FROM training_jobs WHERE ${scopeColumn} = ? AND status = 'processing'`)
+      .get(scopeId);
 
     if (active) {
       return res.status(409).json({
@@ -510,21 +464,18 @@ router.post(
     }
 
     const jobId = uuidv4();
-    await qRun(
+    db.prepare(
       "INSERT INTO training_jobs (id, school_id, individual_account_id, started_by) VALUES (?, ?, ?, ?)",
-      [jobId, ownership.schoolId, ownership.individualAccountId, req.user.id],
-    );
+    ).run(jobId, ownership.schoolId, ownership.individualAccountId, req.user.id);
 
     // Run async (don't await — let the client poll status)
-    runTrainingJob(jobId, scopeId, req.user.id).catch(async (err: unknown) => {
-      const message = getErrorMessage(err);
+    runTrainingJob(jobId, scopeId, req.user.id).catch((err) => {
       logger.error("Training job failed:", {
-        error: message,
+        error: err instanceof Error ? err.message : String(err),
       });
-      await qRun(
+      db.prepare(
         `UPDATE training_jobs SET status = 'failed', error_message = ? WHERE id = ? AND ${scopeColumn} = ?`,
-        [message, jobId, scopeId],
-      );
+      ).run(String(err.message || err), jobId, scopeId);
     });
 
     res.status(201).json({
@@ -540,10 +491,9 @@ router.get(
   restrictTo("admin", "individual"),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const { scopeId, scopeColumn } = getTrainingScope(req);
-    const job = await qGet<TrainingJobRow>(
-      `SELECT ${JOB_COLS} FROM training_jobs WHERE id = ? AND ${scopeColumn} = ?`,
-      [req.params.id, scopeId],
-    );
+    const job = db
+      .prepare(`SELECT ${JOB_COLS} FROM training_jobs WHERE id = ? AND ${scopeColumn} = ?`)
+      .get(req.params.id, scopeId);
 
     if (!job) return res.status(404).json({ status: "error", message: "Training job not found" });
     res.json({ status: "success", data: job });
@@ -557,7 +507,7 @@ router.get(
   restrictTo("admin", "individual"),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const { scopeId } = getTrainingScope(req);
-    const stats = await getKnowledgeStats(scopeId);
+    const stats = getKnowledgeStats(scopeId);
     res.json({ status: "success", data: stats });
   }),
 );

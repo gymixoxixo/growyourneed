@@ -6,7 +6,7 @@ import type {
   AdminServiceHourLeaderboardEntry,
   AdminServiceHourUserType,
 } from "../../../shared/admin-volunteer-hours";
-import { qAll, qGet, qRun } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -22,19 +22,6 @@ const SERVICE_HOUR_COLUMNS = `
   h.verified, h.verified_by, h.notes, h.school_id, h.created_at,
   u.name AS user_name, verifier.name AS verified_by_name
 `;
-
-type DbServiceHour = Omit<AdminServiceHour, "hours" | "verified"> & {
-  hours: number | string;
-  verified: number | string;
-};
-
-type DbServiceHourLeaderboardEntry = Omit<
-  AdminServiceHourLeaderboardEntry,
-  "activity_count" | "total_hours"
-> & {
-  activity_count: number | string;
-  total_hours: number | string;
-};
 
 const router = Router();
 router.use(protect);
@@ -59,52 +46,22 @@ function resolveVerifiedFilter(value: unknown) {
   return null;
 }
 
-function toNumber(value: number | string): number {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : 0;
-}
-
-function normalizeServiceHour(row: DbServiceHour): AdminServiceHour {
-  return {
-    ...row,
-    hours: toNumber(row.hours),
-    verified: toNumber(row.verified),
-  };
-}
-
-function normalizeOptionalServiceHour(
-  row: DbServiceHour | undefined,
-): AdminServiceHour | undefined {
-  return row ? normalizeServiceHour(row) : undefined;
-}
-
-function normalizeLeaderboardEntry(
-  row: DbServiceHourLeaderboardEntry,
-): AdminServiceHourLeaderboardEntry {
-  return {
-    ...row,
-    activity_count: toNumber(row.activity_count),
-    total_hours: toNumber(row.total_hours),
-  };
-}
-
-async function assertUserBelongsToSchool(
+function assertUserBelongsToSchool(
   userId: string,
   userType: AdminServiceHourUserType,
   schoolId: string,
-): Promise<void> {
-  const user = await qGet<{ id: string }>(
-    "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = ?",
-    [userId, schoolId, userType],
-  );
+) {
+  const user = db
+    .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = ?")
+    .get(userId, schoolId, userType) as { id: string } | undefined;
   if (!user) {
     throw new AppError("User not found", 404);
   }
 }
 
-async function getServiceHour(id: string, schoolId: string): Promise<AdminServiceHour | undefined> {
-  return normalizeOptionalServiceHour(
-    await qGet<DbServiceHour>(
+function getServiceHour(id: string, schoolId: string) {
+  return db
+    .prepare(
       `SELECT ${SERVICE_HOUR_COLUMNS}
        FROM service_hours h
        INNER JOIN users u
@@ -114,9 +71,8 @@ async function getServiceHour(id: string, schoolId: string): Promise<AdminServic
          ON verifier.id = h.verified_by
         AND verifier.school_id = h.school_id
        WHERE h.id = ? AND h.school_id = ?`,
-      [id, schoolId],
-    ),
-  );
+    )
+    .get(id, schoolId) as AdminServiceHour | undefined;
 }
 
 router.get(
@@ -153,8 +109,7 @@ router.get(
     }
 
     sql += " ORDER BY h.activity_date DESC, h.created_at DESC";
-    const rows = await qAll<DbServiceHour>(sql, params);
-    const hours = rows.map(normalizeServiceHour);
+    const hours = db.prepare(sql).all(...params) as AdminServiceHour[];
     res.json({ status: "success", data: hours });
   }),
 );
@@ -164,8 +119,8 @@ router.get(
   validate(serviceHourLeaderboardSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const board = (
-      await qAll<DbServiceHourLeaderboardEntry>(
+    const board = db
+      .prepare(
         `SELECT
            h.user_id,
            h.user_type,
@@ -180,9 +135,8 @@ router.get(
          GROUP BY h.user_id, h.user_type, u.name
          ORDER BY total_hours DESC, activity_count DESC
          LIMIT 20`,
-        [schoolId],
       )
-    ).map(normalizeLeaderboardEntry);
+      .all(schoolId) as AdminServiceHourLeaderboardEntry[];
     res.json({ status: "success", data: board });
   }),
 );
@@ -195,27 +149,26 @@ router.post(
     const { user_id, user_type, activity, hours, activity_date, notes } =
       req.body as AdminServiceHourCreatePayload;
 
-    await assertUserBelongsToSchool(user_id, user_type, schoolId);
+    assertUserBelongsToSchool(user_id, user_type, schoolId);
 
     const id = uuidv4();
-    await qRun(
+    db.prepare(
       `INSERT INTO service_hours (
          id, user_id, user_type, activity, hours, activity_date, notes,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        user_id,
-        user_type,
-        activity.trim(),
-        hours,
-        activity_date,
-        normalizeOptionalText(notes),
-        schoolId,
-      ],
+    ).run(
+      id,
+      user_id,
+      user_type,
+      activity.trim(),
+      hours,
+      activity_date,
+      normalizeOptionalText(notes),
+      schoolId,
     );
 
-    const record = await getServiceHour(id, schoolId);
+    const record = getServiceHour(id, schoolId);
     if (!record) throw new AppError("Service hour record could not be loaded", 500);
     res.status(201).json({ status: "success", data: record });
   }),
@@ -226,17 +179,16 @@ router.patch(
   validate(serviceHourIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getServiceHour(req.params.id, schoolId);
+    const existing = getServiceHour(req.params.id, schoolId);
     if (!existing) throw new AppError("Record not found", 404);
 
-    await qRun(
+    db.prepare(
       `UPDATE service_hours
        SET verified = 1, verified_by = ?
        WHERE id = ? AND school_id = ?`,
-      [req.user.id, req.params.id, schoolId],
-    );
+    ).run(req.user.id, req.params.id, schoolId);
 
-    const record = await getServiceHour(req.params.id, schoolId);
+    const record = getServiceHour(req.params.id, schoolId);
     if (!record) throw new AppError("Service hour record could not be loaded", 500);
     res.json({ status: "success", data: record });
   }),
@@ -247,13 +199,13 @@ router.delete(
   validate(serviceHourIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getServiceHour(req.params.id, schoolId);
+    const existing = getServiceHour(req.params.id, schoolId);
     if (!existing) throw new AppError("Record not found", 404);
 
-    await qRun("DELETE FROM service_hours WHERE id = ? AND school_id = ?", [
+    db.prepare("DELETE FROM service_hours WHERE id = ? AND school_id = ?").run(
       req.params.id,
       schoolId,
-    ]);
+    );
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

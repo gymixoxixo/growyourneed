@@ -1,7 +1,7 @@
 import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { type AdminClassRecord, adminClassDefaultCapacity } from "../../shared/admin-classes";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -19,11 +19,6 @@ interface CourseRefRow {
 interface ExistingClassRow {
   id: string;
 }
-
-type NumericValue = number | string | null;
-type DbClassRecord = Omit<AdminClassRecord, "capacity"> & {
-  capacity: NumericValue;
-};
 
 const CLASS_SELECT = `cl.id, cl.course_id, cl.room, cl.schedule,
   cl.capacity, cl.school_id, cl.created_at, cl.updated_at,
@@ -49,52 +44,30 @@ function normalizeOptionalText(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function toOptionalNumber(value: NumericValue): number | null {
-  if (value === null) return null;
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
-}
-
-function normalizeClassRecord(row: DbClassRecord): AdminClassRecord {
-  return {
-    ...row,
-    capacity: toOptionalNumber(row.capacity),
-  };
-}
-
-function normalizeOptionalClassRecord(
-  row: DbClassRecord | undefined,
-): AdminClassRecord | undefined {
-  return row ? normalizeClassRecord(row) : undefined;
-}
-
-async function ensureCourse(courseId: string, schoolId: string) {
-  const course = await qGet<CourseRefRow>("SELECT id FROM courses WHERE id = ? AND school_id = ?", [
-    courseId,
-    schoolId,
-  ]);
+function ensureCourse(courseId: string, schoolId: string) {
+  const course = db
+    .prepare("SELECT id FROM courses WHERE id = ? AND school_id = ?")
+    .get(courseId, schoolId) as CourseRefRow | undefined;
 
   if (!course) {
     throw new AppError("Course not found", 404);
   }
 }
 
-async function selectClass(id: string, schoolId: string): Promise<AdminClassRecord | undefined> {
-  return normalizeOptionalClassRecord(
-    await qGet<DbClassRecord>(
+function selectClass(id: string, schoolId: string): AdminClassRecord | undefined {
+  return db
+    .prepare(
       `SELECT ${CLASS_SELECT}
        ${CLASS_JOINS}
        WHERE cl.id = ? AND cl.school_id = ?`,
-      [id, schoolId],
-    ),
-  );
+    )
+    .get(id, schoolId) as AdminClassRecord | undefined;
 }
 
-async function ensureClass(id: string, schoolId: string) {
-  const existing = await qGet<ExistingClassRow>(
-    "SELECT id FROM classes WHERE id = ? AND school_id = ?",
-    [id, schoolId],
-  );
+function ensureClass(id: string, schoolId: string) {
+  const existing = db
+    .prepare("SELECT id FROM classes WHERE id = ? AND school_id = ?")
+    .get(id, schoolId) as ExistingClassRow | undefined;
 
   if (!existing) {
     throw new AppError("Class not found", 404);
@@ -106,14 +79,14 @@ router.get(
   validate(classListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireAdminClassSchoolId(req);
-    const rows = await qAll<DbClassRecord>(
-      `SELECT ${CLASS_SELECT}
-       ${CLASS_JOINS}
-       WHERE cl.school_id = ?
-       ORDER BY cl.created_at DESC`,
-      [schoolId],
-    );
-    const data = rows.map(normalizeClassRecord);
+    const data = db
+      .prepare(
+        `SELECT ${CLASS_SELECT}
+         ${CLASS_JOINS}
+         WHERE cl.school_id = ?
+         ORDER BY cl.created_at DESC`,
+      )
+      .all(schoolId) as AdminClassRecord[];
 
     res.json({ status: "success", data });
   }),
@@ -124,7 +97,7 @@ router.get(
   validate(classIdSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireAdminClassSchoolId(req);
-    const data = await selectClass(req.params.id, schoolId);
+    const data = selectClass(req.params.id, schoolId);
     if (!data) return next(new AppError("Class not found", 404));
     res.json({ status: "success", data });
   }),
@@ -139,24 +112,23 @@ router.post(
       course_id: string;
       capacity?: number;
     };
-    await ensureCourse(course_id, schoolId);
+    ensureCourse(course_id, schoolId);
 
     const id = uuidv4();
-    await qRun(
+    db.prepare(
       `INSERT INTO classes (
         id, course_id, room, schedule, capacity, school_id
       ) VALUES (?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        course_id,
-        normalizeOptionalText(req.body.room),
-        normalizeOptionalText(req.body.schedule),
-        capacity ?? adminClassDefaultCapacity,
-        schoolId,
-      ],
+    ).run(
+      id,
+      course_id,
+      normalizeOptionalText(req.body.room),
+      normalizeOptionalText(req.body.schedule),
+      capacity ?? adminClassDefaultCapacity,
+      schoolId,
     );
 
-    const data = await selectClass(id, schoolId);
+    const data = selectClass(id, schoolId);
     if (!data) {
       throw new AppError("Class not found", 404);
     }
@@ -169,35 +141,34 @@ router.put(
   validate(classUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireAdminClassSchoolId(req);
-    await ensureClass(req.params.id, schoolId);
+    ensureClass(req.params.id, schoolId);
 
     if (typeof req.body.course_id === "string") {
-      await ensureCourse(req.body.course_id, schoolId);
+      ensureCourse(req.body.course_id, schoolId);
     }
 
-    await qRun(
+    db.prepare(
       `UPDATE classes
-          SET course_id = CASE WHEN ? = 1 THEN ? ELSE course_id END,
-              room = CASE WHEN ? = 1 THEN ? ELSE room END,
-              schedule = CASE WHEN ? = 1 THEN ? ELSE schedule END,
-              capacity = CASE WHEN ? = 1 THEN ? ELSE capacity END,
+          SET course_id = CASE WHEN ? THEN ? ELSE course_id END,
+              room = CASE WHEN ? THEN ? ELSE room END,
+              schedule = CASE WHEN ? THEN ? ELSE schedule END,
+              capacity = CASE WHEN ? THEN ? ELSE capacity END,
               updated_at = CURRENT_TIMESTAMP
         WHERE id = ? AND school_id = ?`,
-      [
-        Object.hasOwn(req.body, "course_id") ? 1 : 0,
-        req.body.course_id ?? null,
-        Object.hasOwn(req.body, "room") ? 1 : 0,
-        normalizeOptionalText(req.body.room),
-        Object.hasOwn(req.body, "schedule") ? 1 : 0,
-        normalizeOptionalText(req.body.schedule),
-        Object.hasOwn(req.body, "capacity") ? 1 : 0,
-        req.body.capacity ?? null,
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      Object.hasOwn(req.body, "course_id") ? 1 : 0,
+      req.body.course_id ?? null,
+      Object.hasOwn(req.body, "room") ? 1 : 0,
+      normalizeOptionalText(req.body.room),
+      Object.hasOwn(req.body, "schedule") ? 1 : 0,
+      normalizeOptionalText(req.body.schedule),
+      Object.hasOwn(req.body, "capacity") ? 1 : 0,
+      req.body.capacity ?? null,
+      req.params.id,
+      schoolId,
     );
 
-    const data = await selectClass(req.params.id, schoolId);
+    const data = selectClass(req.params.id, schoolId);
     if (!data) {
       throw new AppError("Class not found", 404);
     }
@@ -210,8 +181,8 @@ router.delete(
   validate(classIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireAdminClassSchoolId(req);
-    await ensureClass(req.params.id, schoolId);
-    await qRun("DELETE FROM classes WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
+    ensureClass(req.params.id, schoolId);
+    db.prepare("DELETE FROM classes WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

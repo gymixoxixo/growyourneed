@@ -6,7 +6,7 @@ import type {
   AdminFeeStructureFilters,
   AdminFeeStructureUpdatePayload,
 } from "../../shared/admin-fee-structures";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -19,10 +19,6 @@ import {
 
 const FEE_STRUCTURE_COLS =
   "id, name, grade, amount, frequency, category, academic_year, status, school_id, created_at, updated_at";
-
-type DbFeeStructure = Omit<AdminFeeStructure, "amount"> & {
-  amount: number | string;
-};
 
 const router = Router();
 router.use(protect);
@@ -48,40 +44,18 @@ function textOrExisting(value: string | undefined, existing: string | null): str
   return value === undefined ? existing : nullableText(value);
 }
 
-function normalizeAmount(value: number | string): number {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : 0;
-}
-
-function normalizeFeeStructure(row: DbFeeStructure): AdminFeeStructure {
-  return {
-    ...row,
-    amount: normalizeAmount(row.amount),
-  };
-}
-
-function normalizeOptionalFeeStructure(
-  row: DbFeeStructure | undefined,
-): AdminFeeStructure | undefined {
-  return row ? normalizeFeeStructure(row) : undefined;
-}
-
-async function selectFeeStructureById(
-  id: string,
-  schoolId: string,
-): Promise<AdminFeeStructure | undefined> {
-  return normalizeOptionalFeeStructure(
-    await qGet<DbFeeStructure>(
+function selectFeeStructureById(id: string, schoolId: string): AdminFeeStructure | undefined {
+  return db
+    .prepare(
       `SELECT ${FEE_STRUCTURE_COLS}
        FROM fee_structures
        WHERE id = ? AND school_id = ?`,
-      [id, schoolId],
-    ),
-  );
+    )
+    .get(id, schoolId) as AdminFeeStructure | undefined;
 }
 
-async function getFeeStructureOrThrow(id: string, schoolId: string): Promise<AdminFeeStructure> {
-  const feeStructure = await selectFeeStructureById(id, schoolId);
+function getFeeStructureOrThrow(id: string, schoolId: string): AdminFeeStructure {
+  const feeStructure = selectFeeStructureById(id, schoolId);
   if (!feeStructure) {
     throw new AppError("Fee structure not found", 404);
   }
@@ -121,8 +95,7 @@ router.get(
     }
 
     query += " ORDER BY grade ASC, name ASC";
-    const rows = await qAll<DbFeeStructure>(query, params);
-    const data = rows.map(normalizeFeeStructure);
+    const data = db.prepare(query).all(...params) as AdminFeeStructure[];
     res.json({ status: "success", data });
   }),
 );
@@ -132,7 +105,7 @@ router.get(
   validate(feeStructureIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = await getFeeStructureOrThrow(req.params.id, schoolId);
+    const data = getFeeStructureOrThrow(req.params.id, schoolId);
     res.json({ status: "success", data });
   }),
 );
@@ -145,25 +118,24 @@ router.post(
     const payload = req.body as AdminFeeStructureCreatePayload;
     const id = uuidv4();
 
-    await qRun(
+    db.prepare(
       `INSERT INTO fee_structures (
          id, name, grade, amount, frequency, category, academic_year,
          status, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        payload.name.trim(),
-        nullableText(payload.grade),
-        payload.amount,
-        payload.frequency ?? "monthly",
-        payload.category ?? "tuition",
-        nullableText(payload.academic_year),
-        payload.status ?? "active",
-        schoolId,
-      ],
+    ).run(
+      id,
+      payload.name.trim(),
+      nullableText(payload.grade),
+      payload.amount,
+      payload.frequency ?? "monthly",
+      payload.category ?? "tuition",
+      nullableText(payload.academic_year),
+      payload.status ?? "active",
+      schoolId,
     );
 
-    const data = await getFeeStructureOrThrow(id, schoolId);
+    const data = getFeeStructureOrThrow(id, schoolId);
     res.status(201).json({ status: "success", data });
   }),
 );
@@ -173,10 +145,10 @@ router.put(
   validate(feeStructureUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getFeeStructureOrThrow(req.params.id, schoolId);
+    const existing = getFeeStructureOrThrow(req.params.id, schoolId);
     const payload = req.body as AdminFeeStructureUpdatePayload;
 
-    await qRun(
+    db.prepare(
       `UPDATE fee_structures
        SET name = ?,
            grade = ?,
@@ -187,20 +159,19 @@ router.put(
            status = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [
-        payload.name === undefined ? existing.name : payload.name.trim(),
-        textOrExisting(payload.grade, existing.grade),
-        payload.amount ?? existing.amount,
-        payload.frequency ?? existing.frequency,
-        payload.category ?? existing.category,
-        textOrExisting(payload.academic_year, existing.academic_year),
-        payload.status ?? existing.status,
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      payload.name === undefined ? existing.name : payload.name.trim(),
+      textOrExisting(payload.grade, existing.grade),
+      payload.amount ?? existing.amount,
+      payload.frequency ?? existing.frequency,
+      payload.category ?? existing.category,
+      textOrExisting(payload.academic_year, existing.academic_year),
+      payload.status ?? existing.status,
+      req.params.id,
+      schoolId,
     );
 
-    const data = await getFeeStructureOrThrow(req.params.id, schoolId);
+    const data = getFeeStructureOrThrow(req.params.id, schoolId);
     res.json({ status: "success", data });
   }),
 );
@@ -210,12 +181,12 @@ router.delete(
   validate(feeStructureIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    await getFeeStructureOrThrow(req.params.id, schoolId);
+    getFeeStructureOrThrow(req.params.id, schoolId);
 
-    await qRun("DELETE FROM fee_structures WHERE id = ? AND school_id = ?", [
+    db.prepare("DELETE FROM fee_structures WHERE id = ? AND school_id = ?").run(
       req.params.id,
       schoolId,
-    ]);
+    );
 
     res.json({ status: "success", data: { id: req.params.id } });
   }),

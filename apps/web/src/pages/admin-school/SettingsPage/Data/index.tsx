@@ -101,31 +101,6 @@ export default function Data() {
     });
   };
 
-  const reportRetryError = (error: unknown, fallbackMessage: string) => {
-    toast.error(error instanceof Error ? error.message : fallbackMessage);
-  };
-
-  const retryBackups = () => {
-    refetchBackups().catch((error: unknown) => {
-      reportRetryError(error, t("settings.backups_load_failed", "Failed to load backups."));
-    });
-  };
-
-  const retryIntegrations = () => {
-    refetchIntegrations().catch((error: unknown) => {
-      reportRetryError(
-        error,
-        t("settings.integrations_load_failed", "Failed to load integration status."),
-      );
-    });
-  };
-
-  const retryDbStats = () => {
-    refetchDbStats().catch((error: unknown) => {
-      reportRetryError(error, t("settings.db_stats_load_failed", "Failed to load database info."));
-    });
-  };
-
   const handleDownloadBackup = (backup: BackupRecord) => {
     setDownloadingBackupId(backup.id);
     const promise = downloadBackup
@@ -183,7 +158,6 @@ export default function Data() {
                 <p className="text-xs text-indigo-600 mt-0.5">{t("settings.create_backup_desc")}</p>
               </div>
               <button
-                type="button"
                 onClick={() => {
                   const promise = createBackup.mutateAsync();
                   toast.promise(promise, {
@@ -298,7 +272,6 @@ export default function Data() {
                             {t("common.download")}
                           </button>
                           <button
-                            type="button"
                             onClick={() => setDeleteBackupId(b.id)}
                             className="text-xs font-medium text-red-500 hover:text-red-700"
                           >
@@ -336,7 +309,7 @@ export default function Data() {
                   "settings.integrations_load_failed",
                   "Failed to load integration status.",
                 )}
-                onRetry={retryIntegrations}
+                onRetry={() => void refetchIntegrations()}
               />
             ) : (
               <div className="space-y-4">
@@ -385,6 +358,7 @@ export default function Data() {
           </>
         );
       case "storage":
+      default:
         return (
           <>
             <h1 className="text-2xl md:text-3xl font-black text-gray-900 mb-2 md:mb-3 shrink-0">
@@ -405,7 +379,6 @@ export default function Data() {
                     "Download all your school's data in a structured format (JSON)."}
                 </p>
                 <button
-                  type="button"
                   onClick={handleExport}
                   disabled={exportSchoolData.isPending}
                   className="px-6 py-2 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-500/25 disabled:opacity-50"
@@ -462,7 +435,7 @@ export default function Data() {
                       ) : dbStatsError ? (
                         <button
                           type="button"
-                          onClick={retryDbStats}
+                          onClick={() => void refetchDbStats()}
                           className="text-xs font-medium text-blue-700 underline"
                         >
                           {t("common.retry", "Retry")}
@@ -514,7 +487,6 @@ export default function Data() {
                     <p className="text-sm text-gray-500">{t("settings.delete_warning")}</p>
                   </div>
                   <button
-                    type="button"
                     onClick={() => setShowDeleteAccount(true)}
                     className="flex items-center gap-2 px-6 py-2 border border-red-600 text-red-600 rounded-xl hover:bg-red-50 transition-colors"
                   >
@@ -533,7 +505,7 @@ export default function Data() {
     return (
       <ErrorState
         message={t("settings.backups_load_failed", "Failed to load backups.")}
-        onRetry={retryBackups}
+        onRetry={() => void refetchBackups()}
       />
     );
   }
@@ -563,7 +535,6 @@ export default function Data() {
           ] as const
         ).map((tab) => (
           <button
-            type="button"
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${
@@ -599,7 +570,7 @@ export default function Data() {
         }}
       />
       <ConfirmModal
-        isOpen={Boolean(deleteBackupId)}
+        isOpen={!!deleteBackupId}
         title={t("settings.delete_backup_title") || "Delete Backup"}
         message={
           t("settings.delete_backup_msg") ||

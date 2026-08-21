@@ -12,7 +12,7 @@ import {
   studentDiscussionReplyBodyMaxLength,
   studentDiscussionTitleMaxLength,
 } from "../../../shared/student-discussions";
-import { knex, qAll, qGet, qRun } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -47,21 +47,22 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("student"));
 
-async function requireActiveStudent(req: AuthRequest): Promise<ActiveStudentIdentity> {
-  const student = await getActiveStudentIdentity(req);
+function requireActiveStudent(req: AuthRequest): ActiveStudentIdentity {
+  const student = getActiveStudentIdentity(req);
   if (!student) {
     throw new AppError("Student profile not found", 404);
   }
   return student;
 }
 
-async function getAccessibleCourse(
+function getAccessibleCourse(
   courseId: string,
   studentId: string,
   schoolId: string,
-): Promise<AccessibleCourseRow | null> {
-  const course = await qGet<AccessibleCourseRow>(
-    `SELECT c.id
+): AccessibleCourseRow | null {
+  const course = db
+    .prepare(
+      `SELECT c.id
        FROM courses c
        JOIN enrollments e
          ON e.course_id = c.id
@@ -72,30 +73,27 @@ async function getAccessibleCourse(
          AND c.school_id = ?
          AND c.status = 'active'
        LIMIT 1`,
-    [studentId, courseId, schoolId],
-  );
+    )
+    .get(studentId, courseId, schoolId) as AccessibleCourseRow | undefined;
 
   return course ?? null;
 }
 
-async function ensureAccessibleCourse(
-  courseId: string,
-  studentId: string,
-  schoolId: string,
-): Promise<void> {
-  const course = await getAccessibleCourse(courseId, studentId, schoolId);
+function ensureAccessibleCourse(courseId: string, studentId: string, schoolId: string): void {
+  const course = getAccessibleCourse(courseId, studentId, schoolId);
   if (!course) {
     throw new AppError("Course not found", 404);
   }
 }
 
-async function getAccessibleTopLevelPost(
+function getAccessibleTopLevelPost(
   postId: string,
   studentId: string,
   schoolId: string,
-): Promise<ParentDiscussionRow | null> {
-  const post = await qGet<ParentDiscussionRow>(
-    `SELECT dp.id,
+): ParentDiscussionRow | null {
+  const post = db
+    .prepare(
+      `SELECT dp.id,
               dp.course_id,
               dp.title
        FROM discussion_posts dp
@@ -112,8 +110,8 @@ async function getAccessibleTopLevelPost(
          AND dp.school_id = ?
          AND dp.parent_id IS NULL
        LIMIT 1`,
-    [studentId, postId, schoolId],
-  );
+    )
+    .get(studentId, postId, schoolId) as ParentDiscussionRow | undefined;
 
   return post ?? null;
 }
@@ -138,13 +136,14 @@ function discussionSelectSql() {
            AND c.status = 'active'`;
 }
 
-async function getOwnedDiscussionPost(
+function getOwnedDiscussionPost(
   postId: string,
   studentId: string,
   schoolId: string,
-): Promise<OwnedDiscussionRow | null> {
-  const post = await qGet<OwnedDiscussionRow>(
-    `SELECT id,
+): OwnedDiscussionRow | null {
+  const post = db
+    .prepare(
+      `SELECT id,
               course_id,
               parent_id
        FROM discussion_posts
@@ -152,18 +151,16 @@ async function getOwnedDiscussionPost(
          AND student_id = ?
          AND school_id = ?
        LIMIT 1`,
-    [postId, studentId, schoolId],
-  );
+    )
+    .get(postId, studentId, schoolId) as OwnedDiscussionRow | undefined;
 
   return post ?? null;
 }
 
-async function getDiscussionPostById(
-  postId: string,
-  schoolId: string,
-): Promise<StudentDiscussionPost | null> {
-  const post = await qGet<StudentDiscussionPost>(
-    `SELECT dp.id,
+function getDiscussionPostById(postId: string, schoolId: string): StudentDiscussionPost | null {
+  const post = db
+    .prepare(
+      `SELECT dp.id,
               dp.course_id,
               c.name AS course_name,
               dp.student_id,
@@ -182,8 +179,8 @@ async function getDiscussionPostById(
        WHERE dp.id = ?
          AND dp.school_id = ?
        LIMIT 1`,
-    [postId, schoolId],
-  );
+    )
+    .get(postId, schoolId) as StudentDiscussionPost | undefined;
 
   return post ?? null;
 }
@@ -193,7 +190,7 @@ router.get(
   validate(studentDiscussionListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentDiscussionPostListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentDiscussionPostListResponse = {
         status: "success",
@@ -205,12 +202,13 @@ router.get(
 
     const courseId = typeof req.query.course_id === "string" ? req.query.course_id : undefined;
     if (courseId) {
-      await ensureAccessibleCourse(courseId, student.id, schoolId);
+      ensureAccessibleCourse(courseId, student.id, schoolId);
     }
 
     const posts = courseId
-      ? await qAll<StudentDiscussionPost>(
-          `${discussionSelectSql()}
+      ? (db
+          .prepare(
+            `${discussionSelectSql()}
              JOIN enrollments e
                ON e.course_id = dp.course_id
               AND e.school_id = dp.school_id
@@ -221,10 +219,11 @@ router.get(
                AND dp.course_id = ?
              ORDER BY dp.created_at DESC, dp.id DESC
              LIMIT 100`,
-          [student.id, schoolId, courseId],
-        )
-      : await qAll<StudentDiscussionPost>(
-          `${discussionSelectSql()}
+          )
+          .all(student.id, schoolId, courseId) as StudentDiscussionPost[])
+      : (db
+          .prepare(
+            `${discussionSelectSql()}
              JOIN enrollments e
                ON e.course_id = dp.course_id
               AND e.school_id = dp.school_id
@@ -234,8 +233,8 @@ router.get(
                AND dp.parent_id IS NULL
              ORDER BY dp.created_at DESC, dp.id DESC
              LIMIT 100`,
-          [student.id, schoolId],
-        );
+          )
+          .all(student.id, schoolId) as StudentDiscussionPost[]);
 
     const response: StudentDiscussionPostListResponse = {
       status: "success",
@@ -250,7 +249,7 @@ router.get(
   validate(studentDiscussionEmptyQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentDiscussionPostListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentDiscussionPostListResponse = {
         status: "success",
@@ -260,8 +259,9 @@ router.get(
       return;
     }
 
-    const posts = await qAll<StudentDiscussionPost>(
-      `${discussionSelectSql()}
+    const posts = db
+      .prepare(
+        `${discussionSelectSql()}
          JOIN enrollments e
            ON e.course_id = dp.course_id
           AND e.school_id = dp.school_id
@@ -271,8 +271,8 @@ router.get(
            AND dp.school_id = ?
          ORDER BY dp.created_at DESC, dp.id DESC
          LIMIT 100`,
-      [student.id, student.id, schoolId],
-    );
+      )
+      .all(student.id, student.id, schoolId) as StudentDiscussionPost[];
 
     const response: StudentDiscussionPostListResponse = {
       status: "success",
@@ -287,7 +287,7 @@ router.get(
   validate(studentDiscussionPostParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentDiscussionPostListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentDiscussionPostListResponse = {
         status: "success",
@@ -297,19 +297,20 @@ router.get(
       return;
     }
 
-    const parent = await getAccessibleTopLevelPost(req.params.id, student.id, schoolId);
+    const parent = getAccessibleTopLevelPost(req.params.id, student.id, schoolId);
     if (!parent) {
       throw new AppError("Post not found", 404);
     }
 
-    const replies = await qAll<StudentDiscussionPost>(
-      `${discussionSelectSql()}
+    const replies = db
+      .prepare(
+        `${discussionSelectSql()}
          WHERE dp.parent_id = ?
            AND dp.school_id = ?
            AND dp.course_id = ?
          ORDER BY dp.created_at ASC, dp.id ASC`,
-      [req.params.id, schoolId, parent.course_id],
-    );
+      )
+      .all(req.params.id, schoolId, parent.course_id) as StudentDiscussionPost[];
 
     const response: StudentDiscussionPostListResponse = {
       status: "success",
@@ -324,13 +325,13 @@ router.post(
   validate(studentDiscussionPostCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentDiscussionMutationResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await requireActiveStudent(req);
+    const student = requireActiveStudent(req);
     const { course_id, title, body } = req.body as StudentDiscussionPostCreatePayload;
 
-    await ensureAccessibleCourse(course_id, student.id, schoolId);
+    ensureAccessibleCourse(course_id, student.id, schoolId);
 
     const id = uuidv4();
-    await qRun(
+    db.prepare(
       `INSERT INTO discussion_posts (
          id,
          course_id,
@@ -340,10 +341,9 @@ router.post(
          body,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [id, course_id, student.id, student.name, title.trim(), body.trim(), schoolId],
-    );
+    ).run(id, course_id, student.id, student.name, title.trim(), body.trim(), schoolId);
 
-    const createdPost = await getDiscussionPostById(id, schoolId);
+    const createdPost = getDiscussionPostById(id, schoolId);
     if (!createdPost) {
       throw new AppError("Discussion post could not be loaded", 500);
     }
@@ -361,15 +361,15 @@ router.post(
   validate(studentDiscussionReplyCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentDiscussionMutationResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await requireActiveStudent(req);
-    const parent = await getAccessibleTopLevelPost(req.params.id, student.id, schoolId);
+    const student = requireActiveStudent(req);
+    const parent = getAccessibleTopLevelPost(req.params.id, student.id, schoolId);
     if (!parent) {
       throw new AppError("Post not found", 404);
     }
 
     const { body } = req.body as StudentDiscussionReplyCreatePayload;
     const id = uuidv4();
-    await qRun(
+    db.prepare(
       `INSERT INTO discussion_posts (
          id,
          course_id,
@@ -380,19 +380,18 @@ router.post(
          parent_id,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        parent.course_id,
-        student.id,
-        student.name,
-        `Re: ${parent.title}`.slice(0, studentDiscussionTitleMaxLength),
-        body.trim(),
-        parent.id,
-        schoolId,
-      ],
+    ).run(
+      id,
+      parent.course_id,
+      student.id,
+      student.name,
+      `Re: ${parent.title}`.slice(0, studentDiscussionTitleMaxLength),
+      body.trim(),
+      parent.id,
+      schoolId,
     );
 
-    const createdReply = await getDiscussionPostById(id, schoolId);
+    const createdReply = getDiscussionPostById(id, schoolId);
     if (!createdReply) {
       throw new AppError("Discussion reply could not be loaded", 500);
     }
@@ -410,8 +409,8 @@ router.put(
   validate(studentDiscussionPostUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentDiscussionPostResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await requireActiveStudent(req);
-    const post = await getOwnedDiscussionPost(req.params.id, student.id, schoolId);
+    const student = requireActiveStudent(req);
+    const post = getOwnedDiscussionPost(req.params.id, student.id, schoolId);
     if (!post) {
       throw new AppError("Post not found", 404);
     }
@@ -437,7 +436,7 @@ router.put(
       );
     }
 
-    await qRun(
+    db.prepare(
       `UPDATE discussion_posts
        SET title = CASE WHEN ? THEN ? ELSE title END,
            body = CASE WHEN ? THEN ? ELSE body END,
@@ -445,18 +444,17 @@ router.put(
        WHERE id = ?
          AND student_id = ?
          AND school_id = ?`,
-      [
-        titleProvided ? 1 : 0,
-        trimmedTitle ?? null,
-        bodyProvided ? 1 : 0,
-        trimmedBody ?? null,
-        req.params.id,
-        student.id,
-        schoolId,
-      ],
+    ).run(
+      titleProvided ? 1 : 0,
+      trimmedTitle ?? null,
+      bodyProvided ? 1 : 0,
+      trimmedBody ?? null,
+      req.params.id,
+      student.id,
+      schoolId,
     );
 
-    const updatedPost = await getDiscussionPostById(req.params.id, schoolId);
+    const updatedPost = getDiscussionPostById(req.params.id, schoolId);
     if (!updatedPost) {
       throw new AppError("Post not found", 404);
     }
@@ -474,29 +472,28 @@ router.delete(
   validate(studentDiscussionPostParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentDiscussionEmptyResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await requireActiveStudent(req);
-    const post = await getOwnedDiscussionPost(req.params.id, student.id, schoolId);
+    const student = requireActiveStudent(req);
+    const post = getOwnedDiscussionPost(req.params.id, student.id, schoolId);
     if (!post) {
       throw new AppError("Post not found", 404);
     }
 
-    await knex.transaction(async (trx) => {
-      await trx.raw(
+    const deletePost = db.transaction(() => {
+      db.prepare(
         `DELETE FROM discussion_posts
          WHERE parent_id = ?
            AND school_id = ?
            AND course_id = ?`,
-        [req.params.id, schoolId, post.course_id],
-      );
+      ).run(req.params.id, schoolId, post.course_id);
 
-      await trx.raw(
+      db.prepare(
         `DELETE FROM discussion_posts
          WHERE id = ?
            AND student_id = ?
            AND school_id = ?`,
-        [req.params.id, student.id, schoolId],
-      );
+      ).run(req.params.id, student.id, schoolId);
     });
+    deletePost();
 
     const response: StudentDiscussionEmptyResponse = {
       status: "success",

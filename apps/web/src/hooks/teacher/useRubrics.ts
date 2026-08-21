@@ -1,46 +1,39 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
 
-export interface RubricCriterion {
+interface RubricCriterion {
   id: string;
   rubric_id: string;
-  criterion: string;
   name: string;
   description: string;
-  weight: number;
   max_points: number;
   levels_json: string;
-  school_id: string;
 }
 
-export interface Rubric {
+interface Rubric {
   id: string;
   teacher_id: string;
   school_id: string;
-  title: string;
   name: string;
   description: string | null;
   is_shared: number;
   created_at: string;
-  updated_at: string;
   criteria?: RubricCriterion[];
 }
 
-export interface CreateRubricPayload {
+interface CreateRubricPayload {
   name: string;
   description?: string;
   is_shared?: boolean;
   criteria: Array<{
-    criterion?: string;
     name: string;
     description: string;
-    weight?: number;
     max_points: number;
     levels_json: string;
   }>;
 }
 
-export interface UpdateRubricPayload extends Partial<CreateRubricPayload> {
+interface UpdateRubricPayload extends Partial<CreateRubricPayload> {
   id: string;
 }
 
@@ -73,7 +66,7 @@ export function useCreateRubric() {
     mutationFn: async (payload: CreateRubricPayload) => {
       const { data } = await apiClient.post<{
         status: string;
-        data: Rubric;
+        data: { id: string };
       }>("/teacher/rubrics", payload);
       return data.data;
     },
@@ -85,11 +78,7 @@ export function useUpdateRubric() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...payload }: UpdateRubricPayload) => {
-      const { data } = await apiClient.put<{ status: string; data: Rubric }>(
-        `/teacher/rubrics/${id}`,
-        payload,
-      );
-      return data.data;
+      await apiClient.put(`/teacher/rubrics/${id}`, payload);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["rubrics"] }),
   });

@@ -4,7 +4,7 @@ import type {
   TeacherProfileResponse,
   UpdateTeacherProfilePayload,
 } from "../../../shared/teacher-profile";
-import { qGet, qRun } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -87,12 +87,13 @@ router.get(
   catchAsync(
     async (req: AuthRequest, res: Response<TeacherProfileResponse>, next: NextFunction) => {
       const schoolId = requireTeacherSchoolId(req);
-      const data = await qGet<UserRow>(
-        `SELECT ${USER_COLS}
+      const data = db
+        .prepare(
+          `SELECT ${USER_COLS}
            FROM users
            WHERE id = ? AND school_id = ? AND role = 'teacher'`,
-        [req.user.id, schoolId],
-      );
+        )
+        .get(req.user.id, schoolId) as UserRow | undefined;
       if (!data) return next(new AppError("User not found", 404));
       res.json({ status: "success", data: serializeTeacherProfile(data) });
     },
@@ -109,18 +110,16 @@ router.put(
       req.body as UpdateTeacherProfilePayload,
     );
 
-    const existing = await qGet<{ id: string }>(
-      "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
-      [req.user.id, schoolId],
-    );
+    const existing = db
+      .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'")
+      .get(req.user.id, schoolId) as { id: string } | undefined;
     if (!existing) return next(new AppError("User not found", 404));
 
     // Check email uniqueness if changing
     if (email) {
-      const conflict = await qGet<{ id: string }>(
-        "SELECT id FROM users WHERE email = ? AND id != ?",
-        [email, req.user.id],
-      );
+      const conflict = db
+        .prepare("SELECT id FROM users WHERE email = ? AND id != ?")
+        .get(email, req.user.id) as { id: string } | undefined;
       if (conflict) return next(new AppError("Email already in use", 409));
     }
 
@@ -146,21 +145,20 @@ router.put(
 
     if (fields.length > 0) {
       fields.push("updated_at = CURRENT_TIMESTAMP");
-      await qRun(
+      db.prepare(
         `UPDATE users
          SET ${fields.join(", ")}
          WHERE id = ? AND school_id = ? AND role = 'teacher'`,
-        [...params, req.user.id, schoolId],
-      );
+      ).run(...params, req.user.id, schoolId);
     }
 
-    const updated = await qGet<UserRow>(
-      `SELECT ${USER_COLS}
+    const updated = db
+      .prepare(
+        `SELECT ${USER_COLS}
          FROM users
          WHERE id = ? AND school_id = ? AND role = 'teacher'`,
-      [req.user.id, schoolId],
-    );
-    if (!updated) return next(new AppError("User not found", 404));
+      )
+      .get(req.user.id, schoolId) as UserRow;
     res.json({ status: "success", data: serializeTeacherProfile(updated) });
   }),
 );

@@ -279,9 +279,7 @@ function emitInvoiceCreated(schoolId: string, draft: PreparedInvoiceCreate) {
   }).catch((error: unknown) => logAsyncFailure("Invoice created webhook delivery failed", error));
 }
 
-async function createInvoice(
-  req: AuthRequest,
-): Promise<{ schoolId: string; invoice: AdminInvoice }> {
+async function createInvoice(req: AuthRequest): Promise<{ schoolId: string; invoice: AdminInvoice }> {
   const schoolId = requireSchoolId(req);
   const body = req.body as AdminInvoiceCreatePayload;
   const draft = await prepareInvoiceCreate(body, schoolId);

@@ -1,40 +1,37 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
 
-export interface IntegritySession {
+interface IntegritySession {
   id: string;
   teacher_id: string;
   school_id: string;
-  exam_id: string;
-  exam_title: string | null;
-  student_ids: string[];
-  student_ids_json: string;
-  started_at: string | null;
+  assignment_id: string | null;
+  class_id: string | null;
+  started_at: string;
   ended_at: string | null;
-  status: "pending" | "active" | "ended";
-  integrity_events_json: string;
+  status: "active" | "ended";
+  summary_json: string | null;
+  assignment_title?: string;
   class_name?: string;
 }
 
-export interface IntegrityEvent {
+interface IntegrityEvent {
   id: string;
   session_id: string;
   student_id: string;
   event_type: string;
   detail: string | null;
-  description: string | null;
   occurred_at: string;
-  timestamp: string;
   student_name?: string;
 }
 
-export interface IntegritySessionDetail extends IntegritySession {
+interface IntegritySessionDetail extends IntegritySession {
   events: IntegrityEvent[];
 }
 
 interface StartSessionPayload {
-  exam_id: string;
-  student_ids?: string[];
+  assignment_id?: string;
+  class_id?: string;
 }
 
 interface LogEventPayload {
@@ -78,7 +75,7 @@ export function useStartIntegritySession() {
     mutationFn: async (payload: StartSessionPayload) => {
       const { data } = await apiClient.post<{
         status: string;
-        data: IntegritySession;
+        data: { id: string };
       }>("/teacher/integrity/start", payload);
       return data.data;
     },

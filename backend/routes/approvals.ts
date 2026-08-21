@@ -10,7 +10,7 @@ import type {
   AdminApprovalType,
   AdminLeaveApproval,
 } from "../../shared/admin-approvals";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -46,15 +46,6 @@ type ApplicationApprovalRow = {
   school_id: string;
   created_at: string;
   updated_at: string;
-};
-
-type ApprovalAuditInput = {
-  req: AuthRequest;
-  type: AdminApprovalType;
-  id: string;
-  decision: AdminApprovalDecision;
-  reason: string | null;
-  schoolId: string;
 };
 
 const LEAVE_COLUMNS =
@@ -156,68 +147,66 @@ function matchesFilters(item: AdminApproval, filters: AdminApprovalListFilters):
   return true;
 }
 
-async function getLeaveApproval(
-  id: string,
-  schoolId: string,
-): Promise<AdminLeaveApproval | undefined> {
-  const row = await qGet<LeaveApprovalRow>(
-    `SELECT ${LEAVE_COLUMNS}
+function getLeaveApproval(id: string, schoolId: string): AdminLeaveApproval | undefined {
+  const row = db
+    .prepare(
+      `SELECT ${LEAVE_COLUMNS}
        FROM leave_requests l
-       LEFT JOIN users u ON u.id = l.user_id AND u.school_id = l.school_id
+       LEFT JOIN users u ON u.id = l.user_id
        WHERE l.id = ? AND l.school_id = ?`,
-    [id, schoolId],
-  );
+    )
+    .get(id, schoolId) as LeaveApprovalRow | undefined;
   return row ? mapLeaveApproval(row) : undefined;
 }
 
-async function getApplicationApproval(
+function getApplicationApproval(
   id: string,
   schoolId: string,
-): Promise<AdminApplicationApproval | undefined> {
-  const row = await qGet<ApplicationApprovalRow>(
-    `SELECT ${APPLICATION_COLUMNS}
+): AdminApplicationApproval | undefined {
+  const row = db
+    .prepare(
+      `SELECT ${APPLICATION_COLUMNS}
        FROM applications
        WHERE id = ? AND school_id = ?`,
-    [id, schoolId],
-  );
+    )
+    .get(id, schoolId) as ApplicationApprovalRow | undefined;
   if (!row) return;
   return mapApplicationApproval(row) ?? undefined;
 }
 
-async function getApproval(
+function getApproval(
   type: AdminApprovalType,
   id: string,
   schoolId: string,
-): Promise<AdminApproval | undefined> {
+): AdminApproval | undefined {
   return type === "leave" ? getLeaveApproval(id, schoolId) : getApplicationApproval(id, schoolId);
 }
 
-async function getApprovalRows(
-  schoolId: string,
-  filters: AdminApprovalListFilters,
-): Promise<AdminApproval[]> {
+function getApprovalRows(schoolId: string, filters: AdminApprovalListFilters): AdminApproval[] {
   const approvals: AdminApproval[] = [];
 
   if (!filters.type || filters.type === "leave") {
-    const leaves = await qAll<LeaveApprovalRow>(
-      `SELECT ${LEAVE_COLUMNS}
-       FROM leave_requests l
-       LEFT JOIN users u ON u.id = l.user_id AND u.school_id = l.school_id
-       WHERE l.school_id = ?
-       ORDER BY l.created_at DESC`,
-      [schoolId],
-    );
+    const leaves = db
+      .prepare(
+        `SELECT ${LEAVE_COLUMNS}
+         FROM leave_requests l
+         LEFT JOIN users u ON u.id = l.user_id
+         WHERE l.school_id = ?
+         ORDER BY l.created_at DESC`,
+      )
+      .all(schoolId) as LeaveApprovalRow[];
     approvals.push(...leaves.map(mapLeaveApproval));
   }
 
   if (!filters.type || filters.type === "application") {
-    const applications = await qAll<ApplicationApprovalRow>(
-      `SELECT ${APPLICATION_COLUMNS}
-       FROM applications
-       WHERE school_id = ?
-       ORDER BY created_at DESC`,
-      [schoolId],
-    );
+    const applications = db
+      .prepare(
+        `SELECT ${APPLICATION_COLUMNS}
+         FROM applications
+         WHERE school_id = ?
+         ORDER BY created_at DESC`,
+      )
+      .all(schoolId) as ApplicationApprovalRow[];
     approvals.push(
       ...applications
         .map(mapApplicationApproval)
@@ -234,27 +223,26 @@ function nextApplicationStatus(decision: AdminApprovalDecision) {
   return decision === "approved" ? "accepted" : "rejected";
 }
 
-async function writeApprovalAudit({
-  req,
-  type,
-  id,
-  decision,
-  reason,
-  schoolId,
-}: ApprovalAuditInput) {
-  await qRun(
+function writeApprovalAudit(
+  req: AuthRequest,
+  type: AdminApprovalType,
+  id: string,
+  decision: AdminApprovalDecision,
+  reason: string | null,
+  schoolId: string,
+) {
+  db.prepare(
     `INSERT INTO audit_logs (
        id, user_id, action, entity_type, entity_id, details, school_id
      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [
-      uuidv4(),
-      req.user.id,
-      "APPROVAL",
-      type.toUpperCase(),
-      id,
-      `${decision}${reason ? `: ${reason}` : ""}`,
-      schoolId,
-    ],
+  ).run(
+    uuidv4(),
+    req.user.id,
+    "APPROVAL",
+    type.toUpperCase(),
+    id,
+    `${decision}${reason ? `: ${reason}` : ""}`,
+    schoolId,
   );
 }
 
@@ -264,7 +252,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const filters = parseListQuery(req);
-    const data = await getApprovalRows(schoolId, filters);
+    const data = getApprovalRows(schoolId, filters);
     res.json({ status: "success", data });
   }),
 );
@@ -276,41 +264,32 @@ router.post(
     const schoolId = requireSchoolId(req);
     const type = req.params.type as AdminApprovalType;
     const id = req.params.id;
-    const existing = await getApproval(type, id, schoolId);
+    const existing = getApproval(type, id, schoolId);
     if (!existing) throw new AppError("Approval record not found", 404);
 
     const { decision, reason } = parseActionBody(req);
     const normalizedReason = normalizeOptionalReason(reason);
 
     if (type === "leave") {
-      await qRun(
+      db.prepare(
         `UPDATE leave_requests
          SET status = ?,
              approved_by = ?,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-        [decision, req.user.id, id, schoolId],
-      );
+      ).run(decision, req.user.id, id, schoolId);
     } else {
-      await qRun(
+      db.prepare(
         `UPDATE applications
          SET status = ?,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-        [nextApplicationStatus(decision), id, schoolId],
-      );
+      ).run(nextApplicationStatus(decision), id, schoolId);
     }
 
-    await writeApprovalAudit({
-      req,
-      type,
-      id,
-      decision,
-      reason: normalizedReason,
-      schoolId,
-    });
+    writeApprovalAudit(req, type, id, decision, normalizedReason, schoolId);
 
-    const data = await getApproval(type, id, schoolId);
+    const data = getApproval(type, id, schoolId);
     if (!data) throw new AppError("Updated approval could not be loaded", 500);
     res.json({ status: "success", data });
   }),

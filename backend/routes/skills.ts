@@ -2,7 +2,7 @@ import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type { z } from "zod";
 import type { AdminSkill, AdminStudentGrowthDeleteResult } from "../../shared/admin-student-growth";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -63,21 +63,19 @@ function normalizeOptionalText(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-async function assertStudentBelongsToSchool(studentId: string, schoolId: string): Promise<void> {
-  const student = await qGet<StudentIdentityRow>(
-    "SELECT id FROM students WHERE id = ? AND school_id = ?",
-    [studentId, schoolId],
-  );
+function assertStudentBelongsToSchool(studentId: string, schoolId: string): void {
+  const student = db
+    .prepare("SELECT id FROM students WHERE id = ? AND school_id = ?")
+    .get(studentId, schoolId) as StudentIdentityRow | undefined;
   if (!student) {
     throw new AppError("Student not found", 404);
   }
 }
 
-function getSkillById(id: string, schoolId: string): Promise<AdminSkill | undefined> {
-  return qGet<AdminSkill>(`SELECT ${SKILL_COLUMNS} FROM skills WHERE id = ? AND school_id = ?`, [
-    id,
-    schoolId,
-  ]);
+function getSkillById(id: string, schoolId: string): AdminSkill | undefined {
+  return db
+    .prepare(`SELECT ${SKILL_COLUMNS} FROM skills WHERE id = ? AND school_id = ?`)
+    .get(id, schoolId) as AdminSkill | undefined;
 }
 
 function getDeleteResult(id: string): AdminStudentGrowthDeleteResult {
@@ -98,7 +96,7 @@ router.get(
     const params: Array<string | number> = [schoolId];
 
     if (queryFilters.student_id) {
-      await assertStudentBelongsToSchool(queryFilters.student_id, schoolId);
+      assertStudentBelongsToSchool(queryFilters.student_id, schoolId);
       query += " AND student_id = ?";
       params.push(queryFilters.student_id);
     }
@@ -112,7 +110,7 @@ router.get(
     }
 
     query += " ORDER BY created_at DESC";
-    const data = await qAll<AdminSkill>(query, params);
+    const data = db.prepare(query).all(...params) as AdminSkill[];
     res.json({ status: "success", data });
   }),
 );
@@ -122,7 +120,7 @@ router.get(
   validate(skillIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = await getSkillById(req.params.id, schoolId);
+    const data = getSkillById(req.params.id, schoolId);
     if (!data) throw new AppError("Skill not found", 404);
     res.json({ status: "success", data });
   }),
@@ -134,26 +132,25 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const body = parseSkillCreate(req);
-    await assertStudentBelongsToSchool(body.student_id, schoolId);
+    assertStudentBelongsToSchool(body.student_id, schoolId);
 
     const id = uuidv4();
-    await qRun(
+    db.prepare(
       `INSERT INTO skills (
          id, student_id, name, category, level, progress, notes, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        body.student_id,
-        body.name,
-        body.category ?? "academic",
-        body.level ?? "beginner",
-        body.progress ?? 0,
-        normalizeOptionalText(body.notes),
-        schoolId,
-      ],
+    ).run(
+      id,
+      body.student_id,
+      body.name,
+      body.category ?? "academic",
+      body.level ?? "beginner",
+      body.progress ?? 0,
+      normalizeOptionalText(body.notes),
+      schoolId,
     );
 
-    const data = await getSkillById(id, schoolId);
+    const data = getSkillById(id, schoolId);
     if (!data) throw new AppError("Created skill could not be loaded", 500);
     res.status(201).json({ status: "success", data });
   }),
@@ -164,14 +161,14 @@ router.put(
   validate(skillUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getSkillById(req.params.id, schoolId);
+    const existing = getSkillById(req.params.id, schoolId);
     if (!existing) throw new AppError("Skill not found", 404);
 
     const body = parseSkillUpdate(req);
     const studentId = body.student_id ?? existing.student_id;
-    await assertStudentBelongsToSchool(studentId, schoolId);
+    assertStudentBelongsToSchool(studentId, schoolId);
 
-    await qRun(
+    db.prepare(
       `UPDATE skills
        SET student_id = ?,
            name = ?,
@@ -181,19 +178,18 @@ router.put(
            notes = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [
-        studentId,
-        body.name ?? existing.name,
-        body.category ?? existing.category,
-        body.level ?? existing.level,
-        body.progress ?? existing.progress,
-        body.notes !== undefined ? normalizeOptionalText(body.notes) : existing.notes,
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      studentId,
+      body.name ?? existing.name,
+      body.category ?? existing.category,
+      body.level ?? existing.level,
+      body.progress ?? existing.progress,
+      body.notes !== undefined ? normalizeOptionalText(body.notes) : existing.notes,
+      req.params.id,
+      schoolId,
     );
 
-    const data = await getSkillById(req.params.id, schoolId);
+    const data = getSkillById(req.params.id, schoolId);
     if (!data) throw new AppError("Updated skill could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -204,19 +200,18 @@ router.patch(
   validate(skillIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getSkillById(req.params.id, schoolId);
+    const existing = getSkillById(req.params.id, schoolId);
     if (!existing) throw new AppError("Skill not found", 404);
 
-    await qRun(
+    db.prepare(
       `UPDATE skills
        SET verified = 1,
            verified_by = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [req.user.id, req.params.id, schoolId],
-    );
+    ).run(req.user.id, req.params.id, schoolId);
 
-    const data = await getSkillById(req.params.id, schoolId);
+    const data = getSkillById(req.params.id, schoolId);
     if (!data) throw new AppError("Verified skill could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -227,10 +222,10 @@ router.delete(
   validate(skillIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getSkillById(req.params.id, schoolId);
+    const existing = getSkillById(req.params.id, schoolId);
     if (!existing) throw new AppError("Skill not found", 404);
 
-    await qRun("DELETE FROM skills WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
+    db.prepare("DELETE FROM skills WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: getDeleteResult(req.params.id) });
   }),
 );

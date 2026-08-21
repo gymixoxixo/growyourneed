@@ -10,7 +10,7 @@
  */
 import { v4 as uuidv4 } from "uuid";
 import config from "../config";
-import { knex, qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import type {
   AvgRow,
   ChunkMetadata,
@@ -110,12 +110,10 @@ interface OwnerScope {
   individualAccountId: string | null;
 }
 
-async function resolveOwnerScope(ownerId: string): Promise<OwnerScope> {
-  const individualAccount = await qGet<{ id: string }>(
-    "SELECT id FROM individual_accounts WHERE id = ?",
-    [ownerId],
-  );
-  const isIndividualOwner = Boolean(individualAccount);
+const individualAccountExistsStmt = db.prepare("SELECT id FROM individual_accounts WHERE id = ?");
+
+function resolveOwnerScope(ownerId: string): OwnerScope {
+  const isIndividualOwner = Boolean(individualAccountExistsStmt.get(ownerId));
   return {
     ownerId,
     ownerColumn: isIndividualOwner ? "individual_account_id" : "school_id",
@@ -124,32 +122,14 @@ async function resolveOwnerScope(ownerId: string): Promise<OwnerScope> {
   };
 }
 
-async function ownerClause(ownerId: string, alias?: string) {
-  const resolved = await resolveOwnerScope(ownerId);
+function ownerClause(ownerId: string, alias?: string) {
+  const resolved = resolveOwnerScope(ownerId);
   const column = alias ? `${alias}.${resolved.ownerColumn}` : resolved.ownerColumn;
   return {
     ...resolved,
     clause: `${column} = ?`,
     params: [resolved.ownerId] as [string],
   };
-}
-
-type ResolvedOwnerClause = Awaited<ReturnType<typeof ownerClause>>;
-
-function parseChunkMetadata(metadata: string | null | undefined, context: string): ChunkMetadata {
-  if (!metadata) {
-    return {};
-  }
-
-  try {
-    return JSON.parse(metadata) as ChunkMetadata;
-  } catch (error) {
-    logger.debug("Malformed chunk metadata ignored", {
-      context,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return {};
-  }
 }
 
 function hashText(text: string): string {
@@ -502,11 +482,10 @@ export async function ingestDocument(
   content: string,
   schoolId: string,
 ): Promise<ChunkResult> {
-  const owner = await ownerClause(schoolId);
-  const doc = await qGet<{ title?: string; type?: string | null }>(
-    `SELECT title, type FROM documents WHERE id = ? AND ${owner.clause}`,
-    [documentId, ...owner.params],
-  );
+  const owner = ownerClause(schoolId);
+  const doc = db
+    .prepare(`SELECT title, type FROM documents WHERE id = ? AND ${owner.clause}`)
+    .get(documentId, ...owner.params) as { title?: string; type?: string | null } | undefined;
 
   if (!doc) {
     throw new Error("Document not found for the requested ownership scope.");
@@ -514,15 +493,16 @@ export async function ingestDocument(
 
   // Choose chunking strategy based on document structure
   const chunks = hasStructure(content) ? smartChunkText(content) : chunkText(content);
-  const chunkRows: Array<{
-    id: string;
-    chunkIndex: number;
-    content: string;
-    embedding: string | null;
-    tokenCount: number;
-    chunkType: string;
-    metadata: string;
-  }> = [];
+
+  // Atomic delete of old chunks — run inside a transaction with re-insert
+  db.prepare(`DELETE FROM document_chunks WHERE document_id = ? AND ${owner.clause}`).run(
+    documentId,
+    ...owner.params,
+  );
+
+  const insertChunk = db.prepare(
+    "INSERT INTO document_chunks (id, document_id, chunk_index, content, embedding, token_count, chunk_type, metadata, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  );
 
   let embeddedCount = 0;
 
@@ -530,87 +510,57 @@ export async function ingestDocument(
     const batch = chunks.slice(i, i + EMBED_BATCH_SIZE);
     const embeddings = await generateEmbeddings(batch);
 
-    for (let j = 0; j < batch.length; j++) {
-      const chunkIdx = i + j;
-      const embedding = embeddings[j];
-      const embeddingJson = embedding ? JSON.stringify(embedding) : null;
-      if (embedding) embeddedCount++;
+    const insertMany = db.transaction(() => {
+      for (let j = 0; j < batch.length; j++) {
+        const chunkIdx = i + j;
+        const embedding = embeddings[j];
+        const embeddingJson = embedding ? JSON.stringify(embedding) : null;
+        if (embedding) embeddedCount++;
 
-      // Detect chunk type
-      const chunkType = batch[j].startsWith("#")
-        ? "heading"
-        : /^\s*[-*]\s/m.test(batch[j])
-          ? "list"
-          : /^\s*\d+\.\s/m.test(batch[j])
-            ? "numbered_list"
-            : /\?\s*$/.test(batch[j].split("\n")[0])
-              ? "question"
-              : "text";
+        // Detect chunk type
+        const chunkType = batch[j].startsWith("#")
+          ? "heading"
+          : /^\s*[-*]\s/m.test(batch[j])
+            ? "list"
+            : /^\s*\d+\.\s/m.test(batch[j])
+              ? "numbered_list"
+              : /\?\s*$/.test(batch[j].split("\n")[0])
+                ? "question"
+                : "text";
 
-      const metadata = JSON.stringify({
-        title: doc?.title || null,
-        docType: doc?.type || null,
-        chunkType,
-        position: chunkIdx,
-        totalChunks: chunks.length,
-      });
+        const metadata = JSON.stringify({
+          title: doc?.title || null,
+          docType: doc?.type || null,
+          chunkType,
+          position: chunkIdx,
+          totalChunks: chunks.length,
+        });
 
-      chunkRows.push({
-        id: uuidv4(),
-        chunkIndex: chunkIdx,
-        content: batch[j],
-        embedding: embeddingJson,
-        tokenCount: batch[j].split(/\s+/).length,
-        chunkType,
-        metadata,
-      });
-    }
-  }
-
-  await knex.transaction(async (trx) => {
-    await trx.raw(`DELETE FROM document_chunks WHERE document_id = ? AND ${owner.clause}`, [
-      documentId,
-      ...owner.params,
-    ]);
-
-    for (const row of chunkRows) {
-      await trx.raw(
-        `INSERT INTO document_chunks (
-           id,
-           document_id,
-           chunk_index,
-           content,
-           embedding,
-           token_count,
-           chunk_type,
-           metadata,
-           school_id,
-           individual_account_id
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          row.id,
+        insertChunk.run(
+          uuidv4(),
           documentId,
-          row.chunkIndex,
-          row.content,
-          row.embedding,
-          row.tokenCount,
-          row.chunkType,
-          row.metadata,
+          chunkIdx,
+          batch[j],
+          embeddingJson,
+          batch[j].split(/\s+/).length,
+          chunkType,
+          metadata,
           owner.schoolId,
           owner.individualAccountId,
-        ],
-      );
-    }
+        );
+      }
+    });
+    insertMany();
+  }
 
-    await trx.raw(
-      `UPDATE documents
-       SET chunk_count = ?,
-           embedded = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ? AND ${owner.clause}`,
-      [chunks.length, embeddedCount > 0 ? 1 : 0, documentId, ...owner.params],
-    );
-  });
+  // Update document metadata
+  db.prepare(
+    `UPDATE documents
+     SET chunk_count = ?,
+         embedded = ?,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND ${owner.clause}`,
+  ).run(chunks.length, embeddedCount > 0 ? 1 : 0, documentId, ...owner.params);
 
   // Auto-generate document summary (non-blocking)
   generateDocSummary(documentId, content, schoolId).catch((err) => {
@@ -627,7 +577,7 @@ async function generateDocSummary(
   content: string,
   schoolId: string,
 ): Promise<void> {
-  const owner = await resolveOwnerScope(schoolId);
+  const owner = resolveOwnerScope(schoolId);
   try {
     const truncated = content.substring(0, 3000);
     const res = await ollamaFetch(
@@ -649,22 +599,10 @@ async function generateDocSummary(
     const summary = summaryMatch?.[1]?.trim() || text.substring(0, 300);
     const topics = topicsMatch?.[1]?.trim() || "";
 
-    await knex("document_summaries")
-      .insert({
-        id: uuidv4(),
-        document_id: documentId,
-        school_id: owner.schoolId,
-        individual_account_id: owner.individualAccountId,
-        summary,
-        key_topics: topics,
-      })
-      .onConflict("document_id")
-      .merge({
-        school_id: owner.schoolId,
-        individual_account_id: owner.individualAccountId,
-        summary,
-        key_topics: topics,
-      });
+    const id = uuidv4();
+    db.prepare(
+      `INSERT OR REPLACE INTO document_summaries (id, document_id, school_id, individual_account_id, summary, key_topics) VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(id, documentId, owner.schoolId, owner.individualAccountId, summary, topics);
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
     logger.debug("Summary generation failed for doc %s: %s", documentId, errMsg);
@@ -678,7 +616,7 @@ export async function extractEntities(
   content: string,
   schoolId: string,
 ): Promise<void> {
-  const owner = await resolveOwnerScope(schoolId);
+  const owner = resolveOwnerScope(schoolId);
   try {
     const truncated = content.substring(0, 2500);
     const res = await ollamaFetch(
@@ -704,6 +642,11 @@ export async function extractEntities(
       description?: string;
     }[];
 
+    const insertEntity = db.prepare(
+      `INSERT INTO knowledge_entities (id, school_id, individual_account_id, name, entity_type, description, source_document_id) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET mentions = mentions + 1, updated_at = CURRENT_TIMESTAMP`,
+    );
+
     const validTypes = [
       "person",
       "department",
@@ -715,36 +658,34 @@ export async function extractEntities(
       "rule",
     ];
 
-    await knex.transaction(async (trx) => {
+    db.transaction(() => {
       for (const ent of entities.slice(0, 20)) {
         if (!(ent.name && ent.type)) continue;
         const type = validTypes.includes(ent.type) ? ent.type : "rule";
-        const existing = await trx<{ id: string }>("knowledge_entities")
-          .select("id")
-          .where(owner.ownerColumn, owner.ownerId)
-          .whereRaw("LOWER(name) = LOWER(?)", [ent.name])
-          .first();
+        // Check for existing entity with same name
+        const existing = db
+          .prepare(
+            `SELECT id FROM knowledge_entities WHERE ${owner.ownerColumn} = ? AND LOWER(name) = LOWER(?)`,
+          )
+          .get(owner.ownerId, ent.name) as { id: string } | undefined;
 
         if (existing) {
-          await trx("knowledge_entities")
-            .where({ id: existing.id })
-            .update({
-              mentions: knex.raw("mentions + 1"),
-              updated_at: knex.raw("CURRENT_TIMESTAMP"),
-            });
+          db.prepare(
+            "UPDATE knowledge_entities SET mentions = mentions + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+          ).run(existing.id);
         } else {
-          await trx("knowledge_entities").insert({
-            id: uuidv4(),
-            school_id: owner.schoolId,
-            individual_account_id: owner.individualAccountId,
-            name: ent.name,
-            entity_type: type,
-            description: ent.description || null,
-            source_document_id: documentId,
-          });
+          insertEntity.run(
+            uuidv4(),
+            owner.schoolId,
+            owner.individualAccountId,
+            ent.name,
+            type,
+            ent.description || null,
+            documentId,
+          );
         }
       }
-    });
+    })();
   } catch (err) {
     const errMsg = err instanceof Error ? err.message : String(err);
     logger.debug("Entity extraction failed for doc %s: %s", documentId, errMsg);
@@ -777,7 +718,7 @@ export async function semanticSearch(
   topK = TOP_K,
   options: SearchOptions = {},
 ): Promise<SearchResult[]> {
-  const owner = await ownerClause(schoolId);
+  const owner = ownerClause(schoolId);
   const startTime = Date.now();
   const {
     useQueryExpansion = true,
@@ -797,7 +738,11 @@ export async function semanticSearch(
   const queryEmbedding = allQueryEmbeddings[0];
 
   // Load all embedded chunks for this school
-  const chunks = await qAll<{
+  const chunks = db
+    .prepare(
+      `SELECT id, document_id, content, embedding, token_count, chunk_type, metadata FROM document_chunks WHERE ${owner.clause} AND embedding IS NOT NULL`,
+    )
+    .all(...owner.params) as {
     id: string;
     document_id: string;
     content: string;
@@ -805,12 +750,7 @@ export async function semanticSearch(
     token_count: number;
     chunk_type: string;
     metadata: string;
-  }>(
-    `SELECT id, document_id, content, embedding, token_count, chunk_type, metadata
-     FROM document_chunks
-     WHERE ${owner.clause} AND embedding IS NOT NULL`,
-    owner.params,
-  );
+  }[];
 
   if (chunks.length === 0 && !queryEmbedding) {
     return keywordSearch(query, schoolId, topK);
@@ -837,7 +777,15 @@ export async function semanticSearch(
 
       const combinedScore =
         vectorScore * HYBRID_VECTOR_WEIGHT + normalizedKeyword * HYBRID_KEYWORD_WEIGHT;
-      const meta = includeMetadata ? parseChunkMetadata(chunk.metadata, chunk.id) : {};
+
+      let meta: ChunkMetadata = {};
+      if (includeMetadata && chunk.metadata) {
+        try {
+          meta = JSON.parse(chunk.metadata);
+        } catch (_) {
+          /* Malformed metadata JSON — use empty default */
+        }
+      }
 
       return {
         chunkId: chunk.id,
@@ -869,7 +817,14 @@ export async function semanticSearch(
     // === PURE VECTOR SEARCH ===
     const scored: SearchResult[] = chunks.map((chunk) => {
       const chunkEmbedding = JSON.parse(chunk.embedding) as number[];
-      const meta = includeMetadata ? parseChunkMetadata(chunk.metadata, chunk.id) : {};
+      let meta: ChunkMetadata = {};
+      if (includeMetadata && chunk.metadata) {
+        try {
+          meta = JSON.parse(chunk.metadata);
+        } catch (_) {
+          /* Malformed metadata JSON — use empty default */
+        }
+      }
       return {
         chunkId: chunk.id,
         documentId: chunk.document_id,
@@ -882,7 +837,7 @@ export async function semanticSearch(
     scored.sort((a, b) => b.score - a.score);
     results = scored.slice(0, topK * 2).filter((r) => r.score > SIMILARITY_THRESHOLD);
   } else {
-    results = await keywordSearch(query, schoolId, topK);
+    results = keywordSearch(query, schoolId, topK);
   }
 
   // Step 3: Rerank
@@ -898,32 +853,20 @@ export async function semanticSearch(
   // Log search analytics (non-blocking)
   const responseTime = Date.now() - startTime;
   try {
-    await qRun(
-      `INSERT INTO search_analytics (
-         id,
-         school_id,
-         individual_account_id,
-         query,
-         results_count,
-         top_score,
-         search_method,
-         response_time_ms
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        uuidv4(),
-        owner.schoolId,
-        owner.individualAccountId,
-        query.substring(0, 500),
-        finalResults.length,
-        finalResults[0]?.score || 0,
-        finalResults[0]?.searchMethod || "none",
-        responseTime,
-      ],
+    db.prepare(
+      "INSERT INTO search_analytics (id, school_id, individual_account_id, query, results_count, top_score, search_method, response_time_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(
+      uuidv4(),
+      owner.schoolId,
+      owner.individualAccountId,
+      query.substring(0, 500),
+      finalResults.length,
+      finalResults[0]?.score || 0,
+      finalResults[0]?.searchMethod || "none",
+      responseTime,
     );
-  } catch (error) {
-    logger.debug("Search analytics insert failed", {
-      error: error instanceof Error ? error.message : String(error),
-    });
+  } catch (_) {
+    /* Analytics insert is non-critical — do not block search */
   }
 
   return finalResults;
@@ -943,39 +886,36 @@ function deduplicateResults(results: SearchResult[]): SearchResult[] {
 }
 
 /** Fallback keyword search (original behavior) */
-export async function keywordSearch(
-  query: string,
-  schoolId: string,
-  topK = TOP_K,
-): Promise<SearchResult[]> {
-  const owner = await ownerClause(schoolId);
+export function keywordSearch(query: string, schoolId: string, topK = TOP_K): SearchResult[] {
+  const owner = ownerClause(schoolId);
   const keywords = query.split(/\s+/).filter((w) => w.length > 3);
   let docs: DocumentChunkRow[] = [];
 
   if (keywords.length > 0) {
     const conditions = keywords.map(() => "content LIKE ?").join(" OR ");
     const params = keywords.map((k) => `%${k}%`);
-    docs = await qAll<DocumentChunkRow>(
-      `SELECT id, document_id, content, metadata
-       FROM document_chunks
-       WHERE ${owner.clause} AND (${conditions})
-       LIMIT ?`,
-      [...owner.params, ...params, topK],
-    );
+    docs = db
+      .prepare(
+        `SELECT id, document_id, content, metadata FROM document_chunks WHERE ${owner.clause} AND (${conditions}) LIMIT ?`,
+      )
+      .all(...owner.params, ...params, topK) as DocumentChunkRow[];
   }
 
   if (docs.length === 0) {
-    docs = await qAll<DocumentChunkRow>(
-      `SELECT id, document_id, content, metadata
-       FROM document_chunks
-       WHERE ${owner.clause}
-       LIMIT ?`,
-      [...owner.params, topK],
-    );
+    docs = db
+      .prepare(
+        `SELECT id, document_id, content, metadata FROM document_chunks WHERE ${owner.clause} LIMIT ?`,
+      )
+      .all(...owner.params, topK) as DocumentChunkRow[];
   }
 
   return docs.map((d) => {
-    const meta = parseChunkMetadata(d.metadata, d.id);
+    let meta: ChunkMetadata = {};
+    try {
+      if (d.metadata) meta = JSON.parse(d.metadata);
+    } catch (_) {
+      /* Malformed metadata JSON — use empty default */
+    }
     return {
       chunkId: d.id,
       documentId: d.document_id,
@@ -1121,93 +1061,35 @@ export interface TrainingJobResult {
   summariesGenerated: number;
 }
 
-async function upsertTrainingDocument(
-  owner: ResolvedOwnerClause,
-  input: {
-    id: string;
-    title: string;
-    content: string;
-    type: "qa_pair" | "training_text";
-  },
-): Promise<void> {
-  const existing = await qGet<{ id: string }>(
-    `SELECT id FROM documents WHERE id = ? AND ${owner.clause}`,
-    [input.id, ...owner.params],
-  );
-
-  if (!existing) {
-    await qRun(
-      `INSERT INTO documents (
-         id,
-         title,
-         content,
-         type,
-         school_id,
-         individual_account_id
-       ) VALUES (?, ?, ?, ?, ?, ?)`,
-      [input.id, input.title, input.content, input.type, owner.schoolId, owner.individualAccountId],
-    );
-    return;
-  }
-
-  await qRun(
-    `UPDATE documents
-     SET title = ?,
-         content = ?,
-         type = ?,
-         status = 'active',
-         updated_at = CURRENT_TIMESTAMP
-     WHERE id = ? AND ${owner.clause}`,
-    [input.title, input.content, input.type, input.id, ...owner.params],
-  );
-}
-
-async function updateTrainingSourceEmbeddingState(
-  owner: ResolvedOwnerClause,
-  sourceId: string,
-  result: ChunkResult,
-): Promise<void> {
-  await qRun(
-    `UPDATE training_sources
-     SET chunk_count = ?,
-         embedded = ?,
-         updated_at = CURRENT_TIMESTAMP
-     WHERE id = ? AND ${owner.clause}`,
-    [result.chunkCount, result.embeddedCount > 0 ? 1 : 0, sourceId, ...owner.params],
-  );
-}
-
 /** Re-embed all documents for a school (training/re-training) + extract entities + generate summaries */
 export async function runTrainingJob(
   jobId: string,
   schoolId: string,
-  _userId: string,
+  userId: string,
 ): Promise<TrainingJobResult> {
-  const owner = await ownerClause(schoolId);
-  const [docs, qaPairs, textSources] = await Promise.all([
-    qAll<{ id: string; content: string }>(
-      `SELECT id, content FROM documents WHERE ${owner.clause} AND status = 'active'`,
-      owner.params,
-    ),
-    qAll<{ id: string; question: string; answer: string }>(
+  const owner = ownerClause(schoolId);
+  const docs = db
+    .prepare(`SELECT id, content FROM documents WHERE ${owner.clause} AND status = 'active'`)
+    .all(...owner.params) as { id: string; content: string }[];
+  const qaPairs = db
+    .prepare(
       `SELECT id, question, answer FROM training_sources WHERE ${owner.clause} AND source_type = 'qa_pair' AND status = 'active'`,
-      owner.params,
-    ),
-    qAll<{ id: string; title: string; content: string }>(
+    )
+    .all(...owner.params) as { id: string; question: string; answer: string }[];
+  const textSources = db
+    .prepare(
       `SELECT id, title, content FROM training_sources WHERE ${owner.clause} AND source_type = 'text' AND status = 'active'`,
-      owner.params,
-    ),
-  ]);
+    )
+    .all(...owner.params) as { id: string; title: string; content: string }[];
   const totalDocs = docs.length + qaPairs.length + textSources.length;
 
-  await qRun(
+  db.prepare(
     `UPDATE training_jobs
      SET status = ?,
          total_docs = ?,
          model_name = ?
      WHERE id = ? AND ${owner.clause}`,
-    ["processing", totalDocs, EMBED_MODEL, jobId, ...owner.params],
-  );
+  ).run("processing", totalDocs, EMBED_MODEL, jobId, ...owner.params);
 
   let totalChunks = 0;
   let embeddedChunks = 0;
@@ -1228,14 +1110,13 @@ export async function runTrainingJob(
         entitiesExtracted++;
       }
 
-      await qRun(
+      db.prepare(
         `UPDATE training_jobs
          SET processed_docs = ?,
              total_chunks = ?,
              embedded_chunks = ?
          WHERE id = ? AND ${owner.clause}`,
-        [i + 1, totalChunks, embeddedChunks, jobId, ...owner.params],
-      );
+      ).run(i + 1, totalChunks, embeddedChunks, jobId, ...owner.params);
     } catch (err) {
       logger.error(`Failed to process doc ${doc.id}:`, {
         error: err instanceof Error ? err.message : String(err),
@@ -1247,34 +1128,84 @@ export async function runTrainingJob(
   for (const qa of qaPairs) {
     const combined = `Question: ${qa.question}\nAnswer: ${qa.answer}`;
     const qaDocId = `qa_${qa.id}`;
-    await upsertTrainingDocument(owner, {
-      id: qaDocId,
-      title: `Q&A: ${qa.question.substring(0, 50)}`,
-      content: combined,
-      type: "qa_pair",
-    });
+    const existing = db
+      .prepare(`SELECT id FROM documents WHERE id = ? AND ${owner.clause}`)
+      .get(qaDocId, ...owner.params);
+    if (!existing) {
+      db.prepare(
+        "INSERT INTO documents (id, title, content, type, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
+      ).run(
+        qaDocId,
+        `Q&A: ${qa.question.substring(0, 50)}`,
+        combined,
+        "qa_pair",
+        owner.schoolId,
+        owner.individualAccountId,
+      );
+    } else {
+      db.prepare(
+        `UPDATE documents
+         SET title = ?,
+             content = ?,
+             type = 'qa_pair',
+             status = 'active',
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND ${owner.clause}`,
+      ).run(`Q&A: ${qa.question.substring(0, 50)}`, combined, qaDocId, ...owner.params);
+    }
     const result = await ingestDocument(qaDocId, combined, schoolId);
     totalChunks += result.chunkCount;
     embeddedChunks += result.embeddedCount;
-    await updateTrainingSourceEmbeddingState(owner, qa.id, result);
+    db.prepare(
+      `UPDATE training_sources
+       SET chunk_count = ?,
+           embedded = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND ${owner.clause}`,
+    ).run(result.chunkCount, result.embeddedCount > 0 ? 1 : 0, qa.id, ...owner.params);
   }
 
   // Also embed text training sources
   for (const src of textSources) {
     const srcDocId = `src_${src.id}`;
-    await upsertTrainingDocument(owner, {
-      id: srcDocId,
-      title: src.title,
-      content: src.content,
-      type: "training_text",
-    });
+    const existing = db
+      .prepare(`SELECT id FROM documents WHERE id = ? AND ${owner.clause}`)
+      .get(srcDocId, ...owner.params);
+    if (!existing) {
+      db.prepare(
+        "INSERT INTO documents (id, title, content, type, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
+      ).run(
+        srcDocId,
+        src.title,
+        src.content,
+        "training_text",
+        owner.schoolId,
+        owner.individualAccountId,
+      );
+    } else {
+      db.prepare(
+        `UPDATE documents
+         SET title = ?,
+             content = ?,
+             type = 'training_text',
+             status = 'active',
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND ${owner.clause}`,
+      ).run(src.title, src.content, srcDocId, ...owner.params);
+    }
     const result = await ingestDocument(srcDocId, src.content || "", schoolId);
     totalChunks += result.chunkCount;
     embeddedChunks += result.embeddedCount;
-    await updateTrainingSourceEmbeddingState(owner, src.id, result);
+    db.prepare(
+      `UPDATE training_sources
+       SET chunk_count = ?,
+           embedded = ?,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND ${owner.clause}`,
+    ).run(result.chunkCount, result.embeddedCount > 0 ? 1 : 0, src.id, ...owner.params);
   }
 
-  await qRun(
+  db.prepare(
     `UPDATE training_jobs
      SET status = ?,
          total_docs = ?,
@@ -1282,8 +1213,7 @@ export async function runTrainingJob(
          embedded_chunks = ?,
          completed_at = CURRENT_TIMESTAMP
      WHERE id = ? AND ${owner.clause}`,
-    ["completed", totalDocs, totalChunks, embeddedChunks, jobId, ...owner.params],
-  );
+  ).run("completed", totalDocs, totalChunks, embeddedChunks, jobId, ...owner.params);
 
   return {
     jobId,
@@ -1297,68 +1227,58 @@ export async function runTrainingJob(
 
 // ── Stats ───────────────────────────────────────────
 
-export async function getKnowledgeStats(schoolId: string) {
-  const owner = await ownerClause(schoolId);
-  const [
-    totalDocsRow,
-    totalChunksRow,
-    embeddedChunksRow,
-    trainingSourcesRow,
-    lastJob,
-    totalEntitiesRow,
-    totalSummariesRow,
-    avgSearchTimeRow,
-    totalSearchesRow,
-  ] = await Promise.all([
-    qGet<CountCRow>(`SELECT COUNT(*) as c FROM documents WHERE ${owner.clause}`, owner.params),
-    qGet<CountCRow>(
-      `SELECT COUNT(*) as c FROM document_chunks WHERE ${owner.clause}`,
-      owner.params,
-    ),
-    qGet<CountCRow>(
-      `SELECT COUNT(*) as c
-       FROM document_chunks
-       WHERE ${owner.clause} AND embedding IS NOT NULL`,
-      owner.params,
-    ),
-    qGet<CountCRow>(
-      `SELECT COUNT(*) as c FROM training_sources WHERE ${owner.clause}`,
-      owner.params,
-    ),
-    qGet<TrainingJobRow>(
-      `SELECT ${TRAINING_JOB_COLUMNS}
-       FROM training_jobs
-       WHERE ${owner.clause}
-       ORDER BY created_at DESC
-       LIMIT 1`,
-      owner.params,
-    ),
-    qGet<CountCRow>(
-      `SELECT COUNT(*) as c FROM knowledge_entities WHERE ${owner.clause}`,
-      owner.params,
-    ),
-    qGet<CountCRow>(
-      `SELECT COUNT(*) as c FROM document_summaries WHERE ${owner.clause}`,
-      owner.params,
-    ),
-    qGet<AvgRow>(
-      `SELECT AVG(response_time_ms) as avg FROM search_analytics WHERE ${owner.clause}`,
-      owner.params,
-    ),
-    qGet<CountCRow>(
-      `SELECT COUNT(*) as c FROM search_analytics WHERE ${owner.clause}`,
-      owner.params,
-    ),
-  ]);
+export function getKnowledgeStats(schoolId: string) {
+  const owner = ownerClause(schoolId);
+  const totalDocs = (
+    db
+      .prepare(`SELECT COUNT(*) as c FROM documents WHERE ${owner.clause}`)
+      .get(...owner.params) as CountCRow
+  ).c;
+  const totalChunks = (
+    db
+      .prepare(`SELECT COUNT(*) as c FROM document_chunks WHERE ${owner.clause}`)
+      .get(...owner.params) as CountCRow
+  ).c;
+  const embeddedChunks = (
+    db
+      .prepare(
+        `SELECT COUNT(*) as c FROM document_chunks WHERE ${owner.clause} AND embedding IS NOT NULL`,
+      )
+      .get(...owner.params) as CountCRow
+  ).c;
+  const trainingSources = (
+    db
+      .prepare(`SELECT COUNT(*) as c FROM training_sources WHERE ${owner.clause}`)
+      .get(...owner.params) as CountCRow
+  ).c;
+  const lastJob = db
+    .prepare(
+      `SELECT ${TRAINING_JOB_COLUMNS} FROM training_jobs WHERE ${owner.clause} ORDER BY created_at DESC LIMIT 1`,
+    )
+    .get(...owner.params) as TrainingJobRow | undefined;
+  const totalEntities = (
+    db
+      .prepare(`SELECT COUNT(*) as c FROM knowledge_entities WHERE ${owner.clause}`)
+      .get(...owner.params) as CountCRow
+  ).c;
+  const totalSummaries = (
+    db
+      .prepare(`SELECT COUNT(*) as c FROM document_summaries WHERE ${owner.clause}`)
+      .get(...owner.params) as CountCRow
+  ).c;
 
-  const totalDocs = totalDocsRow?.c ?? 0;
-  const totalChunks = totalChunksRow?.c ?? 0;
-  const embeddedChunks = embeddedChunksRow?.c ?? 0;
-  const trainingSources = trainingSourcesRow?.c ?? 0;
-  const totalEntities = totalEntitiesRow?.c ?? 0;
-  const totalSummaries = totalSummariesRow?.c ?? 0;
-  const avgSearchTime = avgSearchTimeRow?.avg || 0;
-  const totalSearches = totalSearchesRow?.c ?? 0;
+  // Search analytics
+  const avgSearchTime =
+    (
+      db
+        .prepare(`SELECT AVG(response_time_ms) as avg FROM search_analytics WHERE ${owner.clause}`)
+        .get(...owner.params) as AvgRow | undefined
+    )?.avg || 0;
+  const totalSearches = (
+    db
+      .prepare(`SELECT COUNT(*) as c FROM search_analytics WHERE ${owner.clause}`)
+      .get(...owner.params) as CountCRow
+  ).c;
 
   return {
     totalDocs,

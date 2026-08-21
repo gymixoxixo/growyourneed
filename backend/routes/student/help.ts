@@ -6,7 +6,7 @@ import type {
   StudentHelpCategoriesResponse,
   StudentHelpCategorySummary,
 } from "../../../shared/student-help";
-import { qAll, qGet } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -47,8 +47,9 @@ router.get(
   validate(studentHelpCategoriesQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentHelpCategoriesResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const categories = await qAll<StudentHelpCategorySummary>(
-      `SELECT
+    const categories = db
+      .prepare(
+        `SELECT
            category,
            COUNT(*) AS article_count,
            MAX(updated_at) AS updated_at
@@ -58,8 +59,8 @@ router.get(
            AND (school_id IS NULL OR school_id = ?)
          GROUP BY category
          ORDER BY category ASC`,
-      [schoolId],
-    );
+      )
+      .all(schoolId) as StudentHelpCategorySummary[];
 
     const response: StudentHelpCategoriesResponse = {
       status: "success",
@@ -75,8 +76,9 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response<StudentHelpArticleListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
     const filters = getHelpArticleFilters(req);
-    const articles = await qAll<StudentHelpArticle>(
-      `SELECT
+    const articles = db
+      .prepare(
+        `SELECT
            id,
            slug,
            title,
@@ -99,7 +101,8 @@ router.get(
              OR LOWER(category) LIKE ?
          )
          ORDER BY category ASC, sort_order ASC, title ASC`,
-      [
+      )
+      .all(
         schoolId,
         filters.category,
         filters.category,
@@ -108,8 +111,7 @@ router.get(
         filters.searchPattern,
         filters.searchPattern,
         filters.searchPattern,
-      ],
-    );
+      ) as StudentHelpArticle[];
 
     const response: StudentHelpArticleListResponse = {
       status: "success",
@@ -124,8 +126,9 @@ router.get(
   validate(studentHelpArticleSlugParamSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentHelpArticleResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const article = await qGet<StudentHelpArticle>(
-      `SELECT
+    const article = db
+      .prepare(
+        `SELECT
            id,
            slug,
            title,
@@ -141,8 +144,8 @@ router.get(
            AND audience IN ('student', 'all')
            AND (school_id IS NULL OR school_id = ?)
          LIMIT 1`,
-      [req.params.slug, schoolId],
-    );
+      )
+      .get(req.params.slug, schoolId) as StudentHelpArticle | undefined;
 
     if (!article) {
       throw new AppError("Help article not found.", 404);

@@ -1,7 +1,6 @@
 import { BarChart, CheckCircle, Loader2, TrendingUp, Users } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo } from "react";
-import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import type {
   AdminCoursePerformance,
@@ -25,16 +24,6 @@ export default function Progress() {
       objectives: Array.isArray(progressData.objectives) ? progressData.objectives.length : 0,
     };
   }, [progressData]);
-
-  const retryProgress = () => {
-    refetch().catch((error: unknown) => {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t("strategic.progress_load_failed", "Failed to load strategic progress."),
-      );
-    });
-  };
 
   const summaryItems = [
     {
@@ -73,7 +62,7 @@ export default function Progress() {
     return (
       <ErrorState
         message={t("strategic.progress_load_failed", "Failed to load strategic progress.")}
-        onRetry={retryProgress}
+        onRetry={() => void refetch()}
       />
     );
   }

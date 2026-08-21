@@ -44,7 +44,7 @@ import {
   userPreferenceCategories,
   userPreferenceCategoryRoles,
 } from "../../shared/user-preferences";
-import { qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -117,18 +117,6 @@ type UserPreferenceData =
 
 interface UserPreferenceUpdateBody {
   preferences: JsonPreferenceRecord;
-}
-
-interface PreferenceParseError {
-  errors: Array<{ message: string }>;
-}
-
-type PreferenceParseResult<T extends UserPreferenceData> =
-  | { success: true; data: T }
-  | { success: false; error: PreferenceParseError };
-
-interface IncomingPreferenceSchema<T extends UserPreferenceData> {
-  safeParse(value: unknown): PreferenceParseResult<T>;
 }
 
 function getCategory(rawCategory: string): UserPreferenceCategory {
@@ -576,42 +564,151 @@ function normalizeStoredPreferences(
   return stored;
 }
 
-const incomingPreferenceSchemas = {
-  teacher_preferences: teacherProfilePreferencesDataSchema,
-  teacher_notifications: teacherNotificationPreferencesDataSchema,
-  parent_preferences: parentPreferencesDataSchema,
-  parent_notifications: parentNotificationPreferencesDataSchema,
-  student_preferences: studentProfilePreferencesDataSchema,
-  student_notifications: studentNotificationPreferencesDataSchema,
-  teacher_ai_preferences: teacherAiPreferencesDataSchema,
-  teacher_sla_policies: teacherSlaPoliciesDataSchema,
-  teacher_comment_bank: teacherCommentBankDataSchema,
-  teacher_email_templates: teacherEmailTemplatesDataSchema,
-  teacher_legal_templates: teacherLegalTemplatesDataSchema,
-  teacher_message_notifications: teacherMessageNotificationsDataSchema,
-  teacher_message_defaults: teacherMessageDefaultsDataSchema,
-  teacher_messages_appearance: teacherMessagesAppearanceDataSchema,
-} satisfies Partial<Record<UserPreferenceCategory, IncomingPreferenceSchema<UserPreferenceData>>>;
-
-function parseIncomingPreferences(
-  schema: IncomingPreferenceSchema<UserPreferenceData>,
-  preferences: JsonPreferenceRecord,
-): UserPreferenceData {
-  const parsed = schema.safeParse(preferences);
-
-  if (!parsed.success) {
-    throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
-  }
-
-  return parsed.data;
-}
-
 function normalizeIncomingPreferences(
   category: UserPreferenceCategory,
   preferences: JsonPreferenceRecord,
 ): UserPreferenceData {
-  const schema = incomingPreferenceSchemas[category];
-  return schema ? parseIncomingPreferences(schema, preferences) : preferences;
+  if (category === "teacher_preferences") {
+    const parsed = teacherProfilePreferencesDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "teacher_notifications") {
+    const parsed = teacherNotificationPreferencesDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "parent_preferences") {
+    const parsed = parentPreferencesDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "parent_notifications") {
+    const parsed = parentNotificationPreferencesDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "student_preferences") {
+    const parsed = studentProfilePreferencesDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "student_notifications") {
+    const parsed = studentNotificationPreferencesDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "teacher_ai_preferences") {
+    const parsed = teacherAiPreferencesDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "teacher_sla_policies") {
+    const parsed = teacherSlaPoliciesDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "teacher_comment_bank") {
+    const parsed = teacherCommentBankDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "teacher_email_templates") {
+    const parsed = teacherEmailTemplatesDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "teacher_legal_templates") {
+    const parsed = teacherLegalTemplatesDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "teacher_message_notifications") {
+    const parsed = teacherMessageNotificationsDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "teacher_message_defaults") {
+    const parsed = teacherMessageDefaultsDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  if (category === "teacher_messages_appearance") {
+    const parsed = teacherMessagesAppearanceDataSchema.safeParse(preferences);
+
+    if (!parsed.success) {
+      throw new AppError(parsed.error.errors.map((error) => error.message).join(", "), 400);
+    }
+
+    return parsed.data;
+  }
+
+  return preferences;
 }
 
 // GET /api/user-preferences/:category
@@ -622,10 +719,11 @@ router.get(
     const category = getCategory(req.params.category);
     const schoolId = requireCategoryAccess(req, category);
 
-    const row = await qGet<UserPrefRow>(
-      `SELECT ${USER_PREFERENCE_COLUMNS} FROM user_preferences WHERE user_id = ? AND category = ? AND school_id = ?`,
-      [req.user.id, category, schoolId],
-    );
+    const row = db
+      .prepare(
+        `SELECT ${USER_PREFERENCE_COLUMNS} FROM user_preferences WHERE user_id = ? AND category = ? AND school_id = ?`,
+      )
+      .get(req.user.id, category, schoolId) as UserPrefRow | undefined;
 
     const data = normalizeStoredPreferences(category, row);
     res.json({ status: "success", data });
@@ -643,22 +741,21 @@ router.put(
     const preferences = normalizeIncomingPreferences(category, body.preferences);
 
     const prefsJson = JSON.stringify(preferences);
-    const existing = await qGet<{ id: string }>(
-      "SELECT id FROM user_preferences WHERE user_id = ? AND category = ? AND school_id = ?",
-      [req.user.id, category, schoolId],
-    );
+    const existing = db
+      .prepare(
+        "SELECT id FROM user_preferences WHERE user_id = ? AND category = ? AND school_id = ?",
+      )
+      .get(req.user.id, category, schoolId) as { id: string } | undefined;
 
     if (existing) {
-      await qRun(
+      db.prepare(
         "UPDATE user_preferences SET preferences = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-        [prefsJson, existing.id],
-      );
+      ).run(prefsJson, existing.id);
     } else {
       const id = uuidv4();
-      await qRun(
+      db.prepare(
         "INSERT INTO user_preferences (id, user_id, category, preferences, school_id) VALUES (?, ?, ?, ?, ?)",
-        [id, req.user.id, category, prefsJson, schoolId],
-      );
+      ).run(id, req.user.id, category, prefsJson, schoolId);
     }
 
     res.json({ status: "success", data: preferences });

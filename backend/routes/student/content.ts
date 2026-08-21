@@ -6,7 +6,7 @@ import type {
   StudentCourseContentResponse,
 } from "../../../shared/student-content";
 import { getSafeStudentContentUrl } from "../../../shared/student-content";
-import { qAll, qGet } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -57,11 +57,11 @@ function parseStudentContentType(value: string | undefined): StudentContentType 
   }
 }
 
-async function listStudentContent(
+function listStudentContent(
   studentId: string,
   schoolId: string,
   filters: StudentContentListFilters,
-): Promise<StudentCourseContent[]> {
+): StudentCourseContent[] {
   const whereParts = ["cc.school_id = ?"];
   const params: Array<string | number> = [schoolId];
 
@@ -79,8 +79,9 @@ async function listStudentContent(
     ? "cc.order_index ASC, cc.created_at DESC"
     : "cc.created_at DESC, cc.order_index ASC";
 
-  const rows = await qAll<StudentContentRow>(
-    `SELECT ${CONTENT_COLS}
+  const rows = db
+    .prepare(
+      `SELECT ${CONTENT_COLS}
        FROM course_content cc
        LEFT JOIN courses c
          ON c.id = cc.course_id
@@ -96,22 +97,23 @@ async function listStudentContent(
              AND e.school_id = cc.school_id
              AND e.student_id = ?
              AND e.status = 'active'
-       )
+         )
        ORDER BY ${orderBy}
        LIMIT ?`,
-    [...params, studentId, filters.limit],
-  );
+    )
+    .all(...params, studentId, filters.limit) as StudentContentRow[];
 
   return rows.map(serializeStudentContent);
 }
 
-async function getStudentContentItem(
+function getStudentContentItem(
   studentId: string,
   schoolId: string,
   contentId: string,
-): Promise<StudentCourseContent | undefined> {
-  const row = await qGet<StudentContentRow>(
-    `SELECT ${CONTENT_COLS}
+): StudentCourseContent | undefined {
+  const row = db
+    .prepare(
+      `SELECT ${CONTENT_COLS}
        FROM course_content cc
        LEFT JOIN courses c
          ON c.id = cc.course_id
@@ -130,8 +132,8 @@ async function getStudentContentItem(
              AND e.status = 'active'
          )
        LIMIT 1`,
-    [contentId, schoolId, studentId],
-  );
+    )
+    .get(contentId, schoolId, studentId) as StudentContentRow | undefined;
 
   return row ? serializeStudentContent(row) : undefined;
 }
@@ -153,7 +155,7 @@ router.get(
   validate(studentContentListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCourseContentListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentCourseContentListResponse = {
         status: "success",
@@ -172,7 +174,7 @@ router.get(
 
     const response: StudentCourseContentListResponse = {
       status: "success",
-      data: await listStudentContent(student.id, schoolId, {
+      data: listStudentContent(student.id, schoolId, {
         courseId,
         contentType,
         limit: 100,
@@ -189,7 +191,7 @@ router.get(
   validate(studentContentEmptyQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCourseContentListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentCourseContentListResponse = {
         status: "success",
@@ -201,7 +203,7 @@ router.get(
 
     const response: StudentCourseContentListResponse = {
       status: "success",
-      data: await listStudentContent(student.id, schoolId, {
+      data: listStudentContent(student.id, schoolId, {
         limit: 20,
         orderByCourseSequence: false,
       }),
@@ -216,12 +218,12 @@ router.get(
   validate(studentContentParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCourseContentResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Content not found", 404);
     }
 
-    const item = await getStudentContentItem(student.id, schoolId, req.params.id);
+    const item = getStudentContentItem(student.id, schoolId, req.params.id);
     if (!item) {
       throw new AppError("Content not found", 404);
     }

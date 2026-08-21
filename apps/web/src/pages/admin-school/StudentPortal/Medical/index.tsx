@@ -1,5 +1,4 @@
 import { isAxiosError } from "axios";
-import type { TFunction } from "i18next";
 import {
   Activity,
   AlertTriangle,
@@ -45,13 +44,6 @@ interface ImmunizationEntry {
 interface ParsedImmunizations {
   entries: ImmunizationEntry[];
   rawJson: string | null;
-}
-
-interface MedicalRecordRowProps {
-  record: MedicalRecord;
-  t: TFunction;
-  onEdit: (record: MedicalRecord) => void;
-  onDelete: (record: MedicalRecord) => void;
 }
 
 const IMMUNIZATION_RECOGNIZED_FIELDS = new Set<string>([
@@ -136,14 +128,14 @@ function parseImmunizations(value: string | null | undefined): ParsedImmunizatio
     const date = readFirstText(item, IMMUNIZATION_DATE_KEYS, projectedKeys);
     const notes = readFirstText(item, IMMUNIZATION_NOTES_KEYS, projectedKeys);
     const extra: Record<string, unknown> = {};
-    for (const [key, entryValue] of Object.entries(item)) {
+    Object.entries(item).forEach(([key, entryValue]) => {
       if (
         !projectedKeys.has(key) &&
         (!IMMUNIZATION_RECOGNIZED_FIELDS.has(key) || typeof entryValue !== "string")
       ) {
         extra[key] = entryValue;
       }
-    }
+    });
     entries.push({
       rowId: `existing-${index}`,
       name,
@@ -183,101 +175,6 @@ function getErrorMessage(error: unknown, fallback: string) {
     return fallback;
   }
   return error.response?.data?.message ?? fallback;
-}
-
-function MedicalRecordRow({ record, t, onEdit, onDelete }: MedicalRecordRowProps) {
-  const immunizationEntries = parseImmunizationEntries(record.immunizations_json);
-  const hasVaccinations = hasImmunizationRecord(record.immunizations_json);
-  const studentLabel = record.student_name ?? record.student_id;
-  const studentMeta = record.grade
-    ? `${record.grade} - ${record.student_number ?? record.student_id}`
-    : (record.student_number ?? record.student_id);
-  const vaccinationLabel = immunizationEntries.length
-    ? t("medical.vaccination_count", "{{count}} on file", {
-        count: immunizationEntries.length,
-      })
-    : hasVaccinations
-      ? t("medical.vaccinations_on_file", "On file")
-      : t("common.not_recorded", "Not recorded");
-
-  return (
-    <tr className="transition-colors hover:bg-gray-50">
-      <td className="px-4 py-3">
-        <p className="font-medium text-gray-800">{studentLabel}</p>
-        <p className="text-xs text-gray-400">{studentMeta}</p>
-      </td>
-      <td className="px-4 py-3">
-        {record.blood_type ? (
-          <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">
-            {record.blood_type}
-          </span>
-        ) : (
-          <span className="text-gray-400">-</span>
-        )}
-      </td>
-      <td className="max-w-xs px-4 py-3 text-gray-600">
-        <p className="truncate">{record.allergies || "-"}</p>
-      </td>
-      <td className="max-w-xs px-4 py-3 text-gray-600">
-        <p className="truncate">{record.conditions || "-"}</p>
-      </td>
-      <td className="px-4 py-3">
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${
-            hasVaccinations ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"
-          }`}
-        >
-          <ShieldCheck className="h-3.5 w-3.5" />
-          {vaccinationLabel}
-        </span>
-      </td>
-      <td className="whitespace-nowrap px-4 py-3 text-gray-500">
-        {formatDate(record.last_clinic_visit, t("common.not_recorded", "Not recorded"))}
-      </td>
-      <td className="px-4 py-3">
-        {record.emergency_contact ? (
-          <p className="text-gray-700">{record.emergency_contact}</p>
-        ) : (
-          <span className="text-gray-400">-</span>
-        )}
-      </td>
-      <td className="whitespace-nowrap px-4 py-3 text-gray-500">
-        {new Date(record.updated_at).toLocaleDateString()}
-      </td>
-      <td className="px-4 py-3">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => onEdit(record)}
-            className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100"
-            aria-label={t(
-              "medical.edit_record_for_student",
-              "Edit medical record for {{student}}",
-              {
-                student: studentLabel,
-              },
-            )}
-          >
-            <Edit2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => onDelete(record)}
-            className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600"
-            aria-label={t(
-              "medical.delete_record_for_student",
-              "Delete medical record for {{student}}",
-              {
-                student: studentLabel,
-              },
-            )}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </td>
-    </tr>
-  );
 }
 
 export default function Medical() {
@@ -457,22 +354,6 @@ export default function Medical() {
     }
   };
 
-  const retryRecords = () => {
-    refetch().catch((error: unknown) => {
-      toast.error(
-        getErrorMessage(error, t("medical.load_error_title", "Medical records unavailable")),
-      );
-    });
-  };
-
-  const retryStudents = () => {
-    refetchStudents().catch((error: unknown) => {
-      toast.error(
-        getErrorMessage(error, t("medical.students_load_error", "Students could not be loaded.")),
-      );
-    });
-  };
-
   const recordedStudentIds = new Set(records.map((record) => record.student_id));
   const availableStudents = students.filter((student) => !recordedStudentIds.has(student.id));
   const saving = createRecord.isPending || updateRecord.isPending;
@@ -533,7 +414,7 @@ export default function Medical() {
           </p>
           <button
             type="button"
-            onClick={retryRecords}
+            onClick={() => void refetch()}
             disabled={isFetching}
             className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
           >
@@ -572,15 +453,107 @@ export default function Medical() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {records.map((record) => (
-                <MedicalRecordRow
-                  key={record.id}
-                  record={record}
-                  t={t}
-                  onEdit={openEdit}
-                  onDelete={setDeleteTarget}
-                />
-              ))}
+              {records.map((record) => {
+                const immunizationEntries = parseImmunizationEntries(record.immunizations_json);
+                const hasVaccinations = hasImmunizationRecord(record.immunizations_json);
+                const vaccinationLabel = immunizationEntries.length
+                  ? t("medical.vaccination_count", "{{count}} on file", {
+                      count: immunizationEntries.length,
+                    })
+                  : hasVaccinations
+                    ? t("medical.vaccinations_on_file", "On file")
+                    : t("common.not_recorded", "Not recorded");
+
+                return (
+                  <tr key={record.id} className="transition-colors hover:bg-gray-50">
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-gray-800">
+                        {record.student_name || record.student_id}
+                      </p>
+                      <p className="text-xs text-gray-400">
+                        {record.grade
+                          ? `${record.grade} - ${record.student_number ?? record.student_id}`
+                          : (record.student_number ?? record.student_id)}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3">
+                      {record.blood_type ? (
+                        <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">
+                          {record.blood_type}
+                        </span>
+                      ) : (
+                        <span className="text-gray-400">-</span>
+                      )}
+                    </td>
+                    <td className="max-w-xs px-4 py-3 text-gray-600">
+                      <p className="truncate">{record.allergies || "-"}</p>
+                    </td>
+                    <td className="max-w-xs px-4 py-3 text-gray-600">
+                      <p className="truncate">{record.conditions || "-"}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                          hasVaccinations
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-gray-100 text-gray-500"
+                        }`}
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        {vaccinationLabel}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-gray-500">
+                      {formatDate(
+                        record.last_clinic_visit,
+                        t("common.not_recorded", "Not recorded"),
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {record.emergency_contact ? (
+                        <p className="text-gray-700">{record.emergency_contact}</p>
+                      ) : (
+                        <span className="text-gray-400">-</span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-gray-500">
+                      {new Date(record.updated_at).toLocaleDateString()}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(record)}
+                          className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100"
+                          aria-label={t(
+                            "medical.edit_record_for_student",
+                            "Edit medical record for {{student}}",
+                            {
+                              student: record.student_name ?? record.student_id,
+                            },
+                          )}
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(record)}
+                          className="rounded-lg p-1.5 text-gray-400 hover:bg-red-50 hover:text-red-600"
+                          aria-label={t(
+                            "medical.delete_record_for_student",
+                            "Delete medical record for {{student}}",
+                            {
+                              student: record.student_name ?? record.student_id,
+                            },
+                          )}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -610,14 +583,10 @@ export default function Medical() {
             <div className="flex flex-col gap-4 p-6">
               {!editTarget && (
                 <div>
-                  <label
-                    htmlFor="medical-student-id"
-                    className="mb-1 block text-xs font-medium text-gray-500"
-                  >
+                  <label className="mb-1 block text-xs font-medium text-gray-500">
                     {t("medical.student", "Student")} *
                   </label>
                   <select
-                    id="medical-student-id"
                     value={studentId}
                     onChange={(event) => setStudentId(event.target.value)}
                     disabled={studentsLoading}
@@ -649,7 +618,7 @@ export default function Medical() {
                       </span>
                       <button
                         type="button"
-                        onClick={retryStudents}
+                        onClick={() => void refetchStudents()}
                         disabled={studentsFetching}
                         className="inline-flex items-center gap-1 text-red-700 underline-offset-2 hover:underline disabled:opacity-60"
                       >
@@ -664,14 +633,10 @@ export default function Medical() {
               )}
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <label
-                    htmlFor="medical-blood-type"
-                    className="mb-1 block text-xs font-medium text-gray-500"
-                  >
+                  <label className="mb-1 block text-xs font-medium text-gray-500">
                     {t("medical.blood_type", "Blood Type")}
                   </label>
                   <input
-                    id="medical-blood-type"
                     value={bloodType}
                     onChange={(event) => setBloodType(event.target.value)}
                     placeholder={t("medical.blood_type_placeholder", "A+, O-, etc.")}
@@ -679,14 +644,10 @@ export default function Medical() {
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="medical-allergies"
-                    className="mb-1 block text-xs font-medium text-gray-500"
-                  >
+                  <label className="mb-1 block text-xs font-medium text-gray-500">
                     {t("medical.allergies", "Allergies")}
                   </label>
                   <input
-                    id="medical-allergies"
                     value={allergies}
                     onChange={(event) => setAllergies(event.target.value)}
                     className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
@@ -694,14 +655,10 @@ export default function Medical() {
                 </div>
               </div>
               <div>
-                <label
-                  htmlFor="medical-medications"
-                  className="mb-1 block text-xs font-medium text-gray-500"
-                >
+                <label className="mb-1 block text-xs font-medium text-gray-500">
                   {t("medical.medications", "Current Medications")}
                 </label>
                 <textarea
-                  id="medical-medications"
                   value={medications}
                   onChange={(event) => setMedications(event.target.value)}
                   rows={2}
@@ -709,14 +666,10 @@ export default function Medical() {
                 />
               </div>
               <div>
-                <label
-                  htmlFor="medical-conditions"
-                  className="mb-1 block text-xs font-medium text-gray-500"
-                >
+                <label className="mb-1 block text-xs font-medium text-gray-500">
                   {t("medical.conditions", "Medical Conditions")}
                 </label>
                 <textarea
-                  id="medical-conditions"
                   value={conditions}
                   onChange={(event) => setConditions(event.target.value)}
                   rows={2}
@@ -725,9 +678,9 @@ export default function Medical() {
               </div>
               <div className="rounded-2xl border border-gray-100 bg-gray-50/70 p-3">
                 <div className="mb-3 flex items-center justify-between gap-3">
-                  <p className="block text-xs font-medium text-gray-600">
+                  <label className="block text-xs font-medium text-gray-600">
                     {t("medical.immunizations", "Immunizations")}
-                  </p>
+                  </label>
                   <button
                     type="button"
                     onClick={addImmunization}
@@ -842,14 +795,10 @@ export default function Medical() {
                 )}
               </div>
               <div>
-                <label
-                  htmlFor="medical-emergency-contact"
-                  className="mb-1 block text-xs font-medium text-gray-500"
-                >
+                <label className="mb-1 block text-xs font-medium text-gray-500">
                   {t("medical.emergency_contact", "Emergency Contact")}
                 </label>
                 <input
-                  id="medical-emergency-contact"
                   value={emergencyContact}
                   onChange={(event) => setEmergencyContact(event.target.value)}
                   placeholder={t(
@@ -861,28 +810,20 @@ export default function Medical() {
               </div>
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <label
-                    htmlFor="medical-insurance-provider"
-                    className="mb-1 block text-xs font-medium text-gray-500"
-                  >
+                  <label className="mb-1 block text-xs font-medium text-gray-500">
                     {t("medical.insurance_provider", "Insurance Provider")}
                   </label>
                   <input
-                    id="medical-insurance-provider"
                     value={insuranceProvider}
                     onChange={(event) => setInsuranceProvider(event.target.value)}
                     className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="medical-insurance-number"
-                    className="mb-1 block text-xs font-medium text-gray-500"
-                  >
+                  <label className="mb-1 block text-xs font-medium text-gray-500">
                     {t("medical.insurance_number", "Insurance Number")}
                   </label>
                   <input
-                    id="medical-insurance-number"
                     value={insuranceNumber}
                     onChange={(event) => setInsuranceNumber(event.target.value)}
                     className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
@@ -890,14 +831,10 @@ export default function Medical() {
                 </div>
               </div>
               <div>
-                <label
-                  htmlFor="medical-last-clinic-visit"
-                  className="mb-1 block text-xs font-medium text-gray-500"
-                >
+                <label className="mb-1 block text-xs font-medium text-gray-500">
                   {t("medical.last_clinic_visit", "Last Clinic Visit")}
                 </label>
                 <input
-                  id="medical-last-clinic-visit"
                   type="date"
                   value={lastClinicVisit}
                   onChange={(event) => setLastClinicVisit(event.target.value)}
@@ -905,14 +842,10 @@ export default function Medical() {
                 />
               </div>
               <div>
-                <label
-                  htmlFor="medical-notes"
-                  className="mb-1 block text-xs font-medium text-gray-500"
-                >
+                <label className="mb-1 block text-xs font-medium text-gray-500">
                   {t("medical.notes", "Notes")}
                 </label>
                 <textarea
-                  id="medical-notes"
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
                   rows={2}
@@ -942,7 +875,7 @@ export default function Medical() {
       )}
 
       <ConfirmModal
-        isOpen={Boolean(deleteTarget)}
+        isOpen={!!deleteTarget}
         title={t("medical.delete_title", "Delete medical record")}
         message={t(
           "medical.delete_message",

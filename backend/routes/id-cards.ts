@@ -8,7 +8,7 @@ import type {
   AdminIdCardUpdatePayload,
   AdminStudentIdCard,
 } from "../../shared/admin-id-cards";
-import { knex, qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitToSchool } from "../socket";
@@ -26,8 +26,6 @@ interface StudentIdentityRow {
   name: string;
   grade: string | null;
 }
-
-type MutationRunner = (sql: string, params: readonly unknown[]) => Promise<void>;
 
 const ID_CARD_COLUMNS = `
   id,
@@ -85,38 +83,39 @@ function trimOrNull(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-async function getStudent(studentId: string, schoolId: string): Promise<StudentIdentityRow> {
-  const student = await qGet<StudentIdentityRow>(
-    `SELECT id, name, grade
+function getStudent(studentId: string, schoolId: string): StudentIdentityRow {
+  const student = db
+    .prepare(
+      `SELECT id, name, grade
        FROM students
        WHERE id = ? AND school_id = ?`,
-    [studentId, schoolId],
-  );
+    )
+    .get(studentId, schoolId) as StudentIdentityRow | undefined;
   if (!student) {
     throw new AppError("Student not found", 404);
   }
   return student;
 }
 
-async function fetchCard(id: string, schoolId: string): Promise<AdminStudentIdCard> {
-  const card = await qGet<AdminStudentIdCard>(
-    `SELECT ${ID_CARD_COLUMNS}
+function fetchCard(id: string, schoolId: string): AdminStudentIdCard {
+  const card = db
+    .prepare(
+      `SELECT ${ID_CARD_COLUMNS}
        FROM student_id_cards
        WHERE id = ? AND school_id = ?`,
-    [id, schoolId],
-  );
+    )
+    .get(id, schoolId) as AdminStudentIdCard | undefined;
   if (!card) {
     throw new AppError("ID card not found", 404);
   }
   return card;
 }
 
-async function insertCardRecord(
+function insertCard(
   student: StudentIdentityRow,
   body: AdminIdCardCreatePayload | AdminIdCardBatchGeneratePayload,
   schoolId: string,
-  runMutation: MutationRunner,
-): Promise<string> {
+): AdminStudentIdCard {
   const id = uuidv4();
   const cardNumber = createCardNumber(id);
   const issueDate = body.issue_date || todayDate();
@@ -126,7 +125,7 @@ async function insertCardRecord(
   const photoUrl = "photo_url" in body && body.photo_url ? trimOrNull(body.photo_url) : null;
   const status = "status" in body && body.status ? body.status : ("active" as AdminIdCardStatus);
 
-  await runMutation(
+  db.prepare(
     `INSERT INTO student_id_cards (
        id,
        student_id,
@@ -141,31 +140,21 @@ async function insertCardRecord(
        status,
        school_id
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      id,
-      student.id,
-      student.name,
-      className ?? null,
-      photoUrl,
-      cardNumber,
-      `BAR-${cardNumber}`,
-      createQrData(schoolId, student, cardNumber),
-      issueDate,
-      expiryDate,
-      status,
-      schoolId,
-    ],
+  ).run(
+    id,
+    student.id,
+    student.name,
+    className ?? null,
+    photoUrl,
+    cardNumber,
+    `BAR-${cardNumber}`,
+    createQrData(schoolId, student, cardNumber),
+    issueDate,
+    expiryDate,
+    status,
+    schoolId,
   );
 
-  return id;
-}
-
-async function insertCard(
-  student: StudentIdentityRow,
-  body: AdminIdCardCreatePayload | AdminIdCardBatchGeneratePayload,
-  schoolId: string,
-): Promise<AdminStudentIdCard> {
-  const id = await insertCardRecord(student, body, schoolId, qRun);
   return fetchCard(id, schoolId);
 }
 
@@ -222,13 +211,14 @@ router.get(
       params.push(pattern, pattern, pattern);
     }
 
-    const data = await qAll<AdminStudentIdCard>(
-      `SELECT ${ID_CARD_COLUMNS}
+    const data = db
+      .prepare(
+        `SELECT ${ID_CARD_COLUMNS}
          FROM student_id_cards
          WHERE ${whereClauses.join(" AND ")}
          ORDER BY created_at DESC`,
-      params,
-    );
+      )
+      .all(...params) as AdminStudentIdCard[];
 
     res.json({ status: "success", data });
   }),
@@ -241,7 +231,7 @@ router.get(
     const schoolId = requireSchoolId(req);
     res.json({
       status: "success",
-      data: await fetchCard(req.params.id, schoolId),
+      data: fetchCard(req.params.id, schoolId),
     });
   }),
 );
@@ -252,8 +242,8 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const body = req.body as AdminIdCardCreatePayload;
-    const student = await getStudent(body.student_id, schoolId);
-    const card = await insertCard(student, body, schoolId);
+    const student = getStudent(body.student_id, schoolId);
+    const card = insertCard(student, body, schoolId);
 
     emitCardEvent(schoolId, "student-id-card:created", card, {
       action: "created",
@@ -272,16 +262,18 @@ router.post(
     const requestedStudentIds = [...new Set(body.student_ids ?? [])];
     const students =
       requestedStudentIds.length > 0
-        ? await qAll<StudentIdentityRow>(
-            `SELECT id, name, grade
+        ? (db
+            .prepare(
+              `SELECT id, name, grade
                FROM students
                WHERE id IN (${requestedStudentIds.map(() => "?").join(", ")})
                  AND school_id = ?
                ORDER BY name ASC`,
-            [...requestedStudentIds, schoolId],
-          )
-        : await qAll<StudentIdentityRow>(
-            `SELECT s.id, s.name, s.grade
+            )
+            .all(...requestedStudentIds, schoolId) as StudentIdentityRow[])
+        : (db
+            .prepare(
+              `SELECT s.id, s.name, s.grade
                FROM students s
                WHERE s.school_id = ?
                  AND NOT EXISTS (
@@ -292,27 +284,17 @@ router.post(
                      AND sic.status = 'active'
                  )
                ORDER BY s.name ASC`,
-            [schoolId],
-          );
+            )
+            .all(schoolId) as StudentIdentityRow[]);
 
     if (requestedStudentIds.length > 0 && students.length !== requestedStudentIds.length) {
       throw new AppError("Student not found", 404);
     }
 
-    const cardIds = await knex.transaction(async (trx) => {
-      const ids: string[] = [];
-      const runInTransaction: MutationRunner = async (sql, params) => {
-        await trx.raw(sql, [...params]);
-      };
-      for (const student of students) {
-        ids.push(await insertCardRecord(student, body, schoolId, runInTransaction));
-      }
-      return ids;
-    });
-    const cards: AdminStudentIdCard[] = [];
-    for (const cardId of cardIds) {
-      cards.push(await fetchCard(cardId, schoolId));
-    }
+    const createCards = db.transaction(() =>
+      students.map((student) => insertCard(student, body, schoolId)),
+    );
+    const cards = createCards();
 
     for (const card of cards) {
       emitCardEvent(schoolId, "student-id-card:created", card, {
@@ -329,7 +311,7 @@ router.put(
   validate(idCardUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await fetchCard(req.params.id, schoolId);
+    const existing = fetchCard(req.params.id, schoolId);
     const body = req.body as Omit<AdminIdCardUpdatePayload, "id">;
     const updates: string[] = [];
     const params: Array<string | null> = [];
@@ -355,14 +337,13 @@ router.put(
       params.push(body.expiry_date);
     }
 
-    await qRun(
+    db.prepare(
       `UPDATE student_id_cards
        SET ${updates.join(", ")}, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [...params, req.params.id, schoolId],
-    );
+    ).run(...params, req.params.id, schoolId);
 
-    const card = await fetchCard(req.params.id, schoolId);
+    const card = fetchCard(req.params.id, schoolId);
     emitCardEvent(schoolId, "student-id-card:updated", card, {
       previous_status: existing.status,
       action: "updated",
@@ -377,12 +358,11 @@ router.delete(
   validate(idCardIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await fetchCard(req.params.id, schoolId);
-    await qRun(
+    const existing = fetchCard(req.params.id, schoolId);
+    db.prepare(
       `DELETE FROM student_id_cards
        WHERE id = ? AND school_id = ?`,
-      [req.params.id, schoolId],
-    );
+    ).run(req.params.id, schoolId);
 
     emitCardEvent(schoolId, "student-id-card:deleted", existing, {
       action: "deleted",

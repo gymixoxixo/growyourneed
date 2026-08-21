@@ -288,8 +288,8 @@ const buildSchoolWalletHistory = async (
   }));
 };
 
-const buildProviderWalletHistory = async (): Promise<FooterStatusRow[]> =>
-  (await listProviderBillingInvoices(8)).map((invoice) => ({
+const buildProviderWalletHistory = (): FooterStatusRow[] =>
+  listProviderBillingInvoices(8).map((invoice) => ({
     id: `provider-invoice-${invoice.id}`,
     title: invoice.owner_name,
     subtitle: invoice.owner_type,
@@ -384,15 +384,12 @@ const getSchoolWalletAppData = async (context: FooterAppAccessContext): Promise<
 
   const preference = (await getFooterAppPreference(context, "wallet")) ?? null;
   const savedItems = await listFooterAppSavedItems(context, "wallet");
-  const [schoolBillingState, customer, subscription, paymentMethod, billingInvoices] =
-    await Promise.all([
-      getSchoolBillingState(context.school_id),
-      getBillingCustomerBySchoolId(context.school_id),
-      getCurrentBillingSubscription(context.school_id),
-      getDefaultPaymentMethodForSchool(context.school_id),
-      getBillingInvoicesForSchool(context.school_id, 8),
-    ]);
-  const planCatalog = await listBillingPlans();
+  const schoolBillingState = getSchoolBillingState(context.school_id);
+  const customer = getBillingCustomerBySchoolId(context.school_id);
+  const subscription = getCurrentBillingSubscription(context.school_id);
+  const paymentMethod = getDefaultPaymentMethodForSchool(context.school_id);
+  const billingInvoices = getBillingInvoicesForSchool(context.school_id, 8);
+  const planCatalog = listBillingPlans();
   const selectedPlan = planCatalog.find((plan) => plan.id === school.plan);
   const billingCurrency = subscription?.currency || billingInvoices[0]?.currency || "USD";
 
@@ -572,13 +569,11 @@ const getSchoolWalletAppData = async (context: FooterAppAccessContext): Promise<
 const getProviderWalletAppData = async (
   context: FooterAppAccessContext,
 ): Promise<WalletAppData> => {
-  const [preference, savedItems, summary, invoices, plans] = await Promise.all([
-    getFooterAppPreference(context, "wallet"),
-    listFooterAppSavedItems(context, "wallet"),
-    getProviderBillingSummary(),
-    listProviderBillingInvoices(8),
-    listProviderBillingPlans(),
-  ]);
+  const preference = (await getFooterAppPreference(context, "wallet")) ?? null;
+  const savedItems = await listFooterAppSavedItems(context, "wallet");
+  const summary = getProviderBillingSummary();
+  const invoices = listProviderBillingInvoices(8);
+  const plans = listProviderBillingPlans();
 
   const internalData: WalletAppData = {
     provider_status: buildReadyProviderStatus(
@@ -678,9 +673,9 @@ const getProviderWalletAppData = async (
         : null,
       timestamp: null,
     })),
-    history: await buildProviderWalletHistory(),
+    history: buildProviderWalletHistory(),
     saved_items: savedItems,
-    preference: preference ?? null,
+    preference,
   };
 
   const externalWallet = await fetchExternalAppPayload<ExternalPayload<WalletAppData>>(
@@ -725,20 +720,17 @@ const getIndividualWalletAppData = async (
 
   const preference = (await getFooterAppPreference(context, "wallet")) ?? null;
   const savedItems = await listFooterAppSavedItems(context, "wallet");
-  const [customer, subscription, paymentMethod, billingInvoices, financeReport, financeInvoices] =
-    await Promise.all([
-      getBillingCustomerByIndividualAccountId(context.individual_account_id),
-      getCurrentBillingSubscriptionForIndividual(context.individual_account_id),
-      getDefaultPaymentMethodForIndividual(context.individual_account_id),
-      getBillingInvoicesForIndividual(context.individual_account_id, 8),
-      fetchFinanceReportData(context.individual_account_id),
-      fetchInvoiceListPage(context.individual_account_id, {
-        limit: 6,
-        sortBy: "updated_at",
-        sortDir: "desc",
-      }),
-    ]);
-  const planCatalog = await listBillingPlans();
+  const customer = getBillingCustomerByIndividualAccountId(context.individual_account_id);
+  const subscription = getCurrentBillingSubscriptionForIndividual(context.individual_account_id);
+  const paymentMethod = getDefaultPaymentMethodForIndividual(context.individual_account_id);
+  const billingInvoices = getBillingInvoicesForIndividual(context.individual_account_id, 8);
+  const financeReport = await fetchFinanceReportData(context.individual_account_id);
+  const financeInvoices = await fetchInvoiceListPage(context.individual_account_id, {
+    limit: 6,
+    sortBy: "updated_at",
+    sortDir: "desc",
+  });
+  const planCatalog = listBillingPlans();
   const selectedPlan = planCatalog.find((plan) => plan.id === account.plan);
   const billingCurrency = subscription?.currency || billingInvoices[0]?.currency || "USD";
 

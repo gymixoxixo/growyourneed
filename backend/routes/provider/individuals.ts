@@ -14,12 +14,12 @@ import {
 } from "../../services/provider-console";
 import { catchAsync } from "../../utils/error-handler";
 import {
-  providerChangeIndividualPlanSchema,
+  providerChangePlanSchema,
   providerCreateIndividualSchema,
-  providerIndividualParamsSchema,
   providerLifecycleActionSchema,
   providerListIndividualsQuerySchema,
   providerRecordBillingEventSchema,
+  providerSchoolParamsSchema,
   providerUpdateIndividualSchema,
 } from "../../validations/provider";
 
@@ -34,7 +34,7 @@ router.get(
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await listProviderIndividuals({
+      data: listProviderIndividuals({
         q: typeof req.query.q === "string" ? req.query.q : undefined,
         plan: typeof req.query.plan === "string" ? req.query.plan : undefined,
         status: typeof req.query.status === "string" ? req.query.status : undefined,
@@ -45,22 +45,22 @@ router.get(
 
 router.get(
   "/:id/billing",
-  validate(providerIndividualParamsSchema),
+  validate(providerSchoolParamsSchema),
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await getProviderIndividualBilling(req.params.id),
+      data: getProviderIndividualBilling(req.params.id),
     });
   }),
 );
 
 router.get(
   "/:id/support",
-  validate(providerIndividualParamsSchema),
+  validate(providerSchoolParamsSchema),
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await getProviderIndividualSupport(req.params.id),
+      data: getProviderIndividualSupport(req.params.id),
     });
   }),
 );
@@ -71,7 +71,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await setProviderIndividualLifecycle(
+      data: setProviderIndividualLifecycle(
         req.params.id,
         "active",
         req.user.id,
@@ -87,7 +87,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await setProviderIndividualLifecycle(
+      data: setProviderIndividualLifecycle(
         req.params.id,
         "suspended",
         req.user.id,
@@ -103,7 +103,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await setProviderIndividualLifecycle(
+      data: setProviderIndividualLifecycle(
         req.params.id,
         "cancelled",
         req.user.id,
@@ -115,11 +115,11 @@ router.post(
 
 router.post(
   "/:id/plan",
-  validate(providerChangeIndividualPlanSchema),
+  validate(providerChangePlanSchema),
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await changeProviderIndividualPlan(req.params.id, req.body ?? {}, req.user.id),
+      data: changeProviderIndividualPlan(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );
@@ -130,18 +130,18 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.status(201).json({
       status: "success",
-      data: await recordProviderIndividualBillingEvent(req.params.id, req.body ?? {}, req.user.id),
+      data: recordProviderIndividualBillingEvent(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );
 
 router.get(
   "/:id",
-  validate(providerIndividualParamsSchema),
+  validate(providerSchoolParamsSchema),
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await getProviderIndividualDetail(req.params.id),
+      data: getProviderIndividualDetail(req.params.id),
     });
   }),
 );
@@ -161,7 +161,7 @@ router.patch(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await updateProviderIndividual(req.params.id, req.body ?? {}, req.user.id),
+      data: updateProviderIndividual(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );

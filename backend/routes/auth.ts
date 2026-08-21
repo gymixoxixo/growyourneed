@@ -705,7 +705,7 @@ router.post(
     if (!(user && (await bcrypt.compare(currentPassword, user.password)))) {
       return next(new AppError("Current password is incorrect", 401));
     }
-    await assertPasswordMeetsPolicy(newPassword, user.school_id);
+    assertPasswordMeetsPolicy(newPassword, user.school_id);
     const hash = await bcrypt.hash(newPassword, 10);
     await qRun("UPDATE users SET password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [
       hash,
@@ -799,7 +799,7 @@ router.post(
       return next(new AppError("Invalid or expired reset token", 400));
     }
 
-    await assertPasswordMeetsPolicy(newPassword, user.school_id);
+    assertPasswordMeetsPolicy(newPassword, user.school_id);
     const hash = await bcrypt.hash(newPassword, 12);
     await qRun(
       "UPDATE users SET password = ?, password_reset_token = NULL, password_reset_expires = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",

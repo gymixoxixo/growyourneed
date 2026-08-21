@@ -281,25 +281,6 @@ export default function Collaboration() {
     }
   };
 
-  const reportUnexpectedActionError = (err: unknown) => {
-    toast.error(
-      getApiErrorMessage(
-        err,
-        t("common.unexpected_error", {
-          defaultValue: "Unexpected error",
-        }),
-      ),
-    );
-  };
-
-  const runAction = (action: Promise<void>) => {
-    action.catch(reportUnexpectedActionError);
-  };
-
-  const retryLoad = () => {
-    Promise.all([refetch(), refetchUsers()]).catch(reportUnexpectedActionError);
-  };
-
   if (isLoading || isUsersLoading) {
     return (
       <div className="flex-1 flex items-center justify-center">
@@ -314,7 +295,10 @@ export default function Collaboration() {
         message={t("collaboration.rooms_load_failed", {
           defaultValue: "Failed to load collaboration rooms.",
         })}
-        onRetry={retryLoad}
+        onRetry={() => {
+          void refetch();
+          void refetchUsers();
+        }}
       />
     );
   }
@@ -445,9 +429,7 @@ export default function Collaboration() {
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          runAction(handleJoin(room.id));
-                        }}
+                        onClick={() => void handleJoin(room.id)}
                         disabled={atCapacity || joinRoom.isPending || leaveRoom.isPending}
                         className="text-xs px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-lg hover:bg-emerald-100 disabled:opacity-50 flex items-center gap-1"
                       >
@@ -456,9 +438,7 @@ export default function Collaboration() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          runAction(handleLeave(room.id));
-                        }}
+                        onClick={() => void handleLeave(room.id)}
                         disabled={joinRoom.isPending || leaveRoom.isPending}
                         className="text-xs px-3 py-1.5 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 disabled:opacity-50 flex items-center gap-1"
                       >
@@ -485,14 +465,14 @@ export default function Collaboration() {
       </div>
 
       {detailItem && (
-        <div className="fixed inset-0 bg-black/30 z-50 flex justify-end">
-          <button
-            type="button"
-            aria-label={t("common.close", { defaultValue: "Close" })}
-            className="absolute inset-0 cursor-default border-0 bg-transparent p-0"
-            onClick={() => setDetailItem(null)}
-          />
-          <div className="relative z-10 w-full max-w-md bg-white h-full shadow-2xl overflow-y-auto">
+        <div
+          className="fixed inset-0 bg-black/30 z-50 flex justify-end"
+          onClick={() => setDetailItem(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white h-full shadow-2xl overflow-y-auto"
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className="p-6 border-b bg-linear-to-r from-indigo-600 to-purple-600 text-white">
               <div className="flex items-center justify-between mb-2">
                 <h2 className="text-lg font-bold">
@@ -514,33 +494,33 @@ export default function Collaboration() {
             <div className="p-6 space-y-5">
               {detailItem.description && (
                 <div>
-                  <div className="text-gray-400 text-xs uppercase block mb-1">
+                  <label className="text-gray-400 text-xs uppercase block mb-1">
                     {t("common.description", { defaultValue: "Description" })}
-                  </div>
+                  </label>
                   <p className="text-sm text-gray-700">{detailItem.description}</p>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <div>
-                  <div className="text-gray-400 text-xs uppercase block mb-1">
+                  <label className="text-gray-400 text-xs uppercase block mb-1">
                     {t("collaboration.capacity", {
                       defaultValue: "Capacity",
                     })}
-                  </div>
+                  </label>
                   <span className="font-medium">{detailItem.max_participants}</span>
                 </div>
                 <div>
-                  <div className="text-gray-400 text-xs uppercase block mb-1">
+                  <label className="text-gray-400 text-xs uppercase block mb-1">
                     {t("collaboration.participants", {
                       defaultValue: "Participants",
                     })}
-                  </div>
+                  </label>
                   <span className="font-medium">{detailItem.participant_count}</span>
                 </div>
                 <div>
-                  <div className="text-gray-400 text-xs uppercase block mb-1">
+                  <label className="text-gray-400 text-xs uppercase block mb-1">
                     {t("common.status", { defaultValue: "Status" })}
-                  </div>
+                  </label>
                   <span
                     className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium capitalize ${statusClasses[detailItem.status]}`}
                   >
@@ -549,11 +529,11 @@ export default function Collaboration() {
                 </div>
               </div>
               <div>
-                <div className="text-gray-400 text-xs uppercase block mb-2">
+                <label className="text-gray-400 text-xs uppercase block mb-2">
                   {t("collaboration.participants", {
                     defaultValue: "Participants",
                   })}
-                </div>
+                </label>
                 {participantIdsForRoom(detailItem).length > 0 ? (
                   <div className="flex flex-wrap gap-2">
                     {participantIdsForRoom(detailItem).map((participantId) => (
@@ -576,9 +556,7 @@ export default function Collaboration() {
               <div className="flex gap-3">
                 <button
                   type="button"
-                  onClick={() => {
-                    runAction(handleJoin(detailItem.id));
-                  }}
+                  onClick={() => void handleJoin(detailItem.id)}
                   disabled={
                     detailItem.participant_count >= detailItem.max_participants ||
                     joinRoom.isPending ||
@@ -593,9 +571,7 @@ export default function Collaboration() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    runAction(handleLeave(detailItem.id));
-                  }}
+                  onClick={() => void handleLeave(detailItem.id)}
                   disabled={joinRoom.isPending || leaveRoom.isPending}
                   className="flex-1 py-2.5 bg-gray-100 text-gray-700 rounded-xl text-sm font-medium hover:bg-gray-200 disabled:opacity-50 flex items-center justify-center gap-2"
                 >
@@ -613,9 +589,7 @@ export default function Collaboration() {
       {showForm && (
         <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
           <form
-            onSubmit={(event) => {
-              runAction(handleSubmit(event));
-            }}
+            onSubmit={(event) => void handleSubmit(event)}
             className="bg-white rounded-2xl shadow-xl w-full max-w-lg"
           >
             <div className="flex items-center justify-between p-5 border-b">
@@ -640,17 +614,13 @@ export default function Collaboration() {
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label
-                  htmlFor="collaboration-room-name"
-                  className="block text-xs font-medium text-gray-600 mb-1"
-                >
+                <label className="block text-xs font-medium text-gray-600 mb-1">
                   {t("collaboration.room_name", {
                     defaultValue: "Room Name",
                   })}{" "}
                   *
                 </label>
                 <input
-                  id="collaboration-room-name"
                   required
                   value={form.name}
                   onChange={(event) =>
@@ -663,14 +633,10 @@ export default function Collaboration() {
                 />
               </div>
               <div>
-                <label
-                  htmlFor="collaboration-room-description"
-                  className="block text-xs font-medium text-gray-600 mb-1"
-                >
+                <label className="block text-xs font-medium text-gray-600 mb-1">
                   {t("common.description", { defaultValue: "Description" })}
                 </label>
                 <textarea
-                  id="collaboration-room-description"
                   rows={3}
                   value={form.description}
                   onChange={(event) =>
@@ -683,16 +649,12 @@ export default function Collaboration() {
                 />
               </div>
               <div>
-                <label
-                  htmlFor="collaboration-room-max-participants"
-                  className="block text-xs font-medium text-gray-600 mb-1"
-                >
+                <label className="block text-xs font-medium text-gray-600 mb-1">
                   {t("collaboration.max_participants", {
                     defaultValue: "Max Participants",
                   })}
                 </label>
                 <input
-                  id="collaboration-room-max-participants"
                   type="number"
                   min={2}
                   max={100}
@@ -708,16 +670,12 @@ export default function Collaboration() {
                 />
               </div>
               <div>
-                <label
-                  htmlFor="collaboration-room-participants"
-                  className="block text-xs font-medium text-gray-600 mb-1"
-                >
+                <label className="block text-xs font-medium text-gray-600 mb-1">
                   {t("collaboration.participants", {
                     defaultValue: "Participants",
                   })}
                 </label>
                 <select
-                  id="collaboration-room-participants"
                   multiple
                   value={form.participant_ids}
                   onChange={(event) =>
@@ -769,16 +727,14 @@ export default function Collaboration() {
       )}
 
       <ConfirmModal
-        isOpen={Boolean(deleteTarget)}
+        isOpen={!!deleteTarget}
         title={t("collaboration.delete_room", {
           defaultValue: "Delete Room",
         })}
         message={t("collaboration.delete_room_message", {
           defaultValue: "This will permanently delete this collaboration room.",
         })}
-        onConfirm={() => {
-          runAction(handleDelete());
-        }}
+        onConfirm={() => void handleDelete()}
         onCancel={() => {
           if (!deleteRoom.isPending) setDeleteTarget(null);
         }}

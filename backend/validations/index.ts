@@ -6939,19 +6939,8 @@ export const academicYearSchema = academicYearCreateSchema;
 export const disciplineSchema = z.object({
   body: z.object({
     student_id: z.string().uuid("Invalid student ID"),
-    incident_type: z.enum(["minor", "moderate", "major", "critical"]).optional(),
-    category: z
-      .enum([
-        "academic",
-        "attendance",
-        "behavior",
-        "behavioral",
-        "bullying",
-        "other",
-        "positive",
-        "vandalism",
-      ])
-      .optional(),
+    incident_type: z.enum(["behavioral", "academic", "attendance", "other"]).optional(),
+    category: z.enum(["minor", "moderate", "major", "severe"]).optional(),
     title: z.string().min(2, "Title is too short"),
     description: z.string().optional(),
     action_taken: z.string().optional(),

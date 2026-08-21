@@ -6,7 +6,7 @@ import type {
   StudentMessageResponse,
   StudentMessageSendPayload,
 } from "../../../shared/student-messages";
-import { qAll, qGet, qRun } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { createDirectThreadFromMessage } from "../../services/messaging";
@@ -90,9 +90,10 @@ function getAccessibleStudentMessage(
   messageId: string,
   userId: string,
   schoolId: string,
-): Promise<StudentMessage> {
-  return qGet<StudentMessageRow>(
-    `SELECT ${COLS}
+): StudentMessage {
+  const message = db
+    .prepare(
+      `SELECT ${COLS}
        FROM messages m
        LEFT JOIN users su
          ON m.sender_id = su.id
@@ -104,14 +105,14 @@ function getAccessibleStudentMessage(
          AND m.school_id = ?
          AND (m.receiver_id = ? OR m.sender_id = ?)
        LIMIT 1`,
-    [messageId, schoolId, userId, userId],
-  ).then((message) => {
-    if (!message) {
-      throw new AppError("Message not found", 404);
-    }
+    )
+    .get(messageId, schoolId, userId, userId) as StudentMessageRow | undefined;
 
-    return serializeStudentMessage(message);
-  });
+  if (!message) {
+    throw new AppError("Message not found", 404);
+  }
+
+  return serializeStudentMessage(message);
 }
 
 const router = Router();
@@ -124,14 +125,15 @@ router.get(
   validate(studentMessageListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentMessageListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       res.json({ status: "success", data: [] });
       return;
     }
 
-    const messages = await qAll<StudentMessageRow>(
-      `SELECT ${COLS}
+    const messages = db
+      .prepare(
+        `SELECT ${COLS}
          FROM messages m
          LEFT JOIN users su
            ON m.sender_id = su.id
@@ -142,8 +144,8 @@ router.get(
          WHERE m.school_id = ?
            AND (m.receiver_id = ? OR m.sender_id = ?)
          ORDER BY m.created_at DESC, m.id DESC`,
-      [schoolId, req.user.id, req.user.id],
-    );
+      )
+      .all(schoolId, req.user.id, req.user.id) as StudentMessageRow[];
 
     res.json({ status: "success", data: messages.map(serializeStudentMessage) });
   }),
@@ -155,7 +157,7 @@ router.post(
   validate(studentMessageCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentMessageResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
@@ -171,7 +173,7 @@ router.post(
       throw new AppError("Message could not be loaded after send.", 500);
     }
 
-    const message = await getAccessibleStudentMessage(messageId, req.user.id, schoolId);
+    const message = getAccessibleStudentMessage(messageId, req.user.id, schoolId);
     res.status(201).json({ status: "success", data: message });
   }),
 );
@@ -182,29 +184,29 @@ router.put(
   validate(studentMessageReadParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentMessageResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
 
-    const existing = await qGet<MessageReadRow>(
-      `SELECT id, thread_id, sender_id, read AS is_read
+    const existing = db
+      .prepare(
+        `SELECT id, thread_id, sender_id, read AS is_read
          FROM messages
          WHERE id = ?
            AND receiver_id = ?
            AND school_id = ?
          LIMIT 1`,
-      [req.params.id, req.user.id, schoolId],
-    );
+      )
+      .get(req.params.id, req.user.id, schoolId) as MessageReadRow | undefined;
     if (!existing) {
       throw new AppError("Message not found", 404);
     }
 
     const readAt = new Date().toISOString();
-    await qRun(
+    db.prepare(
       "UPDATE messages SET read = 1, read_at = ?, delivery_status = 'read', updated_at = ? WHERE id = ? AND school_id = ?",
-      [readAt, readAt, req.params.id, schoolId],
-    );
+    ).run(readAt, readAt, req.params.id, schoolId);
 
     if (existing.is_read === 0 && existing.thread_id) {
       emitMessageRead(existing.sender_id, {
@@ -217,7 +219,7 @@ router.put(
 
     res.json({
       status: "success",
-      data: await getAccessibleStudentMessage(req.params.id, req.user.id, schoolId),
+      data: getAccessibleStudentMessage(req.params.id, req.user.id, schoolId),
     });
   }),
 );

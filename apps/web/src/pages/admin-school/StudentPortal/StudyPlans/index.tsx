@@ -144,19 +144,7 @@ export default function StudyPlansPage() {
     },
   ];
 
-  const retryStudyPlans = () => {
-    refetch().catch(() => {
-      toast.error(t("studyplans.reload_failed", "Unable to reload study plans"));
-    });
-  };
-
-  const retryStudents = () => {
-    refetchStudents().catch(() => {
-      toast.error(t("studyplans.students_reload_failed", "Unable to reload students"));
-    });
-  };
-
-  if (isError) return <ErrorState onRetry={retryStudyPlans} />;
+  if (isError) return <ErrorState onRetry={() => void refetch()} />;
 
   return (
     <motion.div
@@ -190,7 +178,6 @@ export default function StudyPlansPage() {
           },
         ].map((tab) => (
           <button
-            type="button"
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all ${
@@ -218,7 +205,6 @@ export default function StudyPlansPage() {
             </p>
           </div>
           <button
-            type="button"
             onClick={() => setShowCreateModal(true)}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all"
           >
@@ -233,7 +219,7 @@ export default function StudyPlansPage() {
             students={studentOptions}
             isStudentsLoading={isStudentsLoading}
             isStudentsError={isStudentsError}
-            onRetryStudents={retryStudents}
+            onRetryStudents={() => void refetchStudents()}
           />
         ) : (
           <>
@@ -279,7 +265,7 @@ export default function StudyPlansPage() {
           students={studentOptions}
           isStudentsLoading={isStudentsLoading}
           isStudentsError={isStudentsError}
-          onRetryStudents={retryStudents}
+          onRetryStudents={() => void refetchStudents()}
           onClose={() => setShowCreateModal(false)}
         />
       )}
@@ -348,7 +334,6 @@ function StudyPlanCard({
             <span className="font-bold text-gray-900">{plan.progress ?? 0}%</span>
             {!editProgress && plan.status !== "completed" && (
               <button
-                type="button"
                 onClick={() => setEditProgress(true)}
                 className="text-indigo-500 hover:text-indigo-700 text-xs font-medium"
               >
@@ -379,12 +364,10 @@ function StudyPlanCard({
               max="100"
               value={newProgress}
               onChange={(e) => setNewProgress(Number(e.target.value))}
-              aria-label={t("studyplans.progress", "Progress")}
               className="flex-1 accent-indigo-600"
             />
             <span className="text-sm font-bold w-10 text-end">{newProgress}%</span>
             <button
-              type="button"
               onClick={() => {
                 updateProgress.mutate(
                   { id: plan.id, progress: newProgress },
@@ -410,7 +393,6 @@ function StudyPlanCard({
               )}
             </button>
             <button
-              type="button"
               onClick={() => setEditProgress(false)}
               className="px-3 py-1 bg-gray-100 text-gray-600 rounded-lg text-xs font-medium hover:bg-gray-200"
             >
@@ -443,19 +425,21 @@ function StudyPlanCard({
             </span>
           </div>
           <div className="space-y-2">
-            {schedule.slice(0, 3).map((week: { week: number; focus: string; tasks: string[] }) => (
-              <div key={`${week.week}-${week.focus}`} className="flex items-start gap-3">
-                <div className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">
-                  {week.week}
+            {schedule
+              .slice(0, 3)
+              .map((week: { week: number; focus: string; tasks: string[] }, i: number) => (
+                <div key={i} className="flex items-start gap-3">
+                  <div className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">
+                    {week.week}
+                  </div>
+                  <div>
+                    <div className="text-sm font-medium text-gray-900">{week.focus}</div>
+                    {week.tasks && (
+                      <div className="text-xs text-gray-500 mt-0.5">{week.tasks.join(", ")}</div>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <div className="text-sm font-medium text-gray-900">{week.focus}</div>
-                  {week.tasks && (
-                    <div className="text-xs text-gray-500 mt-0.5">{week.tasks.join(", ")}</div>
-                  )}
-                </div>
-              </div>
-            ))}
+              ))}
             {schedule.length > 3 && (
               <div className="text-xs text-indigo-600 font-medium">
                 +{schedule.length - 3} more weeks
@@ -479,14 +463,12 @@ function StudyPlanCard({
           )}
         </div>
         <button
-          type="button"
           onClick={() =>
             deletePlan.mutate(plan.id, {
               onSuccess: () => toast.success(t("studyplans.deleted", "Plan deleted")),
             })
           }
           disabled={deletePlan.isPending}
-          aria-label={t("studyplans.delete_plan", "Delete study plan")}
           className="px-3 py-1.5 bg-red-50 text-red-500 rounded-lg text-xs font-medium hover:bg-red-100 transition-colors"
         >
           <X className="w-3 h-3" />
@@ -613,14 +595,8 @@ function AIGenerateView({
           onRetry={onRetryStudents}
         />
         <div>
-          <label
-            htmlFor="ai-study-plan-subject"
-            className="block text-xs font-semibold text-gray-600 mb-1.5"
-          >
-            Subject *
-          </label>
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">Subject *</label>
           <input
-            id="ai-study-plan-subject"
             type="text"
             value={form.subject}
             onChange={(e) => setForm((prev) => ({ ...prev, subject: e.target.value }))}
@@ -630,14 +606,8 @@ function AIGenerateView({
           />
         </div>
         <div>
-          <label
-            htmlFor="ai-study-plan-goals"
-            className="block text-xs font-semibold text-gray-600 mb-1.5"
-          >
-            Goals
-          </label>
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">Goals</label>
           <textarea
-            id="ai-study-plan-goals"
             value={form.goals}
             onChange={(e) => setForm((prev) => ({ ...prev, goals: e.target.value }))}
             rows={3}
@@ -646,14 +616,10 @@ function AIGenerateView({
           />
         </div>
         <div>
-          <label
-            htmlFor="ai-study-plan-duration"
-            className="block text-xs font-semibold text-gray-600 mb-1.5"
-          >
+          <label className="block text-xs font-semibold text-gray-600 mb-1.5">
             Duration: {form.duration_weeks} weeks
           </label>
           <input
-            id="ai-study-plan-duration"
             type="range"
             min="1"
             max="16"
@@ -702,6 +668,7 @@ function CreatePlanModal({
 }: StudentBackedFormProps & { onClose: () => void }) {
   const { t } = useTranslation();
   const createPlan = useCreateStudyPlan();
+  const overlayRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState<CreateStudyPlanPayload>({
     student_id: "",
@@ -756,17 +723,15 @@ function CreatePlanModal({
     "w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent focus:bg-white transition-all";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <button
-        type="button"
-        aria-label={t("common.close", "Close")}
-        onClick={onClose}
-        className="absolute inset-0 h-full w-full cursor-default"
-      />
+    <div
+      ref={overlayRef}
+      onClick={(e) => e.target === overlayRef.current && onClose()}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+    >
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
       >
         <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100 shrink-0">
           <div className="flex items-center gap-3">
@@ -780,18 +745,13 @@ function CreatePlanModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label={t("common.close", "Close")}
             className="p-2 rounded-xl text-gray-400 hover:text-gray-600 hover:bg-gray-100"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form
-          id="create-study-plan-form"
-          onSubmit={handleSubmit}
-          className="flex-1 overflow-y-auto"
-        >
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
           <div className="px-6 py-5 space-y-5">
             <StudentSelector
               value={form.student_id}
@@ -805,14 +765,8 @@ function CreatePlanModal({
               onRetry={onRetryStudents}
             />
             <div>
-              <label
-                htmlFor="study-plan-title"
-                className="block text-xs font-semibold text-gray-600 mb-1.5"
-              >
-                Title *
-              </label>
+              <label className="block text-xs font-semibold text-gray-600 mb-1.5">Title *</label>
               <input
-                id="study-plan-title"
                 ref={titleRef}
                 type="text"
                 value={form.title}
@@ -823,14 +777,10 @@ function CreatePlanModal({
               />
             </div>
             <div>
-              <label
-                htmlFor="study-plan-description"
-                className="block text-xs font-semibold text-gray-600 mb-1.5"
-              >
+              <label className="block text-xs font-semibold text-gray-600 mb-1.5">
                 Description
               </label>
               <textarea
-                id="study-plan-description"
                 value={form.description ?? ""}
                 onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
                 rows={3}
@@ -839,14 +789,8 @@ function CreatePlanModal({
               />
             </div>
             <div>
-              <label
-                htmlFor="study-plan-goals"
-                className="block text-xs font-semibold text-gray-600 mb-1.5"
-              >
-                Goals
-              </label>
+              <label className="block text-xs font-semibold text-gray-600 mb-1.5">Goals</label>
               <textarea
-                id="study-plan-goals"
                 value={form.goals ?? ""}
                 onChange={(e) => setForm((prev) => ({ ...prev, goals: e.target.value }))}
                 rows={2}
@@ -856,14 +800,10 @@ function CreatePlanModal({
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label
-                  htmlFor="study-plan-start-date"
-                  className="block text-xs font-semibold text-gray-600 mb-1.5"
-                >
+                <label className="block text-xs font-semibold text-gray-600 mb-1.5">
                   Start Date
                 </label>
                 <input
-                  id="study-plan-start-date"
                   type="date"
                   value={form.start_date ?? ""}
                   onChange={(e) => setForm((prev) => ({ ...prev, start_date: e.target.value }))}
@@ -872,14 +812,8 @@ function CreatePlanModal({
                 />
               </div>
               <div>
-                <label
-                  htmlFor="study-plan-end-date"
-                  className="block text-xs font-semibold text-gray-600 mb-1.5"
-                >
-                  End Date
-                </label>
+                <label className="block text-xs font-semibold text-gray-600 mb-1.5">End Date</label>
                 <input
-                  id="study-plan-end-date"
                   type="date"
                   value={form.end_date ?? ""}
                   onChange={(e) => setForm((prev) => ({ ...prev, end_date: e.target.value }))}
@@ -899,8 +833,7 @@ function CreatePlanModal({
             {t("common.cancel", "Cancel")}
           </button>
           <button
-            type="submit"
-            form="create-study-plan-form"
+            onClick={handleSubmit}
             disabled={createPlan.isPending}
             className="px-5 py-2.5 rounded-xl text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 flex items-center gap-2"
           >

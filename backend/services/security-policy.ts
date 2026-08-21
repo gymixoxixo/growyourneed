@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import db from "../db";
 import { AppError } from "../utils/error-handler";
 import { listSchoolSettingsByKeys } from "./school-settings";
 
@@ -95,16 +96,38 @@ export const getSecurityPolicyForSchool = async (
   return buildSecurityPolicyFromRows(rows);
 };
 
-export const getSecurityPolicy = getSecurityPolicyForSchool;
+export const getSecurityPolicy = (schoolId: string | null): SecurityPolicy => {
+  if (!schoolId) {
+    return DEFAULT_SECURITY_POLICY;
+  }
 
-const resolveSecurityPolicy = async (
+  const rows = db
+    .prepare(
+      `SELECT key, value
+       FROM settings
+       WHERE school_id = ?
+         AND key IN (?, ?, ?, ?)`,
+    )
+    .all(
+      schoolId,
+      "security_session_timeout_minutes",
+      "security_min_password_length",
+      "security_require_uppercase",
+      "security_require_numbers",
+    ) as Array<{ key: string; value: string }>;
+
+  return buildSecurityPolicyFromRows(rows);
+};
+
+export const assertPasswordMeetsPolicy = (
+  password: string,
   policyOrSchoolId: SecurityPolicy | string | null,
-): Promise<SecurityPolicy> =>
-  typeof policyOrSchoolId === "string" || policyOrSchoolId === null
-    ? getSecurityPolicy(policyOrSchoolId)
-    : normalizeSecurityPolicy(policyOrSchoolId);
+) => {
+  const policy =
+    typeof policyOrSchoolId === "string" || policyOrSchoolId === null
+      ? getSecurityPolicy(policyOrSchoolId)
+      : normalizeSecurityPolicy(policyOrSchoolId);
 
-const assertPasswordAgainstPolicy = (password: string, policy: SecurityPolicy) => {
   if (password.length < policy.min_password_length) {
     throw new AppError(
       `Password must be at least ${policy.min_password_length} characters long.`,
@@ -123,18 +146,14 @@ const assertPasswordAgainstPolicy = (password: string, policy: SecurityPolicy) =
   return policy;
 };
 
-export const assertPasswordMeetsPolicy = async (
-  password: string,
+export const generatePolicyCompliantTemporaryPassword = (
   policyOrSchoolId: SecurityPolicy | string | null,
-): Promise<SecurityPolicy> => {
-  const policy = await resolveSecurityPolicy(policyOrSchoolId);
-  return assertPasswordAgainstPolicy(password, policy);
-};
+) => {
+  const policy =
+    typeof policyOrSchoolId === "string" || policyOrSchoolId === null
+      ? getSecurityPolicy(policyOrSchoolId)
+      : normalizeSecurityPolicy(policyOrSchoolId);
 
-export const generatePolicyCompliantTemporaryPassword = async (
-  policyOrSchoolId: SecurityPolicy | string | null,
-): Promise<string> => {
-  const policy = await resolveSecurityPolicy(policyOrSchoolId);
   const alphabet = "abcdefghijkmnopqrstuvwxyz";
   const uppercase = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   const numbers = "23456789";
@@ -163,6 +182,6 @@ export const generatePolicyCompliantTemporaryPassword = async (
   }
 
   const password = required.join("");
-  assertPasswordAgainstPolicy(password, policy);
+  assertPasswordMeetsPolicy(password, policy);
   return password;
 };

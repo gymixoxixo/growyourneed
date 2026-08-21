@@ -107,7 +107,7 @@ export default function Substitutes() {
     isAvailableLoading ||
     isAvailableError ||
     availableSubs.length === 0;
-  const hasActiveFilters = Boolean(statusFilter) || Boolean(dateFilter);
+  const hasActiveFilters = !!statusFilter || !!dateFilter;
 
   const clearFilters = () => {
     setStatusFilter("");
@@ -370,14 +370,10 @@ export default function Substitutes() {
             </div>
             <div className="p-6 flex flex-col gap-4">
               <div>
-                <label
-                  htmlFor="substitute-request-teacher"
-                  className="text-xs font-medium text-gray-500 mb-1 block"
-                >
+                <label className="text-xs font-medium text-gray-500 mb-1 block">
                   {t("substitutes.teacher", "Requesting Teacher")} *
                 </label>
                 <select
-                  id="substitute-request-teacher"
                   value={teacherId}
                   onChange={(e) => setTeacherId(e.target.value)}
                   disabled={isTeachersLoading || teachers.length === 0}
@@ -409,14 +405,10 @@ export default function Substitutes() {
                 ) : null}
               </div>
               <div>
-                <label
-                  htmlFor="substitute-request-classes"
-                  className="text-xs font-medium text-gray-500 mb-1 block"
-                >
+                <label className="text-xs font-medium text-gray-500 mb-1 block">
                   {t("substitutes.classes", "Classes")} *
                 </label>
                 <select
-                  id="substitute-request-classes"
                   multiple
                   value={selectedClassIds}
                   onChange={(e) =>
@@ -450,14 +442,10 @@ export default function Substitutes() {
                 ) : null}
               </div>
               <div>
-                <label
-                  htmlFor="substitute-request-date"
-                  className="text-xs font-medium text-gray-500 mb-1 block"
-                >
+                <label className="text-xs font-medium text-gray-500 mb-1 block">
                   {t("substitutes.date", "Request Date")} *
                 </label>
                 <input
-                  id="substitute-request-date"
                   type="date"
                   value={requestDate}
                   onChange={(e) => setRequestDate(e.target.value)}
@@ -465,14 +453,10 @@ export default function Substitutes() {
                 />
               </div>
               <div>
-                <label
-                  htmlFor="substitute-request-reason"
-                  className="text-xs font-medium text-gray-500 mb-1 block"
-                >
+                <label className="text-xs font-medium text-gray-500 mb-1 block">
                   {t("substitutes.reason", "Reason")} *
                 </label>
                 <textarea
-                  id="substitute-request-reason"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   rows={2}
@@ -480,14 +464,10 @@ export default function Substitutes() {
                 />
               </div>
               <div>
-                <label
-                  htmlFor="substitute-request-notes"
-                  className="text-xs font-medium text-gray-500 mb-1 block"
-                >
+                <label className="text-xs font-medium text-gray-500 mb-1 block">
                   {t("substitutes.notes", "Notes")}
                 </label>
                 <textarea
-                  id="substitute-request-notes"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   rows={2}

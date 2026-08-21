@@ -23,11 +23,9 @@ import { useDocuments } from "../../../../hooks/admin-school/useDocuments";
 import { useGrades } from "../../../../hooks/admin-school/useGrades";
 import type { Course, Grade } from "../../../../types";
 
-type CoursesTab = "classes" | "materials" | "lectures";
-
 export default function Courses() {
   const { t } = useTranslation();
-  const [activeTab, setActiveTab] = useState<CoursesTab>("classes");
+  const [activeTab, setActiveTab] = useState("classes");
   const { data: courses, isLoading: coursesLoading, isError } = useCourses();
   const { data: grades } = useGrades();
   const { data: documents } = useDocuments();
@@ -51,7 +49,7 @@ export default function Courses() {
   const summaryItems = [
     {
       key: "courses",
-      label: t("courses.courses", "Courses"),
+      label: "Courses",
       value: stats.totalCourses,
       icon: Book,
       iconClassName: "text-indigo-600",
@@ -60,7 +58,7 @@ export default function Courses() {
     },
     {
       key: "materials",
-      label: t("student.materials", "Materials"),
+      label: "Materials",
       value: stats.totalMaterials,
       icon: FileText,
       iconClassName: "text-violet-600",
@@ -69,7 +67,7 @@ export default function Courses() {
     },
     {
       key: "assignments",
-      label: t("assignments.assignments", "Assignments"),
+      label: "Assignments",
       value: stats.totalAssignments,
       icon: Clock,
       iconClassName: "text-amber-600",
@@ -78,7 +76,7 @@ export default function Courses() {
     },
     {
       key: "grade",
-      label: t("student.avg_grade", "Avg Grade"),
+      label: "Avg Grade",
       value: stats.avgGrade,
       icon: Award,
       iconClassName: "text-emerald-600",
@@ -92,13 +90,9 @@ export default function Courses() {
       case "materials":
         return (
           <div className="flex-1 flex flex-col min-h-0 overflow-y-auto pb-4">
-            <h2 className="text-xl font-bold text-gray-900 mb-2 shrink-0">
-              {t("student.course_materials", "Course Materials")}
-            </h2>
+            <h2 className="text-xl font-bold text-gray-900 mb-2 shrink-0">Course Materials</h2>
             <p className="text-sm text-gray-500 mb-6 shrink-0">
-              {t("student.documents_available", "{{count}} documents available", {
-                count: documents?.length ?? 0,
-              })}
+              {documents?.length ?? 0} documents available
             </p>
             {documents && documents.length > 0 ? (
               <div className="space-y-3">
@@ -113,9 +107,7 @@ export default function Courses() {
                     <div className="flex-1 min-w-0">
                       <h3 className="font-semibold text-gray-900 text-sm truncate">{doc.title}</h3>
                       <div className="flex items-center gap-3 text-xs text-gray-400 mt-0.5">
-                        <span className="capitalize">
-                          {doc.type || t("documents.document", "Document")}
-                        </span>
+                        <span className="capitalize">{doc.type || "Document"}</span>
                         {doc.created_at && (
                           <span className="flex items-center gap-1">
                             <Calendar className="w-3 h-3" />
@@ -150,10 +142,7 @@ export default function Courses() {
               <div className="flex-1 flex flex-col items-center justify-center py-16 text-center">
                 <FileText className="w-16 h-16 text-gray-200 mb-4" />
                 <p className="text-gray-500 text-sm">
-                  {t(
-                    "student.no_materials",
-                    "No materials available yet. Check back once your instructors upload resources.",
-                  )}
+                  No materials available yet. Check back once your instructors upload resources.
                 </p>
               </div>
             )}
@@ -163,12 +152,10 @@ export default function Courses() {
         return (
           <div className="flex-1 flex flex-col min-h-0 overflow-y-auto pb-4">
             <h2 className="text-xl font-bold text-gray-900 mb-2 shrink-0">
-              {t("student.assignments_and_lectures", "Assignments & Lectures")}
+              Assignments & Lectures
             </h2>
             <p className="text-sm text-gray-500 mb-6 shrink-0">
-              {t("student.assignments_count", "{{count}} assignments", {
-                count: assignments?.length ?? 0,
-              })}
+              {assignments?.length ?? 0} assignments
             </p>
             {assignments && assignments.length > 0 ? (
               <div className="space-y-3">
@@ -187,8 +174,7 @@ export default function Courses() {
                         {a.due_date && (
                           <span className="flex items-center gap-1">
                             <Clock className="w-3 h-3" />
-                            {t("assignments.due", "Due")}:{" "}
-                            {new Date(a.due_date).toLocaleDateString()}
+                            Due: {new Date(a.due_date).toLocaleDateString()}
                           </span>
                         )}
                       </div>
@@ -207,22 +193,16 @@ export default function Courses() {
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center py-16 text-center">
                 <Video className="w-16 h-16 text-gray-200 mb-4" />
-                <p className="text-gray-500 text-sm">
-                  {t(
-                    "student.no_assignments_or_lectures",
-                    "No assignments or lectures published yet.",
-                  )}
-                </p>
+                <p className="text-gray-500 text-sm">No assignments or lectures published yet.</p>
               </div>
             )}
           </div>
         );
       case "classes":
+      default:
         return (
           <div className="flex-1 flex flex-col min-h-0 overflow-y-auto pb-4">
-            <h2 className="text-xl font-bold text-gray-900 mb-6 shrink-0">
-              {t("student.current_classes", "Current Classes")}
-            </h2>
+            <h2 className="text-xl font-bold text-gray-900 mb-6 shrink-0">Current Classes</h2>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {coursesLoading ? (
@@ -231,7 +211,7 @@ export default function Courses() {
                 </div>
               ) : courses?.length === 0 ? (
                 <div className="col-span-full py-12 text-center text-gray-500 border-2 border-dashed border-gray-100 rounded-3xl">
-                  {t("student.no_courses_assigned", "No courses assigned to your program.")}
+                  No courses assigned to your program.
                 </div>
               ) : (
                 courses?.map((course: Course) => {
@@ -261,20 +241,19 @@ export default function Courses() {
                           <div className="w-5 flex justify-center">
                             <CheckCircle className="w-4 h-4 text-gray-400" />
                           </div>
-                          {t("student.department", "Department")}:{" "}
-                          {course.department || t("student.academic_department", "Academic")}
+                          Department: {course.department || "Academic"}
                         </div>
                         <div className="flex items-center gap-2 mb-1.5">
                           <div className="w-5 flex justify-center">
                             <Clock className="w-4 h-4 text-gray-400" />
                           </div>
-                          {t("student.credits", "Credits")}: {course.credits}
+                          Credits: {course.credits}
                         </div>
                         <div className="flex items-center gap-2">
                           <div className="w-5 flex justify-center">
                             <ExternalLink className="w-4 h-4 text-gray-400" />
                           </div>
-                          {t("student.course_id", "Course ID")}: {course.id.slice(0, 8)}
+                          Course ID: {course.id.slice(0, 8)}
                         </div>
                       </div>
 
@@ -284,8 +263,6 @@ export default function Courses() {
                             {t("student.view_details", "View Details")}
                           </span>
                           <button
-                            type="button"
-                            aria-label={t("student.view_course_details", "View course details")}
                             onClick={() => setSelectedCourse(course)}
                             className="text-indigo-600 hover:text-indigo-800 p-1 rounded-full hover:bg-indigo-50 transition-colors"
                           >
@@ -316,28 +293,25 @@ export default function Courses() {
 
       {/* Inline Pill Tabs */}
       <div className="flex flex-wrap items-center gap-2 shrink-0">
-        {(
-          [
-            {
-              key: "classes",
-              label: t("student.my_classes", "My Classes"),
-              icon: Book,
-            },
-            {
-              key: "materials",
-              label: t("student.materials", "Materials"),
-              icon: FileText,
-            },
-            {
-              key: "lectures",
-              label: t("student.lectures", "Lectures"),
-              icon: Video,
-            },
-          ] as const
-        ).map((tab) => (
+        {[
+          {
+            key: "classes",
+            label: t("student.my_classes", "My Classes"),
+            icon: Book,
+          },
+          {
+            key: "materials",
+            label: t("student.materials", "Materials"),
+            icon: FileText,
+          },
+          {
+            key: "lectures",
+            label: t("student.lectures", "Lectures"),
+            icon: Video,
+          },
+        ].map((tab) => (
           <button
             key={tab.key}
-            type="button"
             onClick={() => setActiveTab(tab.key)}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${
               activeTab === tab.key
@@ -358,21 +332,19 @@ export default function Courses() {
 
       {/* Course Detail Panel */}
       {selectedCourse && (
-        <div className="fixed inset-0 bg-black/30 z-50 flex justify-end">
-          <button
-            type="button"
-            aria-label={t("common.close", "Close")}
-            onClick={() => setSelectedCourse(null)}
-            className="absolute inset-0 h-full w-full cursor-default"
-          />
-          <div className="relative w-full max-w-md bg-white h-full shadow-2xl p-6 overflow-y-auto">
+        <div
+          className="fixed inset-0 bg-black/30 z-50 flex justify-end"
+          onClick={() => setSelectedCourse(null)}
+        >
+          <div
+            className="w-full max-w-md bg-white h-full shadow-2xl p-6 overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-xl font-bold text-gray-900">
                 {t("student.course_details", "Course Details")}
               </h2>
               <button
-                type="button"
-                aria-label={t("common.close", "Close")}
                 onClick={() => setSelectedCourse(null)}
                 className="p-2 hover:bg-gray-100 rounded-xl transition-colors"
               >
@@ -389,9 +361,7 @@ export default function Courses() {
               <div className="border-t border-gray-100 pt-4 space-y-3 text-sm">
                 <div className="flex justify-between">
                   <span className="text-gray-500">{t("student.department", "Department")}</span>
-                  <span className="font-medium">
-                    {selectedCourse.department || t("student.academic_department", "Academic")}
-                  </span>
+                  <span className="font-medium">{selectedCourse.department || "Academic"}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">{t("student.credits", "Credits")}</span>
@@ -399,9 +369,7 @@ export default function Courses() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">{t("credentials.status", "Status")}</span>
-                  <span className="font-medium">
-                    {selectedCourse.status || t("common.active", "Active")}
-                  </span>
+                  <span className="font-medium">{selectedCourse.status || "Active"}</span>
                 </div>
                 {(() => {
                   const g = grades?.find((g: Grade) => g.course_id === selectedCourse.id);

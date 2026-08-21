@@ -5,7 +5,7 @@ import type {
   AdminStudentGrowthDeleteResult,
   AdminStudyPlan,
 } from "../../shared/admin-student-growth";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -112,34 +112,28 @@ function normalizeOptionalDate(value: string | undefined): string | null {
   return value.trim().length > 0 ? value : null;
 }
 
-async function getStudentById(
-  studentId: string,
-  schoolId: string,
-): Promise<StudentIdentityRow | undefined> {
-  return qGet<StudentIdentityRow>("SELECT id, name FROM students WHERE id = ? AND school_id = ?", [
-    studentId,
-    schoolId,
-  ]);
+function getStudentById(studentId: string, schoolId: string): StudentIdentityRow | undefined {
+  return db
+    .prepare("SELECT id, name FROM students WHERE id = ? AND school_id = ?")
+    .get(studentId, schoolId) as StudentIdentityRow | undefined;
 }
 
-async function assertStudentBelongsToSchool(
-  studentId: string,
-  schoolId: string,
-): Promise<StudentIdentityRow> {
-  const student = await getStudentById(studentId, schoolId);
+function assertStudentBelongsToSchool(studentId: string, schoolId: string): StudentIdentityRow {
+  const student = getStudentById(studentId, schoolId);
   if (!student) {
     throw new AppError("Student not found", 404);
   }
   return student;
 }
 
-async function getStudyPlanById(id: string, schoolId: string): Promise<AdminStudyPlan | undefined> {
-  return qGet<AdminStudyPlan>(
-    `SELECT ${STUDY_PLAN_COLUMNS}
-     FROM study_plans
-     WHERE id = ? AND school_id = ?`,
-    [id, schoolId],
-  );
+function getStudyPlanById(id: string, schoolId: string): AdminStudyPlan | undefined {
+  return db
+    .prepare(
+      `SELECT ${STUDY_PLAN_COLUMNS}
+       FROM study_plans
+       WHERE id = ? AND school_id = ?`,
+    )
+    .get(id, schoolId) as AdminStudyPlan | undefined;
 }
 
 function getDeleteResult(id: string): AdminStudentGrowthDeleteResult {
@@ -192,7 +186,7 @@ router.get(
     const params: string[] = [schoolId];
 
     if (queryFilters.student_id) {
-      await assertStudentBelongsToSchool(queryFilters.student_id, schoolId);
+      assertStudentBelongsToSchool(queryFilters.student_id, schoolId);
       query += " AND student_id = ?";
       params.push(queryFilters.student_id);
     }
@@ -202,7 +196,7 @@ router.get(
     }
 
     query += " ORDER BY created_at DESC";
-    const data = await qAll<AdminStudyPlan>(query, params);
+    const data = db.prepare(query).all(...params) as AdminStudyPlan[];
     res.json({ status: "success", data });
   }),
 );
@@ -212,7 +206,7 @@ router.get(
   validate(studyPlanIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = await getStudyPlanById(req.params.id, schoolId);
+    const data = getStudyPlanById(req.params.id, schoolId);
     if (!data) throw new AppError("Study plan not found", 404);
     res.json({ status: "success", data });
   }),
@@ -224,27 +218,26 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const body = parseStudyPlanCreate(req);
-    await assertStudentBelongsToSchool(body.student_id, schoolId);
+    assertStudentBelongsToSchool(body.student_id, schoolId);
 
     const id = uuidv4();
-    await qRun(
+    db.prepare(
       `INSERT INTO study_plans (
          id, student_id, title, description, goals, start_date, end_date,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        body.student_id,
-        body.title,
-        normalizeOptionalText(body.description),
-        body.goals,
-        body.start_date,
-        normalizeOptionalDate(body.end_date),
-        schoolId,
-      ],
+    ).run(
+      id,
+      body.student_id,
+      body.title,
+      normalizeOptionalText(body.description),
+      body.goals,
+      body.start_date,
+      normalizeOptionalDate(body.end_date),
+      schoolId,
     );
 
-    const data = await getStudyPlanById(id, schoolId);
+    const data = getStudyPlanById(id, schoolId);
     if (!data) throw new AppError("Created study plan could not be loaded", 500);
     res.status(201).json({ status: "success", data });
   }),
@@ -256,16 +249,16 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const body = parseStudyPlanGenerate(req);
-    const student = await assertStudentBelongsToSchool(body.student_id, schoolId);
+    const student = assertStudentBelongsToSchool(body.student_id, schoolId);
 
-    const grades = await qAll<GradeSummaryRow>(
-      "SELECT id, student_id, course_id, grade FROM grades WHERE student_id = ? AND school_id = ?",
-      [body.student_id, schoolId],
-    );
-    const skills = await qAll<SkillSummaryRow>(
-      "SELECT id, name, level FROM skills WHERE student_id = ? AND school_id = ?",
-      [body.student_id, schoolId],
-    );
+    const grades = db
+      .prepare(
+        "SELECT id, student_id, course_id, grade FROM grades WHERE student_id = ? AND school_id = ?",
+      )
+      .all(body.student_id, schoolId) as GradeSummaryRow[];
+    const skills = db
+      .prepare("SELECT id, name, level FROM skills WHERE student_id = ? AND school_id = ?")
+      .all(body.student_id, schoolId) as SkillSummaryRow[];
 
     const weeks = buildGeneratedWeeks(body.subject, body.goals, body.duration_weeks);
     const avgGrade =
@@ -288,26 +281,25 @@ router.post(
       .toISOString()
       .split("T")[0];
 
-    await qRun(
+    db.prepare(
       `INSERT INTO study_plans (
          id, student_id, title, description, goals, schedule_json, ai_feedback,
          start_date, end_date, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        body.student_id,
-        `${body.subject} Study Plan`,
-        `AI-generated study plan for ${body.subject}`,
-        body.goals,
-        JSON.stringify(weeks),
-        aiFeedback,
-        startDate,
-        endDate,
-        schoolId,
-      ],
+    ).run(
+      id,
+      body.student_id,
+      `${body.subject} Study Plan`,
+      `AI-generated study plan for ${body.subject}`,
+      body.goals,
+      JSON.stringify(weeks),
+      aiFeedback,
+      startDate,
+      endDate,
+      schoolId,
     );
 
-    const data = await getStudyPlanById(id, schoolId);
+    const data = getStudyPlanById(id, schoolId);
     if (!data) {
       throw new AppError("Generated study plan could not be loaded", 500);
     }
@@ -320,14 +312,14 @@ router.put(
   validate(studyPlanUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getStudyPlanById(req.params.id, schoolId);
+    const existing = getStudyPlanById(req.params.id, schoolId);
     if (!existing) throw new AppError("Study plan not found", 404);
 
     const body = parseStudyPlanUpdate(req);
     const studentId = body.student_id ?? existing.student_id;
-    await assertStudentBelongsToSchool(studentId, schoolId);
+    assertStudentBelongsToSchool(studentId, schoolId);
 
-    await qRun(
+    db.prepare(
       `UPDATE study_plans
        SET student_id = ?,
            title = ?,
@@ -337,21 +329,20 @@ router.put(
            end_date = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [
-        studentId,
-        body.title ?? existing.title,
-        body.description !== undefined
-          ? normalizeOptionalText(body.description)
-          : existing.description,
-        body.goals ?? existing.goals,
-        body.start_date ?? existing.start_date,
-        body.end_date !== undefined ? normalizeOptionalDate(body.end_date) : existing.end_date,
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      studentId,
+      body.title ?? existing.title,
+      body.description !== undefined
+        ? normalizeOptionalText(body.description)
+        : existing.description,
+      body.goals ?? existing.goals,
+      body.start_date ?? existing.start_date,
+      body.end_date !== undefined ? normalizeOptionalDate(body.end_date) : existing.end_date,
+      req.params.id,
+      schoolId,
     );
 
-    const data = await getStudyPlanById(req.params.id, schoolId);
+    const data = getStudyPlanById(req.params.id, schoolId);
     if (!data) throw new AppError("Updated study plan could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -362,20 +353,24 @@ router.patch(
   validate(studyPlanProgressSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getStudyPlanById(req.params.id, schoolId);
+    const existing = getStudyPlanById(req.params.id, schoolId);
     if (!existing) throw new AppError("Study plan not found", 404);
 
     const body = parseStudyPlanProgress(req);
-    await qRun(
+    db.prepare(
       `UPDATE study_plans
        SET progress = ?,
            status = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [body.progress ?? existing.progress, body.status ?? existing.status, req.params.id, schoolId],
+    ).run(
+      body.progress ?? existing.progress,
+      body.status ?? existing.status,
+      req.params.id,
+      schoolId,
     );
 
-    const data = await getStudyPlanById(req.params.id, schoolId);
+    const data = getStudyPlanById(req.params.id, schoolId);
     if (!data) {
       throw new AppError("Updated study plan progress could not be loaded", 500);
     }
@@ -388,10 +383,13 @@ router.delete(
   validate(studyPlanIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getStudyPlanById(req.params.id, schoolId);
+    const existing = getStudyPlanById(req.params.id, schoolId);
     if (!existing) throw new AppError("Study plan not found", 404);
 
-    await qRun("DELETE FROM study_plans WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
+    db.prepare("DELETE FROM study_plans WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      schoolId,
+    );
     res.json({ status: "success", data: getDeleteResult(req.params.id) });
   }),
 );

@@ -38,7 +38,7 @@ router.get(
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await listProviderSchools({
+      data: listProviderSchools({
         q: typeof req.query.q === "string" ? req.query.q : undefined,
         plan: typeof req.query.plan === "string" ? req.query.plan : undefined,
         status: typeof req.query.status === "string" ? req.query.status : undefined,
@@ -53,7 +53,7 @@ router.get(
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await getProviderSchoolUsage(req.params.id),
+      data: getProviderSchoolUsage(req.params.id),
     });
   }),
 );
@@ -64,7 +64,7 @@ router.get(
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await getProviderSchoolBilling(req.params.id),
+      data: getProviderSchoolBilling(req.params.id),
     });
   }),
 );
@@ -75,7 +75,7 @@ router.put(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await updateProviderSchoolTransportLocation(
+      data: updateProviderSchoolTransportLocation(
         req.params.id,
         req.params.routeId,
         req.body ?? {},
@@ -91,7 +91,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await setProviderSchoolLifecycle(
+      data: setProviderSchoolLifecycle(
         req.params.id,
         "active",
         req.user.id,
@@ -107,7 +107,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await setProviderSchoolLifecycle(
+      data: setProviderSchoolLifecycle(
         req.params.id,
         "suspended",
         req.user.id,
@@ -123,7 +123,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await setProviderSchoolLifecycle(
+      data: setProviderSchoolLifecycle(
         req.params.id,
         "cancelled",
         req.user.id,
@@ -139,7 +139,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await changeProviderSchoolPlan(req.params.id, req.body ?? {}, req.user.id),
+      data: changeProviderSchoolPlan(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );
@@ -150,7 +150,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await extendProviderSchoolTrial(req.params.id, req.body ?? {}, req.user.id),
+      data: extendProviderSchoolTrial(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );
@@ -161,7 +161,7 @@ router.post(
   catchAsync<AuthRequest>(async (req, res) => {
     res.status(201).json({
       status: "success",
-      data: await recordProviderSchoolBillingEvent(req.params.id, req.body ?? {}, req.user.id),
+      data: recordProviderSchoolBillingEvent(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );
@@ -172,7 +172,7 @@ router.get(
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await getProviderSchoolDetail(req.params.id),
+      data: getProviderSchoolDetail(req.params.id),
     });
   }),
 );
@@ -192,7 +192,7 @@ router.patch(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await updateProviderSchool(req.params.id, req.body ?? {}, req.user.id),
+      data: updateProviderSchool(req.params.id, req.body ?? {}, req.user.id),
     });
   }),
 );
@@ -203,7 +203,7 @@ router.delete(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: await setProviderSchoolLifecycle(
+      data: setProviderSchoolLifecycle(
         req.params.id,
         "cancelled",
         req.user.id,

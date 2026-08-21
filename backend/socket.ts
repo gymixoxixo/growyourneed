@@ -1,5 +1,5 @@
-import type { Server as HttpServer } from "node:http";
 import { createAdapter } from "@socket.io/redis-adapter";
+import type { Server as HttpServer } from "http";
 import jwt from "jsonwebtoken";
 import { Server, type Socket } from "socket.io";
 import { v4 as uuidv4 } from "uuid";
@@ -17,10 +17,9 @@ import type {
   SocketTransportLocationUpdatedEvent,
 } from "../shared/platform";
 import config from "./config";
-import { qGet, qRun } from "./db-query";
+import db from "./db";
 import redisClient, { redisAvailable } from "./redis";
 import { buildCorsOriginValidator } from "./utils/cors-origins";
-import logger from "./utils/logger";
 
 interface JwtPayload {
   id: string;
@@ -50,23 +49,6 @@ interface SocketRoomUser {
   individual_account_id: string | null;
 }
 
-interface ThreadMembershipRow {
-  id: string;
-}
-
-function runDetached(label: string, task: Promise<unknown>): void {
-  task.catch((error: unknown) => {
-    logger.warn(label, { error });
-  });
-}
-
-function runSocketAuth(socket: Socket, next: (err?: Error) => void): void {
-  authenticateSocket(socket, next).catch((error: unknown) => {
-    logger.warn("socket auth middleware failed unexpectedly", { error });
-    next(new Error("Invalid token"));
-  });
-}
-
 export function getSocketRoomsForUser(user: SocketRoomUser): string[] {
   const rooms = [`user:${user.id}`, `role:${user.role}`];
 
@@ -82,112 +64,6 @@ export function getSocketRoomsForUser(user: SocketRoomUser): string[] {
   }
 
   return rooms;
-}
-
-async function authenticateSocket(socket: Socket, next: (err?: Error) => void): Promise<void> {
-  const rawToken: unknown = socket.handshake.auth.token;
-  const token = typeof rawToken === "string" ? rawToken : null;
-  if (!token) {
-    next(new Error("Authentication required"));
-    return;
-  }
-
-  try {
-    const decoded = jwt.verify(token, config.jwtSecret) as JwtPayload;
-    const user = await qGet<SocketUser>(
-      "SELECT id, email, role, school_id, individual_account_id, name FROM users WHERE id = ?",
-      [decoded.id],
-    );
-
-    if (!user) {
-      next(new Error("User not found"));
-      return;
-    }
-
-    if (user.role === "individual" && !user.individual_account_id) {
-      next(new Error("Individual account not found"));
-      return;
-    }
-
-    (socket as AuthSocket).user = user;
-    next();
-  } catch (error) {
-    logger.warn("socket auth rejected connection", { error });
-    next(new Error("Invalid token"));
-  }
-}
-
-async function findThreadMembership(
-  user: SocketUser,
-  threadId: string,
-): Promise<ThreadMembershipRow | undefined> {
-  return qGet<ThreadMembershipRow>(
-    `SELECT mt.id
-       FROM message_threads mt
-       JOIN message_thread_participants mtp ON mtp.thread_id = mt.id
-      WHERE mt.id = ?
-        AND mtp.user_id = ?
-        AND (
-          (? IS NOT NULL AND mt.school_id = ?)
-          OR (? IS NOT NULL AND mt.individual_account_id = ?)
-          OR (? = 'provider' AND mt.school_id IS NULL AND mt.individual_account_id IS NULL)
-        )
-      LIMIT 1`,
-    [
-      threadId,
-      user.id,
-      user.school_id,
-      user.school_id,
-      user.individual_account_id,
-      user.individual_account_id,
-      user.role,
-    ],
-  );
-}
-
-async function handleThreadSubscribe(
-  socket: Socket,
-  user: SocketUser,
-  payload: { threadId?: string },
-): Promise<void> {
-  const threadId = payload.threadId?.trim();
-  if (!threadId) return;
-
-  try {
-    const membership = await findThreadMembership(user, threadId);
-    if (membership) {
-      socket.join(`thread:${threadId}`);
-    }
-  } catch (error) {
-    logger.warn("socket thread subscribe membership check failed", { error });
-  }
-}
-
-async function handleThreadTyping(
-  socket: Socket,
-  user: SocketUser,
-  payload: { threadId?: string; isTyping?: boolean },
-): Promise<void> {
-  const threadId = payload.threadId?.trim();
-  if (!threadId) return;
-
-  try {
-    const membership = await findThreadMembership(user, threadId);
-    if (!membership) {
-      return;
-    }
-
-    const typingPayload: SocketThreadTypingEvent = {
-      thread_id: threadId,
-      user_id: user.id,
-      user_name: user.name,
-      is_typing: Boolean(payload.isTyping),
-    };
-
-    socket.to(`thread:${threadId}`).emit("thread.typing", typingPayload);
-  } catch (error) {
-    logger.warn("socket thread typing membership check failed", { error });
-  }
 }
 
 export function initSocketIO(httpServer: HttpServer) {
@@ -207,31 +83,70 @@ export function initSocketIO(httpServer: HttpServer) {
   const pubClient = redisAvailable ? redisClient.duplicate() : null;
   const subClient = redisAvailable ? redisClient.duplicate() : null;
   if (pubClient && subClient) {
-    pubClient.on("error", (error) => logger.warn("Socket Redis pub error", { error }));
-    subClient.on("error", (error) => logger.warn("Socket Redis sub error", { error }));
+    pubClient.on("error", (e) => console.warn("[Socket Redis pub]", e.message));
+    subClient.on("error", (e) => console.warn("[Socket Redis sub]", e.message));
     io.adapter(createAdapter(pubClient, subClient));
-    logger.info("Socket.io Redis adapter active");
+    console.info("[Socket.io] Redis adapter active.");
   } else {
-    logger.info("Socket.io using in-memory adapter because Redis is unavailable");
+    console.info("[Socket.io] Using in-memory adapter (Redis unavailable).");
   }
 
   // JWT authentication middleware for socket connections
   io.use((socket: Socket, next) => {
-    runSocketAuth(socket, next);
+    const token = socket.handshake.auth.token;
+    if (!token) return next(new Error("Authentication required"));
+
+    try {
+      const decoded = jwt.verify(token, config.jwtSecret) as JwtPayload;
+      const user = db
+        .prepare(
+          "SELECT id, email, role, school_id, individual_account_id, name FROM users WHERE id = ?",
+        )
+        .get(decoded.id) as SocketUser | undefined;
+      if (!user) return next(new Error("User not found"));
+      if (user.role === "individual" && !user.individual_account_id) {
+        return next(new Error("Individual account not found"));
+      }
+      (socket as AuthSocket).user = user;
+      next();
+    } catch {
+      next(new Error("Invalid token"));
+    }
   });
 
   io.on("connection", (socket: Socket) => {
     const user = (socket as AuthSocket).user;
 
-    for (const room of getSocketRoomsForUser(user)) {
+    getSocketRoomsForUser(user).forEach((room) => {
       socket.join(room);
-    }
+    });
 
     socket.on("thread:subscribe", (payload: { threadId?: string }) => {
-      runDetached(
-        "socket thread subscribe handler failed unexpectedly",
-        handleThreadSubscribe(socket, user, payload),
-      );
+      const threadId = payload.threadId?.trim();
+      if (!threadId) return;
+
+      const membership = db
+        .prepare(
+          `SELECT mt.id
+           FROM message_threads mt
+           JOIN message_thread_participants mtp ON mtp.thread_id = mt.id
+           WHERE mt.id = ?
+             AND mtp.user_id = ?
+             AND (
+               (? IS NOT NULL AND mt.school_id = ?)
+               OR (? IS NULL AND mt.individual_account_id IS NULL)
+             )
+           LIMIT 1`,
+        )
+        .get(threadId, user.id, user.school_id, user.school_id, user.school_id) as
+        | { id: string }
+        | undefined;
+
+      if (!membership) {
+        return;
+      }
+
+      socket.join(`thread:${threadId}`);
     });
 
     socket.on("thread:unsubscribe", (payload: { threadId?: string }) => {
@@ -241,10 +156,42 @@ export function initSocketIO(httpServer: HttpServer) {
     });
 
     socket.on("thread:typing", (payload: { threadId?: string; isTyping?: boolean }) => {
-      runDetached(
-        "socket thread typing handler failed unexpectedly",
-        handleThreadTyping(socket, user, payload),
-      );
+      const threadId = payload.threadId?.trim();
+      if (!threadId) return;
+
+      const membership = db
+        .prepare(
+          `SELECT mt.id
+             FROM message_threads mt
+             JOIN message_thread_participants mtp ON mtp.thread_id = mt.id
+             WHERE mt.id = ?
+               AND mtp.user_id = ?
+               AND (
+                 (? IS NOT NULL AND mt.school_id = ?)
+                 OR (? IS NULL AND mt.individual_account_id IS NULL)
+               )
+             LIMIT 1`,
+        )
+        .get(threadId, user.id, user.school_id, user.school_id, user.school_id) as
+        | { id: string }
+        | undefined;
+
+      if (!membership) {
+        return;
+      }
+
+      const typingPayload: SocketThreadTypingEvent = {
+        thread_id: threadId,
+        user_id: user.id,
+        user_name: user.name,
+        is_typing: Boolean(payload.isTyping),
+      };
+
+      socket.to(`thread:${threadId}`).emit("thread.typing", typingPayload);
+    });
+
+    socket.on("disconnect", () => {
+      // cleanup if needed
     });
   });
 
@@ -273,13 +220,13 @@ export function notifyUser(
     created_at: new Date().toISOString(),
   };
 
-  runDetached(
-    "socket notify user persistence skipped",
-    qRun(
+  try {
+    db.prepare(
       "INSERT INTO notifications (id, user_id, title, message, type, school_id) VALUES (?, ?, ?, ?, ?, ?)",
-      [id, userId, notification.title, notification.message, type, schoolId],
-    ),
-  );
+    ).run(id, userId, notification.title, notification.message, type, schoolId);
+  } catch (error) {
+    console.warn("[socket.notifyUser] persistence skipped:", error);
+  }
 
   if (io) {
     io.to(`user:${userId}`).emit("notification", payload);
@@ -303,13 +250,13 @@ export function notifySchool(
     created_at: new Date().toISOString(),
   };
 
-  runDetached(
-    "socket notify school persistence skipped",
-    qRun(
+  try {
+    db.prepare(
       "INSERT INTO notifications (id, user_id, title, message, type, school_id) VALUES (?, NULL, ?, ?, ?, ?)",
-      [id, notification.title, notification.message, type, schoolId],
-    ),
-  );
+    ).run(id, notification.title, notification.message, type, schoolId);
+  } catch (error) {
+    console.warn("[socket.notifySchool] persistence skipped:", error);
+  }
 
   if (io) {
     io.to(`school:${schoolId}`).emit("notification", payload);

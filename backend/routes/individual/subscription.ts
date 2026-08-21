@@ -219,7 +219,7 @@ router.post(
       cancel_path?: string;
     };
 
-    const price = await getBillingPriceById(price_id);
+    const price = getBillingPriceById(price_id);
     if (!price) {
       throw new AppError("Billing price not found.", 404);
     }

@@ -10,7 +10,7 @@ import type {
   AdminHostelRoomStatus,
   AdminHostelRoomUpdatePayload,
 } from "../../shared/admin-hostel";
-import { knex, qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -31,7 +31,7 @@ const ALLOC_JOIN_COLS =
   "a.id, a.room_id, a.student_id, a.bed_number, a.check_in, a.check_out, a.meal_plan, a.status, a.school_id, a.created_at, a.updated_at, r.building_name, r.room_number, s.name as student_name";
 
 interface CountRow {
-  cnt: number | string | null;
+  cnt: number;
 }
 
 interface StudentIdentityRow {
@@ -85,66 +85,58 @@ function queryText(value: AuthRequest["query"][string]): string | undefined {
     : undefined;
 }
 
-async function getRoom(id: string, schoolId: string): Promise<AdminHostelRoom | undefined> {
-  return qGet<AdminHostelRoom>(
-    `SELECT ${ROOM_COLS}
+function getRoom(id: string, schoolId: string): AdminHostelRoom | undefined {
+  return db
+    .prepare(
+      `SELECT ${ROOM_COLS}
        FROM hostel_rooms
        WHERE id = ? AND school_id = ?`,
-    [id, schoolId],
-  );
+    )
+    .get(id, schoolId) as AdminHostelRoom | undefined;
 }
 
-async function fetchRoom(id: string, schoolId: string): Promise<AdminHostelRoom> {
-  const room = await getRoom(id, schoolId);
+function fetchRoom(id: string, schoolId: string): AdminHostelRoom {
+  const room = getRoom(id, schoolId);
   if (!room) {
     throw new AppError("Room not found", 404);
   }
   return room;
 }
 
-async function getAllocation(
-  id: string,
-  schoolId: string,
-): Promise<AdminHostelAllocation | undefined> {
-  return qGet<AdminHostelAllocation>(
-    `SELECT ${ALLOC_JOIN_COLS}
+function getAllocation(id: string, schoolId: string): AdminHostelAllocation | undefined {
+  return db
+    .prepare(
+      `SELECT ${ALLOC_JOIN_COLS}
        FROM hostel_allocations a
        LEFT JOIN hostel_rooms r
          ON a.room_id = r.id AND r.school_id = a.school_id
        LEFT JOIN students s
          ON a.student_id = s.id AND s.school_id = a.school_id
        WHERE a.id = ? AND a.school_id = ?`,
-    [id, schoolId],
-  );
+    )
+    .get(id, schoolId) as AdminHostelAllocation | undefined;
 }
 
-async function fetchAllocation(id: string, schoolId: string): Promise<AdminHostelAllocation> {
-  const allocation = await getAllocation(id, schoolId);
+function fetchAllocation(id: string, schoolId: string): AdminHostelAllocation {
+  const allocation = getAllocation(id, schoolId);
   if (!allocation) {
     throw new AppError("Allocation not found", 404);
   }
   return allocation;
 }
 
-async function getStudent(studentId: string, schoolId: string): Promise<StudentIdentityRow> {
-  const student = await qGet<StudentIdentityRow>(
-    `SELECT id, name
+function getStudent(studentId: string, schoolId: string): StudentIdentityRow {
+  const student = db
+    .prepare(
+      `SELECT id, name
        FROM students
        WHERE id = ? AND school_id = ?`,
-    [studentId, schoolId],
-  );
+    )
+    .get(studentId, schoolId) as StudentIdentityRow | undefined;
   if (!student) {
     throw new AppError("Student not found", 404);
   }
   return student;
-}
-
-function countValue(row: CountRow | undefined): number {
-  const value = Number(row?.cnt ?? 0);
-  if (!Number.isFinite(value)) {
-    throw new AppError("Hostel stats could not be calculated", 500);
-  }
-  return value;
 }
 
 function statusAfterCapacityChange(
@@ -202,7 +194,7 @@ router.get(
     }
     sql += " ORDER BY building_name, room_number";
 
-    const data = await qAll<AdminHostelRoom>(sql, params);
+    const data = db.prepare(sql).all(...params) as AdminHostelRoom[];
     res.json({ status: "success", data });
   }),
 );
@@ -225,27 +217,26 @@ router.post(
     } = req.body as AdminHostelRoomCreatePayload;
     const id = uuidv4();
 
-    await qRun(
+    db.prepare(
       `INSERT INTO hostel_rooms (
          id, building_name, room_number, floor, room_type, capacity, occupied,
          gender, amenities, monthly_fee, status, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        building_name.trim(),
-        room_number.trim(),
-        floor ?? 0,
-        room_type ?? "shared",
-        capacity ?? 1,
-        gender ?? "any",
-        normalizeOptionalText(amenities) ?? null,
-        monthly_fee ?? 0,
-        status ?? "available",
-        schoolId,
-      ],
+    ).run(
+      id,
+      building_name.trim(),
+      room_number.trim(),
+      floor ?? 0,
+      room_type ?? "shared",
+      capacity ?? 1,
+      gender ?? "any",
+      normalizeOptionalText(amenities) ?? null,
+      monthly_fee ?? 0,
+      status ?? "available",
+      schoolId,
     );
 
-    res.status(201).json({ status: "success", data: await fetchRoom(id, schoolId) });
+    res.status(201).json({ status: "success", data: fetchRoom(id, schoolId) });
   }),
 );
 
@@ -254,7 +245,7 @@ router.put(
   validate(hostelRoomUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await fetchRoom(req.params.id, schoolId);
+    const existing = fetchRoom(req.params.id, schoolId);
     const {
       building_name,
       room_number,
@@ -272,7 +263,7 @@ router.put(
       throw new AppError("Capacity cannot be less than occupied beds", 400);
     }
 
-    await qRun(
+    db.prepare(
       `UPDATE hostel_rooms SET
          building_name = ?,
          room_number = ?,
@@ -285,22 +276,21 @@ router.put(
          status = ?,
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [
-        nextRequiredText(building_name, existing.building_name),
-        nextRequiredText(room_number, existing.room_number),
-        floor ?? existing.floor,
-        room_type ?? existing.room_type,
-        nextCapacity,
-        gender ?? existing.gender,
-        nextOptionalText(amenities, existing.amenities),
-        monthly_fee ?? existing.monthly_fee,
-        statusAfterCapacityChange(existing, nextCapacity, status),
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      nextRequiredText(building_name, existing.building_name),
+      nextRequiredText(room_number, existing.room_number),
+      floor ?? existing.floor,
+      room_type ?? existing.room_type,
+      nextCapacity,
+      gender ?? existing.gender,
+      nextOptionalText(amenities, existing.amenities),
+      monthly_fee ?? existing.monthly_fee,
+      statusAfterCapacityChange(existing, nextCapacity, status),
+      req.params.id,
+      schoolId,
     );
 
-    res.json({ status: "success", data: await fetchRoom(req.params.id, schoolId) });
+    res.json({ status: "success", data: fetchRoom(req.params.id, schoolId) });
   }),
 );
 
@@ -309,19 +299,23 @@ router.delete(
   validate(hostelRoomIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await fetchRoom(req.params.id, schoolId);
-    const activeAllocation = await qGet<{ id: string }>(
-      `SELECT id
+    const existing = fetchRoom(req.params.id, schoolId);
+    const activeAllocation = db
+      .prepare(
+        `SELECT id
          FROM hostel_allocations
          WHERE room_id = ? AND school_id = ? AND status = 'active'
          LIMIT 1`,
-      [existing.id, schoolId],
-    );
+      )
+      .get(existing.id, schoolId) as { id: string } | undefined;
     if (activeAllocation) {
       throw new AppError("Cannot delete a room with active allocations", 400);
     }
 
-    await qRun("DELETE FROM hostel_rooms WHERE id = ? AND school_id = ?", [existing.id, schoolId]);
+    db.prepare("DELETE FROM hostel_rooms WHERE id = ? AND school_id = ?").run(
+      existing.id,
+      schoolId,
+    );
     res.json({ status: "success", data: { id: existing.id } });
   }),
 );
@@ -361,7 +355,7 @@ router.get(
     }
     sql += " ORDER BY a.created_at DESC";
 
-    const data = await qAll<AdminHostelAllocation>(sql, params);
+    const data = db.prepare(sql).all(...params) as AdminHostelAllocation[];
     res.json({ status: "success", data });
   }),
 );
@@ -374,12 +368,13 @@ router.post(
     const { room_id, student_id, bed_number, check_in, meal_plan } =
       req.body as AdminHostelAllocationCreatePayload;
 
-    const room = await qGet<RoomCapacityRow>(
-      `SELECT id, capacity, occupied, status
+    const room = db
+      .prepare(
+        `SELECT id, capacity, occupied, status
          FROM hostel_rooms
          WHERE id = ? AND school_id = ?`,
-      [room_id, schoolId],
-    );
+      )
+      .get(room_id, schoolId) as RoomCapacityRow | undefined;
     if (!room) {
       throw new AppError("Room not found", 404);
     }
@@ -390,42 +385,43 @@ router.post(
       throw new AppError("Room is full", 400);
     }
 
-    await getStudent(student_id, schoolId);
+    getStudent(student_id, schoolId);
 
-    const activeStudentAllocation = await qGet<{ id: string }>(
-      `SELECT id
+    const activeStudentAllocation = db
+      .prepare(
+        `SELECT id
          FROM hostel_allocations
          WHERE student_id = ? AND school_id = ? AND status = 'active'
          LIMIT 1`,
-      [student_id, schoolId],
-    );
+      )
+      .get(student_id, schoolId) as { id: string } | undefined;
     if (activeStudentAllocation) {
       throw new AppError("Student already has an active hostel allocation", 409);
     }
 
     const normalizedBedNumber = normalizeOptionalText(bed_number) ?? null;
     if (normalizedBedNumber) {
-      const bedConflict = await qGet<{ id: string }>(
-        `SELECT id
+      const bedConflict = db
+        .prepare(
+          `SELECT id
            FROM hostel_allocations
            WHERE room_id = ? AND bed_number = ? AND school_id = ? AND status = 'active'
            LIMIT 1`,
-        [room_id, normalizedBedNumber, schoolId],
-      );
+        )
+        .get(room_id, normalizedBedNumber, schoolId) as { id: string } | undefined;
       if (bedConflict) {
         throw new AppError("Bed is already allocated", 409);
       }
     }
 
     const id = uuidv4();
-    await knex.transaction(async (trx) => {
-      await trx.raw(
+    const createAllocation = db.transaction(() => {
+      db.prepare(
         `INSERT INTO hostel_allocations (
            id, room_id, student_id, bed_number, check_in, meal_plan, school_id
          ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [id, room_id, student_id, normalizedBedNumber, check_in, meal_plan ?? "full", schoolId],
-      );
-      await trx.raw(
+      ).run(id, room_id, student_id, normalizedBedNumber, check_in, meal_plan ?? "full", schoolId);
+      db.prepare(
         `UPDATE hostel_rooms
          SET occupied = occupied + 1,
              status = CASE
@@ -434,11 +430,11 @@ router.post(
              END,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-        [room_id, schoolId],
-      );
+      ).run(room_id, schoolId);
     });
+    createAllocation();
 
-    res.status(201).json({ status: "success", data: await fetchAllocation(id, schoolId) });
+    res.status(201).json({ status: "success", data: fetchAllocation(id, schoolId) });
   }),
 );
 
@@ -447,12 +443,13 @@ router.put(
   validate(hostelAllocationVacateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const allocation = await qGet<AllocationRoomRow>(
-      `SELECT id, room_id, status
+    const allocation = db
+      .prepare(
+        `SELECT id, room_id, status
          FROM hostel_allocations
          WHERE id = ? AND school_id = ?`,
-      [req.params.id, schoolId],
-    );
+      )
+      .get(req.params.id, schoolId) as AllocationRoomRow | undefined;
     if (!allocation) {
       throw new AppError("Allocation not found", 404);
     }
@@ -460,35 +457,31 @@ router.put(
       throw new AppError("Only active allocations can be vacated", 400);
     }
 
-    await knex.transaction(async (trx) => {
-      await trx.raw(
+    const vacateAllocation = db.transaction(() => {
+      db.prepare(
         `UPDATE hostel_allocations
          SET status = 'vacated',
              check_out = CURRENT_TIMESTAMP,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-        [allocation.id, schoolId],
-      );
-      await trx.raw(
+      ).run(allocation.id, schoolId);
+      db.prepare(
         `UPDATE hostel_rooms
-         SET occupied = CASE
-               WHEN occupied - 1 < 0 THEN 0
-               ELSE occupied - 1
-             END,
+         SET occupied = MAX(0, occupied - 1),
              status = CASE
                WHEN status IN ('maintenance', 'closed') THEN status
-               WHEN CASE WHEN occupied - 1 < 0 THEN 0 ELSE occupied - 1 END >= capacity THEN 'full'
+               WHEN MAX(0, occupied - 1) >= capacity THEN 'full'
                ELSE 'available'
              END,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-        [allocation.room_id, schoolId],
-      );
+      ).run(allocation.room_id, schoolId);
     });
+    vacateAllocation();
 
     res.json({
       status: "success",
-      data: await fetchAllocation(allocation.id, schoolId),
+      data: fetchAllocation(allocation.id, schoolId),
     });
   }),
 );
@@ -499,30 +492,28 @@ router.get(
   validate(hostelStatsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const totalRooms = await qGet<CountRow>(
-      "SELECT COUNT(*) as cnt FROM hostel_rooms WHERE school_id = ?",
-      [schoolId],
-    );
-    const totalBeds = await qGet<CountRow>(
-      "SELECT COALESCE(SUM(capacity), 0) as cnt FROM hostel_rooms WHERE school_id = ?",
-      [schoolId],
-    );
-    const occupied = await qGet<CountRow>(
-      "SELECT COALESCE(SUM(occupied), 0) as cnt FROM hostel_rooms WHERE school_id = ?",
-      [schoolId],
-    );
-    const activeAlloc = await qGet<CountRow>(
-      "SELECT COUNT(*) as cnt FROM hostel_allocations WHERE school_id = ? AND status = 'active'",
-      [schoolId],
-    );
+    const totalRooms = db
+      .prepare("SELECT COUNT(*) as cnt FROM hostel_rooms WHERE school_id = ?")
+      .get(schoolId) as CountRow;
+    const totalBeds = db
+      .prepare("SELECT COALESCE(SUM(capacity), 0) as cnt FROM hostel_rooms WHERE school_id = ?")
+      .get(schoolId) as CountRow;
+    const occupied = db
+      .prepare("SELECT COALESCE(SUM(occupied), 0) as cnt FROM hostel_rooms WHERE school_id = ?")
+      .get(schoolId) as CountRow;
+    const activeAlloc = db
+      .prepare(
+        "SELECT COUNT(*) as cnt FROM hostel_allocations WHERE school_id = ? AND status = 'active'",
+      )
+      .get(schoolId) as CountRow;
 
     res.json({
       status: "success",
       data: {
-        total_rooms: countValue(totalRooms),
-        total_beds: countValue(totalBeds),
-        occupied_beds: countValue(occupied),
-        active_allocations: countValue(activeAlloc),
+        total_rooms: totalRooms.cnt,
+        total_beds: totalBeds.cnt,
+        occupied_beds: occupied.cnt,
+        active_allocations: activeAlloc.cnt,
       },
     });
   }),

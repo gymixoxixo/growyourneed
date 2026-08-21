@@ -1,5 +1,6 @@
 import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
+import db from "../db";
 import { qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictToSuperAdmin } from "../middleware/auth";
 import { validate } from "../middleware/validate";
@@ -34,18 +35,6 @@ interface SchoolRow {
   updated_at: string;
   student_count: number;
   teacher_count: number;
-}
-
-interface CreateSchoolBody {
-  name: string;
-  slug: string;
-  plan: "starter" | "professional" | "enterprise";
-  admin_email: string;
-  max_students: number;
-  max_teachers: number;
-  timezone: string;
-  country?: string;
-  trial_ends_at?: string;
 }
 
 interface SchoolStatsRow {
@@ -159,14 +148,34 @@ router.post(
   "/",
   validate(createSchoolSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const body = req.body as CreateSchoolBody;
+    const {
+      name,
+      slug,
+      plan,
+      admin_email,
+      max_students,
+      max_teachers,
+      timezone,
+      country,
+      trial_ends_at,
+    } = req.body as {
+      name: string;
+      slug: string;
+      plan: "starter" | "professional" | "enterprise";
+      admin_email: string;
+      max_students: number;
+      max_teachers: number;
+      timezone: string;
+      country?: string;
+      trial_ends_at?: string;
+    };
 
     const existing = await qGet<{ id: string }>(
       "SELECT id FROM schools WHERE slug = ? AND tenant_type = 'school'",
-      [body.slug],
+      [slug],
     );
     if (existing) {
-      throw new AppError(`A school with slug '${body.slug}' already exists.`, 409);
+      throw new AppError(`A school with slug '${slug}' already exists.`, 409);
     }
 
     const id = uuidv4();
@@ -178,15 +187,15 @@ router.post(
        VALUES (?, ?, ?, 'school', ?, 'trial', ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
-        body.name,
-        body.slug,
-        body.plan ?? "starter",
-        body.max_students ?? 500,
-        body.max_teachers ?? 50,
-        body.admin_email,
-        body.timezone ?? "UTC",
-        body.country ?? null,
-        body.trial_ends_at ?? null,
+        name,
+        slug,
+        plan ?? "starter",
+        max_students ?? 500,
+        max_teachers ?? 50,
+        admin_email,
+        timezone ?? "UTC",
+        country ?? null,
+        trial_ends_at ?? null,
         now,
         now,
       ],
@@ -362,18 +371,6 @@ const BILLING_EVENT_COLUMNS =
   "id, school_id, event_type, old_value, new_value, amount, currency, notes, created_by, created_at";
 
 interface SchoolUsageRow {
-  student_count: number | string | null;
-  teacher_count: number | string | null;
-  course_count: number | string | null;
-  active_enrollment_count: number | string | null;
-  invoice_count: number | string | null;
-  revenue_total: number | string | null;
-  attendance_records: number | string | null;
-  assignment_count: number | string | null;
-  storage_doc_count: number | string | null;
-}
-
-interface SchoolUsage {
   student_count: number;
   teacher_count: number;
   course_count: number;
@@ -383,26 +380,6 @@ interface SchoolUsage {
   attendance_records: number;
   assignment_count: number;
   storage_doc_count: number;
-}
-
-function toUsageNumber(value: number | string | null | undefined): number {
-  if (value === null || value === undefined) return 0;
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : 0;
-}
-
-function normalizeSchoolUsage(row: SchoolUsageRow | undefined): SchoolUsage {
-  return {
-    student_count: toUsageNumber(row?.student_count),
-    teacher_count: toUsageNumber(row?.teacher_count),
-    course_count: toUsageNumber(row?.course_count),
-    active_enrollment_count: toUsageNumber(row?.active_enrollment_count),
-    invoice_count: toUsageNumber(row?.invoice_count),
-    revenue_total: toUsageNumber(row?.revenue_total),
-    attendance_records: toUsageNumber(row?.attendance_records),
-    assignment_count: toUsageNumber(row?.assignment_count),
-    storage_doc_count: toUsageNumber(row?.storage_doc_count),
-  };
 }
 
 // ── GET /api/saas/:id/billing — paginated billing event log ──────────────────
@@ -463,9 +440,11 @@ router.get(
     );
     if (!school) throw new AppError("School not found.", 404);
 
+    // Use synchronous Better-SQLite3 for multi-query aggregation efficiency
     const sid = req.params.id;
-    const usageRow = await qGet<SchoolUsageRow>(
-      `SELECT
+    const usage = db
+      .prepare(
+        `SELECT
            (SELECT COUNT(*) FROM students WHERE school_id = ?) AS student_count,
            (SELECT COUNT(*) FROM users WHERE school_id = ?
              AND role IN ('teacher','staff','admin') AND is_super_admin = 0) AS teacher_count,
@@ -476,9 +455,8 @@ router.get(
            (SELECT COUNT(*) FROM attendance WHERE school_id = ?) AS attendance_records,
            (SELECT COUNT(*) FROM assignments WHERE school_id = ?) AS assignment_count,
            (SELECT COUNT(*) FROM documents WHERE school_id = ?) AS storage_doc_count`,
-      [sid, sid, sid, sid, sid, sid, sid, sid, sid],
-    );
-    const usage = normalizeSchoolUsage(usageRow);
+      )
+      .get(sid, sid, sid, sid, sid, sid, sid, sid, sid) as SchoolUsageRow;
 
     res.json({
       status: "success",

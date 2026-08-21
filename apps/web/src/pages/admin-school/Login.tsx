@@ -10,7 +10,6 @@ import {
   Layers,
   Loader2,
   Lock,
-  type LucideIcon,
   Mail,
   Radio,
   Rocket,
@@ -74,6 +73,8 @@ function GlassCard({
   return (
     <div
       ref={refObj}
+      onMouseMove={tilt.onMove}
+      onMouseLeave={tilt.onLeave}
       style={{
         ...tilt.style,
         animation: `fadeSlideUp .9s ease-out ${delay} both`,
@@ -311,162 +312,6 @@ function ErrorBox({ msg }: { msg: string }) {
   );
 }
 
-interface CenterCard {
-  icon: LucideIcon;
-  title: string;
-  desc: string;
-  color: string;
-  glow: string;
-  stat: string;
-  statLabel: string;
-}
-
-const centerCards: CenterCard[] = [
-  {
-    icon: Brain,
-    title: "Neural Adaptive Learning",
-    desc: "AI-driven pathways that evolve with every interaction, delivering hyper-personalized curricula in real time.",
-    color: "#818cf8",
-    glow: "rgba(99,102,241,.3)",
-    stat: "98.7%",
-    statLabel: "Accuracy",
-  },
-  {
-    icon: Atom,
-    title: "Quantum Analytics Engine",
-    desc: "Process millions of learning data-points instantly. Predict student outcomes before they happen.",
-    color: "#06b6d4",
-    glow: "rgba(6,182,212,.3)",
-    stat: "2.4PB",
-    statLabel: "Processed",
-  },
-  {
-    icon: GraduationCap,
-    title: "Holographic Classrooms",
-    desc: "Immersive 3D environments that transcend physical boundaries. Learn anywhere in the metaverse.",
-    color: "#a78bfa",
-    glow: "rgba(167,139,250,.3)",
-    stat: "12K+",
-    statLabel: "Students",
-  },
-  {
-    icon: Rocket,
-    title: "Warp-Speed Assessments",
-    desc: "Real-time evaluation powered by neural networks. Instant feedback loops accelerate mastery.",
-    color: "#f472b6",
-    glow: "rgba(244,114,182,.3)",
-    stat: "0.3ms",
-    statLabel: "Latency",
-  },
-];
-
-const centerHexDecorations = [
-  { id: "north-west", t: "6%", l: "14%", s: 26, d: 0 },
-  { id: "south-east", t: "78%", l: "76%", s: 20, d: 2.5 },
-  { id: "north-east", t: "16%", l: "82%", s: 16, d: 5 },
-  { id: "south-west", t: "82%", l: "10%", s: 22, d: 7 },
-  { id: "mid-west", t: "45%", l: "5%", s: 14, d: 3 },
-] as const;
-
-const waveformBars = Array.from({ length: 15 }, (_, index) => ({
-  id: `waveform-${index}`,
-  delay: index * 0.08,
-  duration: 1 + (index % 5) * 0.16,
-}));
-
-function getCenterCardStyle(
-  card: CenterCard,
-  isActive: boolean,
-  diff: number,
-): React.CSSProperties {
-  return {
-    animation: isActive ? "cardEnter .7s ease-out" : undefined,
-    background: "linear-gradient(155deg,rgba(12,10,30,.96),rgba(18,14,40,.92),rgba(8,10,24,.96))",
-    border: `1px solid ${isActive ? `${card.color}40` : "rgba(99,102,241,.06)"}`,
-    boxShadow: isActive
-      ? `0 0 50px ${card.glow}, 0 25px 70px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.04)`
-      : "0 12px 35px rgba(0,0,0,.3)",
-    opacity: isActive ? 1 : Math.max(0.2, 0.5 - Math.abs(diff) * 0.15),
-    pointerEvents: isActive ? "auto" : "none",
-    transform: `translateY(${diff * 25}px) translateZ(${isActive ? 50 : -25 * Math.abs(diff)}px) scale(${isActive ? 1 : 0.9 - Math.abs(diff) * 0.03}) rotateX(${diff * -4}deg)`,
-    zIndex: isActive ? 10 : 5 - Math.abs(diff),
-  };
-}
-
-function CenterFeatureCard({
-  activeIndex,
-  card,
-  index,
-}: {
-  activeIndex: number;
-  card: CenterCard;
-  index: number;
-}) {
-  const isActive = index === activeIndex;
-  const diff = index - activeIndex;
-  const Icon = card.icon;
-
-  return (
-    <div
-      className="absolute inset-0 rounded-2xl transition-all duration-800 ease-in-out overflow-hidden"
-      style={getCenterCardStyle(card, isActive, diff)}
-    >
-      <div
-        className="absolute top-0 left-1/2 -translate-x-1/2 w-3/4 h-px transition-opacity duration-700"
-        style={{
-          background: `linear-gradient(90deg,transparent,${card.color}60,transparent)`,
-          opacity: isActive ? 1 : 0,
-        }}
-      />
-      <div className="relative h-full p-5 xl:p-6 flex flex-col">
-        <div
-          className="w-10 h-10 xl:w-11 xl:h-11 rounded-xl flex items-center justify-center mb-3 xl:mb-4 transition-all duration-700"
-          style={{
-            background: `linear-gradient(135deg,${card.color}18,${card.color}06)`,
-            border: `1px solid ${card.color}28`,
-            boxShadow: isActive ? `0 0 22px ${card.glow}` : "none",
-          }}
-        >
-          <Icon className="w-5 h-5 xl:w-5.5 xl:h-5.5" style={{ color: card.color }} />
-        </div>
-        <h3 className="text-sm xl:text-base font-bold text-white/90 mb-2 leading-tight">
-          {card.title}
-        </h3>
-        <p className="text-[0.62rem] xl:text-[0.68rem] text-gray-500 leading-relaxed">
-          {card.desc}
-        </p>
-        <div className="mt-auto flex items-end justify-between pt-4">
-          <div>
-            <div className="text-sm xl:text-base font-black" style={{ color: card.color }}>
-              {card.stat}
-            </div>
-            <div className="text-[0.55rem] text-gray-500 uppercase tracking-[0.15em]">
-              {card.statLabel}
-            </div>
-          </div>
-          <Radio
-            className="w-4 h-4"
-            style={{ color: isActive ? card.color : "rgba(99,102,241,.15)" }}
-          />
-        </div>
-        <div
-          className="mt-2.5 h-0.75 rounded-full overflow-hidden"
-          style={{ background: `${card.color}10` }}
-        >
-          <div
-            className="h-full rounded-full transition-all duration-1200 ease-out"
-            style={{
-              background: `linear-gradient(90deg,${card.color},${card.color}66)`,
-              boxShadow: isActive ? `0 0 8px ${card.glow}` : "none",
-              width: isActive ? "100%" : "0%",
-            }}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /* ═══════════════ MAIN COMPONENT ═══════════════ */
 export default function AuthPage() {
   // Login state
@@ -501,12 +346,14 @@ export default function AuthPage() {
   // Refs
   const loginRef = useRef<HTMLDivElement>(null);
   const signupRef = useRef<HTMLDivElement>(null);
+  const centerRef = useRef<HTMLDivElement>(null);
   const loginTilt = useTilt(loginRef);
   const signupTilt = useTilt(signupRef);
+  const centerTilt = useTilt(centerRef, 8);
 
   // Auto-rotate center cards
   useEffect(() => {
-    const id = setInterval(() => setActiveCard((c) => (c + 1) % centerCards.length), 3500);
+    const id = setInterval(() => setActiveCard((c) => (c + 1) % 4), 3500);
     return () => clearInterval(id);
   }, []);
 
@@ -635,6 +482,50 @@ export default function AuthPage() {
       setForgotLoading(false);
     }
   };
+
+  // Center cards data
+  const centerCards = [
+    {
+      icon: Brain,
+      title: "Neural Adaptive Learning",
+      desc: "AI-driven pathways that evolve with every interaction, delivering hyper-personalized curricula in real time.",
+      color: "#818cf8",
+      glow: "rgba(99,102,241,.3)",
+      gradient: "linear-gradient(135deg,#4f46e5,#6366f1)",
+      stat: "98.7%",
+      statLabel: "Accuracy",
+    },
+    {
+      icon: Atom,
+      title: "Quantum Analytics Engine",
+      desc: "Process millions of learning data-points instantly. Predict student outcomes before they happen.",
+      color: "#06b6d4",
+      glow: "rgba(6,182,212,.3)",
+      gradient: "linear-gradient(135deg,#0891b2,#06b6d4)",
+      stat: "2.4PB",
+      statLabel: "Processed",
+    },
+    {
+      icon: GraduationCap,
+      title: "Holographic Classrooms",
+      desc: "Immersive 3D environments that transcend physical boundaries. Learn anywhere in the metaverse.",
+      color: "#a78bfa",
+      glow: "rgba(167,139,250,.3)",
+      gradient: "linear-gradient(135deg,#7c3aed,#a78bfa)",
+      stat: "12K+",
+      statLabel: "Students",
+    },
+    {
+      icon: Rocket,
+      title: "Warp-Speed Assessments",
+      desc: "Real-time evaluation powered by neural networks. Instant feedback loops accelerate mastery.",
+      color: "#f472b6",
+      glow: "rgba(244,114,182,.3)",
+      gradient: "linear-gradient(135deg,#ec4899,#f472b6)",
+      stat: "0.3ms",
+      statLabel: "Latency",
+    },
+  ];
 
   /* ═══════════════ RENDER ═══════════════ */
   return (
@@ -782,6 +673,7 @@ export default function AuthPage() {
 
       <main
         className="min-h-screen relative overflow-x-hidden no-scrollbar"
+        role="main"
         aria-label="Authentication"
         style={{
           background: "radial-gradient(ellipse at 18% 35%,#1a0a3e 0%,#0d0b1a 42%,#030712 100%)",
@@ -870,9 +762,9 @@ export default function AuthPage() {
           ))}
 
           {/* ═══════ BG: FLOATING ICONS ═══════ */}
-          {floatingIcons.map(({ Icon, x, y, size, delay, dur }) => (
+          {floatingIcons.map(({ Icon, x, y, size, delay, dur }, i) => (
             <div
-              key={`${x}-${y}-${size}-${delay}`}
+              key={i}
               className="fixed pointer-events-none hidden lg:block"
               style={{
                 left: `${x}%`,
@@ -893,9 +785,7 @@ export default function AuthPage() {
           {/* â•â•â•â•â•â•â• BG: NEURAL LINE SVG â•â•â•â•â•â•â• */}
           <div className="fixed inset-0 pointer-events-none" aria-hidden="true">
             <svg
-              aria-hidden="true"
               className="absolute start-[6%] top-[10%] w-60 h-40 opacity-30 hidden md:block"
-              focusable="false"
               viewBox="0 0 240 160"
               style={{ animation: "lineFloat 14s ease-in-out infinite" }}
             >
@@ -921,9 +811,7 @@ export default function AuthPage() {
             </svg>
 
             <svg
-              aria-hidden="true"
               className="absolute end-[4%] top-[18%] w-72 h-52 opacity-25 hidden lg:block"
-              focusable="false"
               viewBox="0 0 320 220"
               style={{ animation: "lineFloat 18s ease-in-out infinite" }}
             >
@@ -949,9 +837,7 @@ export default function AuthPage() {
             </svg>
 
             <svg
-              aria-hidden="true"
               className="absolute start-[8%] bottom-[6%] w-72 h-52 opacity-25 hidden lg:block"
-              focusable="false"
               viewBox="0 0 320 220"
               style={{ animation: "lineFloat 16s ease-in-out infinite" }}
             >
@@ -1062,7 +948,6 @@ export default function AuthPage() {
           {(["signup", "login"] as const).map((tab) => (
             <button
               key={tab}
-              type="button"
               onClick={() => setMobileView(tab)}
               role="tab"
               aria-selected={mobileView === tab}
@@ -1220,7 +1105,6 @@ export default function AuthPage() {
                 <p className="text-[0.68rem] sm:text-[0.72rem] text-gray-500">
                   Already registered?{" "}
                   <button
-                    type="button"
                     onClick={() => setMobileView("login")}
                     className="lg:hidden font-semibold hover:text-indigo-300 transition-colors"
                     style={{ color: "#818cf8" }}
@@ -1248,7 +1132,10 @@ export default function AuthPage() {
           >
             {/* 3D Scene */}
             <div
-              style={{ perspective: "1000px" }}
+              ref={centerRef}
+              onMouseMove={centerTilt.onMove}
+              onMouseLeave={centerTilt.onLeave}
+              style={{ ...centerTilt.style, perspective: "1000px" }}
               className="relative w-full aspect-3/4 flex items-center justify-center"
             >
               {/* Outer orbit ring */}
@@ -1297,9 +1184,15 @@ export default function AuthPage() {
               />
 
               {/* Hexagonal decorations */}
-              {centerHexDecorations.map((h, i) => (
+              {[
+                { t: "6%", l: "14%", s: 26, d: 0 },
+                { t: "78%", l: "76%", s: 20, d: 2.5 },
+                { t: "16%", l: "82%", s: 16, d: 5 },
+                { t: "82%", l: "10%", s: 22, d: 7 },
+                { t: "45%", l: "5%", s: 14, d: 3 },
+              ].map((h, i) => (
                 <div
-                  key={h.id}
+                  key={i}
                   className="absolute pointer-events-none"
                   style={{
                     top: h.t,
@@ -1316,13 +1209,13 @@ export default function AuthPage() {
 
               {/* Waveform decoration */}
               <div className="absolute bottom-8 xl:bottom-10 left-1/2 -translate-x-1/2 flex items-end gap-0.75">
-                {waveformBars.map((bar) => (
+                {Array.from({ length: 15 }, (_, i) => (
                   <div
-                    key={bar.id}
+                    key={i}
                     className="w-0.5 rounded-full"
                     style={{
                       background: "rgba(99,102,241,.15)",
-                      animation: `waveform ${bar.duration}s ease-in-out ${bar.delay}s infinite`,
+                      animation: `waveform ${1 + Math.random() * 0.8}s ease-in-out ${i * 0.08}s infinite`,
                       height: "4px",
                     }}
                   />
@@ -1334,14 +1227,110 @@ export default function AuthPage() {
                 className="relative w-48 xl:w-56 2xl:w-64 h-64 xl:h-72 2xl:h-80"
                 style={{ transformStyle: "preserve-3d" }}
               >
-                {centerCards.map((card, idx) => (
-                  <CenterFeatureCard
-                    key={card.title}
-                    activeIndex={activeCard}
-                    card={card}
-                    index={idx}
-                  />
-                ))}
+                {centerCards.map((card, idx) => {
+                  const isActive = idx === activeCard;
+                  const diff = idx - activeCard;
+                  return (
+                    <div
+                      key={idx}
+                      className="absolute inset-0 rounded-2xl transition-all duration-800 ease-in-out overflow-hidden"
+                      style={{
+                        background:
+                          "linear-gradient(155deg,rgba(12,10,30,.96),rgba(18,14,40,.92),rgba(8,10,24,.96))",
+                        border: `1px solid ${isActive ? `${card.color}40` : "rgba(99,102,241,.06)"}`,
+                        transform: `
+                          translateY(${diff * 25}px)
+                          translateZ(${isActive ? 50 : -25 * Math.abs(diff)}px)
+                          scale(${isActive ? 1 : 0.9 - Math.abs(diff) * 0.03})
+                          rotateX(${diff * -4}deg)
+                        `,
+                        opacity: isActive ? 1 : Math.max(0.2, 0.5 - Math.abs(diff) * 0.15),
+                        zIndex: isActive ? 10 : 5 - Math.abs(diff),
+                        boxShadow: isActive
+                          ? `0 0 50px ${card.glow}, 0 25px 70px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.04)`
+                          : "0 12px 35px rgba(0,0,0,.3)",
+                        pointerEvents: isActive ? "auto" : "none",
+                        animation: isActive ? "cardEnter .7s ease-out" : undefined,
+                      }}
+                    >
+                      {/* Card glow top */}
+                      <div
+                        className="absolute top-0 left-1/2 -translate-x-1/2 w-3/4 h-px transition-opacity duration-700"
+                        style={{
+                          background: `linear-gradient(90deg,transparent,${card.color}60,transparent)`,
+                          opacity: isActive ? 1 : 0,
+                        }}
+                      />
+
+                      <div className="relative z-10 p-5 xl:p-6 h-full flex flex-col">
+                        {/* Icon */}
+                        <div
+                          className="w-10 h-10 xl:w-11 xl:h-11 rounded-xl flex items-center justify-center mb-3 xl:mb-4 transition-all duration-700"
+                          style={{
+                            background: `linear-gradient(135deg,${card.color}18,${card.color}06)`,
+                            border: `1px solid ${card.color}28`,
+                            boxShadow: isActive ? `0 0 22px ${card.glow}` : "none",
+                          }}
+                        >
+                          <card.icon
+                            className="w-5 h-5 xl:w-5.5 xl:h-5.5 transition-all duration-700"
+                            style={{
+                              color: card.color,
+                              filter: isActive ? `drop-shadow(0 0 6px ${card.glow})` : "none",
+                            }}
+                          />
+                        </div>
+
+                        <h3 className="text-[0.78rem] xl:text-[0.85rem] font-bold text-white/92 mb-2 leading-snug">
+                          {card.title}
+                        </h3>
+                        <p className="text-[0.62rem] xl:text-[0.68rem] text-gray-400/80 leading-relaxed flex-1">
+                          {card.desc}
+                        </p>
+
+                        {/* Stats */}
+                        <div className="mt-3 flex items-center justify-between">
+                          <div>
+                            <div
+                              className="text-sm xl:text-base font-black transition-all duration-700"
+                              style={{
+                                color: card.color,
+                                textShadow: isActive ? `0 0 12px ${card.glow}` : "none",
+                              }}
+                            >
+                              {card.stat}
+                            </div>
+                            <div className="text-[0.55rem] text-gray-500 uppercase tracking-[0.15em]">
+                              {card.statLabel}
+                            </div>
+                          </div>
+                          <Radio
+                            className="w-4 h-4 transition-all duration-700"
+                            style={{
+                              color: isActive ? card.color : "rgba(99,102,241,.15)",
+                              animation: isActive ? "pulseGlow 2s ease-in-out infinite" : "none",
+                            }}
+                          />
+                        </div>
+
+                        {/* Progress bar */}
+                        <div
+                          className="mt-2.5 h-0.75 rounded-full overflow-hidden"
+                          style={{ background: `${card.color}10` }}
+                        >
+                          <div
+                            className="h-full rounded-full transition-all duration-1200 ease-out"
+                            style={{
+                              width: isActive ? "100%" : "0%",
+                              background: `linear-gradient(90deg,${card.color},${card.color}66)`,
+                              boxShadow: isActive ? `0 0 8px ${card.glow}` : "none",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -1349,8 +1338,7 @@ export default function AuthPage() {
             <div className="flex gap-2.5 mt-3 xl:mt-4" role="tablist" aria-label="Feature cards">
               {centerCards.map((card, i) => (
                 <button
-                  key={card.title}
-                  type="button"
+                  key={i}
                   onClick={() => setActiveCard(i)}
                   role="tab"
                   aria-selected={i === activeCard}
@@ -1444,12 +1432,6 @@ export default function AuthPage() {
                 {/* Remember / Forgot */}
                 <div className="flex items-center justify-between px-0.5">
                   <label className="flex items-center gap-2 cursor-pointer group">
-                    <input
-                      type="checkbox"
-                      name="remember-device"
-                      className="sr-only"
-                      aria-label="Remember this device"
-                    />
                     <div
                       className="w-4 h-4 rounded border flex items-center justify-center transition-all"
                       style={{
@@ -1589,7 +1571,6 @@ export default function AuthPage() {
                 <p className="text-[0.68rem] sm:text-[0.72rem] text-gray-500">
                   No credentials?{" "}
                   <button
-                    type="button"
                     onClick={() => setMobileView("signup")}
                     className="lg:hidden font-semibold hover:text-indigo-300 transition-colors"
                     style={{ color: "#818cf8" }}
@@ -1621,13 +1602,10 @@ export default function AuthPage() {
             background: "rgba(3,7,18,.85)",
             backdropFilter: "blur(12px)",
           }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowForgot(false);
+          }}
         >
-          <button
-            type="button"
-            aria-label="Close password reset dialog"
-            className="absolute inset-0 cursor-default border-0 bg-transparent p-0"
-            onClick={() => setShowForgot(false)}
-          />
           <div
             className="relative w-full max-w-md rounded-2xl p-6 sm:p-8"
             style={{

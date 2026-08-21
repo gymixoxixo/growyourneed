@@ -1,6 +1,6 @@
 import { type NextFunction, type Response, Router } from "express";
-import { qAll, qGet } from "../../db-query";
-import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import db from "../../db";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface StudentRow {
@@ -25,20 +25,11 @@ const STUDENT_COLS = `s.id, s.name, s.email, s.grade, s.status,
 
 const router = Router();
 router.use(protect);
-router.use(restrictTo("teacher"));
-
-function requireTeacherSchoolId(req: AuthRequest): string {
-  if (!req.user.school_id) {
-    throw new AppError("School-scoped access required", 403);
-  }
-  return req.user.school_id;
-}
 
 // GET /api/teacher/students — all students enrolled in this teacher's courses
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireTeacherSchoolId(req);
     const class_id = typeof req.query.class_id === "string" ? req.query.class_id : undefined;
     const status = typeof req.query.status === "string" ? req.query.status : undefined;
     const search = typeof req.query.search === "string" ? req.query.search : undefined;
@@ -48,11 +39,11 @@ router.get(
       JOIN enrollments e ON s.id = e.student_id
       JOIN courses c ON e.course_id = c.id
       WHERE s.school_id = ? AND c.teacher_id = ?`;
-    const params: (string | number)[] = [schoolId, req.user.id];
+    const params: (string | number)[] = [req.user.school_id, req.user.id];
 
     if (class_id) {
       query += ` AND e.course_id = (SELECT course_id FROM classes WHERE id = ? AND school_id = ?)`;
-      params.push(class_id, schoolId);
+      params.push(class_id, req.user.school_id);
     }
     if (status) {
       query += " AND s.status = ?";
@@ -65,7 +56,7 @@ router.get(
     }
 
     query += " ORDER BY s.name ASC";
-    const data = await qAll<StudentRow>(query, params);
+    const data = db.prepare(query).all(...params) as StudentRow[];
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -74,15 +65,15 @@ router.get(
 router.get(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const schoolId = requireTeacherSchoolId(req);
-    const data = await qGet<StudentRow>(
-      `SELECT DISTINCT ${STUDENT_COLS}
+    const data = db
+      .prepare(
+        `SELECT DISTINCT ${STUDENT_COLS}
          FROM students s
          JOIN enrollments e ON s.id = e.student_id
          JOIN courses c ON e.course_id = c.id
          WHERE s.id = ? AND s.school_id = ? AND c.teacher_id = ?`,
-      [req.params.id, schoolId, req.user.id],
-    );
+      )
+      .get(req.params.id, req.user.school_id, req.user.id) as StudentRow | undefined;
     if (!data) return next(new AppError("Student not found", 404));
     res.json({ status: "success", data });
   }),

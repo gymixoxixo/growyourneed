@@ -161,11 +161,11 @@ export default function CalendarPage() {
 
   // Group events by date for calendar view
   const eventsByDate: Record<string, SchoolEvent[]> = {};
-  for (const e of filtered) {
+  filtered.forEach((e) => {
     const dateKey = e.start_date;
     if (!eventsByDate[dateKey]) eventsByDate[dateKey] = [];
     eventsByDate[dateKey].push(e);
-  }
+  });
 
   // Generate calendar grid
   const firstDay = new Date(viewYear, viewMonth, 1).getDay();
@@ -183,12 +183,6 @@ export default function CalendarPage() {
     while (currentWeek.length < 7) currentWeek.push(null);
     weeks.push(currentWeek);
   }
-  const calendarCells = weeks.flat().map((day, index) => ({
-    day,
-    key: day
-      ? `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
-      : `empty-${viewYear}-${viewMonth}-${index}`,
-  }));
 
   const monthNames = [
     t("common.january"),
@@ -243,7 +237,7 @@ export default function CalendarPage() {
               location: editingEvent.location ?? "",
               organizer_id: editingEvent.organizer_id ?? "",
               target_audience: editingEvent.target_audience ?? "all",
-              is_holiday: Boolean(editingEvent.is_holiday),
+              is_holiday: !!editingEvent.is_holiday,
               color: editingEvent.color ?? "#4F46E5",
             }
           : {
@@ -299,18 +293,6 @@ export default function CalendarPage() {
     }
   };
 
-  const reportUnexpectedActionError = (err: unknown) => {
-    toast.error(getApiErrorMessage(err, t("common.error_loading")));
-  };
-
-  const retryEvents = () => {
-    refetch().catch(reportUnexpectedActionError);
-  };
-
-  const retryOrganizers = () => {
-    refetchUsers().catch(reportUnexpectedActionError);
-  };
-
   if (isLoading)
     return (
       <div className="flex-1 flex items-center justify-center">
@@ -323,7 +305,7 @@ export default function CalendarPage() {
         message={t("school_life.events_load_error", {
           defaultValue: "Failed to load calendar events.",
         })}
-        onRetry={retryEvents}
+        onRetry={() => void refetch()}
       />
     );
 
@@ -433,7 +415,7 @@ export default function CalendarPage() {
               {d}
             </div>
           ))}
-          {calendarCells.map(({ day, key }) => {
+          {weeks.flat().map((day, i) => {
             const dateStr = day
               ? `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
               : "";
@@ -441,7 +423,7 @@ export default function CalendarPage() {
             const isToday = day && new Date().toISOString().split("T")[0] === dateStr;
             return (
               <div
-                key={key}
+                key={i}
                 className={`min-h-20 border-b border-e border-gray-100 p-1.5 ${!day ? "bg-gray-50/50" : ""} ${isToday ? "bg-indigo-50/50" : ""}`}
               >
                 {day && (
@@ -459,7 +441,7 @@ export default function CalendarPage() {
                             aria-label={`${t("common.edit")} ${ev.title}`}
                             className="w-full px-1.5 py-0.5 rounded text-start text-[10px] font-medium truncate cursor-pointer flex items-center gap-0.5"
                             style={{
-                              backgroundColor: `${ev.color}20`,
+                              backgroundColor: ev.color + "20",
                               color: ev.color,
                             }}
                             onClick={() => {
@@ -545,14 +527,10 @@ export default function CalendarPage() {
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label
-                  htmlFor="calendar-event-title"
-                  className="block text-xs font-medium text-gray-600 mb-1"
-                >
+                <label className="block text-xs font-medium text-gray-600 mb-1">
                   {t("school_life.event_title")} *
                 </label>
                 <input
-                  id="calendar-event-title"
                   {...register("title")}
                   className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.title ? "border-red-500" : "border-gray-200"}`}
                 />
@@ -561,14 +539,10 @@ export default function CalendarPage() {
                 )}
               </div>
               <div>
-                <label
-                  htmlFor="calendar-event-description"
-                  className="block text-xs font-medium text-gray-600 mb-1"
-                >
+                <label className="block text-xs font-medium text-gray-600 mb-1">
                   {t("common.description")}
                 </label>
                 <textarea
-                  id="calendar-event-description"
                   {...register("description")}
                   rows={2}
                   className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none"
@@ -576,14 +550,10 @@ export default function CalendarPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label
-                    htmlFor="calendar-event-type"
-                    className="block text-xs font-medium text-gray-600 mb-1"
-                  >
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t("school_life.event_type_label")}
                   </label>
                   <select
-                    id="calendar-event-type"
                     {...register("event_type")}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer"
                   >
@@ -595,14 +565,10 @@ export default function CalendarPage() {
                   </select>
                 </div>
                 <div>
-                  <label
-                    htmlFor="calendar-event-audience"
-                    className="block text-xs font-medium text-gray-600 mb-1"
-                  >
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t("school_life.audience")}
                   </label>
                   <select
-                    id="calendar-event-audience"
                     {...register("target_audience")}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer"
                   >
@@ -618,14 +584,10 @@ export default function CalendarPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label
-                    htmlFor="calendar-event-start-date"
-                    className="block text-xs font-medium text-gray-600 mb-1"
-                  >
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t("school_life.start_date")} *
                   </label>
                   <input
-                    id="calendar-event-start-date"
                     {...register("start_date")}
                     type="date"
                     className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.start_date ? "border-red-500" : "border-gray-200"}`}
@@ -635,14 +597,10 @@ export default function CalendarPage() {
                   )}
                 </div>
                 <div>
-                  <label
-                    htmlFor="calendar-event-start-time"
-                    className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1"
-                  >
+                  <label className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
                     <Clock className="w-3 h-3" /> {t("school_life.start_time")}
                   </label>
                   <input
-                    id="calendar-event-start-time"
                     {...register("start_time")}
                     type="time"
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
@@ -651,28 +609,20 @@ export default function CalendarPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label
-                    htmlFor="calendar-event-end-date"
-                    className="block text-xs font-medium text-gray-600 mb-1"
-                  >
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t("school_life.end_date")}
                   </label>
                   <input
-                    id="calendar-event-end-date"
                     {...register("end_date")}
                     type="date"
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="calendar-event-end-time"
-                    className="block text-xs font-medium text-gray-600 mb-1"
-                  >
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t("school_life.end_time")}
                   </label>
                   <input
-                    id="calendar-event-end-time"
                     {...register("end_time")}
                     type="time"
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
@@ -680,23 +630,16 @@ export default function CalendarPage() {
                 </div>
               </div>
               <div>
-                <label
-                  htmlFor="calendar-event-location"
-                  className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1"
-                >
+                <label className="text-xs font-medium text-gray-600 mb-1 flex items-center gap-1">
                   <MapPin className="w-3 h-3" /> {t("school_life.location")}
                 </label>
                 <input
-                  id="calendar-event-location"
                   {...register("location")}
                   className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
                 />
               </div>
               <div>
-                <label
-                  htmlFor="calendar-event-organizer"
-                  className="block text-xs font-medium text-gray-600 mb-1"
-                >
+                <label className="block text-xs font-medium text-gray-600 mb-1">
                   {t("school_life.organizer", {
                     defaultValue: "Organizer",
                   })}
@@ -710,7 +653,7 @@ export default function CalendarPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={retryOrganizers}
+                      onClick={() => void refetchUsers()}
                       className="mt-2 font-medium text-red-700 underline underline-offset-2"
                     >
                       {t("common.retry")}
@@ -718,7 +661,6 @@ export default function CalendarPage() {
                   </div>
                 ) : (
                   <select
-                    id="calendar-event-organizer"
                     {...register("organizer_id")}
                     disabled={isUsersLoading}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
@@ -745,9 +687,9 @@ export default function CalendarPage() {
               </div>
               <div className="flex items-center gap-4">
                 <div>
-                  <div className="block text-xs font-medium text-gray-600 mb-1">
+                  <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t("school_life.color")}
-                  </div>
+                  </label>
                   <div className="flex gap-1.5">
                     {COLORS.map((c) => (
                       <label key={c}>
@@ -810,7 +752,7 @@ export default function CalendarPage() {
       )}
 
       <ConfirmModal
-        isOpen={Boolean(deleteTarget)}
+        isOpen={!!deleteTarget}
         title={t("school_life.delete_event_title")}
         message={t("school_life.delete_event_message")}
         loading={deleteEvent.isPending}

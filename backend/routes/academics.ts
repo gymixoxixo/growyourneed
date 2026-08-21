@@ -14,7 +14,7 @@ import { adminEnrollmentStatuses } from "../../shared/admin-academics";
 import { adminAttendanceStatuses } from "../../shared/admin-attendance";
 import { adminCourseStatuses } from "../../shared/admin-course-schedule";
 import { adminGradePublishStatuses } from "../../shared/admin-grades";
-import { qAll, qGet } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -119,21 +119,14 @@ function parseStudentParams(req: AuthRequest): AcademicsStudentParams {
   return academicsStudentRecordSchema.parse(requestShape(req)).params;
 }
 
-async function assertStudentInSchool(studentId: string, schoolId: string) {
-  const row = await qGet("SELECT id FROM students WHERE id = ? AND school_id = ?", [
-    studentId,
-    schoolId,
-  ]);
+function assertStudentInSchool(studentId: string, schoolId: string) {
+  const row = db
+    .prepare("SELECT id FROM students WHERE id = ? AND school_id = ?")
+    .get(studentId, schoolId);
   if (!row) {
     throw new AppError("Student not found", 404);
   }
   studentExistsRowSchema.parse(row);
-}
-
-function getRecentAttendanceCutoffDate(): string {
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - 30);
-  return cutoff.toISOString().slice(0, 10);
 }
 
 router.get(
@@ -142,8 +135,9 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const courses = z.array(courseOverviewRowSchema).parse(
-      await qAll<AdminAcademicCourseOverview>(
-        `SELECT
+      db
+        .prepare(
+          `SELECT
              c.id,
              c.name,
              c.code,
@@ -166,13 +160,14 @@ router.get(
            LEFT JOIN users u ON c.teacher_id = u.id AND c.school_id = u.school_id
            WHERE c.school_id = ?
            ORDER BY c.created_at DESC`,
-        [schoolId],
-      ),
+        )
+        .all(schoolId),
     );
 
     const gradeDistribution = z.array(gradeDistributionRowSchema).parse(
-      await qAll<AdminAcademicGradeDistribution>(
-        `SELECT
+      db
+        .prepare(
+          `SELECT
              g.course_id,
              c.name as course_name,
              AVG(CAST(g.grade AS REAL)) as average_grade,
@@ -182,19 +177,20 @@ router.get(
            WHERE g.school_id = ?
            GROUP BY g.course_id, c.name
            ORDER BY c.name ASC`,
-        [schoolId],
-      ),
+        )
+        .all(schoolId),
     );
 
     const attendanceSummary = z.array(attendanceSummaryRowSchema).parse(
-      await qAll<AdminAcademicAttendanceSummary>(
-        `SELECT status, COUNT(*) as count
+      db
+        .prepare(
+          `SELECT status, COUNT(*) as count
            FROM attendance
-           WHERE school_id = ? AND date >= ?
+           WHERE school_id = ? AND date >= date('now', '-30 days')
            GROUP BY status
            ORDER BY status ASC`,
-        [schoolId, getRecentAttendanceCutoffDate()],
-      ),
+        )
+        .all(schoolId),
     );
 
     const data: AdminAcademicOverview = {
@@ -213,11 +209,12 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const { student_id } = parseStudentParams(req);
-    await assertStudentInSchool(student_id, schoolId);
+    assertStudentInSchool(student_id, schoolId);
 
     const enrollments = z.array(enrollmentRowSchema).parse(
-      await qAll<AdminAcademicEnrollmentRecord>(
-        `SELECT
+      db
+        .prepare(
+          `SELECT
              e.id,
              e.student_id,
              e.course_id,
@@ -232,13 +229,14 @@ router.get(
            LEFT JOIN courses c ON e.course_id = c.id AND c.school_id = e.school_id
            WHERE e.student_id = ? AND e.school_id = ?
            ORDER BY e.created_at DESC`,
-        [student_id, schoolId],
-      ),
+        )
+        .all(student_id, schoolId),
     );
 
     const grades = z.array(gradeRowSchema).parse(
-      await qAll<AdminAcademicGradeRecord>(
-        `SELECT
+      db
+        .prepare(
+          `SELECT
              g.id,
              g.student_id,
              g.course_id,
@@ -259,19 +257,20 @@ router.get(
            LEFT JOIN courses c ON g.course_id = c.id AND c.school_id = g.school_id
            WHERE g.student_id = ? AND g.school_id = ?
            ORDER BY g.created_at DESC`,
-        [student_id, schoolId],
-      ),
+        )
+        .all(student_id, schoolId),
     );
 
     const attendance = z.array(studentAttendanceSummaryRowSchema).parse(
-      await qAll<AdminAcademicStudentAttendanceSummary>(
-        `SELECT status, COUNT(*) as count
+      db
+        .prepare(
+          `SELECT status, COUNT(*) as count
            FROM attendance
            WHERE student_id = ? AND school_id = ?
            GROUP BY status
            ORDER BY status ASC`,
-        [student_id, schoolId],
-      ),
+        )
+        .all(student_id, schoolId),
     );
 
     const data: AdminStudentAcademicRecord = {

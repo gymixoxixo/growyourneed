@@ -17,7 +17,7 @@ interface PtcBooking {
   slot_id: string;
   parent_id: string;
   student_id: string;
-  status: "pending" | "confirmed" | "cancelled" | "completed";
+  status: "pending" | "confirmed" | "cancelled";
   parent_notes: string | null;
   slot_date?: string;
   start_time?: string;
@@ -34,29 +34,9 @@ interface CreateSlotsPayload {
   notes?: string;
 }
 
-interface CreateSlotsResponseData {
-  created: number | string[];
-  created_count?: number;
-  created_ids?: string[];
-  ids?: string[];
-}
-
-interface CreateSlotsResult {
-  created: number;
-  ids: string[];
-}
-
 interface UpdateBookingPayload {
   id: string;
-  status: "confirmed" | "cancelled" | "completed";
-}
-
-function normalizeCreateSlotsResult(data: CreateSlotsResponseData): CreateSlotsResult {
-  const ids = Array.isArray(data.created) ? data.created : (data.ids ?? data.created_ids ?? []);
-  return {
-    created: typeof data.created === "number" ? data.created : (data.created_count ?? ids.length),
-    ids,
-  };
+  status: "pending" | "confirmed" | "cancelled";
 }
 
 export function usePtcSlots(filters?: { date?: string; status?: string }) {
@@ -93,9 +73,9 @@ export function useCreatePtcSlots() {
     mutationFn: async (payload: CreateSlotsPayload) => {
       const { data } = await apiClient.post<{
         status: string;
-        data: CreateSlotsResponseData;
+        data: { created: number };
       }>("/teacher/ptc/slots", payload);
-      return normalizeCreateSlotsResult(data.data);
+      return data.data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["ptc-slots"] }),
   });

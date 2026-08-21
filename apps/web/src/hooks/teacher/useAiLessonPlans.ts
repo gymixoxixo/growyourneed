@@ -1,23 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
 
-export interface AiLessonPlan {
+interface AiLessonPlan {
   id: string;
   teacher_id: string;
   school_id: string;
-  title: string;
-  subject: string | null;
-  grade_level: string | null;
-  objectives: string | null;
-  content: string;
-  materials: string | null;
-  duration_minutes: number | null;
-  status: "draft" | "active" | "archived";
-  created_at: string;
-  updated_at: string;
-}
-
-export interface GeneratedAiLessonPlan {
   title: string;
   subject: string;
   grade_level: string;
@@ -25,7 +12,8 @@ export interface GeneratedAiLessonPlan {
   content: string;
   materials: string | null;
   duration_minutes: number | null;
-  status: "draft";
+  created_at: string;
+  updated_at: string;
 }
 
 interface GeneratePlanPayload {
@@ -67,7 +55,7 @@ export function useGenerateAiLessonPlan() {
     mutationFn: async (payload: GeneratePlanPayload) => {
       const { data } = await apiClient.post<{
         status: string;
-        data: GeneratedAiLessonPlan;
+        data: AiLessonPlan;
       }>("/teacher/ai-lesson-plans/generate", payload);
       return data.data;
     },
@@ -80,7 +68,7 @@ export function useSaveAiLessonPlan() {
     mutationFn: async (payload: SavePlanPayload) => {
       const { data } = await apiClient.post<{
         status: string;
-        data: AiLessonPlan;
+        data: { id: string };
       }>("/teacher/ai-lesson-plans", payload);
       return data.data;
     },
@@ -92,11 +80,7 @@ export function useUpdateAiLessonPlan() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, ...payload }: UpdatePlanPayload) => {
-      const { data } = await apiClient.put<{ status: string; data: AiLessonPlan }>(
-        `/teacher/ai-lesson-plans/${id}`,
-        payload,
-      );
-      return data.data;
+      await apiClient.put(`/teacher/ai-lesson-plans/${id}`, payload);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["ai-lesson-plans"] }),
   });

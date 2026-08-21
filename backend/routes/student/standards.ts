@@ -4,7 +4,7 @@ import type {
   StudentStandardMasteryLevel,
   StudentStandardsListResponse,
 } from "../../../shared/student-standards";
-import { qAll } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { VISIBLE_GRADE_SQL } from "../../services/gradebook";
@@ -47,7 +47,7 @@ router.get(
   validate(studentStandardsListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentStandardsListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
 
     if (!student) {
       const response: StudentStandardsListResponse = {
@@ -58,8 +58,9 @@ router.get(
       return;
     }
 
-    const rows = await qAll<StudentStandardRow>(
-      `SELECT
+    const rows = db
+      .prepare(
+        `SELECT
            g.course_id,
            c.name AS course_name,
            ROUND(AVG(g.score), 1) AS avg_score,
@@ -73,8 +74,8 @@ router.get(
            AND ${VISIBLE_GRADE_SQL}
          GROUP BY g.course_id, c.name
          ORDER BY c.name ASC, g.course_id ASC`,
-      [student.id, schoolId],
-    );
+      )
+      .all(student.id, schoolId) as StudentStandardRow[];
 
     const response: StudentStandardsListResponse = {
       status: "success",

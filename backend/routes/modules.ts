@@ -11,7 +11,7 @@ import {
   platformModuleCatalog,
   type UpdateModuleConfigPayload,
 } from "../../shared/modules";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -96,12 +96,13 @@ router.get(
   validate(moduleConfigReadSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const rows = await qAll<ModuleConfigRow>(
-      `SELECT module_key, is_enabled, config_json, updated_at
+    const rows = db
+      .prepare(
+        `SELECT module_key, is_enabled, config_json, updated_at
          FROM module_config
          WHERE school_id = ?`,
-      [schoolId],
-    );
+      )
+      .all(schoolId) as ModuleConfigRow[];
 
     const configMap = new Map(rows.map((row) => [row.module_key, row]));
     const modules = platformModuleCatalog.map((module) =>
@@ -129,23 +130,23 @@ router.put(
     }
 
     const payload = req.body as UpdateModuleConfigPayload;
-    const existing = await qGet<ExistingModuleConfigRow>(
-      `SELECT id, module_key, is_enabled, config_json, updated_at
+    const existing = db
+      .prepare(
+        `SELECT id, module_key, is_enabled, config_json, updated_at
          FROM module_config
          WHERE module_key = ? AND school_id = ?`,
-      [moduleKey, schoolId],
-    );
+      )
+      .get(moduleKey, schoolId) as ExistingModuleConfigRow | undefined;
     const configJson = payload.config_json ?? (existing ? parseConfigJson(existing) : {});
 
     if (existing) {
-      await qRun(
+      db.prepare(
         `UPDATE module_config
          SET is_enabled = ?, config_json = ?, updated_at = CURRENT_TIMESTAMP
          WHERE module_key = ? AND school_id = ?`,
-        [payload.is_enabled ? 1 : 0, JSON.stringify(configJson), moduleKey, schoolId],
-      );
+      ).run(payload.is_enabled ? 1 : 0, JSON.stringify(configJson), moduleKey, schoolId);
     } else {
-      await qRun(
+      db.prepare(
         `INSERT INTO module_config (
            id,
            module_key,
@@ -154,16 +155,16 @@ router.put(
            school_id
          )
          VALUES (?, ?, ?, ?, ?)`,
-        [uuidv4(), moduleKey, payload.is_enabled ? 1 : 0, JSON.stringify(configJson), schoolId],
-      );
+      ).run(uuidv4(), moduleKey, payload.is_enabled ? 1 : 0, JSON.stringify(configJson), schoolId);
     }
 
-    const updated = await qGet<ModuleConfigRow>(
-      `SELECT module_key, is_enabled, config_json, updated_at
+    const updated = db
+      .prepare(
+        `SELECT module_key, is_enabled, config_json, updated_at
          FROM module_config
          WHERE module_key = ? AND school_id = ?`,
-      [moduleKey, schoolId],
-    );
+      )
+      .get(moduleKey, schoolId) as ModuleConfigRow | undefined;
 
     if (!updated) {
       throw new AppError("Module configuration was not saved", 500);

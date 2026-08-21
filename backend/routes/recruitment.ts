@@ -3,7 +3,7 @@ import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import type { AdminRecruitmentPosting } from "../../shared/admin-recruitment";
 import { adminRecruitmentStatuses } from "../../shared/admin-recruitment";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -91,14 +91,10 @@ function parseUpdateRequest(req: AuthRequest): {
   };
 }
 
-async function getRecruitmentPosting(
-  id: string,
-  schoolId: string,
-): Promise<AdminRecruitmentPosting | undefined> {
-  const row = await qGet(`SELECT ${COLS} FROM recruitment WHERE id = ? AND school_id = ?`, [
-    id,
-    schoolId,
-  ]);
+function getRecruitmentPosting(id: string, schoolId: string): AdminRecruitmentPosting | undefined {
+  const row = db
+    .prepare(`SELECT ${COLS} FROM recruitment WHERE id = ? AND school_id = ?`)
+    .get(id, schoolId);
   return row ? recruitmentPostingRowSchema.parse(row) : undefined;
 }
 
@@ -128,7 +124,7 @@ router.get(
     }
 
     query += " ORDER BY created_at DESC";
-    const rows = await qAll(query, params);
+    const rows = db.prepare(query).all(...params);
     const data = z.array(recruitmentPostingRowSchema).parse(rows);
     res.json({ status: "success", data });
   }),
@@ -140,7 +136,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const { id } = parseIdParams(req);
-    const data = await getRecruitmentPosting(id, schoolId);
+    const data = getRecruitmentPosting(id, schoolId);
     if (!data) throw new AppError("Recruitment posting not found", 404);
     res.json({ status: "success", data });
   }),
@@ -155,25 +151,24 @@ router.post(
       parseCreateBody(req);
     const id = uuidv4();
 
-    await qRun(
+    db.prepare(
       `INSERT INTO recruitment (
          id, job_title, department, description, requirements, salary_range,
          deadline, status, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        job_title.trim(),
-        normalizeOptionalText(department),
-        normalizeOptionalText(description),
-        normalizeOptionalText(requirements),
-        normalizeOptionalText(salary_range),
-        normalizeOptionalText(deadline),
-        status ?? "open",
-        schoolId,
-      ],
+    ).run(
+      id,
+      job_title.trim(),
+      normalizeOptionalText(department),
+      normalizeOptionalText(description),
+      normalizeOptionalText(requirements),
+      normalizeOptionalText(salary_range),
+      normalizeOptionalText(deadline),
+      status ?? "open",
+      schoolId,
     );
 
-    const data = await getRecruitmentPosting(id, schoolId);
+    const data = getRecruitmentPosting(id, schoolId);
     if (!data) throw new AppError("Recruitment posting could not be loaded", 500);
     res.status(201).json({ status: "success", data });
   }),
@@ -185,13 +180,13 @@ router.put(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const { params: routeParams, body } = parseUpdateRequest(req);
-    const existing = await getRecruitmentPosting(routeParams.id, schoolId);
+    const existing = getRecruitmentPosting(routeParams.id, schoolId);
     if (!existing) throw new AppError("Recruitment posting not found", 404);
 
     const { job_title, department, description, requirements, salary_range, deadline, status } =
       body;
 
-    await qRun(
+    db.prepare(
       `UPDATE recruitment SET
          job_title = ?,
          department = ?,
@@ -202,20 +197,19 @@ router.put(
          status = ?,
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [
-        job_title === undefined ? existing.job_title : job_title.trim(),
-        nextOptionalText(department, existing.department),
-        nextOptionalText(description, existing.description),
-        nextOptionalText(requirements, existing.requirements),
-        nextOptionalText(salary_range, existing.salary_range),
-        nextOptionalText(deadline, existing.deadline),
-        status ?? existing.status,
-        routeParams.id,
-        schoolId,
-      ],
+    ).run(
+      job_title === undefined ? existing.job_title : job_title.trim(),
+      nextOptionalText(department, existing.department),
+      nextOptionalText(description, existing.description),
+      nextOptionalText(requirements, existing.requirements),
+      nextOptionalText(salary_range, existing.salary_range),
+      nextOptionalText(deadline, existing.deadline),
+      status ?? existing.status,
+      routeParams.id,
+      schoolId,
     );
 
-    const data = await getRecruitmentPosting(routeParams.id, schoolId);
+    const data = getRecruitmentPosting(routeParams.id, schoolId);
     if (!data) throw new AppError("Recruitment posting could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -227,10 +221,10 @@ router.delete(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const { id } = parseIdParams(req);
-    const existing = await getRecruitmentPosting(id, schoolId);
+    const existing = getRecruitmentPosting(id, schoolId);
     if (!existing) throw new AppError("Recruitment posting not found", 404);
 
-    await qRun("DELETE FROM recruitment WHERE id = ? AND school_id = ?", [id, schoolId]);
+    db.prepare("DELETE FROM recruitment WHERE id = ? AND school_id = ?").run(id, schoolId);
     res.json({ status: "success", data: { id } });
   }),
 );

@@ -12,7 +12,7 @@ import type {
   TeacherOfficeHoursResponse,
   UpdateTeacherMeetingPayload,
 } from "../../../shared/teacher-meetings";
-import { knex, qAll, qGet, qRun } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -37,30 +37,9 @@ interface OfficeHourRow {
   updated_at: string;
 }
 
-interface MeetingUpdateFields {
-  updates: string[];
-  values: Array<string | number | null>;
-}
-
-interface MeetingUpdateSpec {
-  column: string;
-  value: string | number | null | undefined;
-}
-
 const router = Router();
 router.use(protect);
 router.use(restrictTo("teacher"));
-
-const meetingSelectColumns =
-  "id, title, with_name, meeting_type, meeting_date, start_time, duration_minutes, location, video_link, notes, teacher_id, status, school_id, created_at, updated_at";
-
-const officeHourSelectColumns =
-  "id, teacher_id, day_of_week, start_time, end_time, location, enabled, school_id, created_at, updated_at";
-
-const officeHourOrderSql = `CASE day_of_week
-  WHEN 'Monday' THEN 1 WHEN 'Tuesday' THEN 2 WHEN 'Wednesday' THEN 3
-  WHEN 'Thursday' THEN 4 WHEN 'Friday' THEN 5 WHEN 'Saturday' THEN 6 WHEN 'Sunday' THEN 7
-END`;
 
 function requireTeacherSchoolId(req: AuthRequest): string {
   if (!req.user.school_id) {
@@ -112,71 +91,6 @@ function parseOptionalVideoLink(value: unknown): string | null | undefined {
   return safeLink;
 }
 
-function addMeetingUpdateField(
-  fields: MeetingUpdateFields,
-  column: string,
-  value: string | number | null,
-) {
-  fields.updates.push(`${column} = ?`);
-  fields.values.push(value);
-}
-
-function buildMeetingUpdateFields(payload: UpdateTeacherMeetingPayload): MeetingUpdateFields {
-  const fields: MeetingUpdateFields = { updates: [], values: [] };
-  const specs: MeetingUpdateSpec[] = [
-    { column: "title", value: payload.title?.trim() },
-    { column: "with_name", value: trimOptionalText(payload.with_name) },
-    { column: "meeting_type", value: payload.meeting_type },
-    { column: "meeting_date", value: trimOptionalText(payload.meeting_date) },
-    { column: "start_time", value: trimOptionalText(payload.start_time) },
-    { column: "duration_minutes", value: payload.duration_minutes },
-    { column: "location", value: trimOptionalText(payload.location) },
-    { column: "video_link", value: parseOptionalVideoLink(payload.video_link) },
-    { column: "notes", value: trimOptionalText(payload.notes) },
-    { column: "status", value: payload.status },
-  ];
-
-  for (const spec of specs) {
-    if (spec.value !== undefined) {
-      addMeetingUpdateField(fields, spec.column, spec.value);
-    }
-  }
-
-  if (fields.updates.length === 0) {
-    throw new AppError("At least one meeting field is required", 400);
-  }
-
-  addMeetingUpdateField(fields, "updated_at", new Date().toISOString());
-  return fields;
-}
-
-function getTodayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-async function readTeacherMeeting(
-  meetingId: string,
-  teacherId: string,
-  schoolId: string,
-): Promise<TeacherMeeting | undefined> {
-  return qGet<TeacherMeeting>(
-    `SELECT ${meetingSelectColumns}
-     FROM meetings
-     WHERE id = ? AND teacher_id = ? AND school_id = ?`,
-    [meetingId, teacherId, schoolId],
-  );
-}
-
-async function listOfficeHours(teacherId: string, schoolId: string): Promise<OfficeHourRow[]> {
-  return qAll<OfficeHourRow>(
-    `SELECT ${officeHourSelectColumns}
-     FROM office_hours
-     WHERE teacher_id = ? AND school_id = ?
-     ORDER BY ${officeHourOrderSql}`,
-    [teacherId, schoolId],
-  );
-}
-
 // GET /api/teacher/meetings
 router.get(
   "/",
@@ -187,7 +101,7 @@ router.get(
       typeof req.query.status === "string" ? (req.query.status as TeacherMeetingStatus) : undefined;
     const upcoming = typeof req.query.upcoming === "string" ? req.query.upcoming : undefined;
 
-    let sql = `SELECT ${meetingSelectColumns} FROM meetings WHERE teacher_id = ? AND school_id = ?`;
+    let sql = `SELECT id, title, with_name, meeting_type, meeting_date, start_time, duration_minutes, location, video_link, notes, teacher_id, status, school_id, created_at, updated_at FROM meetings WHERE teacher_id = ? AND school_id = ?`;
     const params: (string | number)[] = [req.user.id, schoolId];
 
     if (status) {
@@ -196,13 +110,12 @@ router.get(
     }
 
     if (upcoming === "true") {
-      sql += ` AND meeting_date >= ?`;
-      params.push(getTodayIsoDate());
+      sql += ` AND meeting_date >= date('now')`;
     }
 
     sql += ` ORDER BY meeting_date ASC, start_time ASC`;
 
-    const meetings = await qAll<TeacherMeeting>(sql, params);
+    const meetings = db.prepare(sql).all(...params) as TeacherMeeting[];
     const response: TeacherMeetingListResponse = {
       status: "success",
       data: meetings.map(toMeeting),
@@ -216,12 +129,14 @@ router.get(
   "/upcoming",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTeacherSchoolId(req);
-    const sql = `SELECT ${meetingSelectColumns}
+    const sql = `SELECT id, title, with_name, meeting_type, meeting_date, start_time, 
+      duration_minutes, location, video_link, notes, teacher_id, status, school_id, 
+      created_at, updated_at 
       FROM meetings 
-      WHERE teacher_id = ? AND school_id = ? AND meeting_date >= ? AND status = 'scheduled'
+      WHERE teacher_id = ? AND school_id = ? AND meeting_date >= date('now') AND status = 'scheduled'
       ORDER BY meeting_date ASC, start_time ASC`;
 
-    const meetings = await qAll<TeacherMeeting>(sql, [req.user.id, schoolId, getTodayIsoDate()]);
+    const meetings = db.prepare(sql).all(req.user.id, schoolId) as TeacherMeeting[];
     const response: TeacherMeetingListResponse = {
       status: "success",
       data: meetings.map(toMeeting),
@@ -235,7 +150,17 @@ router.get(
   "/office-hours",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTeacherSchoolId(req);
-    const hours = await listOfficeHours(req.user.id, schoolId);
+    const hours = db
+      .prepare(
+        `SELECT id, teacher_id, day_of_week, start_time, end_time, location, enabled, school_id, created_at, updated_at
+         FROM office_hours
+         WHERE teacher_id = ? AND school_id = ?
+         ORDER BY CASE day_of_week
+           WHEN 'Monday' THEN 1 WHEN 'Tuesday' THEN 2 WHEN 'Wednesday' THEN 3
+           WHEN 'Thursday' THEN 4 WHEN 'Friday' THEN 5 WHEN 'Saturday' THEN 6 WHEN 'Sunday' THEN 7
+         END`,
+      )
+      .all(req.user.id, schoolId) as OfficeHourRow[];
     const response: TeacherOfficeHoursResponse = {
       status: "success",
       data: hours.map(toOfficeHour),
@@ -252,17 +177,19 @@ router.put(
     const schoolId = requireTeacherSchoolId(req);
     const { slots } = req.body as { slots: SaveTeacherOfficeHourSlotPayload[] };
 
-    await knex.transaction(async (trx) => {
-      await trx.raw("DELETE FROM office_hours WHERE teacher_id = ? AND school_id = ?", [
+    const saveAll = db.transaction(() => {
+      db.prepare("DELETE FROM office_hours WHERE teacher_id = ? AND school_id = ?").run(
         req.user.id,
         schoolId,
-      ]);
+      );
 
-      const insertSql = `INSERT INTO office_hours (id, teacher_id, day_of_week, start_time, end_time, location, enabled, school_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+      const insert = db.prepare(
+        `INSERT INTO office_hours (id, teacher_id, day_of_week, start_time, end_time, location, enabled, school_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
 
       for (const slot of slots) {
-        await trx.raw(insertSql, [
+        insert.run(
           uuidv4(),
           req.user.id,
           slot.day_of_week,
@@ -271,11 +198,23 @@ router.put(
           trimOptionalText(slot.location) ?? null,
           slot.enabled ? 1 : 0,
           schoolId,
-        ]);
+        );
       }
     });
 
-    const updated = await listOfficeHours(req.user.id, schoolId);
+    saveAll();
+
+    const updated = db
+      .prepare(
+        `SELECT id, teacher_id, day_of_week, start_time, end_time, location, enabled, school_id, created_at, updated_at
+         FROM office_hours WHERE teacher_id = ? AND school_id = ?
+         ORDER BY CASE day_of_week
+           WHEN 'Monday' THEN 1 WHEN 'Tuesday' THEN 2 WHEN 'Wednesday' THEN 3
+           WHEN 'Thursday' THEN 4 WHEN 'Friday' THEN 5 WHEN 'Saturday' THEN 6 WHEN 'Sunday' THEN 7
+         END`,
+      )
+      .all(req.user.id, schoolId) as OfficeHourRow[];
+
     const response: TeacherOfficeHoursResponse = {
       status: "success",
       data: updated.map(toOfficeHour),
@@ -290,7 +229,11 @@ router.get(
   validate(teacherMeetingIdParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTeacherSchoolId(req);
-    const meeting = await readTeacherMeeting(req.params.id, req.user.id, schoolId);
+    const meeting = db
+      .prepare(
+        "SELECT id, title, with_name, meeting_type, meeting_date, start_time, duration_minutes, location, video_link, notes, teacher_id, status, school_id, created_at, updated_at FROM meetings WHERE id = ? AND teacher_id = ? AND school_id = ?",
+      )
+      .get(req.params.id, req.user.id, schoolId) as TeacherMeeting | undefined;
 
     if (!meeting) throw new AppError("Meeting not found", 404);
     const response: TeacherMeetingResponse = {
@@ -312,30 +255,32 @@ router.post(
     const id = uuidv4();
     const now = new Date().toISOString();
 
-    await qRun(
+    db.prepare(
       `INSERT INTO meetings
         (id, title, with_name, meeting_type, meeting_date, start_time, duration_minutes, location, video_link, notes, teacher_id, status, school_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)`,
-      [
-        id,
-        payload.title.trim(),
-        trimOptionalText(payload.with_name) ?? null,
-        payload.meeting_type ?? "in-person",
-        payload.meeting_date?.trim() || null,
-        payload.start_time?.trim() || null,
-        payload.duration_minutes ?? null,
-        trimOptionalText(payload.location) ?? null,
-        safeVideoLink,
-        trimOptionalText(payload.notes) ?? null,
-        req.user.id,
-        schoolId,
-        now,
-        now,
-      ],
+    ).run(
+      id,
+      payload.title.trim(),
+      trimOptionalText(payload.with_name) ?? null,
+      payload.meeting_type ?? "in-person",
+      payload.meeting_date?.trim() || null,
+      payload.start_time?.trim() || null,
+      payload.duration_minutes ?? null,
+      trimOptionalText(payload.location) ?? null,
+      safeVideoLink,
+      trimOptionalText(payload.notes) ?? null,
+      req.user.id,
+      schoolId,
+      now,
+      now,
     );
 
-    const meeting = await readTeacherMeeting(id, req.user.id, schoolId);
-    if (!meeting) throw new AppError("Meeting was not saved", 500);
+    const meeting = db
+      .prepare(
+        "SELECT id, title, with_name, meeting_type, meeting_date, start_time, duration_minutes, location, video_link, notes, teacher_id, status, school_id, created_at, updated_at FROM meetings WHERE id = ? AND school_id = ?",
+      )
+      .get(id, schoolId) as TeacherMeeting;
 
     const response: TeacherMeetingResponse = {
       status: "success",
@@ -351,23 +296,69 @@ router.put(
   validate(teacherMeetingUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTeacherSchoolId(req);
-    const existing = await qGet<{ id: string }>(
-      "SELECT id FROM meetings WHERE id = ? AND teacher_id = ? AND school_id = ?",
-      [req.params.id, req.user.id, schoolId],
-    );
+    const existing = db
+      .prepare("SELECT id FROM meetings WHERE id = ? AND teacher_id = ? AND school_id = ?")
+      .get(req.params.id, req.user.id, schoolId) as { id: string } | undefined;
 
     if (!existing) throw new AppError("Meeting not found", 404);
 
-    const { updates, values } = buildMeetingUpdateFields(req.body as UpdateTeacherMeetingPayload);
+    const payload = req.body as UpdateTeacherMeetingPayload;
+    const updates: string[] = [];
+    const values: Array<string | number | null> = [];
 
-    await qRun(
+    const setField = (column: string, value: string | number | null) => {
+      updates.push(`${column} = ?`);
+      values.push(value);
+    };
+
+    if (payload.title !== undefined) {
+      setField("title", payload.title.trim());
+    }
+    if (payload.with_name !== undefined) {
+      setField("with_name", trimOptionalText(payload.with_name) ?? null);
+    }
+    if (payload.meeting_type !== undefined) {
+      setField("meeting_type", payload.meeting_type);
+    }
+    if (payload.meeting_date !== undefined) {
+      setField("meeting_date", payload.meeting_date.trim() || null);
+    }
+    if (payload.start_time !== undefined) {
+      setField("start_time", payload.start_time.trim() || null);
+    }
+    if (payload.duration_minutes !== undefined) {
+      setField("duration_minutes", payload.duration_minutes);
+    }
+    if (payload.location !== undefined) {
+      setField("location", trimOptionalText(payload.location) ?? null);
+    }
+    if (payload.video_link !== undefined) {
+      setField("video_link", parseOptionalVideoLink(payload.video_link) ?? null);
+    }
+    if (payload.notes !== undefined) {
+      setField("notes", trimOptionalText(payload.notes) ?? null);
+    }
+    if (payload.status !== undefined) {
+      setField("status", payload.status);
+    }
+
+    if (updates.length === 0) {
+      throw new AppError("At least one meeting field is required", 400);
+    }
+
+    const now = new Date().toISOString();
+    setField("updated_at", now);
+
+    db.prepare(
       `UPDATE meetings SET ${updates.join(", ")}
        WHERE id = ? AND teacher_id = ? AND school_id = ?`,
-      [...values, req.params.id, req.user.id, schoolId],
-    );
+    ).run(...values, req.params.id, req.user.id, schoolId);
 
-    const meeting = await readTeacherMeeting(req.params.id, req.user.id, schoolId);
-    if (!meeting) throw new AppError("Meeting not found", 404);
+    const meeting = db
+      .prepare(
+        "SELECT id, title, with_name, meeting_type, meeting_date, start_time, duration_minutes, location, video_link, notes, teacher_id, status, school_id, created_at, updated_at FROM meetings WHERE id = ? AND school_id = ?",
+      )
+      .get(req.params.id, schoolId) as TeacherMeeting;
 
     const response: TeacherMeetingResponse = {
       status: "success",
@@ -383,18 +374,13 @@ router.delete(
   validate(teacherMeetingIdParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTeacherSchoolId(req);
-    const existing = await qGet<{ id: string }>(
-      "SELECT id FROM meetings WHERE id = ? AND teacher_id = ? AND school_id = ?",
-      [req.params.id, req.user.id, schoolId],
-    );
+    const existing = db
+      .prepare("SELECT id FROM meetings WHERE id = ? AND teacher_id = ? AND school_id = ?")
+      .get(req.params.id, req.user.id, schoolId) as { id: string } | undefined;
 
     if (!existing) throw new AppError("Meeting not found", 404);
 
-    await qRun("DELETE FROM meetings WHERE id = ? AND teacher_id = ? AND school_id = ?", [
-      req.params.id,
-      req.user.id,
-      schoolId,
-    ]);
+    db.prepare("DELETE FROM meetings WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
 
     res.json({ status: "success", data: null });
   }),

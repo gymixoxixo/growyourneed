@@ -1,7 +1,7 @@
 import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import { qAll, qGet, qRun } from "../../db-query";
-import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import db from "../../db";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
 interface LessonPlanRow {
@@ -20,109 +20,22 @@ interface LessonPlanRow {
   updated_at: string;
 }
 
-type LessonPlanStatus = LessonPlanRow["status"];
-
-interface LessonPlanPayload {
-  title?: string;
-  subject?: string;
-  class_id?: string;
-  content?: string;
-  objectives?: string;
-  resources?: string;
-  status?: string;
-  lesson_date?: string;
-}
-
-const LESSON_PLAN_COLUMNS =
-  "id, title, subject, class_id, teacher_id, content, objectives, resources, status, lesson_date, school_id, created_at, updated_at";
-const lessonPlanStatuses = new Set<LessonPlanStatus>(["draft", "published", "archived"]);
-
 const router = Router();
 router.use(protect);
-router.use(restrictTo("teacher"));
-
-function requireTeacherLessonSchoolId(req: AuthRequest): string {
-  if (!req.user.school_id) {
-    throw new AppError("School-scoped lesson access required", 403);
-  }
-
-  return req.user.school_id;
-}
-
-function normalizeLessonPlanStatus(status: string | undefined): LessonPlanStatus {
-  if (!status) {
-    return "draft";
-  }
-
-  if (!lessonPlanStatuses.has(status as LessonPlanStatus)) {
-    throw new AppError("Invalid lesson plan status", 400);
-  }
-
-  return status as LessonPlanStatus;
-}
-
-async function getTeacherLessonPlan(
-  planId: string,
-  teacherId: string,
-  schoolId: string,
-): Promise<LessonPlanRow> {
-  const plan = await qGet<LessonPlanRow>(
-    `SELECT ${LESSON_PLAN_COLUMNS}
-       FROM lesson_plans
-       WHERE id = ?
-         AND teacher_id = ?
-         AND school_id = ?
-       LIMIT 1`,
-    [planId, teacherId, schoolId],
-  );
-
-  if (!plan) {
-    throw new AppError("Lesson plan not found", 404);
-  }
-
-  return plan;
-}
-
-async function assertTeacherClassAccess(
-  classId: string | undefined,
-  teacherId: string,
-  schoolId: string,
-): Promise<void> {
-  if (!classId) {
-    return;
-  }
-
-  const teacherClass = await qGet<{ id: string }>(
-    `SELECT cl.id
-       FROM classes cl
-       JOIN courses c ON cl.course_id = c.id
-       WHERE cl.id = ?
-         AND cl.school_id = ?
-         AND c.teacher_id = ?
-       LIMIT 1`,
-    [classId, schoolId, teacherId],
-  );
-
-  if (!teacherClass) {
-    throw new AppError("Class not found or not yours", 403);
-  }
-}
 
 // GET /api/teacher/lessons — all lesson plans for the authenticated teacher
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireTeacherLessonSchoolId(req);
     const { status, subject } = req.query as {
       status?: string;
       subject?: string;
     };
 
-    let sql = `SELECT ${LESSON_PLAN_COLUMNS} FROM lesson_plans WHERE teacher_id = ? AND school_id = ?`;
-    const params: (string | number)[] = [req.user.id, schoolId];
+    let sql = `SELECT id, title, subject, class_id, teacher_id, content, objectives, resources, status, lesson_date, school_id, created_at, updated_at FROM lesson_plans WHERE teacher_id = ? AND school_id = ?`;
+    const params: (string | number)[] = [req.user.id, req.user.school_id];
 
     if (status) {
-      normalizeLessonPlanStatus(status);
       sql += ` AND status = ?`;
       params.push(status);
     }
@@ -133,7 +46,7 @@ router.get(
 
     sql += ` ORDER BY created_at DESC`;
 
-    const plans = await qAll<LessonPlanRow>(sql, params);
+    const plans = db.prepare(sql).all(...params) as LessonPlanRow[];
     res.json({ status: "success", data: plans });
   }),
 );
@@ -142,8 +55,13 @@ router.get(
 router.get(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireTeacherLessonSchoolId(req);
-    const plan = await getTeacherLessonPlan(req.params.id, req.user.id, schoolId);
+    const plan = db
+      .prepare(
+        "SELECT id, title, subject, class_id, teacher_id, content, objectives, resources, status, lesson_date, school_id, created_at, updated_at FROM lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?",
+      )
+      .get(req.params.id, req.user.id, req.user.school_id) as LessonPlanRow | undefined;
+
+    if (!plan) throw new AppError("Lesson plan not found", 404);
     res.json({ status: "success", data: plan });
   }),
 );
@@ -152,39 +70,56 @@ router.get(
 router.post(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireTeacherLessonSchoolId(req);
-    const { title, subject, class_id, content, objectives, resources, status, lesson_date } =
-      req.body as LessonPlanPayload;
+    const {
+      title,
+      subject,
+      class_id,
+      content,
+      objectives,
+      resources,
+      status = "draft",
+      lesson_date,
+    } = req.body as {
+      title: string;
+      subject?: string;
+      class_id?: string;
+      content?: string;
+      objectives?: string;
+      resources?: string;
+      status?: string;
+      lesson_date?: string;
+    };
 
     if (!title?.trim()) throw new AppError("Title is required", 400);
-    const normalizedStatus = normalizeLessonPlanStatus(status);
-    await assertTeacherClassAccess(class_id, req.user.id, schoolId);
 
     const id = uuidv4();
     const now = new Date().toISOString();
 
-    await qRun(
+    db.prepare(
       `INSERT INTO lesson_plans
         (id, title, subject, class_id, teacher_id, content, objectives, resources, status, lesson_date, school_id, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        title.trim(),
-        subject ?? null,
-        class_id ?? null,
-        req.user.id,
-        content ?? null,
-        objectives ?? null,
-        resources ?? null,
-        normalizedStatus,
-        lesson_date ?? null,
-        schoolId,
-        now,
-        now,
-      ],
+    ).run(
+      id,
+      title.trim(),
+      subject ?? null,
+      class_id ?? null,
+      req.user.id,
+      content ?? null,
+      objectives ?? null,
+      resources ?? null,
+      status,
+      lesson_date ?? null,
+      req.user.school_id,
+      now,
+      now,
     );
 
-    const plan = await getTeacherLessonPlan(id, req.user.id, schoolId);
+    const plan = db
+      .prepare(
+        "SELECT id, title, subject, class_id, teacher_id, content, objectives, resources, status, lesson_date, school_id, created_at, updated_at FROM lesson_plans WHERE id = ? AND school_id = ?",
+      )
+      .get(id, req.user.school_id) as LessonPlanRow;
 
     res.status(201).json({ status: "success", data: plan });
   }),
@@ -194,17 +129,27 @@ router.post(
 router.put(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireTeacherLessonSchoolId(req);
-    await getTeacherLessonPlan(req.params.id, req.user.id, schoolId);
+    const existing = db
+      .prepare("SELECT id FROM lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?")
+      .get(req.params.id, req.user.id, req.user.school_id) as { id: string } | undefined;
+
+    if (!existing) throw new AppError("Lesson plan not found", 404);
 
     const { title, subject, class_id, content, objectives, resources, status, lesson_date } =
-      req.body as LessonPlanPayload;
-    const normalizedStatus = status === undefined ? undefined : normalizeLessonPlanStatus(status);
-    await assertTeacherClassAccess(class_id, req.user.id, schoolId);
+      req.body as Partial<{
+        title: string;
+        subject: string;
+        class_id: string;
+        content: string;
+        objectives: string;
+        resources: string;
+        status: string;
+        lesson_date: string;
+      }>;
 
     const now = new Date().toISOString();
 
-    await qRun(
+    db.prepare(
       `UPDATE lesson_plans SET
         title = COALESCE(?, title),
         subject = COALESCE(?, subject),
@@ -216,22 +161,25 @@ router.put(
         lesson_date = COALESCE(?, lesson_date),
         updated_at = ?
        WHERE id = ? AND school_id = ?`,
-      [
-        title?.trim() || null,
-        subject ?? null,
-        class_id ?? null,
-        content ?? null,
-        objectives ?? null,
-        resources ?? null,
-        normalizedStatus ?? null,
-        lesson_date ?? null,
-        now,
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      title ?? null,
+      subject ?? null,
+      class_id ?? null,
+      content ?? null,
+      objectives ?? null,
+      resources ?? null,
+      status ?? null,
+      lesson_date ?? null,
+      now,
+      req.params.id,
+      req.user.school_id,
     );
 
-    const plan = await getTeacherLessonPlan(req.params.id, req.user.id, schoolId);
+    const plan = db
+      .prepare(
+        "SELECT id, title, subject, class_id, teacher_id, content, objectives, resources, status, lesson_date, school_id, created_at, updated_at FROM lesson_plans WHERE id = ? AND school_id = ?",
+      )
+      .get(req.params.id, req.user.school_id) as LessonPlanRow;
 
     res.json({ status: "success", data: plan });
   }),
@@ -241,13 +189,16 @@ router.put(
 router.delete(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireTeacherLessonSchoolId(req);
-    await getTeacherLessonPlan(req.params.id, req.user.id, schoolId);
+    const existing = db
+      .prepare("SELECT id FROM lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?")
+      .get(req.params.id, req.user.id, req.user.school_id) as { id: string } | undefined;
 
-    await qRun("DELETE FROM lesson_plans WHERE id = ? AND school_id = ?", [
+    if (!existing) throw new AppError("Lesson plan not found", 404);
+
+    db.prepare("DELETE FROM lesson_plans WHERE id = ? AND school_id = ?").run(
       req.params.id,
-      schoolId,
-    ]);
+      req.user.school_id,
+    );
 
     res.json({ status: "success", data: null });
   }),

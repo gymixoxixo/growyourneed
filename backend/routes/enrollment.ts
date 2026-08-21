@@ -9,9 +9,10 @@ import {
   adminEnrollmentDefaultLimit,
   adminEnrollmentPageMaxLimit,
 } from "../../shared/admin-enrollment";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
+import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
   enrollmentCreateSchema,
@@ -38,10 +39,6 @@ interface IdentityRow {
   id: string;
 }
 
-interface EnrollmentCountRow {
-  count: number | string;
-}
-
 const router = Router();
 router.use(protect);
 router.use(restrictTo("admin"));
@@ -53,42 +50,36 @@ function requireSchoolId(req: AuthRequest) {
   return req.user.school_id;
 }
 
-function toNumber(value: number | string): number {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : 0;
-}
-
-async function ensureStudent(id: string, schoolId: string) {
-  const student = await qGet<IdentityRow>(
-    "SELECT id FROM students WHERE id = ? AND school_id = ?",
-    [id, schoolId],
-  );
+function ensureStudent(id: string, schoolId: string) {
+  const student = db
+    .prepare("SELECT id FROM students WHERE id = ? AND school_id = ?")
+    .get(id, schoolId) as IdentityRow | undefined;
   if (!student) {
     throw new AppError("Student not found", 404);
   }
   return student;
 }
 
-async function ensureCourse(id: string, schoolId: string) {
-  const course = await qGet<IdentityRow>("SELECT id FROM courses WHERE id = ? AND school_id = ?", [
-    id,
-    schoolId,
-  ]);
+function ensureCourse(id: string, schoolId: string) {
+  const course = db
+    .prepare("SELECT id FROM courses WHERE id = ? AND school_id = ?")
+    .get(id, schoolId) as IdentityRow | undefined;
   if (!course) {
     throw new AppError("Course not found", 404);
   }
   return course;
 }
 
-function selectEnrollment(id: string, schoolId: string): Promise<AdminEnrollment | undefined> {
-  return qGet<AdminEnrollment>(
-    `SELECT ${ENROLLMENT_SELECT}
-     FROM enrollments e
-     LEFT JOIN students s ON s.id = e.student_id AND s.school_id = e.school_id
-     LEFT JOIN courses c ON c.id = e.course_id AND c.school_id = e.school_id
-     WHERE e.id = ? AND e.school_id = ?`,
-    [id, schoolId],
-  );
+function selectEnrollment(id: string, schoolId: string) {
+  return db
+    .prepare(
+      `SELECT ${ENROLLMENT_SELECT}
+       FROM enrollments e
+       LEFT JOIN students s ON s.id = e.student_id AND s.school_id = e.school_id
+       LEFT JOIN courses c ON c.id = e.course_id AND c.school_id = e.school_id
+       WHERE e.id = ? AND e.school_id = ?`,
+    )
+    .get(id, schoolId) as AdminEnrollment | undefined;
 }
 
 router.get(
@@ -124,21 +115,20 @@ router.get(
       params.push(courseId);
     }
 
-    const countRow = await qGet<EnrollmentCountRow>(
-      `SELECT COUNT(*) AS count FROM enrollments e ${whereClause}`,
-      params,
-    );
-    const total = toNumber(countRow?.count ?? 0);
-    const data = await qAll<AdminEnrollment>(
-      `SELECT ${ENROLLMENT_SELECT}
-       FROM enrollments e
-       LEFT JOIN students s ON s.id = e.student_id AND s.school_id = e.school_id
-       LEFT JOIN courses c ON c.id = e.course_id AND c.school_id = e.school_id
-       ${whereClause}
-       ORDER BY e.created_at DESC
-       LIMIT ? OFFSET ?`,
-      [...params, limit, offset],
-    );
+    const { count: total } = db
+      .prepare(`SELECT COUNT(*) AS count FROM enrollments e ${whereClause}`)
+      .get(...params) as CountRow;
+    const data = db
+      .prepare(
+        `SELECT ${ENROLLMENT_SELECT}
+         FROM enrollments e
+         LEFT JOIN students s ON s.id = e.student_id AND s.school_id = e.school_id
+         LEFT JOIN courses c ON c.id = e.course_id AND c.school_id = e.school_id
+         ${whereClause}
+         ORDER BY e.created_at DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .all(...params, limit, offset) as AdminEnrollment[];
 
     res.json({
       status: "success",
@@ -158,7 +148,7 @@ router.get(
   validate(enrollmentIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = await selectEnrollment(req.params.id, schoolId);
+    const data = selectEnrollment(req.params.id, schoolId);
     if (!data) {
       throw new AppError("Enrollment not found", 404);
     }
@@ -172,37 +162,34 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const { student_id, course_id, enrollment_date } = req.body as AdminEnrollmentCreatePayload;
-    await ensureStudent(student_id, schoolId);
-    await ensureCourse(course_id, schoolId);
+    ensureStudent(student_id, schoolId);
+    ensureCourse(course_id, schoolId);
 
-    const duplicate = await qGet<IdentityRow>(
-      `SELECT id
-       FROM enrollments
-       WHERE student_id = ? AND course_id = ? AND school_id = ?`,
-      [student_id, course_id, schoolId],
-    );
+    const duplicate = db
+      .prepare(
+        `SELECT id
+         FROM enrollments
+         WHERE student_id = ? AND course_id = ? AND school_id = ?`,
+      )
+      .get(student_id, course_id, schoolId) as IdentityRow | undefined;
     if (duplicate) {
       throw new AppError("Student is already enrolled in this course", 409);
     }
 
     const id = uuidv4();
-    await qRun(
+    db.prepare(
       `INSERT INTO enrollments (
         id, student_id, course_id, enrollment_date, status, school_id
       ) VALUES (?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        student_id,
-        course_id,
-        enrollment_date || new Date().toISOString().split("T")[0],
-        "active",
-        schoolId,
-      ],
+    ).run(
+      id,
+      student_id,
+      course_id,
+      enrollment_date || new Date().toISOString().split("T")[0],
+      "active",
+      schoolId,
     );
-    const data = await selectEnrollment(id, schoolId);
-    if (!data) {
-      throw new AppError("Created enrollment could not be loaded", 500);
-    }
+    const data = selectEnrollment(id, schoolId);
     res.status(201).json({ status: "success", data });
   }),
 );
@@ -212,21 +199,17 @@ router.patch(
   validate(enrollmentStatusUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await selectEnrollment(req.params.id, schoolId);
+    const existing = selectEnrollment(req.params.id, schoolId);
     if (!existing) {
       throw new AppError("Enrollment not found", 404);
     }
     const { status } = req.body as { status: AdminEnrollmentStatus };
-    await qRun(
+    db.prepare(
       `UPDATE enrollments
        SET status = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [status, req.params.id, schoolId],
-    );
-    const data = await selectEnrollment(req.params.id, schoolId);
-    if (!data) {
-      throw new AppError("Updated enrollment could not be loaded", 500);
-    }
+    ).run(status, req.params.id, schoolId);
+    const data = selectEnrollment(req.params.id, schoolId);
     res.json({ status: "success", data });
   }),
 );
@@ -236,14 +219,16 @@ router.delete(
   validate(enrollmentIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await qGet<IdentityRow>(
-      "SELECT id FROM enrollments WHERE id = ? AND school_id = ?",
-      [req.params.id, schoolId],
-    );
+    const existing = db
+      .prepare("SELECT id FROM enrollments WHERE id = ? AND school_id = ?")
+      .get(req.params.id, schoolId) as IdentityRow | undefined;
     if (!existing) {
       throw new AppError("Enrollment not found", 404);
     }
-    await qRun("DELETE FROM enrollments WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
+    db.prepare("DELETE FROM enrollments WHERE id = ? AND school_id = ?").run(
+      req.params.id,
+      schoolId,
+    );
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

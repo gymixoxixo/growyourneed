@@ -142,14 +142,10 @@ function WebhookForm({ initial, onClose }: WebhookFormProps) {
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="flex flex-col gap-1.5">
-          <label
-            htmlFor="webhook-name"
-            className="text-xs font-semibold text-gray-500 uppercase tracking-wider"
-          >
+          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
             Name
           </label>
           <input
-            id="webhook-name"
             className="border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
             placeholder="My Integration"
             value={name}
@@ -159,14 +155,10 @@ function WebhookForm({ initial, onClose }: WebhookFormProps) {
           />
         </div>
         <div className="flex flex-col gap-1.5">
-          <label
-            htmlFor="webhook-url"
-            className="text-xs font-semibold text-gray-500 uppercase tracking-wider"
-          >
+          <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
             Endpoint URL
           </label>
           <input
-            id="webhook-url"
             className="border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 font-mono"
             placeholder="https://your-server.com/webhook"
             value={url}
@@ -178,10 +170,10 @@ function WebhookForm({ initial, onClose }: WebhookFormProps) {
       </div>
 
       {/* Events */}
-      <fieldset className="flex flex-col gap-2">
-        <legend className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+      <div className="flex flex-col gap-2">
+        <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
           Subscribe to Events ({selectedEvents.size} selected)
-        </legend>
+        </label>
         <div className="border border-gray-200 rounded-xl p-4 max-h-60 overflow-y-auto space-y-3">
           {EVENT_GROUPS.map((group) => (
             <div key={group}>
@@ -207,7 +199,7 @@ function WebhookForm({ initial, onClose }: WebhookFormProps) {
             </div>
           ))}
         </div>
-      </fieldset>
+      </div>
 
       {/* Active toggle */}
       <div className="flex items-center gap-3">
@@ -264,7 +256,6 @@ function DeliveryLog({ webhookId, onClose }: { webhookId: string; onClose: () =>
           Delivery Log
         </h3>
         <button
-          type="button"
           onClick={onClose}
           className="text-xs text-gray-400 hover:text-gray-700 transition-colors"
         >
@@ -326,7 +317,6 @@ function DeliveryLog({ webhookId, onClose }: { webhookId: string; onClose: () =>
           {data.meta.totalPages > 1 && (
             <div className="flex items-center justify-between pt-3 border-t border-gray-100 mt-3">
               <button
-                type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => p - 1)}
                 className="text-xs font-medium text-indigo-600 hover:text-indigo-700 disabled:text-gray-300 disabled:cursor-not-allowed"
@@ -337,7 +327,6 @@ function DeliveryLog({ webhookId, onClose }: { webhookId: string; onClose: () =>
                 {page} / {data.meta.totalPages}
               </span>
               <button
-                type="button"
                 disabled={page >= data.meta.totalPages}
                 onClick={() => setPage((p) => p + 1)}
                 className="text-xs font-medium text-indigo-600 hover:text-indigo-700 disabled:text-gray-300 disabled:cursor-not-allowed"
@@ -399,7 +388,6 @@ function WebhookCard({ hook, onEdit, onDelete, onViewLog }: WebhookCardProps) {
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
-              type="button"
               onClick={() => pingMutation.mutate(hook.id)}
               disabled={pingMutation.isPending || !hook.is_active}
               title="Send test ping"
@@ -412,7 +400,6 @@ function WebhookCard({ hook, onEdit, onDelete, onViewLog }: WebhookCardProps) {
               )}
             </button>
             <button
-              type="button"
               onClick={() => onViewLog(hook.id)}
               title="View deliveries"
               className="p-1.5 rounded-lg text-gray-400 hover:text-sky-600 hover:bg-sky-50 transition-colors"
@@ -420,17 +407,13 @@ function WebhookCard({ hook, onEdit, onDelete, onViewLog }: WebhookCardProps) {
               <Activity className="w-4 h-4" />
             </button>
             <button
-              type="button"
               onClick={() => onEdit(hook)}
-              aria-label="Edit webhook"
               className="p-1.5 rounded-lg text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
             >
               <Edit2 className="w-4 h-4" />
             </button>
             <button
-              type="button"
               onClick={() => onDelete(hook)}
-              aria-label="Delete webhook"
               className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
             >
               <Trash2 className="w-4 h-4" />
@@ -447,26 +430,18 @@ function WebhookCard({ hook, onEdit, onDelete, onViewLog }: WebhookCardProps) {
             {showSecret ? hook.secret : "********************************"}
           </code>
           <button
-            type="button"
             onClick={() => setShowSecret((v) => !v)}
-            aria-label={showSecret ? "Hide signing secret" : "Show signing secret"}
             className="text-gray-400 hover:text-gray-700"
           >
             {showSecret ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
           </button>
-          <button
-            type="button"
-            onClick={copySecret}
-            aria-label="Copy signing secret"
-            className="text-gray-400 hover:text-gray-700"
-          >
+          <button onClick={copySecret} className="text-gray-400 hover:text-gray-700">
             <Copy className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {/* Events collapsed/expanded */}
         <button
-          type="button"
           className="mt-3 flex items-center gap-1 text-xs text-gray-500 hover:text-gray-800 transition-colors"
           onClick={() => setExpanded((v) => !v)}
         >
@@ -531,12 +506,6 @@ export default function Webhooks() {
     setEditHook(null);
   }
 
-  function retryWebhooks() {
-    refetch().catch(() => {
-      toast.error(t("settings.webhooks_reload_failed", "Unable to reload webhooks"));
-    });
-  }
-
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -545,7 +514,7 @@ export default function Webhooks() {
     );
   }
 
-  if (isError) return <ErrorState onRetry={retryWebhooks} />;
+  if (isError) return <ErrorState onRetry={() => void refetch()} />;
 
   return (
     <div className="space-y-6">
@@ -562,15 +531,12 @@ export default function Webhooks() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            type="button"
-            onClick={retryWebhooks}
-            aria-label={t("settings.refresh_webhooks", "Refresh webhooks")}
+            onClick={() => refetch()}
             className="p-2 text-gray-400 hover:text-gray-700 transition-colors"
           >
             <RefreshCw className="w-4 h-4" />
           </button>
           <button
-            type="button"
             onClick={openCreate}
             className="flex items-center gap-2 px-4 py-2 bg-[#4F46E5] text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors"
           >
@@ -631,7 +597,6 @@ export default function Webhooks() {
             Create your first webhook to start receiving events
           </p>
           <button
-            type="button"
             onClick={openCreate}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition-colors"
           >
@@ -655,7 +620,7 @@ export default function Webhooks() {
 
       {/* Delete modal */}
       <ConfirmModal
-        isOpen={Boolean(deleteTarget)}
+        isOpen={!!deleteTarget}
         title="Delete Webhook"
         message={`Are you sure you want to delete "${deleteTarget?.name}"? All delivery logs will also be removed.`}
         confirmLabel="Delete"

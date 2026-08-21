@@ -3,7 +3,7 @@ import type {
   AdminCertificateVerificationResult,
   AdminVerifiedCertificate,
 } from "../../shared/admin-credentials";
-import { qAll, qGet } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -46,14 +46,15 @@ router.get(
   validate(certificateVerificationListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const certs = await qAll<AdminVerifiedCertificate>(
-      `SELECT ${VERIFIED_CERTIFICATE_SELECT}
+    const certs = db
+      .prepare(
+        `SELECT ${VERIFIED_CERTIFICATE_SELECT}
          FROM certificates c
          LEFT JOIN students s ON s.id = c.student_id AND s.school_id = c.school_id
          WHERE c.school_id = ?
          ORDER BY c.created_at DESC`,
-      [schoolId],
-    );
+      )
+      .all(schoolId) as AdminVerifiedCertificate[];
     const data = certs.map((certificate) => ({
       ...certificate,
       verified: isVerified(certificate),
@@ -67,13 +68,14 @@ router.get(
   validate(certificateVerificationIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const cert = await qGet<AdminVerifiedCertificate>(
-      `SELECT ${VERIFIED_CERTIFICATE_SELECT}
+    const cert = db
+      .prepare(
+        `SELECT ${VERIFIED_CERTIFICATE_SELECT}
          FROM certificates c
          LEFT JOIN students s ON s.id = c.student_id AND s.school_id = c.school_id
          WHERE c.id = ? AND c.school_id = ?`,
-      [req.params.id, schoolId],
-    );
+      )
+      .get(req.params.id, schoolId) as AdminVerifiedCertificate | undefined;
     if (!cert) {
       throw new AppError("Certificate not found", 404);
     }

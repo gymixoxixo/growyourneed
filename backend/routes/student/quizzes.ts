@@ -12,7 +12,7 @@ import type {
   StudentQuizListResponse,
   StudentQuizStoredQuestion,
 } from "../../../shared/student-quizzes";
-import { qAll, qGet, qRun } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -77,8 +77,8 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("student"));
 
-async function requireActiveStudent(req: AuthRequest): Promise<ActiveStudentIdentity> {
-  const student = await getActiveStudentIdentity(req);
+function requireActiveStudent(req: AuthRequest): ActiveStudentIdentity {
+  const student = getActiveStudentIdentity(req);
   if (!student) {
     throw new AppError("Student profile not found", 404);
   }
@@ -147,7 +147,7 @@ function listAccessibleQuizzes(
   studentId: string,
   schoolId: string,
   filters: StudentQuizListFilters,
-): Promise<StudentPracticeQuiz[]> {
+): StudentPracticeQuiz[] {
   const whereParts = ["pq.school_id = ?"];
   const params: string[] = [schoolId];
 
@@ -156,8 +156,9 @@ function listAccessibleQuizzes(
     params.push(filters.courseId);
   }
 
-  return qAll<PracticeQuizRow>(
-    `SELECT ${QUIZ_COLS}
+  const rows = db
+    .prepare(
+      `SELECT ${QUIZ_COLS}
        FROM practice_quizzes pq
        INNER JOIN courses c
          ON c.id = pq.course_id
@@ -170,20 +171,23 @@ function listAccessibleQuizzes(
              AND e.school_id = pq.school_id
              AND e.student_id = ?
              AND e.status = 'active'
-       )
+         )
        ORDER BY pq.created_at DESC, pq.id DESC
        LIMIT 50`,
-    [...params, studentId],
-  ).then((rows) => rows.map(toStudentPracticeQuiz));
+    )
+    .all(...params, studentId) as PracticeQuizRow[];
+
+  return rows.map(toStudentPracticeQuiz);
 }
 
 function getAccessibleQuiz(
   quizId: string,
   studentId: string,
   schoolId: string,
-): Promise<PracticeQuizRow | undefined> {
-  return qGet<PracticeQuizRow>(
-    `SELECT ${QUIZ_COLS}
+): PracticeQuizRow | undefined {
+  return db
+    .prepare(
+      `SELECT ${QUIZ_COLS}
        FROM practice_quizzes pq
        INNER JOIN courses c
          ON c.id = pq.course_id
@@ -197,10 +201,10 @@ function getAccessibleQuiz(
              AND e.school_id = pq.school_id
              AND e.student_id = ?
              AND e.status = 'active'
-       )
+         )
        LIMIT 1`,
-    [quizId, schoolId, studentId],
-  );
+    )
+    .get(quizId, schoolId, studentId) as PracticeQuizRow | undefined;
 }
 
 function validateAnswersAgainstQuiz(
@@ -231,12 +235,10 @@ function scoreAttempt(
   }));
 }
 
-async function getStoredQuizAttempt(
-  attemptId: string,
-  schoolId: string,
-): Promise<StudentQuizAttempt> {
-  const attempt = await qGet<StudentQuizAttempt>(
-    `SELECT ${ATTEMPT_COLS}
+function getStoredQuizAttempt(attemptId: string, schoolId: string): StudentQuizAttempt {
+  const attempt = db
+    .prepare(
+      `SELECT ${ATTEMPT_COLS}
        FROM quiz_attempts qa
        INNER JOIN practice_quizzes pq
          ON pq.id = qa.quiz_id
@@ -244,8 +246,8 @@ async function getStoredQuizAttempt(
        WHERE qa.id = ?
          AND qa.school_id = ?
        LIMIT 1`,
-    [attemptId, schoolId],
-  );
+    )
+    .get(attemptId, schoolId) as StudentQuizAttempt | undefined;
 
   if (!attempt) {
     throw new AppError("Quiz attempt could not be loaded", 500);
@@ -260,7 +262,7 @@ router.get(
   validate(studentQuizListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentQuizListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       res.json({ status: "success", data: [] });
       return;
@@ -270,7 +272,7 @@ router.get(
 
     res.json({
       status: "success",
-      data: await listAccessibleQuizzes(student.id, schoolId, { courseId }),
+      data: listAccessibleQuizzes(student.id, schoolId, { courseId }),
     });
   }),
 );
@@ -281,14 +283,15 @@ router.get(
   validate(studentQuizResultsQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentQuizAttemptListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       res.json({ status: "success", data: [] });
       return;
     }
 
-    const attempts = await qAll<StudentQuizAttempt>(
-      `SELECT ${ATTEMPT_COLS}
+    const attempts = db
+      .prepare(
+        `SELECT ${ATTEMPT_COLS}
          FROM quiz_attempts qa
          INNER JOIN practice_quizzes pq
            ON pq.id = qa.quiz_id
@@ -297,8 +300,8 @@ router.get(
            AND qa.school_id = ?
          ORDER BY qa.completed_at DESC, qa.id DESC
          LIMIT 100`,
-      [student.id, schoolId],
-    );
+      )
+      .all(student.id, schoolId) as StudentQuizAttempt[];
 
     res.json({ status: "success", data: attempts });
   }),
@@ -311,8 +314,8 @@ router.post(
   validate(studentQuizAttemptCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentQuizAttemptResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await requireActiveStudent(req);
-    const quiz = await getAccessibleQuiz(req.params.id, student.id, schoolId);
+    const student = requireActiveStudent(req);
+    const quiz = getAccessibleQuiz(req.params.id, student.id, schoolId);
 
     if (!quiz) {
       throw new AppError("Quiz not found", 404);
@@ -326,7 +329,7 @@ router.post(
     const score = feedback.filter((item) => item.correct).length;
     const attemptId = uuidv4();
 
-    await qRun(
+    db.prepare(
       `INSERT INTO quiz_attempts (
          id,
          quiz_id,
@@ -336,18 +339,17 @@ router.post(
          total_questions,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [
-        attemptId,
-        quiz.id,
-        student.id,
-        JSON.stringify(body.answers),
-        score,
-        questions.length,
-        schoolId,
-      ],
+    ).run(
+      attemptId,
+      quiz.id,
+      student.id,
+      JSON.stringify(body.answers),
+      score,
+      questions.length,
+      schoolId,
     );
 
-    const attempt = await getStoredQuizAttempt(attemptId, schoolId);
+    const attempt = getStoredQuizAttempt(attemptId, schoolId);
     const data: StudentQuizAttemptResult = {
       ...attempt,
       percentage: Math.round((attempt.score / attempt.total_questions) * 100),

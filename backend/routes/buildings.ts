@@ -5,7 +5,7 @@ import type {
   AdminBuildingCreatePayload,
   AdminBuildingUpdatePayload,
 } from "../../shared/admin-physical-ops";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -19,61 +19,36 @@ import {
 const COLS =
   "id, name, code, address, floors, year_built, area_sqft, building_type, status, contact_name, contact_phone, contact_email, description, school_id, created_at, updated_at";
 
-type NumericValue = number | string;
-
-interface DbAdminBuilding extends Omit<AdminBuilding, "area_sqft" | "floors" | "year_built"> {
-  area_sqft: NumericValue | null;
-  floors: NumericValue | null;
-  year_built: NumericValue | null;
-}
-
 const router = Router();
 router.use(protect);
 router.use(restrictTo("admin"));
 
-function requireSchoolId(req: AuthRequest): string {
+function requireSchoolId(req: AuthRequest) {
   if (!req.user.school_id) {
     throw new AppError("School-scoped admin access required", 403);
   }
   return req.user.school_id;
 }
 
-function toNullableNumber(value: NumericValue | null | undefined): number | null {
-  if (value === null || value === undefined) return null;
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
-}
-
-function normalizeBuilding(row: DbAdminBuilding): AdminBuilding {
-  return {
-    ...row,
-    area_sqft: toNullableNumber(row.area_sqft),
-    floors: toNullableNumber(row.floors),
-    year_built: toNullableNumber(row.year_built),
-  };
-}
-
-function normalizeOptionalText(value: string | undefined): string | null | undefined {
+function normalizeOptionalText(value: string | undefined) {
   if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function nextOptionalText(value: string | undefined, fallback: string | null): string | null {
+function nextOptionalText(value: string | undefined, fallback: string | null) {
   const normalized = normalizeOptionalText(value);
   return normalized === undefined ? fallback : normalized;
 }
 
-function nextRequiredText(value: string | undefined, fallback: string): string {
+function nextRequiredText(value: string | undefined, fallback: string) {
   return value === undefined ? fallback : value.trim();
 }
 
-async function getBuilding(id: string, schoolId: string): Promise<AdminBuilding | undefined> {
-  const row = await qGet<DbAdminBuilding>(
-    `SELECT ${COLS} FROM buildings WHERE id = ? AND school_id = ?`,
-    [id, schoolId],
-  );
-  return row ? normalizeBuilding(row) : undefined;
+function getBuilding(id: string, schoolId: string) {
+  return db
+    .prepare(`SELECT ${COLS} FROM buildings WHERE id = ? AND school_id = ?`)
+    .get(id, schoolId) as AdminBuilding | undefined;
 }
 
 router.get(
@@ -97,7 +72,7 @@ router.get(
     }
 
     query += " ORDER BY name ASC";
-    const data = (await qAll<DbAdminBuilding>(query, params)).map(normalizeBuilding);
+    const data = db.prepare(query).all(...params) as AdminBuilding[];
     res.json({ status: "success", data });
   }),
 );
@@ -107,7 +82,7 @@ router.get(
   validate(buildingIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = await getBuilding(req.params.id, schoolId);
+    const data = getBuilding(req.params.id, schoolId);
     if (!data) throw new AppError("Building not found", 404);
     res.json({ status: "success", data });
   }),
@@ -134,31 +109,30 @@ router.post(
     } = req.body as AdminBuildingCreatePayload;
     const id = uuidv4();
 
-    await qRun(
+    db.prepare(
       `INSERT INTO buildings (
          id, name, code, address, floors, year_built, area_sqft,
          building_type, status, contact_name, contact_phone, contact_email,
          description, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        name.trim(),
-        normalizeOptionalText(code) ?? null,
-        normalizeOptionalText(address) ?? null,
-        floors ?? 1,
-        year_built ?? null,
-        area_sqft ?? null,
-        building_type ?? "academic",
-        status ?? "active",
-        normalizeOptionalText(contact_name) ?? null,
-        normalizeOptionalText(contact_phone) ?? null,
-        normalizeOptionalText(contact_email) ?? null,
-        normalizeOptionalText(description) ?? null,
-        schoolId,
-      ],
+    ).run(
+      id,
+      name.trim(),
+      normalizeOptionalText(code) ?? null,
+      normalizeOptionalText(address) ?? null,
+      floors ?? 1,
+      year_built ?? null,
+      area_sqft ?? null,
+      building_type ?? "academic",
+      status ?? "active",
+      normalizeOptionalText(contact_name) ?? null,
+      normalizeOptionalText(contact_phone) ?? null,
+      normalizeOptionalText(contact_email) ?? null,
+      normalizeOptionalText(description) ?? null,
+      schoolId,
     );
 
-    const building = await getBuilding(id, schoolId);
+    const building = getBuilding(id, schoolId);
     if (!building) throw new AppError("Building could not be loaded", 500);
     res.status(201).json({ status: "success", data: building });
   }),
@@ -169,7 +143,7 @@ router.put(
   validate(buildingUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getBuilding(req.params.id, schoolId);
+    const existing = getBuilding(req.params.id, schoolId);
     if (!existing) throw new AppError("Building not found", 404);
 
     const {
@@ -187,7 +161,7 @@ router.put(
       description,
     } = req.body as Omit<AdminBuildingUpdatePayload, "id">;
 
-    await qRun(
+    db.prepare(
       `UPDATE buildings SET
          name = ?,
          code = ?,
@@ -203,25 +177,24 @@ router.put(
          description = ?,
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [
-        nextRequiredText(name, existing.name),
-        nextOptionalText(code, existing.code),
-        nextOptionalText(address, existing.address),
-        floors ?? existing.floors,
-        year_built ?? existing.year_built,
-        area_sqft ?? existing.area_sqft,
-        building_type ?? existing.building_type,
-        status ?? existing.status,
-        nextOptionalText(contact_name, existing.contact_name),
-        nextOptionalText(contact_phone, existing.contact_phone),
-        nextOptionalText(contact_email, existing.contact_email),
-        nextOptionalText(description, existing.description),
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      nextRequiredText(name, existing.name),
+      nextOptionalText(code, existing.code),
+      nextOptionalText(address, existing.address),
+      floors ?? existing.floors,
+      year_built ?? existing.year_built,
+      area_sqft ?? existing.area_sqft,
+      building_type ?? existing.building_type,
+      status ?? existing.status,
+      nextOptionalText(contact_name, existing.contact_name),
+      nextOptionalText(contact_phone, existing.contact_phone),
+      nextOptionalText(contact_email, existing.contact_email),
+      nextOptionalText(description, existing.description),
+      req.params.id,
+      schoolId,
     );
 
-    const data = await getBuilding(req.params.id, schoolId);
+    const data = getBuilding(req.params.id, schoolId);
     if (!data) throw new AppError("Building could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -232,10 +205,10 @@ router.delete(
   validate(buildingIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getBuilding(req.params.id, schoolId);
+    const existing = getBuilding(req.params.id, schoolId);
     if (!existing) throw new AppError("Building not found", 404);
 
-    await qRun("DELETE FROM buildings WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
+    db.prepare("DELETE FROM buildings WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

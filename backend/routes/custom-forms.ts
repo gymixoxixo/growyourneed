@@ -9,7 +9,7 @@ import type {
   AdminCustomFormType,
 } from "../../shared/admin-custom-forms";
 import { adminCustomFormAudiences, adminCustomFormTypes } from "../../shared/admin-custom-forms";
-import { knex, qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -40,8 +40,8 @@ interface CustomFormRow {
   form_type: string | null;
   fields: string;
   target_audience: string | null;
-  is_active: boolean | number | string | null;
-  response_count: number | string | null;
+  is_active: number | null;
+  response_count: number | null;
   starts_at: string | null;
   ends_at: string | null;
   created_by: string | null;
@@ -129,21 +129,6 @@ function normalizeActive(value: boolean | 0 | 1 | undefined): 0 | 1 {
   return value === true || value === 1 ? 1 : 0;
 }
 
-function normalizeStoredActive(value: boolean | number | string | null): 0 | 1 {
-  if (value === false || value === 0 || value === "0") {
-    return 0;
-  }
-  return 1;
-}
-
-function toNumber(value: number | string | null | undefined, label: string): number {
-  const numericValue = Number(value ?? 0);
-  if (!Number.isFinite(numericValue)) {
-    throw new AppError(`${label} is invalid`, 422);
-  }
-  return numericValue;
-}
-
 function parseFields(fieldsJson: string): AdminCustomFormField[] {
   let parsed: unknown;
   try {
@@ -210,8 +195,8 @@ function serializeForm(row: CustomFormRow): AdminCustomForm {
     form_type: normalizeFormType(row.form_type),
     fields: parseFields(row.fields),
     target_audience: normalizeAudience(row.target_audience),
-    is_active: normalizeStoredActive(row.is_active),
-    response_count: toNumber(row.response_count, "Custom form response count"),
+    is_active: row.is_active === 0 ? 0 : 1,
+    response_count: row.response_count ?? 0,
     starts_at: row.starts_at,
     ends_at: row.ends_at,
     created_by: row.created_by,
@@ -234,15 +219,14 @@ function serializeResponse(row: FormResponseRow) {
   };
 }
 
-async function getFormRow(id: string, schoolId: string): Promise<CustomFormRow | undefined> {
-  return qGet<CustomFormRow>(
-    `SELECT ${FORM_COLUMNS} FROM custom_forms WHERE id = ? AND school_id = ?`,
-    [id, schoolId],
-  );
+function getFormRow(id: string, schoolId: string): CustomFormRow | undefined {
+  return db
+    .prepare(`SELECT ${FORM_COLUMNS} FROM custom_forms WHERE id = ? AND school_id = ?`)
+    .get(id, schoolId) as CustomFormRow | undefined;
 }
 
-async function getFormOrThrow(id: string, schoolId: string): Promise<CustomFormRow> {
-  const row = await getFormRow(id, schoolId);
+function getFormOrThrow(id: string, schoolId: string): CustomFormRow {
+  const row = getFormRow(id, schoolId);
   if (!row) {
     throw new AppError("Form not found", 404);
   }
@@ -268,13 +252,14 @@ router.get(
       params.push(activeFilter === "true" ? 1 : 0);
     }
 
-    const rows = await qAll<CustomFormRow>(
-      `SELECT ${FORM_COLUMNS}
+    const rows = db
+      .prepare(
+        `SELECT ${FORM_COLUMNS}
          FROM custom_forms
          WHERE ${whereParts.join(" AND ")}
          ORDER BY created_at DESC`,
-      params,
-    );
+      )
+      .all(...params) as CustomFormRow[];
 
     return res.json({
       status: "success",
@@ -292,29 +277,28 @@ router.post(
     const id = uuidv4();
     const fields = normalizeIncomingFields(body.fields ?? []);
 
-    await qRun(
+    db.prepare(
       `INSERT INTO custom_forms (
         id, title, description, form_type, fields, target_audience, is_active,
         starts_at, ends_at, created_by, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        body.title?.trim(),
-        normalizeOptionalText(body.description),
-        body.form_type ?? "survey",
-        JSON.stringify(fields),
-        body.target_audience ?? "all",
-        normalizeActive(body.is_active),
-        body.starts_at ?? null,
-        body.ends_at ?? null,
-        req.user.id,
-        schoolId,
-      ],
+    ).run(
+      id,
+      body.title?.trim(),
+      normalizeOptionalText(body.description),
+      body.form_type ?? "survey",
+      JSON.stringify(fields),
+      body.target_audience ?? "all",
+      normalizeActive(body.is_active),
+      body.starts_at ?? null,
+      body.ends_at ?? null,
+      req.user.id,
+      schoolId,
     );
 
     return res.status(201).json({
       status: "success",
-      data: serializeForm(await getFormOrThrow(id, schoolId)),
+      data: serializeForm(getFormOrThrow(id, schoolId)),
     });
   }),
 );
@@ -324,14 +308,15 @@ router.get(
   validate(customFormIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const form = serializeForm(await getFormOrThrow(req.params.id, schoolId));
-    const responses = await qAll<FormResponseRow>(
-      `SELECT ${RESPONSE_COLUMNS}
+    const form = serializeForm(getFormOrThrow(req.params.id, schoolId));
+    const responses = db
+      .prepare(
+        `SELECT ${RESPONSE_COLUMNS}
          FROM form_responses
          WHERE form_id = ? AND school_id = ?
          ORDER BY submitted_at DESC`,
-      [req.params.id, schoolId],
-    );
+      )
+      .all(req.params.id, schoolId) as FormResponseRow[];
 
     const data: AdminCustomFormDetail = {
       ...form,
@@ -347,14 +332,14 @@ router.put(
   validate(customFormUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getFormOrThrow(req.params.id, schoolId);
+    const existing = getFormOrThrow(req.params.id, schoolId);
     const body = req.body as CustomFormBody;
     const nextFields =
       body.fields === undefined
         ? parseFields(existing.fields)
         : normalizeIncomingFields(body.fields);
 
-    await qRun(
+    db.prepare(
       `UPDATE custom_forms
        SET title = ?,
            description = ?,
@@ -366,27 +351,28 @@ router.put(
            ends_at = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [
-        body.title?.trim() ?? existing.title,
-        body.description === undefined
-          ? existing.description
-          : normalizeOptionalText(body.description),
-        body.form_type ?? normalizeFormType(existing.form_type),
-        JSON.stringify(nextFields),
-        body.target_audience ?? normalizeAudience(existing.target_audience),
-        body.is_active === undefined
-          ? normalizeStoredActive(existing.is_active)
-          : normalizeActive(body.is_active),
-        body.starts_at === undefined ? existing.starts_at : (body.starts_at ?? null),
-        body.ends_at === undefined ? existing.ends_at : (body.ends_at ?? null),
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      body.title?.trim() ?? existing.title,
+      body.description === undefined
+        ? existing.description
+        : normalizeOptionalText(body.description),
+      body.form_type ?? normalizeFormType(existing.form_type),
+      JSON.stringify(nextFields),
+      body.target_audience ?? normalizeAudience(existing.target_audience),
+      body.is_active === undefined
+        ? existing.is_active === 0
+          ? 0
+          : 1
+        : normalizeActive(body.is_active),
+      body.starts_at === undefined ? existing.starts_at : (body.starts_at ?? null),
+      body.ends_at === undefined ? existing.ends_at : (body.ends_at ?? null),
+      req.params.id,
+      schoolId,
     );
 
     return res.json({
       status: "success",
-      data: serializeForm(await getFormOrThrow(req.params.id, schoolId)),
+      data: serializeForm(getFormOrThrow(req.params.id, schoolId)),
     });
   }),
 );
@@ -396,18 +382,17 @@ router.delete(
   validate(customFormIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    await getFormOrThrow(req.params.id, schoolId);
+    getFormOrThrow(req.params.id, schoolId);
 
-    await knex.transaction(async (trx) => {
-      await trx.raw("DELETE FROM form_responses WHERE form_id = ? AND school_id = ?", [
-        req.params.id,
+    const removeForm = db.transaction((id: string) => {
+      db.prepare("DELETE FROM form_responses WHERE form_id = ? AND school_id = ?").run(
+        id,
         schoolId,
-      ]);
-      await trx.raw("DELETE FROM custom_forms WHERE id = ? AND school_id = ?", [
-        req.params.id,
-        schoolId,
-      ]);
+      );
+      db.prepare("DELETE FROM custom_forms WHERE id = ? AND school_id = ?").run(id, schoolId);
     });
+
+    removeForm(req.params.id);
 
     return res.json({
       status: "success",
@@ -421,36 +406,32 @@ router.post(
   validate(customFormResponseRouteSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    await getFormOrThrow(req.params.id, schoolId);
+    getFormOrThrow(req.params.id, schoolId);
 
     const body = req.body as CustomFormResponseBody;
     const id = uuidv4();
     const answers = normalizeIncomingAnswers(body.answers);
 
-    await knex.transaction(async (trx) => {
-      await trx.raw(
-        `INSERT INTO form_responses (
+    db.prepare(
+      `INSERT INTO form_responses (
         id, form_id, respondent_id, respondent_name, respondent_email, answers,
         school_id
       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [
-          id,
-          req.params.id,
-          req.user.id,
-          normalizeOptionalText(body.respondent_name) ?? req.user.name,
-          normalizeOptionalText(body.respondent_email) ?? req.user.email,
-          JSON.stringify(answers),
-          schoolId,
-        ],
-      );
+    ).run(
+      id,
+      req.params.id,
+      req.user.id,
+      normalizeOptionalText(body.respondent_name) ?? req.user.name,
+      normalizeOptionalText(body.respondent_email) ?? req.user.email,
+      JSON.stringify(answers),
+      schoolId,
+    );
 
-      await trx.raw(
-        `UPDATE custom_forms
+    db.prepare(
+      `UPDATE custom_forms
        SET response_count = response_count + 1, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-        [req.params.id, schoolId],
-      );
-    });
+    ).run(req.params.id, schoolId);
 
     return res.status(201).json({
       status: "success",

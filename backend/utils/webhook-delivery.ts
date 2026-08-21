@@ -1,4 +1,4 @@
-import crypto from "node:crypto";
+import crypto from "crypto";
 import { v4 as uuidv4 } from "uuid";
 import type {
   WebhookEvent,
@@ -8,7 +8,7 @@ import type {
   WebhookSubscriptionEvent,
 } from "../../shared/webhooks";
 import { isWebhookSubscriptionEvent, resolveWebhookPingEvent } from "../../shared/webhooks";
-import { qAll, qRun } from "../db-query";
+import db from "../db";
 import logger from "./logger";
 
 export interface WebhookDeliveryTarget {
@@ -119,20 +119,18 @@ export async function deliverWebhookToHook(
   const deliveryId = uuidv4();
   const body = buildWebhookBody(event, payload);
 
-  await qRun(
+  db.prepare(
     `INSERT INTO webhook_deliveries (id, webhook_id, event, payload, status, school_id)
      VALUES (?, ?, ?, ?, 'pending', ?)`,
-    [deliveryId, hook.id, event, JSON.stringify(payload), hook.school_id],
-  );
+  ).run(deliveryId, hook.id, event, JSON.stringify(payload), hook.school_id);
 
   const result = await sendWebhookRequest(hook, event, body);
 
-  await qRun(
+  db.prepare(
     `UPDATE webhook_deliveries
      SET status = ?, response_status = ?, response_body = ?, error_message = ?, delivered_at = CURRENT_TIMESTAMP
      WHERE id = ?`,
-    [result.status, result.responseStatus, result.responseBody, result.errorMessage, deliveryId],
-  );
+  ).run(result.status, result.responseStatus, result.responseBody, result.errorMessage, deliveryId);
 
   return {
     webhook_id: hook.id,
@@ -151,13 +149,14 @@ export async function dispatchWebhook(
 ): Promise<void> {
   let hooks: WebhookDeliveryTarget[];
   try {
-    hooks = await qAll<WebhookDeliveryTarget>(
-      "SELECT id, url, secret, events, is_active, school_id FROM webhooks WHERE school_id = ? AND is_active = 1",
-      [schoolId],
-    );
+    hooks = db
+      .prepare(
+        "SELECT id, url, secret, events, is_active, school_id FROM webhooks WHERE school_id = ? AND is_active = 1",
+      )
+      .all(schoolId) as WebhookDeliveryTarget[];
   } catch (error) {
     logger.error("webhook dispatch: failed to query webhooks", { error });
-    throw error;
+    return;
   }
 
   const subscribed = hooks.filter((hook) => {

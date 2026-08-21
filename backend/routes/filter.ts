@@ -1,17 +1,11 @@
 import { type Response, Router } from "express";
-import { qAll } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect } from "../middleware/auth";
 import { catchAsync } from "../utils/error-handler";
 
 const router = Router();
 
 router.use(protect);
-
-interface FilterSearchResult {
-  id: string;
-  title: string;
-  type: string;
-}
 
 router.get(
   "/",
@@ -24,23 +18,25 @@ router.get(
 
     const query = `%${q}%`;
     const schoolId = req.user.school_id;
-    const searchParams = [schoolId, query, query];
 
     // Search across multiple tables
-    const students = await qAll<FilterSearchResult>(
-      'SELECT id, name as title, "Student" as type FROM students WHERE school_id = ? AND (name LIKE ? OR email LIKE ?)',
-      searchParams,
-    );
+    const students = db
+      .prepare(
+        'SELECT id, name as title, "Student" as type FROM students WHERE school_id = ? AND (name LIKE ? OR email LIKE ?)',
+      )
+      .all(schoolId, query, query);
 
-    const users = await qAll<FilterSearchResult>(
-      "SELECT id, name as title, role as type FROM users WHERE school_id = ? AND (name LIKE ? OR email LIKE ?)",
-      searchParams,
-    );
+    const users = db
+      .prepare(
+        "SELECT id, name as title, role as type FROM users WHERE school_id = ? AND (name LIKE ? OR email LIKE ?)",
+      )
+      .all(schoolId, query, query);
 
-    const courses = await qAll<FilterSearchResult>(
-      'SELECT id, name as title, "Course" as type FROM courses WHERE school_id = ? AND (name LIKE ? OR code LIKE ?)',
-      searchParams,
-    );
+    const courses = db
+      .prepare(
+        'SELECT id, name as title, "Course" as type FROM courses WHERE school_id = ? AND (name LIKE ? OR code LIKE ?)',
+      )
+      .all(schoolId, query, query);
 
     const results = [...students, ...users, ...courses];
 

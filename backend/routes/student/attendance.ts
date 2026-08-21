@@ -5,7 +5,7 @@ import type {
   StudentAttendanceStatus,
   StudentAttendanceSummary,
 } from "../../../shared/student-attendance";
-import { qAll } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
@@ -97,7 +97,7 @@ router.get(
   validate(studentAttendanceListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentAttendanceListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
 
     if (!student) {
       const response: StudentAttendanceListResponse = {
@@ -110,8 +110,9 @@ router.get(
     }
 
     const filters = buildAttendanceQueryFilter(getAttendanceFilters(req), "at");
-    const attendance = await qAll<StudentAttendanceRow>(
-      `SELECT ${COLS}
+    const attendance = db
+      .prepare(
+        `SELECT ${COLS}
          FROM attendance at
          INNER JOIN students s
            ON s.id = at.student_id
@@ -119,8 +120,8 @@ router.get(
          WHERE at.student_id = ?
            AND at.school_id = ?${filters.sql}
          ORDER BY at.date DESC, at.id ASC`,
-      [student.id, schoolId, ...filters.params],
-    );
+      )
+      .all(student.id, schoolId, ...filters.params) as StudentAttendanceRow[];
 
     const summary = calculateAttendanceSummary(attendance);
     const response: StudentAttendanceListResponse = {

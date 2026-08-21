@@ -1,4 +1,4 @@
-import { qGet } from "../db-query";
+import db from "../db";
 import type { AuthRequest } from "../middleware/auth";
 import { AppError } from "./error-handler";
 
@@ -19,17 +19,16 @@ export function requireStudentSchoolId(req: AuthRequest): string {
   return req.user.school_id;
 }
 
-export async function getActiveStudentIdentity(
-  req: AuthRequest,
-): Promise<ActiveStudentIdentity | null> {
+export function getActiveStudentIdentity(req: AuthRequest): ActiveStudentIdentity | null {
   const schoolId = requireStudentSchoolId(req);
-  const student = await qGet<ActiveStudentIdentity>(
-    `SELECT id, name, email, grade, school_id, status
+  const student = db
+    .prepare(
+      `SELECT id, name, email, grade, school_id, status
        FROM students
        WHERE email = ? AND school_id = ? AND status = 'active'
        LIMIT 1`,
-    [req.user.email, schoolId],
-  );
+    )
+    .get(req.user.email, schoolId) as ActiveStudentIdentity | undefined;
 
   return student ?? null;
 }

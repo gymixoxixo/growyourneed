@@ -9,7 +9,7 @@ import type {
   StudentGoalResponse,
   StudentGoalUpdatePayload,
 } from "../../../shared/student-goals";
-import { qAll, qGet, qRun } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -25,17 +25,6 @@ const router = Router();
 router.use(protect);
 router.use(restrictTo("student"));
 
-const STUDENT_GOAL_COLUMNS = `id,
-  student_id,
-  title,
-  description,
-  target_date,
-  progress,
-  status,
-  school_id,
-  created_at,
-  updated_at`;
-
 function nullableTrimmed(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
@@ -45,13 +34,23 @@ function getOwnedGoal(
   goalId: string,
   studentId: string,
   schoolId: string,
-): Promise<StudentGoal | undefined> {
-  return qGet<StudentGoal>(
-    `SELECT ${STUDENT_GOAL_COLUMNS}
+): StudentGoal | undefined {
+  return db
+    .prepare(
+      `SELECT id,
+              student_id,
+              title,
+              description,
+              target_date,
+              progress,
+              status,
+              school_id,
+              created_at,
+              updated_at
        FROM student_goals
        WHERE id = ? AND student_id = ? AND school_id = ?`,
-    [goalId, studentId, schoolId],
-  );
+    )
+    .get(goalId, studentId, schoolId) as StudentGoal | undefined;
 }
 
 router.get(
@@ -59,7 +58,7 @@ router.get(
   validate(studentGoalListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentGoalListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentGoalListResponse = {
         status: "success",
@@ -69,13 +68,23 @@ router.get(
       return;
     }
 
-    const goals = await qAll<StudentGoal>(
-      `SELECT ${STUDENT_GOAL_COLUMNS}
+    const goals = db
+      .prepare(
+        `SELECT id,
+                student_id,
+                title,
+                description,
+                target_date,
+                progress,
+                status,
+                school_id,
+                created_at,
+                updated_at
          FROM student_goals
          WHERE student_id = ? AND school_id = ?
          ORDER BY status ASC, created_at DESC`,
-      [student.id, schoolId],
-    );
+      )
+      .all(student.id, schoolId) as StudentGoal[];
 
     const response: StudentGoalListResponse = {
       status: "success",
@@ -90,7 +99,7 @@ router.post(
   validate(studentGoalCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentGoalMutationResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
@@ -98,7 +107,7 @@ router.post(
     const { title, description, target_date } = req.body as StudentGoalCreatePayload;
     const id = uuidv4();
 
-    await qRun(
+    db.prepare(
       `INSERT INTO student_goals (
          id,
          student_id,
@@ -107,17 +116,16 @@ router.post(
          target_date,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        student.id,
-        title.trim(),
-        nullableTrimmed(description),
-        nullableTrimmed(target_date),
-        schoolId,
-      ],
+    ).run(
+      id,
+      student.id,
+      title.trim(),
+      nullableTrimmed(description),
+      nullableTrimmed(target_date),
+      schoolId,
     );
 
-    const createdGoal = await getOwnedGoal(id, student.id, schoolId);
+    const createdGoal = getOwnedGoal(id, student.id, schoolId);
     if (!createdGoal) {
       throw new AppError("Goal could not be loaded", 500);
     }
@@ -135,12 +143,12 @@ router.put(
   validate(studentGoalUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentGoalResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
 
-    const goal = await getOwnedGoal(req.params.id, student.id, schoolId);
+    const goal = getOwnedGoal(req.params.id, student.id, schoolId);
     if (!goal) {
       throw new AppError("Goal not found", 404);
     }
@@ -154,7 +162,7 @@ router.put(
     const nextProgress = body.progress ?? goal.progress;
     const nextStatus = body.status ?? goal.status;
 
-    await qRun(
+    db.prepare(
       `UPDATE student_goals
        SET title = ?,
            description = ?,
@@ -163,19 +171,18 @@ router.put(
            status = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND student_id = ? AND school_id = ?`,
-      [
-        nextTitle,
-        nextDescription,
-        nextTargetDate,
-        nextProgress,
-        nextStatus,
-        req.params.id,
-        student.id,
-        schoolId,
-      ],
+    ).run(
+      nextTitle,
+      nextDescription,
+      nextTargetDate,
+      nextProgress,
+      nextStatus,
+      req.params.id,
+      student.id,
+      schoolId,
     );
 
-    const updatedGoal = await getOwnedGoal(req.params.id, student.id, schoolId);
+    const updatedGoal = getOwnedGoal(req.params.id, student.id, schoolId);
     if (!updatedGoal) {
       throw new AppError("Goal not found", 404);
     }
@@ -193,21 +200,26 @@ router.delete(
   validate(studentGoalItemParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentGoalEmptyResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
 
-    const goal = await getOwnedGoal(req.params.id, student.id, schoolId);
+    const goal = db
+      .prepare(
+        `SELECT id
+         FROM student_goals
+         WHERE id = ? AND student_id = ? AND school_id = ?`,
+      )
+      .get(req.params.id, student.id, schoolId) as { id: string } | undefined;
     if (!goal) {
       throw new AppError("Goal not found", 404);
     }
 
-    await qRun(
+    db.prepare(
       `DELETE FROM student_goals
       WHERE id = ? AND student_id = ? AND school_id = ?`,
-      [req.params.id, student.id, schoolId],
-    );
+    ).run(req.params.id, student.id, schoolId);
 
     const response: StudentGoalEmptyResponse = {
       status: "success",

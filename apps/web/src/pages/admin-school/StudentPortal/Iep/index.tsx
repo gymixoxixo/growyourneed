@@ -156,20 +156,6 @@ export default function Iep() {
     }
   };
 
-  const retryRecords = () => {
-    refetch().catch((error: unknown) => {
-      toast.error(getErrorMessage(error, t("iep.load_error_title", "IEP records unavailable")));
-    });
-  };
-
-  const retryStudents = () => {
-    refetchStudents().catch((error: unknown) => {
-      toast.error(
-        getErrorMessage(error, t("iep.students_load_error", "Students could not be loaded.")),
-      );
-    });
-  };
-
   const saving = createRecord.isPending || updateRecord.isPending;
   const createStudentUnavailable =
     !editTarget && (studentsLoading || studentsError || students.length === 0);
@@ -228,7 +214,7 @@ export default function Iep() {
           </p>
           <button
             type="button"
-            onClick={retryRecords}
+            onClick={() => void refetch()}
             disabled={isFetching}
             className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
           >
@@ -351,14 +337,10 @@ export default function Iep() {
             <div className="flex flex-col gap-4 p-6">
               {!editTarget && (
                 <div>
-                  <label
-                    htmlFor="iep-student"
-                    className="mb-1 block text-xs font-medium text-gray-500"
-                  >
+                  <label className="mb-1 block text-xs font-medium text-gray-500">
                     {t("iep.student", "Student")} *
                   </label>
                   <select
-                    id="iep-student"
                     value={studentId}
                     onChange={(event) => setStudentId(event.target.value)}
                     disabled={studentsLoading}
@@ -385,7 +367,7 @@ export default function Iep() {
                       <span>{t("iep.students_load_error", "Students could not be loaded.")}</span>
                       <button
                         type="button"
-                        onClick={retryStudents}
+                        onClick={() => void refetchStudents()}
                         disabled={studentsFetching}
                         className="inline-flex items-center gap-1 text-red-700 underline-offset-2 hover:underline disabled:opacity-60"
                       >
@@ -400,14 +382,10 @@ export default function Iep() {
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label
-                    htmlFor="iep-program-type"
-                    className="mb-1 block text-xs font-medium text-gray-500"
-                  >
+                  <label className="mb-1 block text-xs font-medium text-gray-500">
                     {t("iep.program_type", "Program Type")}
                   </label>
                   <select
-                    id="iep-program-type"
                     value={programType}
                     onChange={(event) => setProgramType(event.target.value as AdminIepProgramType)}
                     className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
@@ -420,14 +398,10 @@ export default function Iep() {
                   </select>
                 </div>
                 <div>
-                  <label
-                    htmlFor="iep-status"
-                    className="mb-1 block text-xs font-medium text-gray-500"
-                  >
+                  <label className="mb-1 block text-xs font-medium text-gray-500">
                     {t("iep.status", "Status")}
                   </label>
                   <select
-                    id="iep-status"
                     value={status}
                     onChange={(event) => setStatus(event.target.value as AdminIepStatus)}
                     className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
@@ -442,14 +416,10 @@ export default function Iep() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label
-                    htmlFor="iep-start-date"
-                    className="mb-1 block text-xs font-medium text-gray-500"
-                  >
+                  <label className="mb-1 block text-xs font-medium text-gray-500">
                     {t("iep.start_date", "Start Date")} *
                   </label>
                   <input
-                    id="iep-start-date"
                     type="date"
                     value={startDate}
                     onChange={(event) => setStartDate(event.target.value)}
@@ -457,14 +427,10 @@ export default function Iep() {
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="iep-review-date"
-                    className="mb-1 block text-xs font-medium text-gray-500"
-                  >
+                  <label className="mb-1 block text-xs font-medium text-gray-500">
                     {t("iep.review_date", "Review Date")}
                   </label>
                   <input
-                    id="iep-review-date"
                     type="date"
                     value={reviewDate}
                     onChange={(event) => setReviewDate(event.target.value)}
@@ -473,25 +439,20 @@ export default function Iep() {
                 </div>
               </div>
               <div>
-                <label
-                  htmlFor="iep-case-manager"
-                  className="mb-1 block text-xs font-medium text-gray-500"
-                >
+                <label className="mb-1 block text-xs font-medium text-gray-500">
                   {t("iep.case_manager", "Case Manager")}
                 </label>
                 <input
-                  id="iep-case-manager"
                   value={caseManager}
                   onChange={(event) => setCaseManager(event.target.value)}
                   className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
                 />
               </div>
               <div>
-                <label htmlFor="iep-notes" className="mb-1 block text-xs font-medium text-gray-500">
+                <label className="mb-1 block text-xs font-medium text-gray-500">
                   {t("iep.notes", "Notes")}
                 </label>
                 <textarea
-                  id="iep-notes"
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
                   rows={2}
@@ -521,7 +482,7 @@ export default function Iep() {
       )}
 
       <ConfirmModal
-        isOpen={Boolean(deleteTarget)}
+        isOpen={!!deleteTarget}
         title={t("iep.confirm_delete_title", "Delete IEP Record?")}
         message={t(
           "iep.delete_confirm",

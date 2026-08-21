@@ -1,12 +1,10 @@
 import { GoogleGenAI } from "@google/genai";
-import { type Response, Router } from "express";
+import { type Response as ExpressResponse, Router as ExpressRouter } from "express";
 import { v4 as uuidv4 } from "uuid";
 import config from "../../config";
-import { qAll, qGet, qRun } from "../../db-query";
-import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
+import db from "../../db";
+import { type AuthRequest, protect } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
-
-type AiLessonPlanStatus = "draft" | "active" | "archived";
 
 interface AiLessonPlanRow {
   id: string;
@@ -18,319 +16,214 @@ interface AiLessonPlanRow {
   objectives: string | null;
   content: string;
   duration_minutes: number | null;
-  status: AiLessonPlanStatus;
+  status: "draft" | "active" | "archived";
   school_id: string;
   created_at: string;
   updated_at: string;
 }
 
-interface LessonPlanPayload {
-  title?: unknown;
-  subject?: unknown;
-  grade_level?: unknown;
-  topic?: unknown;
-  objectives?: unknown;
-  content?: unknown;
-  duration_minutes?: unknown;
-  course_id?: unknown;
-  status?: unknown;
-}
-
-const PLAN_STATUSES = new Set<AiLessonPlanStatus>(["draft", "active", "archived"]);
-
-const router = Router();
+const router = ExpressRouter();
 router.use(protect);
-router.use(restrictTo("teacher", "admin"));
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function requireLessonSchoolId(req: AuthRequest): string {
-  if (!req.user.school_id) {
-    throw new AppError("School-scoped lesson plan access required", 403);
-  }
-  return req.user.school_id;
-}
-
-function parseRequiredText(value: unknown, field: string): string {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    throw new AppError(`${field} is required`, 400);
-  }
-  return value.trim();
-}
-
-function parseOptionalText(value: unknown, field: string): string | null {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string") {
-    throw new AppError(`${field} must be text`, 400);
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function parseOptionalDuration(value: unknown): number | null {
-  if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 480) {
-    throw new AppError("duration_minutes must be an integer between 1 and 480", 400);
-  }
-  return value;
-}
-
-function parseStatus(value: unknown, fallback: AiLessonPlanStatus): AiLessonPlanStatus {
-  if (value === undefined || value === null || value === "") return fallback;
-  if (typeof value !== "string" || !PLAN_STATUSES.has(value as AiLessonPlanStatus)) {
-    throw new AppError("Invalid lesson plan status", 400);
-  }
-  return value as AiLessonPlanStatus;
-}
-
-function toPlanResponse(row: AiLessonPlanRow) {
-  return { ...row, materials: null };
-}
-
-async function assertTeacherCourse(req: AuthRequest, courseId: string | null, schoolId: string) {
-  if (!courseId) return;
-  const course = await qGet<{ id: string; teacher_id: string | null }>(
-    "SELECT id, teacher_id FROM courses WHERE id = ? AND school_id = ?",
-    [courseId, schoolId],
-  );
-  if (!course) throw new AppError("Course not found", 404);
-  if (req.user.role === "teacher" && course.teacher_id !== req.user.id) {
-    throw new AppError("Course not found or not yours", 403);
-  }
-}
-
-async function getAccessiblePlan(
-  req: AuthRequest,
-  id: string,
-  schoolId: string,
-): Promise<AiLessonPlanRow> {
-  const plan = await qGet<AiLessonPlanRow>(
-    `SELECT id, teacher_id, course_id, title, subject, grade_level, objectives,
-            content, duration_minutes, status, school_id, created_at, updated_at
-     FROM ai_lesson_plans
-     WHERE id = ?
-       AND school_id = ?`,
-    [id, schoolId],
-  );
-  if (!(plan && (req.user.role === "admin" || plan.teacher_id === req.user.id))) {
-    throw new AppError("Lesson plan not found", 404);
-  }
-  return plan;
-}
-
-async function generateAiText(prompt: string, emptyMessage: string): Promise<string> {
-  if (config.aiProvider === "gemini" && config.geminiApiKey) {
-    const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
-    const response = await ai.models.generateContent({
-      contents: [{ parts: [{ text: prompt }], role: "user" }],
-      model: "gemini-1.5-flash",
-    });
-    const text = response.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!text) throw new AppError(emptyMessage, 502);
-    return text;
-  }
-
-  const ollamaRes = await fetch(`${config.ollamaBaseUrl}/api/generate`, {
-    body: JSON.stringify({
-      model: config.ollamaModel,
-      prompt,
-      stream: false,
-    }),
-    headers: { "Content-Type": "application/json" },
-    method: "POST",
-  });
-  if (!ollamaRes.ok) throw new AppError("AI generation failed", 502);
-  const ollamaData = (await ollamaRes.json()) as { response?: unknown };
-  if (typeof ollamaData.response !== "string" || ollamaData.response.trim().length === 0) {
-    throw new AppError(emptyMessage, 502);
-  }
-  return ollamaData.response.trim();
-}
 
 // GET /api/teacher/ai-lesson-plans
 router.get(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireLessonSchoolId(req);
-    const params: unknown[] = [schoolId];
-    let ownerClause = "";
-    if (req.user.role !== "admin") {
-      ownerClause = "AND teacher_id = ?";
-      params.push(req.user.id);
-    }
-
-    const plans = await qAll<AiLessonPlanRow>(
-      `SELECT id, teacher_id, course_id, title, subject, grade_level, objectives,
-              content, duration_minutes, status, school_id, created_at, updated_at
-       FROM ai_lesson_plans
-       WHERE school_id = ?
-         ${ownerClause}
-       ORDER BY created_at DESC`,
-      params,
-    );
-    res.json({ status: "success", data: plans.map(toPlanResponse) });
+  catchAsync(async (req: AuthRequest, res: ExpressResponse) => {
+    const plans = db
+      .prepare(
+        `SELECT id, teacher_id, course_id, title, subject, grade_level, objectives, content, duration_minutes, status, school_id, created_at, updated_at FROM ai_lesson_plans WHERE teacher_id = ? AND school_id = ? ORDER BY created_at DESC`,
+      )
+      .all(req.user.id, req.user.school_id) as AiLessonPlanRow[];
+    res.json({ status: "success", data: plans });
   }),
 );
 
 // GET /api/teacher/ai-lesson-plans/:id
 router.get(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireLessonSchoolId(req);
-    const plan = await getAccessiblePlan(req, req.params.id, schoolId);
-    res.json({ status: "success", data: toPlanResponse(plan) });
+  catchAsync(async (req: AuthRequest, res: ExpressResponse) => {
+    const plan = db
+      .prepare(
+        `SELECT id, teacher_id, course_id, title, subject, grade_level, objectives, content, duration_minutes, status, school_id, created_at, updated_at FROM ai_lesson_plans WHERE id = ? AND school_id = ?`,
+      )
+      .get(req.params.id, req.user.school_id) as AiLessonPlanRow | undefined;
+    if (!plan) throw new AppError("Lesson plan not found", 404);
+    res.json({ status: "success", data: plan });
   }),
 );
 
-// POST /api/teacher/ai-lesson-plans/generate
+// POST /api/teacher/ai-lesson-plans/generate — AI generation
 router.post(
   "/generate",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireLessonSchoolId(req);
-    const payload = (isRecord(req.body) ? req.body : {}) as LessonPlanPayload;
-    const subject = parseRequiredText(payload.subject, "subject");
-    const gradeLevel = parseRequiredText(payload.grade_level, "grade_level");
-    const objectives = parseOptionalText(payload.objectives, "objectives");
-    const topic = parseOptionalText(payload.topic, "topic");
-    const courseId = parseOptionalText(payload.course_id, "course_id");
-    const durationMinutes = parseOptionalDuration(payload.duration_minutes) ?? 45;
-    if (!(topic || objectives)) {
-      throw new AppError("topic or objectives are required", 400);
-    }
-    await assertTeacherCourse(req, courseId, schoolId);
+  catchAsync(async (req: AuthRequest, res: ExpressResponse) => {
+    const { subject, grade_level, topic, objectives, duration_minutes, course_id } = req.body as {
+      subject: string;
+      grade_level: string;
+      topic: string;
+      objectives?: string;
+      duration_minutes?: number;
+      course_id?: string;
+    };
+    if (!(subject && grade_level && topic))
+      throw new AppError("subject, grade_level, and topic are required", 400);
 
-    const focus = topic ?? objectives ?? subject;
     const prompt = `Generate a detailed lesson plan for:
 Subject: ${subject}
-Grade Level: ${gradeLevel}
-Focus: ${focus}
-Duration: ${durationMinutes} minutes
+Grade Level: ${grade_level}
+Topic: ${topic}
+Duration: ${duration_minutes ?? 45} minutes
 ${objectives ? `Learning Objectives: ${objectives}` : ""}
 
 Provide:
-1. Learning Objectives
+1. Learning Objectives (3-5 bullet points)
 2. Materials/Resources needed
-3. Introduction/Hook
-4. Direct Instruction
-5. Guided Practice
-6. Independent Practice
+3. Introduction/Hook (5 min)
+4. Direct Instruction (explain key concepts)
+5. Guided Practice (activity with class)
+6. Independent Practice (student activity)
 7. Assessment/Exit Ticket
-8. Accommodations for diverse learners`;
+8. Accommodations for diverse learners
 
-    const content = await generateAiText(prompt, "AI lesson plan response was empty");
-    res.status(201).json({
-      status: "success",
-      data: {
-        content,
-        course_id: courseId,
-        duration_minutes: durationMinutes,
-        grade_level: gradeLevel,
-        materials: null,
-        objectives: objectives ?? focus,
-        status: "draft",
-        subject,
-        title: `${subject} - ${focus}`,
-      },
-    });
+Format as structured JSON with keys: objectives, materials, introduction, direct_instruction, guided_practice, independent_practice, assessment, accommodations`;
+
+    let generatedContent = "";
+
+    if (config.aiProvider === "gemini" && config.geminiApiKey) {
+      const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
+      const response = await ai.models.generateContent({
+        model: "gemini-1.5-flash",
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+      });
+      generatedContent = response.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+    } else {
+      const ollamaRes = await fetch(`${config.ollamaBaseUrl}/api/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: config.ollamaModel,
+          prompt,
+          stream: false,
+        }),
+      });
+      if (!ollamaRes.ok) throw new AppError("AI generation failed", 500);
+      const ollamaData = (await ollamaRes.json()) as { response: string };
+      generatedContent = ollamaData.response;
+    }
+
+    const id = uuidv4();
+    db.prepare(
+      `INSERT INTO ai_lesson_plans (id, teacher_id, course_id, title, subject, grade_level, objectives, content, duration_minutes, status, school_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
+    ).run(
+      id,
+      req.user.id,
+      course_id ?? null,
+      `${subject} – ${topic}`,
+      subject,
+      grade_level,
+      objectives ?? null,
+      generatedContent,
+      duration_minutes ?? 45,
+      req.user.school_id,
+    );
+
+    const plan = db
+      .prepare(
+        `SELECT id, teacher_id, course_id, title, subject, grade_level, objectives, content, duration_minutes, status, school_id, created_at, updated_at FROM ai_lesson_plans WHERE id = ?`,
+      )
+      .get(id) as AiLessonPlanRow;
+    res.status(201).json({ status: "success", data: plan });
   }),
 );
 
-// POST /api/teacher/ai-lesson-plans
+// POST /api/teacher/ai-lesson-plans — save manually
 router.post(
   "/",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireLessonSchoolId(req);
-    const payload = (isRecord(req.body) ? req.body : {}) as LessonPlanPayload;
-    const title = parseRequiredText(payload.title, "title");
-    const content = parseRequiredText(payload.content, "content");
-    const subject = parseOptionalText(payload.subject, "subject");
-    const gradeLevel = parseOptionalText(payload.grade_level, "grade_level");
-    const objectives = parseOptionalText(payload.objectives, "objectives");
-    const courseId = parseOptionalText(payload.course_id, "course_id");
-    const durationMinutes = parseOptionalDuration(payload.duration_minutes);
-    const status = parseStatus(payload.status, "draft");
-    await assertTeacherCourse(req, courseId, schoolId);
-
+  catchAsync(async (req: AuthRequest, res: ExpressResponse) => {
+    const {
+      title,
+      subject,
+      grade_level,
+      content,
+      objectives,
+      duration_minutes,
+      course_id,
+      status,
+    } = req.body as {
+      title: string;
+      subject?: string;
+      grade_level?: string;
+      content: string;
+      objectives?: string;
+      duration_minutes?: number;
+      course_id?: string;
+      status?: string;
+    };
+    if (!(title && content)) throw new AppError("title and content are required", 400);
     const id = uuidv4();
-    await qRun(
-      `INSERT INTO ai_lesson_plans (
-         id, teacher_id, course_id, title, subject, grade_level, objectives,
-         content, duration_minutes, status, school_id
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        req.user.id,
-        courseId,
-        title,
-        subject,
-        gradeLevel,
-        objectives,
-        content,
-        durationMinutes,
-        status,
-        schoolId,
-      ],
+    db.prepare(
+      `INSERT INTO ai_lesson_plans (id, teacher_id, course_id, title, subject, grade_level, objectives, content, duration_minutes, status, school_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      req.user.id,
+      course_id ?? null,
+      title,
+      subject ?? null,
+      grade_level ?? null,
+      objectives ?? null,
+      content,
+      duration_minutes ?? null,
+      status ?? "draft",
+      req.user.school_id,
     );
-
-    const plan = await getAccessiblePlan(req, id, schoolId);
-    res.status(201).json({ status: "success", data: toPlanResponse(plan) });
+    const plan = db
+      .prepare(
+        `SELECT id, teacher_id, course_id, title, subject, grade_level, objectives, content, duration_minutes, status, school_id, created_at, updated_at FROM ai_lesson_plans WHERE id = ?`,
+      )
+      .get(id) as AiLessonPlanRow;
+    res.status(201).json({ status: "success", data: plan });
   }),
 );
 
 // PUT /api/teacher/ai-lesson-plans/:id
 router.put(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireLessonSchoolId(req);
-    const existing = await getAccessiblePlan(req, req.params.id, schoolId);
-    const payload = (isRecord(req.body) ? req.body : {}) as LessonPlanPayload;
-    const courseId = parseOptionalText(payload.course_id, "course_id") ?? existing.course_id;
-    await assertTeacherCourse(req, courseId, schoolId);
-
-    await qRun(
-      `UPDATE ai_lesson_plans
-       SET title = ?,
-           content = ?,
-           objectives = ?,
-           subject = ?,
-           grade_level = ?,
-           course_id = ?,
-           duration_minutes = ?,
-           status = ?,
-           updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?
-         AND school_id = ?`,
-      [
-        parseOptionalText(payload.title, "title") ?? existing.title,
-        parseOptionalText(payload.content, "content") ?? existing.content,
-        parseOptionalText(payload.objectives, "objectives") ?? existing.objectives,
-        parseOptionalText(payload.subject, "subject") ?? existing.subject,
-        parseOptionalText(payload.grade_level, "grade_level") ?? existing.grade_level,
-        courseId,
-        parseOptionalDuration(payload.duration_minutes) ?? existing.duration_minutes,
-        parseStatus(payload.status, existing.status),
-        existing.id,
-        schoolId,
-      ],
+  catchAsync(async (req: AuthRequest, res: ExpressResponse) => {
+    const existing = db
+      .prepare(
+        `SELECT id, teacher_id, course_id, title, subject, grade_level, objectives, content, duration_minutes, status, school_id, created_at, updated_at FROM ai_lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?`,
+      )
+      .get(req.params.id, req.user.id, req.user.school_id) as AiLessonPlanRow | undefined;
+    if (!existing) throw new AppError("Lesson plan not found", 404);
+    const { title, content, objectives, status } = req.body as {
+      title?: string;
+      content?: string;
+      objectives?: string;
+      status?: string;
+    };
+    db.prepare(
+      `UPDATE ai_lesson_plans SET title = ?, content = ?, objectives = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+    ).run(
+      title ?? existing.title,
+      content ?? existing.content,
+      objectives ?? existing.objectives,
+      status ?? existing.status,
+      req.params.id,
     );
-
-    const updated = await getAccessiblePlan(req, existing.id, schoolId);
-    res.json({ status: "success", data: toPlanResponse(updated) });
+    res.json({ status: "success", data: null });
   }),
 );
 
 // DELETE /api/teacher/ai-lesson-plans/:id
 router.delete(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response) => {
-    const schoolId = requireLessonSchoolId(req);
-    const existing = await getAccessiblePlan(req, req.params.id, schoolId);
-    await qRun("DELETE FROM ai_lesson_plans WHERE id = ? AND school_id = ?", [
-      existing.id,
-      schoolId,
-    ]);
+  catchAsync(async (req: AuthRequest, res: ExpressResponse) => {
+    const existing = db
+      .prepare(`SELECT id FROM ai_lesson_plans WHERE id = ? AND teacher_id = ? AND school_id = ?`)
+      .get(req.params.id, req.user.id, req.user.school_id);
+    if (!existing) throw new AppError("Lesson plan not found", 404);
+    db.prepare(`DELETE FROM ai_lesson_plans WHERE id = ?`).run(req.params.id);
     res.json({ status: "success", data: null });
   }),
 );

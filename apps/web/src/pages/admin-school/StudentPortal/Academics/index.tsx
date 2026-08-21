@@ -80,7 +80,7 @@ export default function Academics() {
     return (
       <ErrorState
         message={t("academics.load_failed", "Failed to load academics")}
-        onRetry={retryLoadAcademics}
+        onRetry={() => void refetch()}
       />
     );
   }
@@ -377,14 +377,14 @@ export default function Academics() {
       </div>
 
       {syllabusModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <button
-            type="button"
-            className="absolute inset-0 bg-black/30 backdrop-blur-sm"
-            onClick={() => setSyllabusModal(null)}
-            aria-label={t("common.close", "Close")}
-          />
-          <div className="relative z-10 w-full max-w-lg rounded-2xl bg-white p-8 shadow-xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-sm"
+          onClick={() => setSyllabusModal(null)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white p-8 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className="mb-6 flex items-center justify-between">
               <h2 className="text-xl font-bold text-gray-900">
                 {t("academics.view_syllabus", "View syllabus")}
@@ -459,6 +459,3 @@ export default function Academics() {
     </motion.div>
   );
 }
-const retryLoadAcademics = async () => {
-  await refetch();
-};

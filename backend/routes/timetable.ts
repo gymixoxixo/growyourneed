@@ -1,7 +1,7 @@
 import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type { AdminTimetableGrid, AdminTimetableSlot } from "../../shared/admin-timetable";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
@@ -43,42 +43,20 @@ const SLOT_ORDER = `ORDER BY CASE ts.day_of_week
   ELSE 8
 END, ts.period ASC`;
 
-type NumericValue = number | string;
-type DbTimetableSlot = Omit<AdminTimetableSlot, "period"> & {
-  period: NumericValue;
-};
-
-function toNumber(value: NumericValue): number {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : 0;
-}
-
-function normalizeTimetableSlot(row: DbTimetableSlot): AdminTimetableSlot {
-  return {
-    ...row,
-    period: toNumber(row.period),
-  };
-}
-
-function normalizeOptionalTimetableSlot(
-  row: DbTimetableSlot | undefined,
-): AdminTimetableSlot | undefined {
-  return row ? normalizeTimetableSlot(row) : undefined;
-}
-
 function selectTimetableSlot(
   id: string,
   schoolId: string,
   teacherId?: string,
-): Promise<AdminTimetableSlot | undefined> {
+): AdminTimetableSlot | undefined {
   const teacherWhere = teacherId ? " AND ts.teacher_id = ?" : "";
   const params = teacherId ? [id, schoolId, teacherId] : [id, schoolId];
-  return qGet<DbTimetableSlot>(
-    `SELECT ${SLOT_SELECT}
-     ${SLOT_JOINS}
-     WHERE ts.id = ? AND ts.school_id = ?${teacherWhere}`,
-    params,
-  ).then(normalizeOptionalTimetableSlot);
+  return db
+    .prepare(
+      `SELECT ${SLOT_SELECT}
+       ${SLOT_JOINS}
+       WHERE ts.id = ? AND ts.school_id = ?${teacherWhere}`,
+    )
+    .get(...params) as AdminTimetableSlot | undefined;
 }
 
 function emptyTimetableGrid(): AdminTimetableGrid {
@@ -128,8 +106,7 @@ router.get(
       params.push(room);
     }
     query += ` ${SLOT_ORDER}`;
-    const rows = await qAll<DbTimetableSlot>(query, params);
-    const data = rows.map(normalizeTimetableSlot);
+    const data = db.prepare(query).all(...params) as AdminTimetableSlot[];
     res.json({ status: "success", data });
   }),
 );
@@ -147,12 +124,11 @@ router.get(
       params.push(req.user.id);
     }
     query += ` ${SLOT_ORDER}`;
-    const rows = await qAll<DbTimetableSlot>(query, params);
-    const slots = rows.map(normalizeTimetableSlot);
+    const slots = db.prepare(query).all(...params) as AdminTimetableSlot[];
     const grid = emptyTimetableGrid();
-    for (const slot of slots) {
+    slots.forEach((slot) => {
       grid[slot.day_of_week].push(slot);
-    }
+    });
     res.json({ status: "success", data: grid });
   }),
 );
@@ -163,7 +139,7 @@ router.get(
   validate(timetableIdSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireTimetableSchoolId(req.user);
-    const data = await selectTimetableSlot(
+    const data = selectTimetableSlot(
       req.params.id,
       schoolId,
       req.user.role === "teacher" ? req.user.id : undefined,
@@ -182,25 +158,24 @@ router.post(
     const slot = normalizeTimetableSlotPayload(req.user, req.body, {
       requirePeriod: true,
     });
-    await assertTimetableReferences(req.user, slot);
-    await assertNoTimetableConflicts("timetable_slots", schoolId, slot);
+    assertTimetableReferences(req.user, slot);
+    assertNoTimetableConflicts("timetable_slots", schoolId, slot);
 
     const id = uuidv4();
-    await qRun(
+    db.prepare(
       `INSERT INTO timetable_slots (id, course_id, teacher_id, room, day_of_week, period, start_time, end_time, school_id) VALUES (?,?,?,?,?,?,?,?,?)`,
-      [
-        id,
-        slot.course_id,
-        slot.teacher_id,
-        slot.room,
-        slot.day_of_week,
-        slot.period,
-        slot.start_time,
-        slot.end_time,
-        schoolId,
-      ],
+    ).run(
+      id,
+      slot.course_id,
+      slot.teacher_id,
+      slot.room,
+      slot.day_of_week,
+      slot.period,
+      slot.start_time,
+      slot.end_time,
+      schoolId,
     );
-    const data = await selectTimetableSlot(id, schoolId);
+    const data = selectTimetableSlot(id, schoolId);
     if (!data) {
       throw new AppError("Timetable slot not found", 404);
     }
@@ -222,7 +197,7 @@ router.put(
   validate(timetableUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireTimetableSchoolId(req.user);
-    const existing = await assertCanManageTimetableSlot(req.user, "timetable_slots", req.params.id);
+    const existing = assertCanManageTimetableSlot(req.user, "timetable_slots", req.params.id);
     const slot = normalizeTimetableSlotPayload(
       req.user,
       {
@@ -238,24 +213,23 @@ router.put(
         requirePeriod: true,
       },
     );
-    await assertTimetableReferences(req.user, slot);
-    await assertNoTimetableConflicts("timetable_slots", schoolId, slot, req.params.id);
+    assertTimetableReferences(req.user, slot);
+    assertNoTimetableConflicts("timetable_slots", schoolId, slot, req.params.id);
 
-    await qRun(
+    db.prepare(
       `UPDATE timetable_slots SET course_id=?, teacher_id=?, room=?, day_of_week=?, period=?, start_time=?, end_time=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?`,
-      [
-        slot.course_id,
-        slot.teacher_id,
-        slot.room,
-        slot.day_of_week,
-        slot.period,
-        slot.start_time,
-        slot.end_time,
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      slot.course_id,
+      slot.teacher_id,
+      slot.room,
+      slot.day_of_week,
+      slot.period,
+      slot.start_time,
+      slot.end_time,
+      req.params.id,
+      schoolId,
     );
-    const data = await selectTimetableSlot(req.params.id, schoolId);
+    const data = selectTimetableSlot(req.params.id, schoolId);
     if (!data) {
       return next(new AppError("Timetable slot not found", 404));
     }
@@ -277,11 +251,11 @@ router.delete(
   validate(timetableIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
-    await assertCanManageTimetableSlot(req.user, "timetable_slots", req.params.id);
-    await qRun("DELETE FROM timetable_slots WHERE id = ? AND school_id = ?", [
+    assertCanManageTimetableSlot(req.user, "timetable_slots", req.params.id);
+    db.prepare("DELETE FROM timetable_slots WHERE id = ? AND school_id = ?").run(
       req.params.id,
       schoolId,
-    ]);
+    );
     emitToSchool(schoolId, "timetable:updated", {
       id: req.params.id,
       action: "deleted",

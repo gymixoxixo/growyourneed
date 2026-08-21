@@ -5,7 +5,7 @@ import type {
   StudentVirtualSessionStatus,
 } from "../../../shared/student-virtual-sessions";
 import { getSafeStudentVirtualSessionUrl } from "../../../shared/student-virtual-sessions";
-import { qAll } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { catchAsync } from "../../utils/error-handler";
@@ -31,18 +31,19 @@ const VIRTUAL_SESSION_COLS = `vs.id,
   vs.created_at,
   vs.updated_at`;
 
-async function listStudentVirtualSessions(
+function listStudentVirtualSessions(
   studentId: string,
   schoolId: string,
   statuses?: Array<"upcoming" | "live">,
   limit = 100,
-): Promise<StudentVirtualSession[]> {
+): StudentVirtualSession[] {
   const statusClause = statuses?.length
     ? ` AND vs.status IN (${statuses.map(() => "?").join(",")})`
     : "";
 
-  const sessions = await qAll<VirtualSessionRow>(
-    `SELECT ${VIRTUAL_SESSION_COLS}
+  const sessions = db
+    .prepare(
+      `SELECT ${VIRTUAL_SESSION_COLS}
        FROM virtual_sessions vs
        INNER JOIN enrollments e
          ON e.course_id = vs.course_id
@@ -60,8 +61,8 @@ async function listStudentVirtualSessions(
        ORDER BY vs.scheduled_at ${statuses?.length ? "ASC" : "DESC"},
                 vs.created_at DESC
        LIMIT ?`,
-    [studentId, schoolId, ...(statuses ?? []), limit],
-  );
+    )
+    .all(studentId, schoolId, ...(statuses ?? []), limit) as VirtualSessionRow[];
 
   return sessions.map(serializeVirtualSession);
 }
@@ -96,7 +97,7 @@ router.get(
   validate(studentVirtualSessionListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentVirtualSessionListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       res.json({ status: "success", data: [] });
       return;
@@ -104,7 +105,7 @@ router.get(
 
     res.json({
       status: "success",
-      data: await listStudentVirtualSessions(student.id, schoolId, ["upcoming", "live"], 50),
+      data: listStudentVirtualSessions(student.id, schoolId, ["upcoming", "live"], 50),
     });
   }),
 );
@@ -115,7 +116,7 @@ router.get(
   validate(studentVirtualSessionListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentVirtualSessionListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       res.json({ status: "success", data: [] });
       return;
@@ -123,7 +124,7 @@ router.get(
 
     res.json({
       status: "success",
-      data: await listStudentVirtualSessions(student.id, schoolId),
+      data: listStudentVirtualSessions(student.id, schoolId),
     });
   }),
 );

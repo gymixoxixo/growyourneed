@@ -5,7 +5,7 @@ import type {
   StudentAnnouncementListResponse,
   StudentAnnouncementPriority,
 } from "../../../shared/student-announcements";
-import { qAll } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -105,7 +105,7 @@ router.get(
   validate(studentAnnouncementListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentAnnouncementListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
 
     if (!student) {
       const response: StudentAnnouncementListResponse = {
@@ -121,8 +121,9 @@ router.get(
     const priority = getOptionalPriority(req.query.priority);
     const searchPattern = search ? `%${search}%` : null;
 
-    const announcements = await qAll<StudentAnnouncementRow>(
-      `SELECT ${COLS}
+    const announcements = db
+      .prepare(
+        `SELECT ${COLS}
        FROM announcements a
        LEFT JOIN users u
          ON a.author_id = u.id
@@ -138,9 +139,10 @@ router.get(
            OR a.title LIKE ?
            OR a.content LIKE ?
            OR COALESCE(u.name, '') LIKE ?
-       )
+         )
        ORDER BY a.created_at DESC, a.id ASC`,
-      [
+      )
+      .all(
         schoolId,
         targetAudience ?? null,
         targetAudience ?? null,
@@ -150,8 +152,7 @@ router.get(
         searchPattern,
         searchPattern,
         searchPattern,
-      ],
-    );
+      ) as StudentAnnouncementRow[];
 
     const response: StudentAnnouncementListResponse = {
       status: "success",

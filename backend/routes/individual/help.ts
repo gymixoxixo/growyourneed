@@ -1,5 +1,5 @@
 import { type Response, Router } from "express";
-import { qAll, qGet } from "../../db-query";
+import db from "../../db";
 import type { AuthRequest } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import type { IndividualHelpArticleRow, IndividualHelpCategoryRow } from "../../types/individual";
@@ -35,18 +35,20 @@ const getHelpArticleFilters = (req: AuthRequest): HelpArticleQueryFilters => {
 router.get(
   "/help/categories",
   catchAsync(async (_req: AuthRequest, res: Response) => {
-    const categories = await qAll<IndividualHelpCategoryRow>(
-      `SELECT
-         category,
-         COUNT(*) AS article_count,
-         MAX(updated_at) AS updated_at
-       FROM help_articles
-       WHERE is_published = 1
-         AND audience IN ('individual', 'all')
-         AND school_id IS NULL
-       GROUP BY category
-       ORDER BY category ASC`,
-    );
+    const categories = db
+      .prepare(
+        `SELECT
+           category,
+           COUNT(*) AS article_count,
+           MAX(updated_at) AS updated_at
+         FROM help_articles
+         WHERE is_published = 1
+           AND audience IN ('individual', 'all')
+           AND school_id IS NULL
+         GROUP BY category
+         ORDER BY category ASC`,
+      )
+      .all() as IndividualHelpCategoryRow[];
 
     res.json({
       status: "success",
@@ -61,31 +63,33 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const filters = getHelpArticleFilters(req);
 
-    const articles = await qAll<IndividualHelpArticleRow>(
-      `SELECT
-         id,
-         slug,
-         title,
-         summary,
-         body_markdown,
-         category,
-         icon,
-         sort_order,
-         updated_at
-       FROM help_articles
-       WHERE is_published = 1
-         AND audience IN ('individual', 'all')
-         AND school_id IS NULL
-         AND (? = '' OR LOWER(category) = ?)
-         AND (
-           ? = ''
-           OR LOWER(title) LIKE ?
-           OR LOWER(COALESCE(summary, '')) LIKE ?
-           OR LOWER(body_markdown) LIKE ?
-           OR LOWER(category) LIKE ?
-         )
-       ORDER BY category ASC, sort_order ASC, title ASC`,
-      [
+    const articles = db
+      .prepare(
+        `SELECT
+           id,
+           slug,
+           title,
+           summary,
+           body_markdown,
+           category,
+           icon,
+           sort_order,
+           updated_at
+         FROM help_articles
+         WHERE is_published = 1
+           AND audience IN ('individual', 'all')
+           AND school_id IS NULL
+           AND (? = '' OR LOWER(category) = ?)
+           AND (
+             ? = ''
+             OR LOWER(title) LIKE ?
+             OR LOWER(COALESCE(summary, '')) LIKE ?
+             OR LOWER(body_markdown) LIKE ?
+             OR LOWER(category) LIKE ?
+           )
+         ORDER BY category ASC, sort_order ASC, title ASC`,
+      )
+      .all(
         filters.category,
         filters.category,
         filters.query,
@@ -93,8 +97,7 @@ router.get(
         filters.searchPattern,
         filters.searchPattern,
         filters.searchPattern,
-      ],
-    );
+      ) as IndividualHelpArticleRow[];
 
     res.json({
       status: "success",
@@ -107,25 +110,26 @@ router.get(
   "/help/articles/:slug",
   validate(individualHelpArticleSlugParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const article = await qGet<IndividualHelpArticleRow>(
-      `SELECT
-         id,
-         slug,
-         title,
-         summary,
-         body_markdown,
-         category,
-         icon,
-         sort_order,
-         updated_at
-       FROM help_articles
-       WHERE slug = ?
-         AND is_published = 1
-         AND audience IN ('individual', 'all')
-         AND school_id IS NULL
-       LIMIT 1`,
-      [req.params.slug],
-    );
+    const article = db
+      .prepare(
+        `SELECT
+           id,
+           slug,
+           title,
+           summary,
+           body_markdown,
+           category,
+           icon,
+           sort_order,
+           updated_at
+         FROM help_articles
+         WHERE slug = ?
+           AND is_published = 1
+           AND audience IN ('individual', 'all')
+           AND school_id IS NULL
+         LIMIT 1`,
+      )
+      .get(req.params.slug) as IndividualHelpArticleRow | undefined;
 
     if (!article) {
       throw new AppError("Help article not found.", 404);

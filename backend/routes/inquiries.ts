@@ -2,7 +2,7 @@ import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type { z } from "zod";
 import type { AdminInquiry } from "../../shared/admin-inquiries";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -73,13 +73,14 @@ function normalizeOptionalText(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function getInquiry(id: string, schoolId: string): Promise<AdminInquiry | undefined> {
-  return qGet<AdminInquiry>(
-    `SELECT ${INQUIRY_COLUMNS}
-     FROM inquiries
-     WHERE id = ? AND school_id = ?`,
-    [id, schoolId],
-  );
+function getInquiry(id: string, schoolId: string): AdminInquiry | undefined {
+  return db
+    .prepare(
+      `SELECT ${INQUIRY_COLUMNS}
+       FROM inquiries
+       WHERE id = ? AND school_id = ?`,
+    )
+    .get(id, schoolId) as AdminInquiry | undefined;
 }
 
 router.get(
@@ -104,7 +105,7 @@ router.get(
     }
 
     query += " ORDER BY created_at DESC";
-    const data = await qAll<AdminInquiry>(query, params);
+    const data = db.prepare(query).all(...params) as AdminInquiry[];
     res.json({ status: "success", data });
   }),
 );
@@ -114,7 +115,7 @@ router.get(
   validate(inquiryIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = await getInquiry(req.params.id, schoolId);
+    const data = getInquiry(req.params.id, schoolId);
     if (!data) throw new AppError("Inquiry not found", 404);
     res.json({ status: "success", data });
   }),
@@ -128,23 +129,22 @@ router.post(
     const body = parseCreateBody(req);
     const id = uuidv4();
 
-    await qRun(
+    db.prepare(
       `INSERT INTO inquiries (
          id, name, email, phone, message, source, status, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        body.name,
-        body.email,
-        normalizeOptionalText(body.phone),
-        body.message,
-        normalizeOptionalText(body.source),
-        "pending",
-        schoolId,
-      ],
+    ).run(
+      id,
+      body.name,
+      body.email,
+      normalizeOptionalText(body.phone),
+      body.message,
+      normalizeOptionalText(body.source),
+      "pending",
+      schoolId,
     );
 
-    const data = await getInquiry(id, schoolId);
+    const data = getInquiry(id, schoolId);
     if (!data) throw new AppError("Created inquiry could not be loaded", 500);
     res.status(201).json({ status: "success", data });
   }),
@@ -155,11 +155,11 @@ router.put(
   validate(inquiryUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getInquiry(req.params.id, schoolId);
+    const existing = getInquiry(req.params.id, schoolId);
     if (!existing) throw new AppError("Inquiry not found", 404);
 
     const body = parseUpdateBody(req);
-    await qRun(
+    db.prepare(
       `UPDATE inquiries
        SET name = ?,
            email = ?,
@@ -168,18 +168,17 @@ router.put(
            source = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [
-        body.name,
-        body.email,
-        normalizeOptionalText(body.phone),
-        body.message,
-        normalizeOptionalText(body.source),
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      body.name,
+      body.email,
+      normalizeOptionalText(body.phone),
+      body.message,
+      normalizeOptionalText(body.source),
+      req.params.id,
+      schoolId,
     );
 
-    const data = await getInquiry(req.params.id, schoolId);
+    const data = getInquiry(req.params.id, schoolId);
     if (!data) throw new AppError("Updated inquiry could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -190,19 +189,18 @@ router.patch(
   validate(inquiryStatusUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getInquiry(req.params.id, schoolId);
+    const existing = getInquiry(req.params.id, schoolId);
     if (!existing) throw new AppError("Inquiry not found", 404);
 
     const { status } = parseStatusBody(req);
-    await qRun(
+    db.prepare(
       `UPDATE inquiries
        SET status = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [status, req.params.id, schoolId],
-    );
+    ).run(status, req.params.id, schoolId);
 
-    const data = await getInquiry(req.params.id, schoolId);
+    const data = getInquiry(req.params.id, schoolId);
     if (!data) {
       throw new AppError("Updated inquiry status could not be loaded", 500);
     }
@@ -215,10 +213,10 @@ router.delete(
   validate(inquiryIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getInquiry(req.params.id, schoolId);
+    const existing = getInquiry(req.params.id, schoolId);
     if (!existing) throw new AppError("Inquiry not found", 404);
 
-    await qRun("DELETE FROM inquiries WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
+    db.prepare("DELETE FROM inquiries WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

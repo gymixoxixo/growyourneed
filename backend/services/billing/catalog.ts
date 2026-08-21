@@ -1,5 +1,5 @@
 import config from "../../config";
-import { qAll, qGet } from "../../db-query";
+import db from "../../db";
 import type { BillingPlanPriceRow, BillingPlanRow, BillingPlanSummary } from "../../types/billing";
 
 const parseFeatures = (value: string | null) => {
@@ -15,9 +15,9 @@ const parseFeatures = (value: string | null) => {
   }
 };
 
-export async function listBillingPlans(): Promise<BillingPlanSummary[]> {
-  const [plans, prices] = await Promise.all([
-    qAll<BillingPlanRow>(
+export function listBillingPlans(): BillingPlanSummary[] {
+  const plans = db
+    .prepare(
       `SELECT
          id,
          name,
@@ -33,8 +33,11 @@ export async function listBillingPlans(): Promise<BillingPlanSummary[]> {
        FROM billing_plans
        WHERE is_active = 1
        ORDER BY position ASC, name ASC`,
-    ),
-    qAll<BillingPlanPriceRow>(
+    )
+    .all() as BillingPlanRow[];
+
+  const prices = db
+    .prepare(
       `SELECT
          id,
          plan_id,
@@ -49,8 +52,8 @@ export async function listBillingPlans(): Promise<BillingPlanSummary[]> {
        FROM billing_plan_prices
        WHERE is_active = 1
        ORDER BY amount ASC, billing_interval ASC`,
-    ),
-  ]);
+    )
+    .all() as BillingPlanPriceRow[];
 
   return plans.map((plan) => ({
     id: plan.id,
@@ -74,40 +77,42 @@ export async function listBillingPlans(): Promise<BillingPlanSummary[]> {
   }));
 }
 
-export const getBillingPriceById = (priceId: string): Promise<BillingPlanPriceRow | undefined> =>
-  qGet<BillingPlanPriceRow>(
-    `SELECT
-       pr.id,
-       pr.plan_id,
-       pr.billing_interval,
-       pr.currency,
-       pr.amount,
-       pr.stripe_price_id,
-       pr.is_active,
-       pr.is_default,
-       pr.created_at,
-       pr.updated_at
-     FROM billing_plan_prices pr
-     WHERE pr.id = ? AND pr.is_active = 1`,
-    [priceId],
-  );
+export function getBillingPriceById(priceId: string) {
+  return db
+    .prepare(
+      `SELECT
+         pr.id,
+         pr.plan_id,
+         pr.billing_interval,
+         pr.currency,
+         pr.amount,
+         pr.stripe_price_id,
+         pr.is_active,
+         pr.is_default,
+         pr.created_at,
+         pr.updated_at
+       FROM billing_plan_prices pr
+       WHERE pr.id = ? AND pr.is_active = 1`,
+    )
+    .get(priceId) as BillingPlanPriceRow | undefined;
+}
 
-export const getBillingPriceByStripePriceId = (
-  stripePriceId: string,
-): Promise<BillingPlanPriceRow | undefined> =>
-  qGet<BillingPlanPriceRow>(
-    `SELECT
-       pr.id,
-       pr.plan_id,
-       pr.billing_interval,
-       pr.currency,
-       pr.amount,
-       pr.stripe_price_id,
-       pr.is_active,
-       pr.is_default,
-       pr.created_at,
-       pr.updated_at
-     FROM billing_plan_prices pr
-     WHERE pr.stripe_price_id = ?`,
-    [stripePriceId],
-  );
+export function getBillingPriceByStripePriceId(stripePriceId: string) {
+  return db
+    .prepare(
+      `SELECT
+         pr.id,
+         pr.plan_id,
+         pr.billing_interval,
+         pr.currency,
+         pr.amount,
+         pr.stripe_price_id,
+         pr.is_active,
+         pr.is_default,
+         pr.created_at,
+         pr.updated_at
+       FROM billing_plan_prices pr
+       WHERE pr.stripe_price_id = ?`,
+    )
+    .get(stripePriceId) as BillingPlanPriceRow | undefined;
+}

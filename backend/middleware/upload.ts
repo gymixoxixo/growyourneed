@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { Request } from "express";
-import config from "../config";
 import multer from "multer";
 import { v4 as uuidv4 } from "uuid";
 import { AppError } from "../utils/error-handler";
@@ -67,7 +66,7 @@ const APPEARANCE_ASSET_EXTENSIONS = new Set([
   ".webp",
 ]);
 
-const MAX_FILE_SIZE = Math.max(1024, config.maxUploadSize); // use configured maxUploadSize (fallback safe minimum)
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
 
 function makeStorage(subdir: string) {
   return multer.diskStorage({
@@ -111,7 +110,7 @@ export const uploadDocument = multer({
 
 export const uploadAvatar = multer({
   storage: makeStorage("avatars"),
-  limits: { fileSize: Math.min(2 * 1024 * 1024, MAX_FILE_SIZE) }, // 2 MB or config cap for avatars
+  limits: { fileSize: 2 * 1024 * 1024 }, // 2 MB for avatars
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith("image/")) cb(null, true);
     else cb(new AppError("Only image files are allowed for avatars.", 400));

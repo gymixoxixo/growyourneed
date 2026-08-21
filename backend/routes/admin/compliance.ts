@@ -11,7 +11,7 @@ import type {
   AdminComplianceStaffRosterRow,
 } from "../../../shared/admin-compliance";
 import { adminComplianceReportTypes } from "../../../shared/admin-compliance";
-import { qAll, qGet, qRun } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -27,20 +27,6 @@ const COMPLIANCE_COLUMNS = `
   c.generated_at, c.submitted_at, c.notes, c.school_id,
   u.name AS generated_by_name
 `;
-
-type CountValue = number | string;
-
-type DbComplianceEnrollmentCensusRow = Omit<AdminComplianceEnrollmentCensusRow, "count"> & {
-  count: CountValue;
-};
-
-type DbComplianceAttendanceSummaryRow = Omit<AdminComplianceAttendanceSummaryRow, "count"> & {
-  count: CountValue;
-};
-
-type DbComplianceSpecialEducationRow = Omit<AdminComplianceSpecialEducationRow, "count"> & {
-  count: CountValue;
-};
 
 const router = Router();
 router.use(protect);
@@ -59,107 +45,61 @@ function normalizeOptionalText(value: string | undefined) {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function toCount(value: CountValue): number {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : 0;
+function getComplianceReport(id: string, schoolId: string) {
+  return db
+    .prepare(
+      `SELECT ${COMPLIANCE_COLUMNS}
+       FROM compliance_exports c
+       LEFT JOIN users u
+         ON u.id = c.generated_by
+        AND u.school_id = c.school_id
+       WHERE c.id = ? AND c.school_id = ?`,
+    )
+    .get(id, schoolId) as AdminComplianceReport | undefined;
 }
 
-function normalizeEnrollmentCensusRow(
-  row: DbComplianceEnrollmentCensusRow,
-): AdminComplianceEnrollmentCensusRow {
-  return {
-    ...row,
-    count: toCount(row.count),
-  };
-}
-
-function normalizeAttendanceSummaryRow(
-  row: DbComplianceAttendanceSummaryRow,
-): AdminComplianceAttendanceSummaryRow {
-  return {
-    ...row,
-    count: toCount(row.count),
-  };
-}
-
-function normalizeSpecialEducationRow(
-  row: DbComplianceSpecialEducationRow,
-): AdminComplianceSpecialEducationRow {
-  return {
-    ...row,
-    count: toCount(row.count),
-  };
-}
-
-function reportYearRange(reportYear: string) {
-  const nextYear = Number(reportYear) + 1;
-  return {
-    startDate: `${reportYear}-01-01`,
-    endDate: `${nextYear}-01-01`,
-  };
-}
-
-function getComplianceReport(
-  id: string,
-  schoolId: string,
-): Promise<AdminComplianceReport | undefined> {
-  return qGet<AdminComplianceReport>(
-    `SELECT ${COMPLIANCE_COLUMNS}
-     FROM compliance_exports c
-     LEFT JOIN users u
-       ON u.id = c.generated_by
-      AND u.school_id = c.school_id
-     WHERE c.id = ? AND c.school_id = ?`,
-    [id, schoolId],
-  );
-}
-
-async function buildReportData(
+function buildReportData(
   reportType: AdminComplianceReportType,
   reportYear: string,
   schoolId: string,
-): Promise<AdminComplianceReportData> {
+): AdminComplianceReportData {
   switch (reportType) {
     case "enrollment_census":
-      return (
-        await qAll<DbComplianceEnrollmentCensusRow>(
+      return db
+        .prepare(
           `SELECT grade, status, COUNT(*) AS count
            FROM students
            WHERE school_id = ?
            GROUP BY grade, status`,
-          [schoolId],
         )
-      ).map(normalizeEnrollmentCensusRow);
-    case "attendance_summary": {
-      const range = reportYearRange(reportYear);
-      return (
-        await qAll<DbComplianceAttendanceSummaryRow>(
+        .all(schoolId) as AdminComplianceEnrollmentCensusRow[];
+    case "attendance_summary":
+      return db
+        .prepare(
           `SELECT status, COUNT(*) AS count
            FROM attendance
-           WHERE school_id = ? AND date >= ? AND date < ?
+           WHERE school_id = ? AND strftime('%Y', date) = ?
            GROUP BY status`,
-          [schoolId, range.startDate, range.endDate],
         )
-      ).map(normalizeAttendanceSummaryRow);
-    }
+        .all(schoolId, reportYear) as AdminComplianceAttendanceSummaryRow[];
     case "special_education":
-      return (
-        await qAll<DbComplianceSpecialEducationRow>(
+      return db
+        .prepare(
           `SELECT program_type, status, COUNT(*) AS count
            FROM iep_records
            WHERE school_id = ?
            GROUP BY program_type, status`,
-          [schoolId],
         )
-      ).map(normalizeSpecialEducationRow);
+        .all(schoolId) as AdminComplianceSpecialEducationRow[];
     case "staff_roster":
-      return qAll<AdminComplianceStaffRosterRow>(
-        `SELECT id, name, email, role, status
-         FROM users
-         WHERE school_id = ? AND role != 'student'
-         ORDER BY name`,
-        [schoolId],
-      );
+      return db
+        .prepare(
+          `SELECT id, name, email, role, status
+           FROM users
+           WHERE school_id = ? AND role != 'student'
+           ORDER BY name`,
+        )
+        .all(schoolId) as AdminComplianceStaffRosterRow[];
     default:
       return {
         report_type: reportType,
@@ -195,7 +135,7 @@ router.get(
     }
 
     sql += " ORDER BY c.generated_at DESC";
-    const reports = await qAll<AdminComplianceReport>(sql, params);
+    const reports = db.prepare(sql).all(...params) as AdminComplianceReport[];
     res.json({ status: "success", data: reports });
   }),
 );
@@ -216,17 +156,16 @@ router.post(
     const schoolId = requireSchoolId(req);
     const { report_type, report_year, notes } = req.body as AdminComplianceGeneratePayload;
 
-    const reportData = await buildReportData(report_type, report_year, schoolId);
+    const reportData = buildReportData(report_type, report_year, schoolId);
     const id = uuidv4();
-    await qRun(
+    db.prepare(
       `INSERT INTO compliance_exports (
          id, report_type, report_year, status, file_url, generated_by, notes,
          school_id
        ) VALUES (?, ?, ?, 'generated', ?, ?, ?, ?)`,
-      [id, report_type, report_year, null, req.user.id, normalizeOptionalText(notes), schoolId],
-    );
+    ).run(id, report_type, report_year, null, req.user.id, normalizeOptionalText(notes), schoolId);
 
-    const report = await getComplianceReport(id, schoolId);
+    const report = getComplianceReport(id, schoolId);
     if (!report) throw new AppError("Compliance report could not be loaded", 500);
 
     res.status(201).json({
@@ -241,17 +180,16 @@ router.patch(
   validate(complianceSubmitSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getComplianceReport(req.params.id, schoolId);
+    const existing = getComplianceReport(req.params.id, schoolId);
     if (!existing) throw new AppError("Report not found", 404);
 
-    await qRun(
+    db.prepare(
       `UPDATE compliance_exports
        SET status = 'submitted', submitted_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [req.params.id, schoolId],
-    );
+    ).run(req.params.id, schoolId);
 
-    const report = await getComplianceReport(req.params.id, schoolId);
+    const report = getComplianceReport(req.params.id, schoolId);
     if (!report) throw new AppError("Compliance report could not be loaded", 500);
     res.json({ status: "success", data: report });
   }),

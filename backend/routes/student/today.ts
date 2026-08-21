@@ -8,7 +8,7 @@ import type {
   StudentTodayResponse,
   StudentTodaySummary,
 } from "../../../shared/student-today";
-import { qAll, qGet } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
@@ -17,11 +17,7 @@ import {
 } from "../../services/attendance-access";
 import { VISIBLE_GRADE_SQL } from "../../services/gradebook";
 import { catchAsync } from "../../utils/error-handler";
-import {
-  type ActiveStudentIdentity,
-  getActiveStudentIdentity,
-  requireStudentSchoolId,
-} from "../../utils/student-identity";
+import { getActiveStudentIdentity, requireStudentSchoolId } from "../../utils/student-identity";
 import { studentTodayQuerySchema } from "../../validations";
 
 interface AssignmentDeadlineRow {
@@ -192,37 +188,14 @@ function buildExamDeadlines(exams: ExamDeadlineRow[], now: Date): StudentTodayDe
     }));
 }
 
-function buildStudentTodayProfile(student: ActiveStudentIdentity): StudentTodayProfile {
-  return {
-    student_id: student.id,
-    name: student.name,
-    grade: student.grade,
-    school_id: student.school_id,
-  };
-}
-
-function buildUpcomingDeadlines(
-  assignments: AssignmentDeadlineRow[],
-  exams: ExamDeadlineRow[],
-  now: Date,
-): StudentTodayDeadline[] {
-  return [...buildAssignmentDeadlines(assignments, now), ...buildExamDeadlines(exams, now)]
-    .sort((left, right) => {
-      if (left.days_left !== right.days_left) {
-        return left.days_left - right.days_left;
-      }
-      return left.title.localeCompare(right.title);
-    })
-    .slice(0, 5);
-}
-
-async function getTodayClasses(
+function getTodayClasses(
   schoolId: string,
   studentId: string,
   day: StudentScheduleDay,
-): Promise<StudentTodayClass[]> {
-  return qAll<StudentTodayClass>(
-    `SELECT tt.id,
+): StudentTodayClass[] {
+  return db
+    .prepare(
+      `SELECT tt.id,
               tt.course_id,
               c.name AS course_name,
               tt.teacher_id,
@@ -250,16 +223,14 @@ async function getTodayClasses(
              AND e.status = 'active'
          )
        ORDER BY tt.period ASC, tt.start_time ASC, tt.id ASC`,
-    [schoolId, day, studentId],
-  );
+    )
+    .all(schoolId, day, studentId) as StudentTodayClass[];
 }
 
-async function getAccessibleAssignments(
-  schoolId: string,
-  studentId: string,
-): Promise<AssignmentDeadlineRow[]> {
-  return qAll<AssignmentDeadlineRow>(
-    `SELECT a.id,
+function getAccessibleAssignments(schoolId: string, studentId: string): AssignmentDeadlineRow[] {
+  return db
+    .prepare(
+      `SELECT a.id,
               a.title,
               c.name AS course_name,
               a.due_date,
@@ -286,13 +257,14 @@ async function getAccessibleAssignments(
        WHERE a.school_id = ?
          AND a.status != 'draft'
        ORDER BY a.due_date ASC, a.id ASC`,
-    [studentId, schoolId],
-  );
+    )
+    .all(studentId, schoolId) as AssignmentDeadlineRow[];
 }
 
-async function getAccessibleExams(schoolId: string, studentId: string): Promise<ExamDeadlineRow[]> {
-  return qAll<ExamDeadlineRow>(
-    `SELECT e.id,
+function getAccessibleExams(schoolId: string, studentId: string): ExamDeadlineRow[] {
+  return db
+    .prepare(
+      `SELECT e.id,
               e.title,
               c.name AS course_name,
               e.date,
@@ -328,99 +300,54 @@ async function getAccessibleExams(schoolId: string, studentId: string): Promise<
                  AND en.student_id = ?
                  AND en.status = 'active'
              )
+           )
          )
-       )
        ORDER BY e.date ASC, e.start_time ASC, e.id ASC`,
-    [schoolId, studentId, studentId],
-  );
+    )
+    .all(schoolId, studentId, studentId) as ExamDeadlineRow[];
 }
 
-async function getAttendanceRate(schoolId: string, studentId: string): Promise<number> {
-  const rows = await qAll<AttendanceStatusRow>(
-    `SELECT status
+function getAttendanceRate(schoolId: string, studentId: string): number {
+  const rows = db
+    .prepare(
+      `SELECT status
        FROM attendance
        WHERE student_id = ?
          AND school_id = ?`,
-    [studentId, schoolId],
-  );
+    )
+    .all(studentId, schoolId) as AttendanceStatusRow[];
 
   return calculateAttendanceSummary(rows).rate;
 }
 
-async function getAverageScore(schoolId: string, studentId: string): Promise<number | null> {
-  const row = await qGet<GradeAverageRow>(
-    `SELECT AVG(g.score) AS average_score,
+function getAverageScore(schoolId: string, studentId: string): number | null {
+  const row = db
+    .prepare(
+      `SELECT AVG(g.score) AS average_score,
               COUNT(g.score) AS score_count
        FROM grades g
        WHERE g.student_id = ?
          AND g.school_id = ?
          AND g.score IS NOT NULL
          AND ${VISIBLE_GRADE_SQL}`,
-    [studentId, schoolId],
-  );
+    )
+    .get(studentId, schoolId) as GradeAverageRow;
 
-  return row && row.score_count > 0 && row.average_score !== null
-    ? Math.round(row.average_score)
-    : null;
+  return row.score_count > 0 && row.average_score !== null ? Math.round(row.average_score) : null;
 }
 
-async function getUnreadMessageCount(schoolId: string, userId: string): Promise<number> {
-  const row = await qGet<CountRow>(
-    `SELECT COUNT(*) AS count
+function getUnreadMessageCount(schoolId: string, userId: string): number {
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS count
        FROM messages
        WHERE receiver_id = ?
          AND school_id = ?
          AND read = 0`,
-    [userId, schoolId],
-  );
+    )
+    .get(userId, schoolId) as CountRow;
 
-  return row?.count ?? 0;
-}
-
-async function buildStudentTodayDashboard({
-  schoolId,
-  userId,
-  student,
-  generatedAt,
-  now,
-}: {
-  schoolId: string;
-  userId: string;
-  student: ActiveStudentIdentity;
-  generatedAt: string;
-  now: Date;
-}): Promise<StudentTodayDashboard> {
-  const [assignments, exams, todayClasses, unreadMessages, averageScore, attendanceRate] =
-    await Promise.all([
-      getAccessibleAssignments(schoolId, student.id),
-      getAccessibleExams(schoolId, student.id),
-      getTodayClasses(schoolId, student.id, currentScheduleDay(now)),
-      getUnreadMessageCount(schoolId, userId),
-      getAverageScore(schoolId, student.id),
-      getAttendanceRate(schoolId, student.id),
-    ]);
-  const pendingAssignments = assignments.filter(
-    (assignment) => assignment.submission_status === null,
-  );
-  const summary: StudentTodaySummary = {
-    pending_assignments: pendingAssignments.length,
-    overdue_assignments: pendingAssignments.filter((assignment) =>
-      isOverdue(assignment.due_date, now),
-    ).length,
-    unread_messages: unreadMessages,
-    today_classes: todayClasses.length,
-    upcoming_exams_30d: exams.filter((exam) => isUpcomingExam(exam, now, 30)).length,
-    average_score: averageScore,
-    attendance_rate: attendanceRate,
-  };
-
-  return {
-    generated_at: generatedAt,
-    profile: buildStudentTodayProfile(student),
-    summary,
-    today_classes: todayClasses,
-    upcoming_deadlines: buildUpcomingDeadlines(assignments, exams, now),
-  };
+  return row.count;
 }
 
 router.get(
@@ -430,7 +357,7 @@ router.get(
     const schoolId = requireStudentSchoolId(req);
     const generatedAt = new Date().toISOString();
     const now = new Date(generatedAt);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
 
     if (!student) {
       res.json({
@@ -440,13 +367,49 @@ router.get(
       return;
     }
 
-    const data = await buildStudentTodayDashboard({
-      schoolId,
-      userId: req.user.id,
-      student,
-      generatedAt,
-      now,
-    });
+    const profile: StudentTodayProfile = {
+      student_id: student.id,
+      name: student.name,
+      grade: student.grade,
+      school_id: student.school_id,
+    };
+    const assignments = getAccessibleAssignments(schoolId, student.id);
+    const exams = getAccessibleExams(schoolId, student.id);
+    const todayClasses = getTodayClasses(schoolId, student.id, currentScheduleDay(now));
+    const pendingAssignments = assignments.filter(
+      (assignment) => assignment.submission_status === null,
+    );
+    const upcomingDeadlines = [
+      ...buildAssignmentDeadlines(assignments, now),
+      ...buildExamDeadlines(exams, now),
+    ]
+      .sort((left, right) => {
+        if (left.days_left !== right.days_left) {
+          return left.days_left - right.days_left;
+        }
+        return left.title.localeCompare(right.title);
+      })
+      .slice(0, 5);
+    const summary: StudentTodaySummary = {
+      pending_assignments: pendingAssignments.length,
+      overdue_assignments: pendingAssignments.filter((assignment) =>
+        isOverdue(assignment.due_date, now),
+      ).length,
+      unread_messages: getUnreadMessageCount(schoolId, req.user.id),
+      today_classes: todayClasses.length,
+      upcoming_exams_30d: exams.filter((exam) => isUpcomingExam(exam, now, 30)).length,
+      average_score: getAverageScore(schoolId, student.id),
+      attendance_rate: getAttendanceRate(schoolId, student.id),
+    };
+
+    const data: StudentTodayDashboard = {
+      generated_at: generatedAt,
+      profile,
+      summary,
+      today_classes: todayClasses,
+      upcoming_deadlines: upcomingDeadlines,
+    };
+
     res.json({ status: "success", data });
   }),
 );

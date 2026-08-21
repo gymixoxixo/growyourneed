@@ -6,7 +6,7 @@ import type {
   StudentTranscriptRequestListResponse,
   StudentTranscriptRequestPayload,
 } from "../../../shared/student-transcript-requests";
-import { qAll, qGet, qRun } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -29,9 +29,10 @@ function selectStudentTranscriptRequest(
   id: string,
   studentId: string,
   schoolId: string,
-): Promise<StudentTranscriptRequest | undefined> {
-  return qGet<StudentTranscriptRequest>(
-    `SELECT tr.id,
+): StudentTranscriptRequest | undefined {
+  return db
+    .prepare(
+      `SELECT tr.id,
               tr.student_id,
               s.name AS student_name,
               tr.purpose,
@@ -47,8 +48,8 @@ function selectStudentTranscriptRequest(
        WHERE tr.id = ?
          AND tr.student_id = ?
          AND tr.school_id = ?`,
-    [id, studentId, schoolId],
-  );
+    )
+    .get(id, studentId, schoolId) as StudentTranscriptRequest | undefined;
 }
 
 router.get(
@@ -56,14 +57,15 @@ router.get(
   validate(studentTranscriptRequestListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentTranscriptRequestListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       res.json({ status: "success", data: [] });
       return;
     }
 
-    const requests = await qAll<StudentTranscriptRequest>(
-      `SELECT tr.id,
+    const requests = db
+      .prepare(
+        `SELECT tr.id,
                   tr.student_id,
                   s.name AS student_name,
                   tr.purpose,
@@ -78,8 +80,8 @@ router.get(
             AND s.school_id = tr.school_id
            WHERE tr.student_id = ? AND tr.school_id = ?
            ORDER BY tr.created_at DESC`,
-      [student.id, schoolId],
-    );
+      )
+      .all(student.id, schoolId) as StudentTranscriptRequest[];
 
     res.json({ status: "success", data: requests });
   }),
@@ -90,7 +92,7 @@ router.post(
   validate(studentTranscriptRequestCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentTranscriptRequestCreateResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
@@ -98,7 +100,7 @@ router.post(
     const { purpose, notes } = req.body as StudentTranscriptRequestPayload;
     const id = uuidv4();
 
-    await qRun(
+    db.prepare(
       `INSERT INTO transcript_requests (
            id,
            student_id,
@@ -106,10 +108,9 @@ router.post(
            notes,
            school_id
          ) VALUES (?, ?, ?, ?, ?)`,
-      [id, student.id, purpose.trim(), nullableTrimmed(notes), schoolId],
-    );
+    ).run(id, student.id, purpose.trim(), nullableTrimmed(notes), schoolId);
 
-    const createdRequest = await selectStudentTranscriptRequest(id, student.id, schoolId);
+    const createdRequest = selectStudentTranscriptRequest(id, student.id, schoolId);
     if (!createdRequest) {
       throw new AppError("Transcript request could not be loaded", 500);
     }

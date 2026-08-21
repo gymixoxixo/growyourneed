@@ -24,7 +24,7 @@ import {
   Zap,
 } from "lucide-react";
 import type React from "react";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
@@ -71,10 +71,44 @@ const formatStatValue = (
   return value.toLocaleString();
 };
 
+function useTilt(ref: React.RefObject<HTMLDivElement | null>, intensity = 4) {
+  const [pos, setPos] = useState({ x: 0, y: 0 });
+  const [active, setActive] = useState(false);
+  const onMove = useCallback(
+    (e: React.MouseEvent) => {
+      if (!ref.current) return;
+      const r = ref.current.getBoundingClientRect();
+      setPos({
+        x: (e.clientX - r.left) / r.width - 0.5,
+        y: (e.clientY - r.top) / r.height - 0.5,
+      });
+      setActive(true);
+    },
+    [ref],
+  );
+  const onLeave = useCallback(() => {
+    setPos({ x: 0, y: 0 });
+    setActive(false);
+  }, []);
+  const style: React.CSSProperties = {
+    transform: `perspective(1200px) rotateY(${pos.x * intensity}deg) rotateX(${-pos.y * intensity}deg)`,
+    transition: active ? "transform .05s ease-out" : "transform .7s cubic-bezier(.3,0,.2,1)",
+    transformStyle: "preserve-3d" as const,
+  };
+  return { style, onMove, onLeave, pos };
+}
+
 export default function ProfilePage() {
   const navigate = useNavigate();
+  const cardRef = useRef<HTMLDivElement>(null);
+  const avatarRef = useRef<HTMLDivElement>(null);
+  const statsRef = useRef<HTMLDivElement>(null);
+  const cardTilt = useTilt(cardRef, 3);
+  const avatarTilt = useTilt(avatarRef, 5);
+  const statsTilt = useTilt(statsRef, 4);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [focusedField, setFocusedField] = useState<string | null>(null);
+  const [hoverStat, setHoverStat] = useState<number | null>(null);
 
   const { data: user, isLoading, isError, refetch } = useProfile();
   const { data: profileStats, isLoading: statsLoading, isError: statsError } = useProfileStats();
@@ -166,12 +200,6 @@ export default function ProfilePage() {
     [profileStats, statsError, statsLoading],
   );
 
-  const handleRetry = () => {
-    refetch().catch(() => {
-      toast.error("Failed to refresh profile");
-    });
-  };
-
   if (isLoading) {
     return (
       <>
@@ -204,7 +232,7 @@ export default function ProfilePage() {
 
   const initials = user?.name?.[0]?.toUpperCase() || user?.email?.[0]?.toUpperCase() || "?";
 
-  if (isError) return <ErrorState onRetry={handleRetry} />;
+  if (isError) return <ErrorState onRetry={() => void refetch()} />;
 
   return (
     <>
@@ -281,7 +309,16 @@ export default function ProfilePage() {
             {/* ── LEFT COLUMN ── */}
             <div className="md:w-[280px] lg:w-[320px] xl:w-[360px] shrink-0 flex flex-col gap-2 md:gap-3">
               {/* ── AVATAR CARD — BRUSHED TITANIUM ── */}
-              <div style={{ animation: "slideUp .7s ease-out .08s both" }} className="shrink-0">
+              <div
+                ref={avatarRef}
+                onMouseMove={avatarTilt.onMove}
+                onMouseLeave={avatarTilt.onLeave}
+                style={{
+                  ...avatarTilt.style,
+                  animation: "slideUp .7s ease-out .08s both",
+                }}
+                className="shrink-0"
+              >
                 <div className="skeu-card-titanium">
                   {/* Top shine */}
                   <div
@@ -423,9 +460,9 @@ export default function ProfilePage() {
                           color: "#64748b",
                           path: "/settings",
                         },
-                      ].map(({ icon: Ic, label, color, path }) => (
+                      ].map(({ icon: Ic, label, color, path }, i) => (
                         <button
-                          key={path}
+                          key={i}
                           type="button"
                           onClick={() => navigate(path)}
                           className="skeu-action-btn group/ab flex-1 md:flex-initial"
@@ -449,17 +486,34 @@ export default function ProfilePage() {
             {/* ── RIGHT COLUMN ── */}
             <div className="flex-1 flex flex-col gap-2 md:gap-3 min-h-0">
               {/* ── STATS — MATERIAL CARDS ── */}
-              <div style={{ animation: "slideUp .75s ease-out .16s both" }} className="shrink-0">
+              <div
+                ref={statsRef}
+                onMouseMove={statsTilt.onMove}
+                onMouseLeave={statsTilt.onLeave}
+                style={{
+                  ...statsTilt.style,
+                  animation: "slideUp .75s ease-out .16s both",
+                }}
+                className="shrink-0"
+              >
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                  {stats.map((s) => (
+                  {stats.map((s, i) => (
                     <div
-                      key={s.label}
+                      key={i}
                       className="stat-material-card"
+                      onMouseEnter={() => setHoverStat(i)}
+                      onMouseLeave={() => setHoverStat(null)}
                       style={{
                         background: s.material,
                         borderColor: s.border,
-                        boxShadow: `0 4px 16px ${s.shadow}, 0 1px 3px rgba(0,0,0,.04), inset 0 2px 0 rgba(255,255,255,.7), inset 0 -1px 0 rgba(0,0,0,.03)`,
-                        transform: "translateY(0) scale(1)",
+                        boxShadow:
+                          hoverStat === i
+                            ? `0 20px 50px ${s.shadow}, 0 8px 20px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.04), inset 0 2px 0 rgba(255,255,255,.7), inset 0 -1px 0 rgba(0,0,0,.03)`
+                            : `0 4px 16px ${s.shadow}, 0 1px 3px rgba(0,0,0,.04), inset 0 2px 0 rgba(255,255,255,.7), inset 0 -1px 0 rgba(0,0,0,.03)`,
+                        transform:
+                          hoverStat === i
+                            ? "translateY(-6px) scale(1.02)"
+                            : "translateY(0) scale(1)",
                       }}
                     >
                       {/* Shine overlay */}
@@ -476,7 +530,10 @@ export default function ProfilePage() {
                           className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl sm:rounded-2xl flex items-center justify-center mb-2 sm:mb-2.5 transition-all duration-400"
                           style={{
                             background: s.iconBg,
-                            boxShadow: `0 3px 10px ${s.shadow.replace(".12", ".2")}, inset 0 1px 0 rgba(255,255,255,.2)`,
+                            boxShadow:
+                              hoverStat === i
+                                ? `0 6px 18px ${s.shadow.replace(".12", ".3")}, inset 0 1px 0 rgba(255,255,255,.25)`
+                                : `0 3px 10px ${s.shadow.replace(".12", ".2")}, inset 0 1px 0 rgba(255,255,255,.2)`,
                           }}
                         >
                           <s.icon className="w-4 h-4 sm:w-[1.15rem] sm:h-[1.15rem] text-white" />
@@ -500,7 +557,16 @@ export default function ProfilePage() {
               </div>
 
               {/* ── FORM CARD — FROSTED CERAMIC ── */}
-              <div style={{ animation: "slideUp .8s ease-out .24s both" }} className="shrink-0">
+              <div
+                ref={cardRef}
+                onMouseMove={cardTilt.onMove}
+                onMouseLeave={cardTilt.onLeave}
+                style={{
+                  ...cardTilt.style,
+                  animation: "slideUp .8s ease-out .24s both",
+                }}
+                className="shrink-0"
+              >
                 <div className="skeu-card-ceramic">
                   {/* Top edge highlight */}
                   <div

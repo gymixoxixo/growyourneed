@@ -1,7 +1,7 @@
 import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { getSafeInternalOrHttpUrl } from "../../../shared/platform";
-import { qAll, qGet, qRun } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { emitToSchool } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -55,20 +55,16 @@ function canAccessTeacherOwnedRow(req: AuthRequest, teacherId: string): boolean 
   return req.user.role === "admin" || teacherId === req.user.id;
 }
 
-async function getAccessibleAssignment(
-  req: AuthRequest,
-  assignmentId: string,
-): Promise<AccessibleAssignmentRow> {
+function getAccessibleAssignment(req: AuthRequest, assignmentId: string): AccessibleAssignmentRow {
   const schoolId = getSchoolId(req);
-  const assignment = await qGet<AccessibleAssignmentRow>(
-    `SELECT a.id, a.course_id, a.title, c.teacher_id
-     FROM assignments a
-     JOIN courses c
-       ON c.id = a.course_id
-      AND c.school_id = a.school_id
-     WHERE a.id = ? AND a.school_id = ?`,
-    [assignmentId, schoolId],
-  );
+  const assignment = db
+    .prepare(
+      `SELECT a.id, a.course_id, a.title, c.teacher_id
+       FROM assignments a
+       JOIN courses c ON c.id = a.course_id AND c.school_id = a.school_id
+       WHERE a.id = ? AND a.school_id = ?`,
+    )
+    .get(assignmentId, schoolId) as AccessibleAssignmentRow | undefined;
 
   if (!(assignment && canAccessTeacherOwnedRow(req, assignment.teacher_id))) {
     throw new AppError("Assignment not found", 404);
@@ -155,26 +151,27 @@ function parseStudentIds(value: unknown): string[] {
   return [...unique];
 }
 
-async function validateStudentEnrollment(
+function validateStudentEnrollment(
   schoolId: string,
   assignment: AccessibleAssignmentRow,
   studentIds: string[],
-): Promise<void> {
+): void {
   if (studentIds.length === 0) return;
 
   const placeholders = studentIds.map(() => "?").join(", ");
-  const rows = await qAll<{ student_id: string }>(
-    `SELECT DISTINCT e.student_id
-     FROM enrollments e
-     JOIN students s
-       ON s.id = e.student_id
-      AND s.school_id = e.school_id
-     WHERE e.course_id = ?
-       AND e.school_id = ?
-       AND e.status = 'active'
-       AND e.student_id IN (${placeholders})`,
-    [assignment.course_id, schoolId, ...studentIds],
-  );
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT e.student_id
+       FROM enrollments e
+       JOIN students s ON s.id = e.student_id AND s.school_id = e.school_id
+       WHERE e.course_id = ?
+         AND e.school_id = ?
+         AND e.status = 'active'
+         AND e.student_id IN (${placeholders})`,
+    )
+    .all(assignment.course_id, schoolId, ...studentIds) as Array<{
+    student_id: string;
+  }>;
 
   const enrolledIds = new Set(rows.map((row) => row.student_id));
   const missingStudent = studentIds.find((id) => !enrolledIds.has(id));
@@ -186,28 +183,25 @@ async function validateStudentEnrollment(
   }
 }
 
-async function getVariant(req: AuthRequest, id: string): Promise<DifferentiatedVariant> {
+function getVariant(req: AuthRequest, id: string): DifferentiatedVariant {
   const schoolId = getSchoolId(req);
-  const row = await qGet<
-    DiffAssignmentRow & {
-      assignment_title: string;
-      course_id: string;
-      teacher_id: string;
-    }
-  >(
-    `SELECT da.id, da.assignment_id, da.variant_label, da.description,
-            da.student_ids_json, da.file_url, da.school_id, da.created_at,
-            a.title AS assignment_title, a.course_id, c.teacher_id
-     FROM differentiated_assignments da
-     JOIN assignments a
-       ON a.id = da.assignment_id
-      AND a.school_id = da.school_id
-     JOIN courses c
-       ON c.id = a.course_id
-      AND c.school_id = a.school_id
-     WHERE da.id = ? AND da.school_id = ?`,
-    [id, schoolId],
-  );
+  const row = db
+    .prepare(
+      `SELECT da.id, da.assignment_id, da.variant_label, da.description,
+              da.student_ids_json, da.file_url, da.school_id, da.created_at,
+              a.title AS assignment_title, a.course_id, c.teacher_id
+       FROM differentiated_assignments da
+       JOIN assignments a ON a.id = da.assignment_id AND a.school_id = da.school_id
+       JOIN courses c ON c.id = a.course_id AND c.school_id = a.school_id
+       WHERE da.id = ? AND da.school_id = ?`,
+    )
+    .get(id, schoolId) as
+    | (DiffAssignmentRow & {
+        assignment_title: string;
+        course_id: string;
+        teacher_id: string;
+      })
+    | undefined;
 
   if (!(row && canAccessTeacherOwnedRow(req, row.teacher_id))) {
     throw new AppError("Variant not found", 404);
@@ -216,10 +210,7 @@ async function getVariant(req: AuthRequest, id: string): Promise<DifferentiatedV
   return toVariant(row);
 }
 
-async function listVariants(
-  req: AuthRequest,
-  assignmentId?: string,
-): Promise<DifferentiatedVariant[]> {
+function listVariants(req: AuthRequest, assignmentId?: string): DifferentiatedVariant[] {
   const schoolId = getSchoolId(req);
   const params: string[] = [schoolId];
   let query = `SELECT da.id, da.assignment_id, da.variant_label, da.description,
@@ -231,7 +222,7 @@ async function listVariants(
                WHERE da.school_id = ?`;
 
   if (assignmentId) {
-    await getAccessibleAssignment(req, assignmentId);
+    getAccessibleAssignment(req, assignmentId);
     query += " AND da.assignment_id = ?";
     params.push(assignmentId);
   }
@@ -243,13 +234,13 @@ async function listVariants(
 
   query += " ORDER BY da.created_at DESC, da.variant_label ASC";
 
-  const rows = await qAll<
+  const rows = db.prepare(query).all(...params) as Array<
     DiffAssignmentRow & {
       assignment_title: string;
       course_id: string;
       teacher_id: string;
     }
-  >(query, params);
+  >;
   return rows.map(toVariant);
 }
 
@@ -259,7 +250,7 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const assignmentId =
       typeof req.query.assignment_id === "string" ? req.query.assignment_id : undefined;
-    const variants = await listVariants(req, assignmentId);
+    const variants = listVariants(req, assignmentId);
     res.json({ status: "success", results: variants.length, data: variants });
   }),
 );
@@ -268,7 +259,7 @@ router.get(
 router.get(
   "/:assignmentId",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const variants = await listVariants(req, req.params.assignmentId);
+    const variants = listVariants(req, req.params.assignmentId);
     res.json({ status: "success", results: variants.length, data: variants });
   }),
 );
@@ -284,17 +275,24 @@ router.post(
     const description = parseOptionalText(payload?.description, "description") ?? null;
     const fileUrl = parseOptionalFileUrl(payload?.file_url) ?? null;
     const studentIds = parseStudentIds(payload?.student_ids);
-    const assignment = await getAccessibleAssignment(req, assignmentId);
-    await validateStudentEnrollment(schoolId, assignment, studentIds);
+    const assignment = getAccessibleAssignment(req, assignmentId);
+    validateStudentEnrollment(schoolId, assignment, studentIds);
 
     const id = uuidv4();
-    await qRun(
+    db.prepare(
       `INSERT INTO differentiated_assignments (id, assignment_id, variant_label, description, student_ids_json, file_url, school_id)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [id, assignmentId, variantLabel, description, JSON.stringify(studentIds), fileUrl, schoolId],
+    ).run(
+      id,
+      assignmentId,
+      variantLabel,
+      description,
+      JSON.stringify(studentIds),
+      fileUrl,
+      schoolId,
     );
 
-    const variant = await getVariant(req, id);
+    const variant = getVariant(req, id);
     emitToSchool(schoolId, "differentiated:created", {
       id,
       assignment_id: assignmentId,
@@ -308,7 +306,7 @@ router.put(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = getSchoolId(req);
-    const existing = await getVariant(req, req.params.id);
+    const existing = getVariant(req, req.params.id);
     const payload = req.body as VariantPayload | undefined;
     const variantLabel =
       payload?.variant_label === undefined
@@ -324,22 +322,21 @@ router.put(
       payload?.student_ids === undefined
         ? existing.student_ids
         : parseStudentIds(payload.student_ids);
-    const assignment = await getAccessibleAssignment(req, existing.assignment_id);
-    await validateStudentEnrollment(schoolId, assignment, studentIds);
+    const assignment = getAccessibleAssignment(req, existing.assignment_id);
+    validateStudentEnrollment(schoolId, assignment, studentIds);
 
-    await qRun(
+    db.prepare(
       `UPDATE differentiated_assignments SET variant_label = ?, description = ?, student_ids_json = ?, file_url = ? WHERE id = ? AND school_id = ?`,
-      [
-        variantLabel,
-        description ?? null,
-        JSON.stringify(studentIds),
-        fileUrl ?? null,
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      variantLabel,
+      description ?? null,
+      JSON.stringify(studentIds),
+      fileUrl ?? null,
+      req.params.id,
+      schoolId,
     );
 
-    const updated = await getVariant(req, req.params.id);
+    const updated = getVariant(req, req.params.id);
     emitToSchool(schoolId, "differentiated:updated", {
       id: updated.id,
       assignment_id: updated.assignment_id,
@@ -353,11 +350,11 @@ router.delete(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = getSchoolId(req);
-    const existing = await getVariant(req, req.params.id);
-    await qRun(`DELETE FROM differentiated_assignments WHERE id = ? AND school_id = ?`, [
+    const existing = getVariant(req, req.params.id);
+    db.prepare(`DELETE FROM differentiated_assignments WHERE id = ? AND school_id = ?`).run(
       req.params.id,
       schoolId,
-    ]);
+    );
     emitToSchool(schoolId, "differentiated:deleted", {
       id: existing.id,
       assignment_id: existing.assignment_id,

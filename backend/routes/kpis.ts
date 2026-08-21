@@ -5,7 +5,7 @@ import type {
   AdminKpiCreatePayload,
   AdminKpiUpdatePayload,
 } from "../../shared/admin-strategic-goals";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -14,12 +14,6 @@ import { kpiCreateSchema, kpiIdSchema, kpiListSchema, kpiUpdateSchema } from "..
 const COLS = "id, name, value, target, unit, category, school_id, created_at, updated_at";
 
 type KpiUpdateBody = Omit<AdminKpiUpdatePayload, "id">;
-type NumericValue = number | string | null;
-type DbKpi = Omit<AdminKpi, "value" | "target"> & {
-  value: NumericValue;
-  target: NumericValue;
-};
-type IdentityRow = { id: string };
 
 const router = Router();
 router.use(protect);
@@ -41,30 +35,6 @@ function hasField<T extends object, K extends keyof T>(value: T, key: K) {
   return Object.hasOwn(value, key);
 }
 
-function toOptionalNumber(value: NumericValue): number | null {
-  if (value === null) return null;
-  const numeric = Number(value);
-  return Number.isFinite(numeric) ? numeric : null;
-}
-
-function normalizeKpi(row: DbKpi): AdminKpi {
-  return {
-    ...row,
-    value: toOptionalNumber(row.value),
-    target: toOptionalNumber(row.target),
-  };
-}
-
-function normalizeOptionalKpi(row: DbKpi | undefined): AdminKpi | undefined {
-  return row ? normalizeKpi(row) : undefined;
-}
-
-async function getKpi(id: string, schoolId: string): Promise<AdminKpi | undefined> {
-  return normalizeOptionalKpi(
-    await qGet<DbKpi>(`SELECT ${COLS} FROM kpis WHERE id = ? AND school_id = ?`, [id, schoolId]),
-  );
-}
-
 router.get(
   "/",
   validate(kpiListSchema),
@@ -78,8 +48,7 @@ router.get(
       params.push(category);
     }
     query += " ORDER BY name ASC";
-    const rows = await qAll<DbKpi>(query, params);
-    const data = rows.map(normalizeKpi);
+    const data = db.prepare(query).all(...params) as AdminKpi[];
     res.json({ status: "success", data });
   }),
 );
@@ -89,7 +58,9 @@ router.get(
   validate(kpiIdSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireSchoolId(req);
-    const data = await getKpi(req.params.id, schoolId);
+    const data = db
+      .prepare(`SELECT ${COLS} FROM kpis WHERE id = ? AND school_id = ?`)
+      .get(req.params.id, schoolId) as AdminKpi | undefined;
     if (!data) return next(new AppError("KPI not found", 404));
     res.json({ status: "success", data });
   }),
@@ -102,22 +73,20 @@ router.post(
     const schoolId = requireSchoolId(req);
     const payload = req.body as AdminKpiCreatePayload;
     const id = uuidv4();
-    await qRun(
+    db.prepare(
       "INSERT INTO kpis (id, name, value, target, unit, category, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [
-        id,
-        payload.name.trim(),
-        payload.value ?? 0,
-        payload.target ?? 0,
-        textOrNull(payload.unit),
-        textOrNull(payload.category),
-        schoolId,
-      ],
+    ).run(
+      id,
+      payload.name.trim(),
+      payload.value ?? 0,
+      payload.target ?? 0,
+      textOrNull(payload.unit),
+      textOrNull(payload.category),
+      schoolId,
     );
-    const kpi = await getKpi(id, schoolId);
-    if (!kpi) {
-      throw new AppError("Created KPI could not be loaded", 500);
-    }
+    const kpi = db
+      .prepare(`SELECT ${COLS} FROM kpis WHERE id = ? AND school_id = ?`)
+      .get(id, schoolId) as AdminKpi;
     res.status(201).json({ status: "success", data: kpi });
   }),
 );
@@ -127,10 +96,12 @@ router.put(
   validate(kpiUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getKpi(req.params.id, schoolId);
+    const existing = db
+      .prepare(`SELECT ${COLS} FROM kpis WHERE id = ? AND school_id = ?`)
+      .get(req.params.id, schoolId) as AdminKpi | undefined;
     if (!existing) return next(new AppError("KPI not found", 404));
     const payload = req.body as KpiUpdateBody;
-    await qRun(
+    db.prepare(
       `UPDATE kpis
        SET name = ?,
            value = ?,
@@ -139,20 +110,18 @@ router.put(
            category = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [
-        payload.name !== undefined ? payload.name.trim() : existing.name,
-        payload.value ?? existing.value,
-        payload.target ?? existing.target,
-        hasField(payload, "unit") ? textOrNull(payload.unit) : existing.unit,
-        hasField(payload, "category") ? textOrNull(payload.category) : existing.category,
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      payload.name !== undefined ? payload.name.trim() : existing.name,
+      payload.value ?? existing.value,
+      payload.target ?? existing.target,
+      hasField(payload, "unit") ? textOrNull(payload.unit) : existing.unit,
+      hasField(payload, "category") ? textOrNull(payload.category) : existing.category,
+      req.params.id,
+      schoolId,
     );
-    const data = await getKpi(req.params.id, schoolId);
-    if (!data) {
-      throw new AppError("Updated KPI could not be loaded", 500);
-    }
+    const data = db
+      .prepare(`SELECT ${COLS} FROM kpis WHERE id = ? AND school_id = ?`)
+      .get(req.params.id, schoolId) as AdminKpi;
     res.json({ status: "success", data });
   }),
 );
@@ -162,12 +131,11 @@ router.delete(
   validate(kpiIdSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireSchoolId(req);
-    const existing = await qGet<IdentityRow>("SELECT id FROM kpis WHERE id = ? AND school_id = ?", [
-      req.params.id,
-      schoolId,
-    ]);
+    const existing = db
+      .prepare("SELECT id FROM kpis WHERE id = ? AND school_id = ?")
+      .get(req.params.id, schoolId) as { id: string } | undefined;
     if (!existing) return next(new AppError("KPI not found", 404));
-    await qRun("DELETE FROM kpis WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
+    db.prepare("DELETE FROM kpis WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

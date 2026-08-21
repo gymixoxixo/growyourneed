@@ -19,7 +19,7 @@ router.get(
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await listProviderClients({
+      data: listProviderClients({
         q: typeof req.query.q === "string" ? req.query.q : undefined,
         audience: typeof req.query.audience === "string" ? req.query.audience : undefined,
         role: typeof req.query.role === "string" ? req.query.role : undefined,
@@ -34,7 +34,7 @@ router.get(
   catchAsync(async (_req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await getProviderClientSummary(),
+      data: getProviderClientSummary(),
     });
   }),
 );

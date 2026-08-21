@@ -7,7 +7,7 @@ import type {
   AdminImportTemporaryCredential,
   AdminImportType,
 } from "../../shared/admin-exports";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
@@ -36,20 +36,6 @@ interface ExportDefinition {
 interface CsvRow {
   [key: string]: string;
 }
-
-interface IdRow {
-  id: string;
-}
-
-interface ImportResult {
-  imported: number;
-  skipped: number;
-  errors: string[];
-  temporaryCredentials: AdminImportTemporaryCredential[];
-}
-
-const validImportRoles = ["admin", "teacher", "student", "parent", "staff"] as const;
-type ImportUserRole = (typeof validImportRoles)[number];
 
 const exportDefinitions: Record<AdminExportType, ExportDefinition> = {
   students: {
@@ -232,175 +218,18 @@ function parseCsv(csvText: string): CsvRow[] {
   return rows;
 }
 
-function normalizeImportRole(value: string | undefined): ImportUserRole {
-  for (const role of validImportRoles) {
-    if (role === value) {
-      return role;
-    }
-  }
-  return "student";
-}
-
-async function getPasswordPolicyError(password: string, schoolId: string): Promise<string | null> {
-  try {
-    await assertPasswordMeetsPolicy(password, schoolId);
-    return null;
-  } catch (error) {
-    return error instanceof Error ? error.message : "Password policy failed";
-  }
-}
-
-async function getExportHistory(
-  schoolId: string,
-  limit?: number,
-): Promise<AdminExportHistoryItem[]> {
+function getExportHistory(schoolId: string, limit?: number): AdminExportHistoryItem[] {
   const queryLimit = limit ? " LIMIT ?" : "";
   const params = limit ? [schoolId, limit] : [schoolId];
 
-  return qAll<AdminExportHistoryItem>(
-    `SELECT id, user_id, action, entity_type, entity_id, details, school_id, created_at
+  return db
+    .prepare(
+      `SELECT id, user_id, action, entity_type, entity_id, details, school_id, created_at
        FROM audit_logs
        WHERE school_id = ? AND action = 'EXPORT'
        ORDER BY created_at DESC${queryLimit}`,
-    params,
-  );
-}
-
-async function importStudentRows(rows: CsvRow[], schoolId: string): Promise<ImportResult> {
-  let imported = 0;
-  let skipped = 0;
-  const errors: string[] = [];
-
-  for (const row of rows) {
-    if (!(row.name && row.email)) {
-      errors.push(`Row skipped: missing name or email (${row.name || "?"})`);
-      skipped += 1;
-      continue;
-    }
-
-    const existing = await qGet<IdRow>(
-      "SELECT id FROM students WHERE email = ? AND school_id = ?",
-      [row.email, schoolId],
-    );
-    if (existing) {
-      errors.push(`Skipped duplicate: ${row.email}`);
-      skipped += 1;
-      continue;
-    }
-
-    await qRun(
-      "INSERT INTO students (id, name, email, grade, status, parent_name, parent_email, parent_phone, school_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [
-        uuidv4(),
-        row.name,
-        row.email,
-        row.grade || null,
-        row.status || "active",
-        row.parent_name || null,
-        row.parent_email || null,
-        row.parent_phone || null,
-        schoolId,
-      ],
-    );
-    imported += 1;
-  }
-
-  return { imported, skipped, errors, temporaryCredentials: [] };
-}
-
-async function importUserRows(rows: CsvRow[], schoolId: string): Promise<ImportResult> {
-  const bcrypt = await import("bcryptjs");
-  let imported = 0;
-  let skipped = 0;
-  const errors: string[] = [];
-  const temporaryCredentials: AdminImportTemporaryCredential[] = [];
-
-  for (const row of rows) {
-    if (!(row.email && row.name)) {
-      errors.push(`Row skipped: missing name or email (${row.name || "?"})`);
-      skipped += 1;
-      continue;
-    }
-
-    const existing = await qGet<IdRow>("SELECT id FROM users WHERE email = ? AND school_id = ?", [
-      row.email,
-      schoolId,
-    ]);
-    if (existing) {
-      errors.push(`Skipped duplicate: ${row.email}`);
-      skipped += 1;
-      continue;
-    }
-
-    const role = normalizeImportRole(row.role);
-    const suppliedPassword = row.password?.trim();
-    const password = suppliedPassword || (await generatePolicyCompliantTemporaryPassword(schoolId));
-
-    const passwordPolicyError = await getPasswordPolicyError(password, schoolId);
-    if (passwordPolicyError) {
-      errors.push(`Row skipped: password rejected for ${row.email} (${passwordPolicyError})`);
-      skipped += 1;
-      continue;
-    }
-
-    await qRun(
-      "INSERT INTO users (id, email, password, role, name, phone, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [
-        uuidv4(),
-        row.email,
-        bcrypt.hashSync(password, 10),
-        role,
-        row.name,
-        row.phone || null,
-        schoolId,
-      ],
-    );
-    if (!suppliedPassword) {
-      temporaryCredentials.push({ email: row.email, temporary_password: password });
-    }
-    imported += 1;
-  }
-
-  return { imported, skipped, errors, temporaryCredentials };
-}
-
-async function importRowsByType(
-  type: AdminImportType,
-  rows: CsvRow[],
-  schoolId: string,
-): Promise<ImportResult> {
-  return type === "students" ? importStudentRows(rows, schoolId) : importUserRows(rows, schoolId);
-}
-
-async function logImport(
-  userId: string,
-  schoolId: string,
-  type: AdminImportType,
-  result: ImportResult,
-) {
-  await qRun(
-    "INSERT INTO audit_logs (id, user_id, action, entity_type, details, school_id) VALUES (?, ?, ?, ?, ?, ?)",
-    [
-      uuidv4(),
-      userId,
-      "IMPORT",
-      type.toUpperCase(),
-      `Imported ${result.imported} ${type} records (${result.skipped} skipped)`,
-      schoolId,
-    ],
-  );
-}
-
-function toImportResponse(result: ImportResult): AdminCsvImportResponse {
-  return {
-    status: "success",
-    data: {
-      imported: result.imported,
-      skipped: result.skipped,
-      errors: result.errors.slice(0, 20),
-      temporary_credentials: result.temporaryCredentials,
-    },
-  };
+    )
+    .all(...params) as AdminExportHistoryItem[];
 }
 
 router.get(
@@ -408,7 +237,7 @@ router.get(
   validate(adminExportHistoryQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    res.json({ status: "success", data: await getExportHistory(schoolId, 100) });
+    res.json({ status: "success", data: getExportHistory(schoolId, 100) });
   }),
 );
 
@@ -419,19 +248,18 @@ router.get(
     const schoolId = requireSchoolId(req);
     const type = req.params.type as AdminExportType;
     const definition = exportDefinitions[type];
-    const rows = await qAll<GenericRow>(definition.sql, [schoolId]);
+    const rows = db.prepare(definition.sql).all(schoolId) as GenericRow[];
     const csv = buildCsv(rows, definition.columns);
 
-    await qRun(
+    db.prepare(
       "INSERT INTO audit_logs (id, user_id, action, entity_type, details, school_id) VALUES (?, ?, ?, ?, ?, ?)",
-      [
-        uuidv4(),
-        req.user.id,
-        "EXPORT",
-        definition.entityType,
-        `Exported ${rows.length} ${type} records`,
-        schoolId,
-      ],
+    ).run(
+      uuidv4(),
+      req.user.id,
+      "EXPORT",
+      definition.entityType,
+      `Exported ${rows.length} ${type} records`,
+      schoolId,
     );
 
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
@@ -445,7 +273,7 @@ router.get(
   validate(adminExportHistoryQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    res.json({ status: "success", data: await getExportHistory(schoolId) });
+    res.json({ status: "success", data: getExportHistory(schoolId) });
   }),
 );
 
@@ -462,9 +290,121 @@ router.post(
       throw new AppError("CSV contains no valid data rows", 400);
     }
 
-    const result = await importRowsByType(type, rows, schoolId);
-    await logImport(req.user.id, schoolId, type, result);
-    res.status(201).json(toImportResponse(result));
+    let imported = 0;
+    let skipped = 0;
+    const errors: string[] = [];
+    const temporaryCredentials: AdminImportTemporaryCredential[] = [];
+
+    if (type === "students") {
+      const insertStmt = db.prepare(
+        "INSERT INTO students (id, name, email, grade, status, parent_name, parent_email, parent_phone, school_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      );
+      const checkStmt = db.prepare("SELECT id FROM students WHERE email = ? AND school_id = ?");
+
+      for (const row of rows) {
+        if (!(row.name && row.email)) {
+          errors.push(`Row skipped: missing name or email (${row.name || "?"})`);
+          skipped += 1;
+          continue;
+        }
+
+        const existing = checkStmt.get(row.email, schoolId);
+        if (existing) {
+          errors.push(`Skipped duplicate: ${row.email}`);
+          skipped += 1;
+          continue;
+        }
+
+        insertStmt.run(
+          uuidv4(),
+          row.name,
+          row.email,
+          row.grade || null,
+          row.status || "active",
+          row.parent_name || null,
+          row.parent_email || null,
+          row.parent_phone || null,
+          schoolId,
+        );
+        imported += 1;
+      }
+    } else if (type === "users") {
+      const bcrypt = await import("bcryptjs");
+      const insertStmt = db.prepare(
+        "INSERT INTO users (id, email, password, role, name, phone, school_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      );
+      const checkStmt = db.prepare("SELECT id FROM users WHERE email = ? AND school_id = ?");
+      const validRoles = ["admin", "teacher", "student", "parent", "staff"];
+
+      for (const row of rows) {
+        if (!(row.email && row.name)) {
+          errors.push(`Row skipped: missing name or email (${row.name || "?"})`);
+          skipped += 1;
+          continue;
+        }
+
+        const existing = checkStmt.get(row.email, schoolId);
+        if (existing) {
+          errors.push(`Skipped duplicate: ${row.email}`);
+          skipped += 1;
+          continue;
+        }
+
+        const role = validRoles.includes(row.role) ? row.role : "student";
+        const suppliedPassword = row.password?.trim();
+        const password = suppliedPassword || generatePolicyCompliantTemporaryPassword(schoolId);
+
+        try {
+          assertPasswordMeetsPolicy(password, schoolId);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Password policy failed";
+          errors.push(`Row skipped: password rejected for ${row.email} (${message})`);
+          skipped += 1;
+          continue;
+        }
+
+        const passwordHash = bcrypt.hashSync(password, 10);
+        insertStmt.run(
+          uuidv4(),
+          row.email,
+          passwordHash,
+          role,
+          row.name,
+          row.phone || null,
+          schoolId,
+        );
+        if (!suppliedPassword) {
+          temporaryCredentials.push({
+            email: row.email,
+            temporary_password: password,
+          });
+        }
+        imported += 1;
+      }
+    }
+
+    db.prepare(
+      "INSERT INTO audit_logs (id, user_id, action, entity_type, details, school_id) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run(
+      uuidv4(),
+      req.user.id,
+      "IMPORT",
+      type.toUpperCase(),
+      `Imported ${imported} ${type} records (${skipped} skipped)`,
+      schoolId,
+    );
+
+    const response: AdminCsvImportResponse = {
+      status: "success",
+      data: {
+        imported,
+        skipped,
+        errors: errors.slice(0, 20),
+        temporary_credentials: temporaryCredentials,
+      },
+    };
+
+    res.status(201).json(response);
   }),
 );
 

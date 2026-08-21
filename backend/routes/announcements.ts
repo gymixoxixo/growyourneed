@@ -7,12 +7,11 @@ import type {
   AdminAnnouncementPriority,
   AdminAnnouncementStatus,
 } from "../../shared/admin-announcements";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitAnnouncementUpdated, notifySchool } from "../socket";
 import { AppError, catchAsync } from "../utils/error-handler";
-import logger from "../utils/logger";
 import { dispatchWebhook } from "../utils/webhook-delivery";
 import {
   announcementIdSchema,
@@ -74,16 +73,17 @@ function normalizeOptionalDate(value: string | undefined): string | null {
 
 function logAsyncFailure(context: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
-  logger.warn(context, { error: message });
+  console.warn(`${context}: ${message}`);
 }
 
-function getAnnouncement(id: string, schoolId: string) {
-  return qGet<AdminAnnouncement>(
-    `SELECT ${COLS}
-     FROM announcements
-     WHERE id = ? AND school_id = ?`,
-    [id, schoolId],
-  );
+function getAnnouncement(id: string, schoolId: string): AdminAnnouncement | undefined {
+  return db
+    .prepare(
+      `SELECT ${COLS}
+       FROM announcements
+       WHERE id = ? AND school_id = ?`,
+    )
+    .get(id, schoolId) as AdminAnnouncement | undefined;
 }
 
 function emitAnnouncementChange(row: AdminAnnouncement, action: AnnouncementAction) {
@@ -137,7 +137,7 @@ router.get(
     }
     query += " ORDER BY created_at DESC";
 
-    const data = await qAll<AdminAnnouncement>(query, params);
+    const data = db.prepare(query).all(...params) as AdminAnnouncement[];
     res.json({ status: "success", data });
   }),
 );
@@ -147,7 +147,7 @@ router.get(
   validate(announcementIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = await getAnnouncement(req.params.id, schoolId);
+    const data = getAnnouncement(req.params.id, schoolId);
     if (!data) throw new AppError("Announcement not found", 404);
     res.json({ status: "success", data });
   }),
@@ -164,25 +164,24 @@ router.post(
     const priority: AdminAnnouncementPriority = body.priority ?? "normal";
     const status: AdminAnnouncementStatus = body.status ?? "draft";
 
-    await qRun(
+    db.prepare(
       `INSERT INTO announcements (
          id, title, content, author_id, target_audience, priority, status,
          expires_at, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        id,
-        body.title,
-        body.content,
-        req.user.id,
-        targetAudience,
-        priority,
-        status,
-        normalizeOptionalDate(body.expires_at),
-        schoolId,
-      ],
+    ).run(
+      id,
+      body.title,
+      body.content,
+      req.user.id,
+      targetAudience,
+      priority,
+      status,
+      normalizeOptionalDate(body.expires_at),
+      schoolId,
     );
 
-    const announcement = await getAnnouncement(id, schoolId);
+    const announcement = getAnnouncement(id, schoolId);
     if (!announcement) {
       throw new AppError("Created announcement could not be loaded", 500);
     }
@@ -210,7 +209,7 @@ router.put(
   validate(announcementUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getAnnouncement(req.params.id, schoolId);
+    const existing = getAnnouncement(req.params.id, schoolId);
     if (!existing) throw new AppError("Announcement not found", 404);
 
     const body = parseUpdateBody(req);
@@ -222,7 +221,7 @@ router.put(
     const nextExpiresAt =
       body.expires_at !== undefined ? normalizeOptionalDate(body.expires_at) : existing.expires_at;
 
-    await qRun(
+    db.prepare(
       `UPDATE announcements
        SET title = ?,
            content = ?,
@@ -232,19 +231,18 @@ router.put(
            expires_at = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-      [
-        nextTitle,
-        nextContent,
-        nextAudience,
-        nextPriority,
-        nextStatus,
-        nextExpiresAt,
-        req.params.id,
-        schoolId,
-      ],
+    ).run(
+      nextTitle,
+      nextContent,
+      nextAudience,
+      nextPriority,
+      nextStatus,
+      nextExpiresAt,
+      req.params.id,
+      schoolId,
     );
 
-    const data = await getAnnouncement(req.params.id, schoolId);
+    const data = getAnnouncement(req.params.id, schoolId);
     if (!data) {
       throw new AppError("Updated announcement could not be loaded", 500);
     }
@@ -264,13 +262,13 @@ router.delete(
   validate(announcementIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getAnnouncement(req.params.id, schoolId);
+    const existing = getAnnouncement(req.params.id, schoolId);
     if (!existing) throw new AppError("Announcement not found", 404);
 
-    await qRun("DELETE FROM announcements WHERE id = ? AND school_id = ?", [
+    db.prepare("DELETE FROM announcements WHERE id = ? AND school_id = ?").run(
       req.params.id,
       schoolId,
-    ]);
+    );
     emitAnnouncementChange(existing, "deleted");
     res.json({ status: "success", data: { id: req.params.id } });
   }),

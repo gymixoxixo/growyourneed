@@ -1,6 +1,6 @@
 import { type Response, Router } from "express";
 import type { StudentCourse, StudentCourseListResponse } from "../../../shared/student-courses";
-import { qAll } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { catchAsync } from "../../utils/error-handler";
@@ -30,14 +30,15 @@ router.get(
   validate(studentCourseListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCourseListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = await getActiveStudentIdentity(req);
+    const student = getActiveStudentIdentity(req);
     if (!student) {
       res.json({ status: "success", data: [] });
       return;
     }
 
-    const courses = await qAll<StudentCourse>(
-      `SELECT ${COURSE_COLS}
+    const courses = db
+      .prepare(
+        `SELECT ${COURSE_COLS}
          FROM enrollments e
          INNER JOIN courses c
            ON c.id = e.course_id
@@ -55,8 +56,8 @@ router.get(
                     ELSE 4
                   END,
                   c.name ASC`,
-      [student.id, schoolId],
-    );
+      )
+      .all(student.id, schoolId) as StudentCourse[];
 
     res.json({ status: "success", data: courses });
   }),

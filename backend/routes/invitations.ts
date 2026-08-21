@@ -1,7 +1,7 @@
 import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type { AdminInvitation, AdminInvitationCreatePayload } from "../../shared/admin-users";
-import { qAll, qGet, qRun } from "../db-query";
+import db from "../db";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -21,11 +21,10 @@ function requireSchoolId(req: AuthRequest): string {
   return schoolId;
 }
 
-function getInvitation(id: string, schoolId: string): Promise<AdminInvitation | undefined> {
-  return qGet<AdminInvitation>(`SELECT ${COLS} FROM invitations WHERE id = ? AND school_id = ?`, [
-    id,
-    schoolId,
-  ]);
+function getInvitation(id: string, schoolId: string): AdminInvitation | undefined {
+  return db
+    .prepare(`SELECT ${COLS} FROM invitations WHERE id = ? AND school_id = ?`)
+    .get(id, schoolId) as AdminInvitation | undefined;
 }
 
 // List invitations
@@ -34,10 +33,9 @@ router.get(
   validate(invitationListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = await qAll<AdminInvitation>(
-      `SELECT ${COLS} FROM invitations WHERE school_id = ? ORDER BY sent_at DESC`,
-      [schoolId],
-    );
+    const data = db
+      .prepare(`SELECT ${COLS} FROM invitations WHERE school_id = ? ORDER BY sent_at DESC`)
+      .all(schoolId) as AdminInvitation[];
     res.json({ status: "success", data });
   }),
 );
@@ -51,11 +49,10 @@ router.post(
     const { email, role } = req.body as AdminInvitationCreatePayload;
     const id = uuidv4();
     const expires_at = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    await qRun(
+    db.prepare(
       "INSERT INTO invitations (id, email, role, status, expires_at, school_id) VALUES (?, ?, ?, ?, ?, ?)",
-      [id, email, role || "teacher", "pending", expires_at, schoolId],
-    );
-    const data = await getInvitation(id, schoolId);
+    ).run(id, email, role || "teacher", "pending", expires_at, schoolId);
+    const data = getInvitation(id, schoolId);
     if (!data) throw new AppError("Invitation could not be loaded", 500);
     res.status(201).json({ status: "success", data });
   }),
@@ -67,15 +64,14 @@ router.put(
   validate(invitationIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getInvitation(req.params.id, schoolId);
+    const existing = getInvitation(req.params.id, schoolId);
     if (!existing) throw new AppError("Invitation not found", 404);
 
     const expires_at = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-    await qRun(
+    db.prepare(
       "UPDATE invitations SET status = ?, sent_at = CURRENT_TIMESTAMP, expires_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-      ["pending", expires_at, req.params.id, schoolId],
-    );
-    const data = await getInvitation(req.params.id, schoolId);
+    ).run("pending", expires_at, req.params.id, schoolId);
+    const data = getInvitation(req.params.id, schoolId);
     if (!data) throw new AppError("Invitation could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -87,13 +83,12 @@ router.delete(
   validate(invitationIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = await getInvitation(req.params.id, schoolId);
+    const existing = getInvitation(req.params.id, schoolId);
     if (!existing) throw new AppError("Invitation not found", 404);
 
-    await qRun(
+    db.prepare(
       "UPDATE invitations SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-      ["revoked", req.params.id, schoolId],
-    );
+    ).run("revoked", req.params.id, schoolId);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

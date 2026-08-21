@@ -16,7 +16,7 @@ router.get(
   catchAsync(async (_req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: await getProviderGrowthOverview(),
+      data: getProviderGrowthOverview(),
     });
   }),
 );

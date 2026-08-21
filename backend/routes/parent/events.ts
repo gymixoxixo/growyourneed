@@ -1,6 +1,6 @@
 import { type Response, Router } from "express";
 import type { ParentEvent, ParentEventListResponse } from "../../../shared/parent-events";
-import { qAll } from "../../db-query";
+import db from "../../db";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -23,14 +23,15 @@ router.get(
       throw new AppError("Parent school scope is required.", 403);
     }
 
-    const events = await qAll<ParentEvent>(
-      `SELECT ${COLS}
-       FROM school_events
-       WHERE school_id = ?
-         AND (target_audience = 'all' OR target_audience = 'parents')
-       ORDER BY start_date ASC, COALESCE(start_time, '23:59') ASC, created_at DESC`,
-      [req.user.school_id],
-    );
+    const events = db
+      .prepare(
+        `SELECT ${COLS}
+         FROM school_events
+         WHERE school_id = ?
+           AND (target_audience = 'all' OR target_audience = 'parents')
+         ORDER BY start_date ASC, COALESCE(start_time, '23:59') ASC, created_at DESC`,
+      )
+      .all(req.user.school_id) as ParentEvent[];
 
     res.json({ status: "success", data: events });
   }),
