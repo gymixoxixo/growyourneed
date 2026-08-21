@@ -117,6 +117,11 @@ if (isProduction) {
     );
   }
 
+  // Enforce strong JWT secret in production
+  if (jwtSecret.length < 32) {
+    productionErrors.push("JWT_SECRET must be at least 32 characters long in production.");
+  }
+
   if (storageDriver !== "s3") {
     productionErrors.push("STORAGE_DRIVER must be 's3' in production to avoid local-disk uploads.");
   }
@@ -178,6 +183,12 @@ if (isProduction) {
         `FOOTER_${appId.toUpperCase()}_PROVIDER_URL must be set when FOOTER_${appId.toUpperCase()}_ENABLED=true.`,
       );
     }
+  }
+
+  // If AI provider is set to Gemini, require a Gemini API key in production
+  const aiProviderEnv = (process.env.AI_PROVIDER || "ollama").toLowerCase();
+  if (aiProviderEnv === "gemini" && !(process.env.GEMINI_API_KEY || "")) {
+    productionErrors.push("GEMINI_API_KEY is required when AI_PROVIDER=gemini in production.");
   }
 
   if (productionErrors.length > 0) {

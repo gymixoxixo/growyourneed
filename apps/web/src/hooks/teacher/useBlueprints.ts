@@ -6,20 +6,23 @@ interface CurriculumBlueprint {
   teacher_id: string;
   school_id: string;
   title: string;
-  subject: string;
-  grade_level: string;
-  academic_year: string;
+  description: string | null;
+  subject: string | null;
+  grade_level: string | null;
+  academic_year: string | null;
   units_json: string;
+  lessons_json: string;
   is_shared: number;
+  status: "draft" | "shared" | "archived";
   created_at: string;
   updated_at: string;
 }
 
 interface CreateBlueprintPayload {
   title: string;
-  subject: string;
-  grade_level: string;
-  academic_year: string;
+  subject?: string;
+  grade_level?: string;
+  academic_year?: string;
   units_json: string;
   is_shared?: boolean;
 }

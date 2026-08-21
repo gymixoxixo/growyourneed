@@ -7,7 +7,7 @@ import type {
   AdminMedicalRecordPayload,
   AdminStudentSupportDeleteResult,
 } from "../../../shared/admin-student-support";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { emitMedicalRecordUpdated } from "../../socket";
@@ -67,26 +67,48 @@ function nextImmunizationsJson(value: string | undefined, fallback: string) {
   return normalizeImmunizationsJson(value) ?? "[]";
 }
 
-function assertStudentBelongsToSchool(studentId: string, schoolId: string) {
-  const student = db
-    .prepare("SELECT id FROM students WHERE id = ? AND school_id = ?")
-    .get(studentId, schoolId) as { id: string } | undefined;
+function buildMedicalInsertParams(
+  id: string,
+  schoolId: string,
+  payload: AdminMedicalRecordCreatePayload,
+): (string | null)[] {
+  return [
+    id,
+    payload.student_id,
+    normalizeNullableText(payload.allergies) ?? null,
+    normalizeNullableText(payload.medications) ?? null,
+    normalizeNullableText(payload.conditions) ?? null,
+    normalizeImmunizationsJson(payload.immunizations_json) ?? "[]",
+    normalizeNullableText(payload.emergency_contact) ?? null,
+    normalizeNullableText(payload.insurance_provider) ?? null,
+    normalizeNullableText(payload.insurance_number) ?? null,
+    normalizeNullableText(payload.blood_type) ?? null,
+    normalizeNullableText(payload.last_clinic_visit) ?? null,
+    normalizeNullableText(payload.notes) ?? null,
+    schoolId,
+  ];
+}
+
+async function assertStudentBelongsToSchool(studentId: string, schoolId: string) {
+  const student = await qGet<{ id: string }>(
+    "SELECT id FROM students WHERE id = ? AND school_id = ?",
+    [studentId, schoolId],
+  );
   if (!student) {
     throw new AppError("Student not found", 404);
   }
 }
 
 function getMedicalRecordById(id: string, schoolId: string) {
-  return db
-    .prepare(
-      `SELECT ${MEDICAL_WITH_STUDENT_COLUMNS}
-       FROM medical_records m
-       INNER JOIN students s
-         ON s.id = m.student_id
-        AND s.school_id = m.school_id
-       WHERE m.id = ? AND m.school_id = ?`,
-    )
-    .get(id, schoolId) as AdminMedicalRecord | undefined;
+  return qGet<AdminMedicalRecord>(
+    `SELECT ${MEDICAL_WITH_STUDENT_COLUMNS}
+     FROM medical_records m
+     INNER JOIN students s
+       ON s.id = m.student_id
+      AND s.school_id = m.school_id
+     WHERE m.id = ? AND m.school_id = ?`,
+    [id, schoolId],
+  );
 }
 
 router.get(
@@ -113,7 +135,7 @@ router.get(
       params.push(searchPattern, searchPattern, searchPattern);
     }
     sql += " ORDER BY s.name ASC";
-    const records = db.prepare(sql).all(...params) as AdminMedicalRecord[];
+    const records = await qAll<AdminMedicalRecord>(sql, params);
     res.json({ status: "success", data: records });
   }),
 );
@@ -123,14 +145,13 @@ router.get(
   validate(medicalStudentSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    assertStudentBelongsToSchool(req.params.studentId, schoolId);
-    const record = db
-      .prepare(
-        `SELECT ${MEDICAL_COLUMNS}
-         FROM medical_records
-         WHERE student_id = ? AND school_id = ?`,
-      )
-      .get(req.params.studentId, schoolId) as AdminMedicalRecordBase | undefined;
+    await assertStudentBelongsToSchool(req.params.studentId, schoolId);
+    const record = await qGet<AdminMedicalRecordBase>(
+      `SELECT ${MEDICAL_COLUMNS}
+       FROM medical_records
+       WHERE student_id = ? AND school_id = ?`,
+      [req.params.studentId, schoolId],
+    );
     res.json({ status: "success", data: record ?? null });
   }),
 );
@@ -140,54 +161,30 @@ router.post(
   validate(medicalCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const {
-      student_id,
-      allergies,
-      medications,
-      conditions,
-      immunizations_json,
-      emergency_contact,
-      insurance_provider,
-      insurance_number,
-      blood_type,
-      last_clinic_visit,
-      notes,
-    } = req.body as AdminMedicalRecordCreatePayload;
+    const payload = req.body as AdminMedicalRecordCreatePayload;
 
-    assertStudentBelongsToSchool(student_id, schoolId);
+    await assertStudentBelongsToSchool(payload.student_id, schoolId);
 
-    const existing = db
-      .prepare("SELECT id FROM medical_records WHERE student_id = ? AND school_id = ?")
-      .get(student_id, schoolId);
+    const existing = await qGet<{ id: string }>(
+      "SELECT id FROM medical_records WHERE student_id = ? AND school_id = ?",
+      [payload.student_id, schoolId],
+    );
     if (existing) {
       throw new AppError("Medical record already exists for this student. Use PUT to update.", 409);
     }
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO medical_records (
          id, student_id, allergies, medications, conditions, immunizations_json,
          emergency_contact, insurance_provider, insurance_number, blood_type,
          last_clinic_visit, notes, school_id
        )
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      student_id,
-      normalizeNullableText(allergies) ?? null,
-      normalizeNullableText(medications) ?? null,
-      normalizeNullableText(conditions) ?? null,
-      normalizeImmunizationsJson(immunizations_json) ?? "[]",
-      normalizeNullableText(emergency_contact) ?? null,
-      normalizeNullableText(insurance_provider) ?? null,
-      normalizeNullableText(insurance_number) ?? null,
-      normalizeNullableText(blood_type) ?? null,
-      normalizeNullableText(last_clinic_visit) ?? null,
-      normalizeNullableText(notes) ?? null,
-      schoolId,
+      buildMedicalInsertParams(id, schoolId, payload),
     );
 
-    const record = getMedicalRecordById(id, schoolId);
+    const record = await getMedicalRecordById(id, schoolId);
     if (!record) {
       throw new AppError("Medical record could not be loaded after create", 500);
     }
@@ -195,7 +192,7 @@ router.post(
     emitMedicalRecordUpdated(schoolId, {
       school_id: schoolId,
       record_id: id,
-      student_id,
+      student_id: payload.student_id,
       action: "created",
       last_clinic_visit: record.last_clinic_visit,
       updated_at: record.updated_at,
@@ -209,13 +206,12 @@ router.put(
   validate(medicalUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare(
-        `SELECT ${MEDICAL_COLUMNS}
-         FROM medical_records
-         WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, schoolId) as AdminMedicalRecordBase | undefined;
+    const existing = await qGet<AdminMedicalRecordBase>(
+      `SELECT ${MEDICAL_COLUMNS}
+       FROM medical_records
+       WHERE id = ? AND school_id = ?`,
+      [req.params.id, schoolId],
+    );
     if (!existing) throw new AppError("Medical record not found", 404);
 
     const {
@@ -231,7 +227,7 @@ router.put(
       notes,
     } = req.body as AdminMedicalRecordPayload;
 
-    db.prepare(
+    await qRun(
       `UPDATE medical_records SET
         allergies = ?,
         medications = ?,
@@ -245,22 +241,23 @@ router.put(
         notes = ?,
         updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      nextNullableText(allergies, existing.allergies),
-      nextNullableText(medications, existing.medications),
-      nextNullableText(conditions, existing.conditions),
-      nextImmunizationsJson(immunizations_json, existing.immunizations_json),
-      nextNullableText(emergency_contact, existing.emergency_contact),
-      nextNullableText(insurance_provider, existing.insurance_provider),
-      nextNullableText(insurance_number, existing.insurance_number),
-      nextNullableText(blood_type, existing.blood_type),
-      nextNullableText(last_clinic_visit, existing.last_clinic_visit),
-      nextNullableText(notes, existing.notes),
-      req.params.id,
-      schoolId,
+      [
+        nextNullableText(allergies, existing.allergies),
+        nextNullableText(medications, existing.medications),
+        nextNullableText(conditions, existing.conditions),
+        nextImmunizationsJson(immunizations_json, existing.immunizations_json),
+        nextNullableText(emergency_contact, existing.emergency_contact),
+        nextNullableText(insurance_provider, existing.insurance_provider),
+        nextNullableText(insurance_number, existing.insurance_number),
+        nextNullableText(blood_type, existing.blood_type),
+        nextNullableText(last_clinic_visit, existing.last_clinic_visit),
+        nextNullableText(notes, existing.notes),
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const record = getMedicalRecordById(req.params.id, schoolId);
+    const record = await getMedicalRecordById(req.params.id, schoolId);
     if (!record) {
       throw new AppError("Medical record could not be loaded after update", 500);
     }
@@ -282,26 +279,23 @@ router.delete(
   validate(medicalDeleteSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare(
-        `SELECT id, student_id, last_clinic_visit, updated_at
-         FROM medical_records
-         WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, schoolId) as
-      | {
-          id: string;
-          student_id: string;
-          last_clinic_visit: string | null;
-          updated_at: string;
-        }
-      | undefined;
+    const existing = await qGet<{
+      id: string;
+      student_id: string;
+      last_clinic_visit: string | null;
+      updated_at: string;
+    }>(
+      `SELECT id, student_id, last_clinic_visit, updated_at
+       FROM medical_records
+       WHERE id = ? AND school_id = ?`,
+      [req.params.id, schoolId],
+    );
     if (!existing) throw new AppError("Medical record not found", 404);
 
-    db.prepare("DELETE FROM medical_records WHERE id = ? AND school_id = ?").run(
+    await qRun("DELETE FROM medical_records WHERE id = ? AND school_id = ?", [
       req.params.id,
       schoolId,
-    );
+    ]);
     emitMedicalRecordUpdated(schoolId, {
       school_id: schoolId,
       record_id: existing.id,

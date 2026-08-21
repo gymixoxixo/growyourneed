@@ -116,8 +116,7 @@ export default function StandardsConfig() {
       }
       setJsonError("");
       return levels;
-    } catch (error) {
-      void error;
+    } catch {
       setJsonError(t("standards_config.invalid_json", "Invalid JSON format"));
       return null;
     }
@@ -199,10 +198,15 @@ export default function StandardsConfig() {
         const level = parseGradingLevelValue(item);
         return level ? [level] : [];
       });
-    } catch (error) {
-      void error;
+    } catch {
       return [];
     }
+  };
+
+  const retryConfigs = () => {
+    refetch().catch(() => {
+      toast.error(t("standards_config.reload_error", "Could not reload configs"));
+    });
   };
 
   return (
@@ -236,7 +240,7 @@ export default function StandardsConfig() {
       ) : isError ? (
         <ErrorState
           message={t("standards_config.load_error", "Could not load configs")}
-          onRetry={() => void refetch()}
+          onRetry={retryConfigs}
         />
       ) : configs.length === 0 ? (
         <div className="flex flex-col items-center py-20 text-gray-400 gap-2">
@@ -336,10 +340,14 @@ export default function StandardsConfig() {
             </div>
             <div className="p-6 flex flex-col gap-4">
               <div>
-                <label className="text-xs font-medium text-gray-500 mb-1 block">
+                <label
+                  htmlFor="standards-config-name"
+                  className="text-xs font-medium text-gray-500 mb-1 block"
+                >
                   {t("standards_config.name", "Name")} *
                 </label>
                 <input
+                  id="standards-config-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
@@ -350,10 +358,14 @@ export default function StandardsConfig() {
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-gray-500 mb-1 block">
+                <label
+                  htmlFor="standards-config-description"
+                  className="text-xs font-medium text-gray-500 mb-1 block"
+                >
                   {t("standards_config.description", "Description")}
                 </label>
                 <input
+                  id="standards-config-description"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
@@ -364,10 +376,14 @@ export default function StandardsConfig() {
                 />
               </div>
               <div>
-                <label className="text-xs font-medium text-gray-500 mb-1 block">
+                <label
+                  htmlFor="standards-config-levels-json"
+                  className="text-xs font-medium text-gray-500 mb-1 block"
+                >
                   {t("standards_config.levels_json", "Grade Levels (JSON)")} *
                 </label>
                 <textarea
+                  id="standards-config-levels-json"
                   value={levelsJson}
                   onChange={(e) => {
                     setLevelsJson(e.target.value);
@@ -422,7 +438,7 @@ export default function StandardsConfig() {
       )}
 
       <ConfirmModal
-        isOpen={!!deleteTarget}
+        isOpen={Boolean(deleteTarget)}
         title={t("standards_config.confirm_delete", "Delete Config?")}
         message={t(
           "standards_config.confirm_delete_msg",

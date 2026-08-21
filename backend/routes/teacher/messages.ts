@@ -1,9 +1,10 @@
-import { type NextFunction, type Response, Router } from "express";
+import { type Response, Router } from "express";
 import type {
   TeacherMessageReadRow,
+  TeacherMessageResponse,
   TeacherMessageRow,
 } from "../../../shared/teacher-communication";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { createDirectThreadFromMessage } from "../../services/messaging";
@@ -20,10 +21,43 @@ const COLS = `m.id, m.sender_id, m.receiver_id, m.subject, m.content, m.read,
 const router = Router();
 router.use(protect);
 
+function requireTeacherMessageSchoolId(req: AuthRequest): string {
+  if (!req.user.school_id) {
+    throw new AppError("School-scoped messaging access required", 403);
+  }
+
+  return req.user.school_id;
+}
+
+async function getAccessibleTeacherMessage(
+  messageId: string,
+  userId: string,
+  schoolId: string,
+): Promise<TeacherMessageRow> {
+  const message = await qGet<TeacherMessageRow>(
+    `SELECT ${COLS}
+       FROM messages m
+       LEFT JOIN users sender ON m.sender_id = sender.id
+       LEFT JOIN users receiver ON m.receiver_id = receiver.id
+       WHERE m.id = ?
+         AND m.school_id = ?
+         AND (m.sender_id = ? OR m.receiver_id = ?)
+       LIMIT 1`,
+    [messageId, schoolId, userId, userId],
+  );
+
+  if (!message) {
+    throw new AppError("Message not found", 404);
+  }
+
+  return message;
+}
+
 // GET /api/teacher/messages — all messages (inbox + sent) for this teacher
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireTeacherMessageSchoolId(req);
     const read = typeof req.query.read === "string" ? req.query.read : undefined;
     const search = typeof req.query.search === "string" ? req.query.search : undefined;
 
@@ -32,7 +66,7 @@ router.get(
       LEFT JOIN users sender ON m.sender_id = sender.id
       LEFT JOIN users receiver ON m.receiver_id = receiver.id
       WHERE m.school_id = ? AND (m.sender_id = ? OR m.receiver_id = ?)`;
-    const params: (string | number)[] = [req.user.school_id, req.user.id, req.user.id];
+    const params: (string | number)[] = [schoolId, req.user.id, req.user.id];
 
     if (read !== undefined) {
       query += " AND m.read = ?";
@@ -45,7 +79,7 @@ router.get(
     }
     query += " ORDER BY m.created_at DESC";
 
-    const data = db.prepare(query).all(...params) as TeacherMessageRow[];
+    const data = await qAll<TeacherMessageRow>(query, params);
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -54,16 +88,16 @@ router.get(
 router.get(
   "/inbox",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const data = db
-      .prepare(
-        `SELECT ${COLS}
+    const schoolId = requireTeacherMessageSchoolId(req);
+    const data = await qAll<TeacherMessageRow>(
+      `SELECT ${COLS}
          FROM messages m
          LEFT JOIN users sender ON m.sender_id = sender.id
          LEFT JOIN users receiver ON m.receiver_id = receiver.id
          WHERE m.school_id = ? AND m.receiver_id = ?
          ORDER BY m.created_at DESC`,
-      )
-      .all(req.user.school_id, req.user.id) as TeacherMessageRow[];
+      [schoolId, req.user.id],
+    );
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -72,16 +106,16 @@ router.get(
 router.get(
   "/sent",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const data = db
-      .prepare(
-        `SELECT ${COLS}
+    const schoolId = requireTeacherMessageSchoolId(req);
+    const data = await qAll<TeacherMessageRow>(
+      `SELECT ${COLS}
          FROM messages m
          LEFT JOIN users sender ON m.sender_id = sender.id
          LEFT JOIN users receiver ON m.receiver_id = receiver.id
          WHERE m.school_id = ? AND m.sender_id = ?
          ORDER BY m.created_at DESC`,
-      )
-      .all(req.user.school_id, req.user.id) as TeacherMessageRow[];
+      [schoolId, req.user.id],
+    );
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -89,20 +123,9 @@ router.get(
 // GET /api/teacher/messages/:id — single message
 router.get(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const data = db
-      .prepare(
-        `SELECT ${COLS}
-         FROM messages m
-         LEFT JOIN users sender ON m.sender_id = sender.id
-         LEFT JOIN users receiver ON m.receiver_id = receiver.id
-         WHERE m.id = ? AND m.school_id = ?
-           AND (m.sender_id = ? OR m.receiver_id = ?)`,
-      )
-      .get(req.params.id, req.user.school_id, req.user.id, req.user.id) as
-      | TeacherMessageRow
-      | undefined;
-    if (!data) return next(new AppError("Message not found", 404));
+  catchAsync(async (req: AuthRequest, res: Response<TeacherMessageResponse>) => {
+    const schoolId = requireTeacherMessageSchoolId(req);
+    const data = await getAccessibleTeacherMessage(req.params.id, req.user.id, schoolId);
     res.json({ status: "success", data });
   }),
 );
@@ -112,7 +135,8 @@ router.post(
   "/",
   restrictTo("teacher", "admin"),
   validate(messageSchema),
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  catchAsync(async (req: AuthRequest, res: Response<TeacherMessageResponse>) => {
+    const schoolId = requireTeacherMessageSchoolId(req);
     const { receiver_id, subject, content } = req.body as {
       receiver_id: string;
       subject?: string;
@@ -124,14 +148,11 @@ router.post(
       content,
     });
     const latestMessageId = thread.messages[thread.messages.length - 1]?.id;
-    const message = db
-      .prepare(
-        `SELECT ${COLS} FROM messages m
-         LEFT JOIN users sender ON m.sender_id = sender.id
-         LEFT JOIN users receiver ON m.receiver_id = receiver.id
-         WHERE m.id = ? AND m.school_id = ?`,
-      )
-      .get(latestMessageId, req.user.school_id) as TeacherMessageRow;
+    if (!latestMessageId) {
+      throw new AppError("Message could not be loaded after send.", 500);
+    }
+
+    const message = await getAccessibleTeacherMessage(latestMessageId, req.user.id, schoolId);
     res.status(201).json({ status: "success", data: message });
   }),
 );
@@ -139,18 +160,21 @@ router.post(
 // PUT /api/teacher/messages/:id/read — mark a message as read
 router.put(
   "/:id/read",
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare(
-        "SELECT id, thread_id, sender_id, read FROM messages WHERE id = ? AND school_id = ? AND receiver_id = ?",
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as TeacherMessageReadRow | undefined;
-    if (!existing) return next(new AppError("Message not found", 404));
+  catchAsync(async (req: AuthRequest, res: Response<TeacherMessageResponse>) => {
+    const schoolId = requireTeacherMessageSchoolId(req);
+    const existing = await qGet<TeacherMessageReadRow>(
+      "SELECT id, thread_id, sender_id, read FROM messages WHERE id = ? AND school_id = ? AND receiver_id = ? LIMIT 1",
+      [req.params.id, schoolId, req.user.id],
+    );
+    if (!existing) {
+      throw new AppError("Message not found", 404);
+    }
 
     const readAt = new Date().toISOString();
-    db.prepare(
+    await qRun(
       "UPDATE messages SET read = 1, read_at = ?, delivery_status = 'read', updated_at = ? WHERE id = ? AND school_id = ?",
-    ).run(readAt, readAt, req.params.id, req.user.school_id);
+      [readAt, readAt, req.params.id, schoolId],
+    );
 
     if (existing.read === 0 && existing.thread_id) {
       emitMessageRead(existing.sender_id, {
@@ -161,31 +185,27 @@ router.put(
       });
     }
 
-    const updated = db
-      .prepare(
-        `SELECT ${COLS} FROM messages m
-         LEFT JOIN users sender ON m.sender_id = sender.id
-         LEFT JOIN users receiver ON m.receiver_id = receiver.id
-         WHERE m.id = ? AND m.school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as TeacherMessageRow;
-    res.json({ status: "success", data: updated });
+    res.json({
+      status: "success",
+      data: await getAccessibleTeacherMessage(req.params.id, req.user.id, schoolId),
+    });
   }),
 );
 
 // DELETE /api/teacher/messages/:id — delete own message (sent by this teacher)
 router.delete(
   "/:id",
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare("SELECT id FROM messages WHERE id = ? AND school_id = ? AND sender_id = ?")
-      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
-    if (!existing) return next(new AppError("Message not found", 404));
-
-    db.prepare("DELETE FROM messages WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      req.user.school_id,
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireTeacherMessageSchoolId(req);
+    const existing = await qGet<{ id: string }>(
+      "SELECT id FROM messages WHERE id = ? AND school_id = ? AND sender_id = ? LIMIT 1",
+      [req.params.id, schoolId, req.user.id],
     );
+    if (!existing) {
+      throw new AppError("Message not found", 404);
+    }
+
+    await qRun("DELETE FROM messages WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
     res.status(204).send();
   }),
 );

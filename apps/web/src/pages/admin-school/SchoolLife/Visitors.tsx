@@ -280,7 +280,19 @@ export default function VisitorsPage() {
   };
 
   const saving = checkIn.isPending || updateVisitor.isPending;
-  const hasActiveFilters = filterStatus !== "all" || !!filterDate || filterPurpose !== "all";
+  const hasActiveFilters = filterStatus !== "all" || Boolean(filterDate) || filterPurpose !== "all";
+
+  const reportUnexpectedActionError = (err: unknown) => {
+    toast.error(getErrorMessage(err, t("common.error_loading")));
+  };
+
+  const runAction = (action: Promise<void>) => {
+    action.catch(reportUnexpectedActionError);
+  };
+
+  const retryLoad = () => {
+    Promise.all([refetch(), refetchStats()]).catch(reportUnexpectedActionError);
+  };
 
   const clearFilters = () => {
     setFilterStatus("all");
@@ -300,10 +312,7 @@ export default function VisitorsPage() {
     return (
       <ErrorState
         message={t("school_life.visitors_load_error", "Failed to load visitors.")}
-        onRetry={() => {
-          void refetch();
-          void refetchStats();
-        }}
+        onRetry={retryLoad}
       />
     );
   }
@@ -505,7 +514,9 @@ export default function VisitorsPage() {
                     {visitor.status === "checked-in" && (
                       <button
                         type="button"
-                        onClick={() => void handleCheckOut(visitor.id)}
+                        onClick={() => {
+                          runAction(handleCheckOut(visitor.id));
+                        }}
                         disabled={checkOut.isPending}
                         className="px-3 py-1 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer flex items-center gap-1 disabled:opacity-50"
                       >
@@ -566,10 +577,14 @@ export default function VisitorsPage() {
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
+                <label
+                  htmlFor="visitor-name"
+                  className="block text-xs font-medium text-gray-600 mb-1"
+                >
                   {t("school_life.full_name")} *
                 </label>
                 <input
+                  id="visitor-name"
                   {...register("name")}
                   className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.name ? "border-red-500" : "border-gray-200"}`}
                 />
@@ -577,19 +592,27 @@ export default function VisitorsPage() {
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="visitor-phone"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.phone")}
                   </label>
                   <input
+                    id="visitor-phone"
                     {...register("phone")}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="visitor-email"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("common.email")}
                   </label>
                   <input
+                    id="visitor-email"
                     {...register("email")}
                     type="email"
                     className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.email ? "border-red-500" : "border-gray-200"}`}
@@ -601,10 +624,14 @@ export default function VisitorsPage() {
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="visitor-purpose"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.purpose")}
                   </label>
                   <select
+                    id="visitor-purpose"
                     {...register("purpose")}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer"
                   >
@@ -617,10 +644,14 @@ export default function VisitorsPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="visitor-visiting-whom"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.visiting_whom")}
                   </label>
                   <input
+                    id="visitor-visiting-whom"
                     {...register("visiting_whom")}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
                   />
@@ -628,10 +659,14 @@ export default function VisitorsPage() {
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="visitor-id-type"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.id_type")}
                   </label>
                   <select
+                    id="visitor-id-type"
                     {...register("id_type")}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer"
                   >
@@ -642,10 +677,14 @@ export default function VisitorsPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="visitor-id-number"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.id_number")}
                   </label>
                   <input
+                    id="visitor-id-number"
                     {...register("id_number")}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
                   />
@@ -653,29 +692,41 @@ export default function VisitorsPage() {
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="visitor-badge-number"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.badge_number")}
                   </label>
                   <input
+                    id="visitor-badge-number"
                     {...register("badge_number")}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="visitor-vehicle-number"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.vehicle_number")}
                   </label>
                   <input
+                    id="visitor-vehicle-number"
                     {...register("vehicle_number")}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
+                <label
+                  htmlFor="visitor-notes"
+                  className="block text-xs font-medium text-gray-600 mb-1"
+                >
                   {t("school_life.notes")}
                 </label>
                 <textarea
+                  id="visitor-notes"
                   {...register("notes")}
                   rows={2}
                   className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none"
@@ -705,7 +756,7 @@ export default function VisitorsPage() {
       )}
 
       <ConfirmModal
-        isOpen={!!deleteTarget}
+        isOpen={Boolean(deleteTarget)}
         title={t("common.delete")}
         message={t("school_life.delete_record_message")}
         loading={deleteVisitor.isPending}

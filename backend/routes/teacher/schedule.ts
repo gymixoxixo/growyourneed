@@ -1,6 +1,6 @@
 import { type Response, Router } from "express";
 import type { TeacherScheduleSlot, TeacherWeekSchedule } from "../../../shared/teacher-dashboard";
-import db from "../../db";
+import { qAll } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { normalizeDayOfWeek, requireTimetableSchoolId } from "../../services/timetable-conflicts";
 import { catchAsync } from "../../utils/error-handler";
@@ -37,7 +37,7 @@ router.get(
     }
     query += " ORDER BY ts.day_of_week, ts.period";
 
-    const data = db.prepare(query).all(...params) as TeacherScheduleSlot[];
+    const data = await qAll<TeacherScheduleSlot>(query, params);
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -46,15 +46,14 @@ router.get(
 router.get(
   "/week",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const slots = db
-      .prepare(
-        `SELECT ${COLS}
+    const slots = await qAll<TeacherScheduleSlot>(
+      `SELECT ${COLS}
          FROM timetable_slots ts
          LEFT JOIN courses c ON ts.course_id = c.id AND ts.school_id = c.school_id
          WHERE ts.school_id = ? AND ts.teacher_id = ?
          ORDER BY ts.day_of_week, ts.period`,
-      )
-      .all(requireTimetableSchoolId(req.user), req.user.id) as TeacherScheduleSlot[];
+      [requireTimetableSchoolId(req.user), req.user.id],
+    );
 
     const week = slots.reduce<TeacherWeekSchedule>((acc, slot) => {
       const day = slot.day_of_week;

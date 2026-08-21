@@ -50,6 +50,8 @@ const LANGUAGE_LABELS: Record<string, string> = {
   ar: "Arabic",
 };
 
+type GeneralTab = "system" | "profile" | "preferences";
+
 export default function General() {
   const { t, i18n } = useTranslation();
   const { data: settings, isLoading, updateSettings, isUpdating, isError } = useGeneralSettings();
@@ -57,7 +59,7 @@ export default function General() {
   const { data: profile, isLoading: profileLoading } = useProfile();
   const updateProfileMutation = useUpdateProfile();
   const uploadProfileAvatarMutation = useUploadProfileAvatar();
-  const [activeTab, setActiveTab] = useState("system");
+  const [activeTab, setActiveTab] = useState<GeneralTab>("system");
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [formData, setFormData] = useState({
     school_name: "",
@@ -200,6 +202,25 @@ export default function General() {
         ? t("settings.dark_mode_on") || "Dark mode enabled"
         : t("settings.light_mode_on") || "Light mode enabled",
     );
+  };
+
+  const changeLanguage = (languageCode: string) => {
+    const languageLabel = LANGUAGE_LABELS[languageCode] ?? languageCode.toUpperCase();
+    i18n
+      .changeLanguage(languageCode)
+      .then(() => {
+        document.dir = languageCode === "ar" ? "rtl" : "ltr";
+        toast.success(
+          `${t("settings.language_changed") || "Language changed to"} ${languageLabel}`,
+        );
+      })
+      .catch((error: unknown) => {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : t("settings.language_change_failed", "Failed to change language"),
+        );
+      });
   };
 
   if (isLoading) {
@@ -410,11 +431,15 @@ export default function General() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 max-w-2xl">
                   {/* Display Name */}
                   <div className="space-y-2">
-                    <label className="text-[0.7rem] font-bold text-gray-500 uppercase tracking-[0.12em] flex items-center gap-1.5">
+                    <label
+                      htmlFor="settings-profile-display-name"
+                      className="text-[0.7rem] font-bold text-gray-500 uppercase tracking-[0.12em] flex items-center gap-1.5"
+                    >
                       <User className="w-3.5 h-3.5 text-gray-400" />
                       {t("settings.display_name")}
                     </label>
                     <input
+                      id="settings-profile-display-name"
                       type="text"
                       value={profileData.display_name}
                       onChange={(e) =>
@@ -430,11 +455,15 @@ export default function General() {
 
                   {/* Email (read-only) */}
                   <div className="space-y-2">
-                    <label className="text-[0.7rem] font-bold text-gray-500 uppercase tracking-[0.12em] flex items-center gap-1.5">
+                    <label
+                      htmlFor="settings-profile-email"
+                      className="text-[0.7rem] font-bold text-gray-500 uppercase tracking-[0.12em] flex items-center gap-1.5"
+                    >
                       <Mail className="w-3.5 h-3.5 text-gray-400" />
-                      Email
+                      {t("common.email", "Email")}
                     </label>
                     <input
+                      id="settings-profile-email"
                       type="email"
                       value={profileData.email}
                       disabled
@@ -449,11 +478,15 @@ export default function General() {
 
                   {/* Phone */}
                   <div className="space-y-2">
-                    <label className="text-[0.7rem] font-bold text-gray-500 uppercase tracking-[0.12em] flex items-center gap-1.5">
+                    <label
+                      htmlFor="settings-profile-phone"
+                      className="text-[0.7rem] font-bold text-gray-500 uppercase tracking-[0.12em] flex items-center gap-1.5"
+                    >
                       <Phone className="w-3.5 h-3.5 text-gray-400" />
                       {t("settings.phone_number")}
                     </label>
                     <input
+                      id="settings-profile-phone"
                       type="text"
                       value={profileData.phone}
                       onChange={(e) => setProfileData((p) => ({ ...p, phone: e.target.value }))}
@@ -465,11 +498,15 @@ export default function General() {
 
                   {/* Role (read-only) */}
                   <div className="space-y-2">
-                    <label className="text-[0.7rem] font-bold text-gray-500 uppercase tracking-[0.12em] flex items-center gap-1.5">
+                    <label
+                      htmlFor="settings-profile-role"
+                      className="text-[0.7rem] font-bold text-gray-500 uppercase tracking-[0.12em] flex items-center gap-1.5"
+                    >
                       <Shield className="w-3.5 h-3.5 text-gray-400" />
                       {t("common.role") || "Role"}
                     </label>
                     <input
+                      id="settings-profile-role"
                       type="text"
                       value={profileData.role}
                       disabled
@@ -527,26 +564,20 @@ export default function General() {
                   </div>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {LANGUAGES.map((l) => {
-                    const languageLabel = LANGUAGE_LABELS[l.code] ?? l.code.toUpperCase();
-                    return (
-                      <button
-                        key={l.code}
-                        onClick={() => {
-                          setLocalPrefs((p) => ({ ...p, language: l.code }));
-                          i18n.changeLanguage(l.code);
-                          document.dir = l.code === "ar" ? "rtl" : "ltr";
-                          toast.success(
-                            `${t("settings.language_changed") || "Language changed to"} ${languageLabel}`,
-                          );
-                        }}
-                        className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-medium transition-all ${localPrefs.language === l.code ? "border-indigo-300 bg-indigo-50 text-indigo-700 shadow-sm" : "border-gray-200 text-gray-600 hover:border-gray-300"}`}
-                      >
-                        <span>{l.code.toUpperCase()}</span>
-                        <span>{languageLabel}</span>
-                      </button>
-                    );
-                  })}
+                  {LANGUAGES.map((l) => (
+                    <button
+                      key={l.code}
+                      type="button"
+                      onClick={() => {
+                        setLocalPrefs((p) => ({ ...p, language: l.code }));
+                        changeLanguage(l.code);
+                      }}
+                      className={`flex items-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-medium transition-all ${localPrefs.language === l.code ? "border-indigo-300 bg-indigo-50 text-indigo-700 shadow-sm" : "border-gray-200 text-gray-600 hover:border-gray-300"}`}
+                    >
+                      <span>{l.code.toUpperCase()}</span>
+                      <span>{LANGUAGE_LABELS[l.code] ?? l.code.toUpperCase()}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -569,8 +600,10 @@ export default function General() {
                     </div>
                   </div>
                   <button
+                    type="button"
                     onClick={() => togglePref("notifications")}
                     disabled={prefsSaving}
+                    aria-pressed={localPrefs.notifications}
                     className={`relative w-12 h-7 rounded-full transition-colors ${localPrefs.notifications ? "bg-emerald-500" : "bg-gray-300"}`}
                   >
                     <div
@@ -596,8 +629,10 @@ export default function General() {
                     </div>
                   </div>
                   <button
+                    type="button"
                     onClick={() => togglePref("compact_mode")}
                     disabled={prefsSaving}
+                    aria-pressed={localPrefs.compact_mode}
                     className={`relative w-12 h-7 rounded-full transition-colors ${localPrefs.compact_mode ? "bg-purple-500" : "bg-gray-300"}`}
                   >
                     <div
@@ -633,8 +668,10 @@ export default function General() {
                     </div>
                   </div>
                   <button
+                    type="button"
                     onClick={toggleTheme}
                     disabled={prefsSaving}
+                    aria-pressed={localPrefs.theme === "dark"}
                     className={`relative w-12 h-7 rounded-full transition-colors ${localPrefs.theme === "dark" ? "bg-indigo-500" : "bg-gray-300"}`}
                   >
                     <div
@@ -650,7 +687,6 @@ export default function General() {
           </>
         );
       case "system":
-      default:
         return (
           <>
             <div className="flex items-center gap-3 mb-6 md:mb-8 shrink-0">
@@ -666,11 +702,15 @@ export default function General() {
             <form onSubmit={handleSubmit} className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
-                  <label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
+                  <label
+                    htmlFor="settings-school-name"
+                    className="text-sm font-medium text-gray-700 flex items-center gap-1.5"
+                  >
                     <Building2 className="w-3.5 h-3.5 text-gray-400" />
                     {t("settings.school_name")}
                   </label>
                   <input
+                    id="settings-school-name"
                     type="text"
                     name="school_name"
                     value={formData.school_name}
@@ -683,11 +723,15 @@ export default function General() {
                   )}
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
+                  <label
+                    htmlFor="settings-academic-year"
+                    className="text-sm font-medium text-gray-700 flex items-center gap-1.5"
+                  >
                     <GraduationCap className="w-3.5 h-3.5 text-gray-400" />
                     {t("settings.academic_year")}
                   </label>
                   <input
+                    id="settings-academic-year"
                     type="text"
                     name="academic_year"
                     value={formData.academic_year}
@@ -697,11 +741,15 @@ export default function General() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
+                  <label
+                    htmlFor="settings-contact-email"
+                    className="text-sm font-medium text-gray-700 flex items-center gap-1.5"
+                  >
                     <Mail className="w-3.5 h-3.5 text-gray-400" />
                     {t("settings.contact_email")}
                   </label>
                   <input
+                    id="settings-contact-email"
                     type="email"
                     name="contact_email"
                     value={formData.contact_email}
@@ -714,11 +762,15 @@ export default function General() {
                   )}
                 </div>
                 <div className="space-y-2">
-                  <label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
+                  <label
+                    htmlFor="settings-phone-number"
+                    className="text-sm font-medium text-gray-700 flex items-center gap-1.5"
+                  >
                     <Phone className="w-3.5 h-3.5 text-gray-400" />
                     {t("settings.phone_number")}
                   </label>
                   <input
+                    id="settings-phone-number"
                     type="text"
                     name="phone_number"
                     value={formData.phone_number}
@@ -728,11 +780,15 @@ export default function General() {
                   />
                 </div>
                 <div className="md:col-span-2 space-y-2">
-                  <label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
+                  <label
+                    htmlFor="settings-address"
+                    className="text-sm font-medium text-gray-700 flex items-center gap-1.5"
+                  >
                     <MapPin className="w-3.5 h-3.5 text-gray-400" />
                     {t("settings.address")}
                   </label>
                   <textarea
+                    id="settings-address"
                     name="address"
                     value={formData.address}
                     onChange={handleChange}
@@ -790,6 +846,7 @@ export default function General() {
           ] as const
         ).map((tab) => (
           <button
+            type="button"
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${

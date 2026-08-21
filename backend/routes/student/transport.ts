@@ -29,7 +29,7 @@ router.get(
   validate(studentTransportQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentTransportResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     const assignment = student
       ? await getTransportAssignmentForStudent(schoolId, student.id)
       : null;

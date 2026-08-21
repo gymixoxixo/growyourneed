@@ -5,7 +5,7 @@ import type {
   AdminFacilityCreatePayload,
   AdminFacilityUpdatePayload,
 } from "../../shared/admin-physical-ops";
-import db from "../db";
+import { qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -18,36 +18,57 @@ import {
 
 const COLS = "id, name, type, capacity, location, status, school_id, created_at, updated_at";
 
+type NumericValue = number | string;
+
+interface DbAdminFacility extends Omit<AdminFacility, "capacity"> {
+  capacity: NumericValue | null;
+}
+
 const router = Router();
 router.use(protect);
 router.use(restrictTo("admin"));
 
-function requireSchoolId(req: AuthRequest) {
+function requireSchoolId(req: AuthRequest): string {
   if (!req.user.school_id) {
     throw new AppError("School-scoped admin access required", 403);
   }
   return req.user.school_id;
 }
 
-function normalizeOptionalText(value: string | undefined) {
+function toNullableNumber(value: NumericValue | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function normalizeFacility(row: DbAdminFacility): AdminFacility {
+  return {
+    ...row,
+    capacity: toNullableNumber(row.capacity),
+  };
+}
+
+function normalizeOptionalText(value: string | undefined): string | null | undefined {
   if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function nextOptionalText(value: string | undefined, fallback: string | null) {
+function nextOptionalText(value: string | undefined, fallback: string | null): string | null {
   const normalized = normalizeOptionalText(value);
   return normalized === undefined ? fallback : normalized;
 }
 
-function nextRequiredText(value: string | undefined, fallback: string) {
+function nextRequiredText(value: string | undefined, fallback: string): string {
   return value === undefined ? fallback : value.trim();
 }
 
-function getFacility(id: string, schoolId: string) {
-  return db
-    .prepare(`SELECT ${COLS} FROM facilities WHERE id = ? AND school_id = ?`)
-    .get(id, schoolId) as AdminFacility | undefined;
+async function getFacility(id: string, schoolId: string): Promise<AdminFacility | undefined> {
+  const row = await qGet<DbAdminFacility>(
+    `SELECT ${COLS} FROM facilities WHERE id = ? AND school_id = ?`,
+    [id, schoolId],
+  );
+  return row ? normalizeFacility(row) : undefined;
 }
 
 router.get(
@@ -71,7 +92,7 @@ router.get(
     }
 
     query += " ORDER BY name ASC";
-    const data = db.prepare(query).all(...params) as AdminFacility[];
+    const data = (await qAll<DbAdminFacility>(query, params)).map(normalizeFacility);
     res.json({ status: "success", data });
   }),
 );
@@ -81,7 +102,7 @@ router.get(
   validate(facilityIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = getFacility(req.params.id, schoolId);
+    const data = await getFacility(req.params.id, schoolId);
     if (!data) throw new AppError("Facility not found", 404);
     res.json({ status: "success", data });
   }),
@@ -95,21 +116,22 @@ router.post(
     const { name, type, capacity, location, status } = req.body as AdminFacilityCreatePayload;
     const id = uuidv4();
 
-    db.prepare(
+    await qRun(
       `INSERT INTO facilities (
          id, name, type, capacity, location, status, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      name.trim(),
-      normalizeOptionalText(type) ?? null,
-      capacity ?? 0,
-      normalizeOptionalText(location) ?? null,
-      status ?? "available",
-      schoolId,
+      [
+        id,
+        name.trim(),
+        normalizeOptionalText(type) ?? null,
+        capacity ?? 0,
+        normalizeOptionalText(location) ?? null,
+        status ?? "available",
+        schoolId,
+      ],
     );
 
-    const facility = getFacility(id, schoolId);
+    const facility = await getFacility(id, schoolId);
     if (!facility) throw new AppError("Facility could not be loaded", 500);
     res.status(201).json({ status: "success", data: facility });
   }),
@@ -120,7 +142,7 @@ router.put(
   validate(facilityUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getFacility(req.params.id, schoolId);
+    const existing = await getFacility(req.params.id, schoolId);
     if (!existing) throw new AppError("Facility not found", 404);
 
     const { name, type, capacity, location, status } = req.body as Omit<
@@ -128,7 +150,7 @@ router.put(
       "id"
     >;
 
-    db.prepare(
+    await qRun(
       `UPDATE facilities SET
          name = ?,
          type = ?,
@@ -137,17 +159,18 @@ router.put(
          status = ?,
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      nextRequiredText(name, existing.name),
-      nextOptionalText(type, existing.type),
-      capacity ?? existing.capacity,
-      nextOptionalText(location, existing.location),
-      status ?? existing.status,
-      req.params.id,
-      schoolId,
+      [
+        nextRequiredText(name, existing.name),
+        nextOptionalText(type, existing.type),
+        capacity ?? existing.capacity,
+        nextOptionalText(location, existing.location),
+        status ?? existing.status,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const data = getFacility(req.params.id, schoolId);
+    const data = await getFacility(req.params.id, schoolId);
     if (!data) throw new AppError("Facility could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -158,13 +181,10 @@ router.delete(
   validate(facilityIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getFacility(req.params.id, schoolId);
+    const existing = await getFacility(req.params.id, schoolId);
     if (!existing) throw new AppError("Facility not found", 404);
 
-    db.prepare("DELETE FROM facilities WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    await qRun("DELETE FROM facilities WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

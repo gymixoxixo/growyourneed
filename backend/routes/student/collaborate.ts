@@ -11,10 +11,11 @@ import type {
   StudentCollaborationTaskCreatePayload,
   StudentCollaborationTaskListResponse,
   StudentCollaborationTaskResponse,
+  StudentCollaborationTaskStatus,
   StudentCollaborationTaskStatusPayload,
   StudentCollaborationTaskUpdatePayload,
 } from "../../../shared/student-collaboration";
-import db from "../../db";
+import { knex, qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -46,6 +47,19 @@ interface CollabTaskOwnerRow {
   group_id: string;
 }
 
+interface CollabTaskUpdateFields {
+  titleProvided: boolean;
+  descriptionProvided: boolean;
+  assignedToProvided: boolean;
+  dueDateProvided: boolean;
+  statusProvided: boolean;
+  title: string | null;
+  description: string | null;
+  assignedTo: string | null;
+  dueDate: string | null;
+  status: StudentCollaborationTaskStatus | null;
+}
+
 const router = Router();
 router.use(protect);
 router.use(restrictTo("student"));
@@ -60,91 +74,225 @@ function clearableTrimmed(value: string | null | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
-function requireActiveStudent(req: AuthRequest): ActiveStudentIdentity {
-  const student = getActiveStudentIdentity(req);
+async function requireActiveStudent(req: AuthRequest): Promise<ActiveStudentIdentity> {
+  const student = await getActiveStudentIdentity(req);
   if (!student) {
     throw new AppError("Student profile not found", 404);
   }
   return student;
 }
 
-function getGroup(groupId: string, schoolId: string): CollabGroupExistsRow | null {
-  const group = db
-    .prepare(
-      `SELECT id
-       FROM collab_groups
-       WHERE id = ? AND school_id = ?
-       LIMIT 1`,
-    )
-    .get(groupId, schoolId) as CollabGroupExistsRow | undefined;
+async function getGroup(groupId: string, schoolId: string): Promise<CollabGroupExistsRow | null> {
+  const group = await qGet<CollabGroupExistsRow>(
+    `SELECT id
+     FROM collab_groups
+     WHERE id = ? AND school_id = ?
+     LIMIT 1`,
+    [groupId, schoolId],
+  );
   return group ?? null;
 }
 
-function getMembership(
+async function getMembership(
   groupId: string,
   studentId: string,
   schoolId: string,
-): CollabMembershipRow | null {
-  const membership = db
-    .prepare(
-      `SELECT id, role
-       FROM collab_group_members
-       WHERE group_id = ? AND student_id = ? AND school_id = ?
-       LIMIT 1`,
-    )
-    .get(groupId, studentId, schoolId) as CollabMembershipRow | undefined;
+): Promise<CollabMembershipRow | null> {
+  const membership = await qGet<CollabMembershipRow>(
+    `SELECT id, role
+     FROM collab_group_members
+     WHERE group_id = ? AND student_id = ? AND school_id = ?
+     LIMIT 1`,
+    [groupId, studentId, schoolId],
+  );
   return membership ?? null;
 }
 
-function ensureGroupMember(
+async function ensureGroupMember(
   groupId: string,
   student: ActiveStudentIdentity,
   schoolId: string,
-): void {
-  const group = getGroup(groupId, schoolId);
+): Promise<void> {
+  const group = await getGroup(groupId, schoolId);
   if (!group) {
     throw new AppError("Collaboration group not found", 404);
   }
 
-  const membership = getMembership(groupId, student.id, schoolId);
+  const membership = await getMembership(groupId, student.id, schoolId);
   if (!membership) {
     throw new AppError("Not a group member", 403);
   }
 }
 
-function ensureGroupOwner(groupId: string, student: ActiveStudentIdentity, schoolId: string): void {
-  const group = getGroup(groupId, schoolId);
+async function ensureGroupOwner(
+  groupId: string,
+  student: ActiveStudentIdentity,
+  schoolId: string,
+): Promise<void> {
+  const group = await getGroup(groupId, schoolId);
   if (!group) {
     throw new AppError("Collaboration group not found", 404);
   }
 
-  const membership = getMembership(groupId, student.id, schoolId);
-  if (!membership || membership.role !== "owner") {
+  const membership = await getMembership(groupId, student.id, schoolId);
+  if (membership?.role !== "owner") {
     throw new AppError("Only group owners can manage this group", 403);
   }
 }
 
-function ensureCourseInSchool(courseId: string, schoolId: string): void {
-  const course = db
-    .prepare(
-      `SELECT id
-       FROM courses
-       WHERE id = ? AND school_id = ?
-       LIMIT 1`,
-    )
-    .get(courseId, schoolId) as { id: string } | undefined;
+function buildTaskUpdateFields(
+  payload: StudentCollaborationTaskUpdatePayload,
+): CollabTaskUpdateFields {
+  const titleProvided = Object.hasOwn(payload, "title");
+  const descriptionProvided = Object.hasOwn(payload, "description");
+  const assignedToProvided = Object.hasOwn(payload, "assigned_to");
+  const dueDateProvided = Object.hasOwn(payload, "due_date");
+  const statusProvided = Object.hasOwn(payload, "status");
+
+  return {
+    titleProvided,
+    descriptionProvided,
+    assignedToProvided,
+    dueDateProvided,
+    statusProvided,
+    title: titleProvided ? (payload.title?.trim() ?? "") : null,
+    description: descriptionProvided ? clearableTrimmed(payload.description) : null,
+    assignedTo: assignedToProvided ? clearableTrimmed(payload.assigned_to) : null,
+    dueDate: dueDateProvided ? clearableTrimmed(payload.due_date) : null,
+    status: statusProvided ? (payload.status ?? null) : null,
+  };
+}
+
+async function ensureCourseInSchool(courseId: string, schoolId: string): Promise<void> {
+  const course = await qGet<CollabGroupExistsRow>(
+    `SELECT id
+     FROM courses
+     WHERE id = ? AND school_id = ?
+     LIMIT 1`,
+    [courseId, schoolId],
+  );
   if (!course) {
     throw new AppError("Course not found", 404);
   }
 }
 
-function getCollaborationGroupById(
+async function getCollaborationGroupById(
   groupId: string,
   schoolId: string,
   studentId: string,
-): StudentCollaborationGroup | null {
-  const group = db
-    .prepare(
+): Promise<StudentCollaborationGroup | null> {
+  const group = await qGet<StudentCollaborationGroup>(
+    `SELECT cg.id,
+            cg.name,
+            cg.description,
+            cg.course_id,
+            c.name AS course_name,
+            cg.created_by,
+            cgm.role AS current_member_role,
+            (
+              SELECT COUNT(*)
+              FROM collab_group_members member_counts
+              WHERE member_counts.group_id = cg.id
+                AND member_counts.school_id = cg.school_id
+            ) AS member_count,
+            cg.school_id,
+            cg.created_at,
+            cg.updated_at
+     FROM collab_groups cg
+     LEFT JOIN courses c
+       ON c.id = cg.course_id AND c.school_id = cg.school_id
+     LEFT JOIN collab_group_members cgm
+       ON cgm.group_id = cg.id
+      AND cgm.student_id = ?
+      AND cgm.school_id = cg.school_id
+     WHERE cg.id = ? AND cg.school_id = ?
+     LIMIT 1`,
+    [studentId, groupId, schoolId],
+  );
+
+  return group ?? null;
+}
+
+async function ensureAssignedStudentIsGroupMember(
+  assignedStudentId: string,
+  groupId: string,
+  schoolId: string,
+): Promise<void> {
+  const assignedStudent = await qGet<CollabGroupExistsRow>(
+    `SELECT id
+     FROM students
+     WHERE id = ? AND school_id = ? AND status = 'active'
+     LIMIT 1`,
+    [assignedStudentId, schoolId],
+  );
+  if (!assignedStudent) {
+    throw new AppError("Assigned student not found", 404);
+  }
+
+  const membership = await getMembership(groupId, assignedStudentId, schoolId);
+  if (!membership) {
+    throw new AppError("Assigned student is not a group member", 400);
+  }
+}
+
+async function getCollaborationTask(
+  taskId: string,
+  schoolId: string,
+): Promise<CollabTaskOwnerRow | null> {
+  const task = await qGet<CollabTaskOwnerRow>(
+    `SELECT id, group_id
+     FROM collab_tasks
+     WHERE id = ? AND school_id = ?
+     LIMIT 1`,
+    [taskId, schoolId],
+  );
+
+  return task ?? null;
+}
+
+async function getCollaborationTaskById(
+  taskId: string,
+  schoolId: string,
+): Promise<StudentCollaborationTask | null> {
+  const task = await qGet<StudentCollaborationTask>(
+    `SELECT ct.id,
+            ct.group_id,
+            ct.title,
+            ct.description,
+            ct.assigned_to,
+            s.name AS assigned_name,
+            ct.due_date,
+            ct.status,
+            ct.school_id,
+            ct.created_at,
+            ct.updated_at
+     FROM collab_tasks ct
+     LEFT JOIN students s
+       ON s.id = ct.assigned_to AND s.school_id = ct.school_id
+     WHERE ct.id = ? AND ct.school_id = ?
+     LIMIT 1`,
+    [taskId, schoolId],
+  );
+
+  return task ?? null;
+}
+
+router.get(
+  "/groups",
+  validate(studentCollaborationGroupListQuerySchema),
+  catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationGroupListResponse>) => {
+    const schoolId = requireStudentSchoolId(req);
+    const student = await getActiveStudentIdentity(req);
+    if (!student) {
+      const response: StudentCollaborationGroupListResponse = {
+        status: "success",
+        data: [],
+      };
+      res.json(response);
+      return;
+    }
+
+    const groups = await qAll<StudentCollaborationGroup>(
       `SELECT cg.id,
               cg.name,
               cg.description,
@@ -164,126 +312,14 @@ function getCollaborationGroupById(
        FROM collab_groups cg
        LEFT JOIN courses c
          ON c.id = cg.course_id AND c.school_id = cg.school_id
-       LEFT JOIN collab_group_members cgm
+       JOIN collab_group_members cgm
          ON cgm.group_id = cg.id
         AND cgm.student_id = ?
         AND cgm.school_id = cg.school_id
-       WHERE cg.id = ? AND cg.school_id = ?
-       LIMIT 1`,
-    )
-    .get(studentId, groupId, schoolId) as StudentCollaborationGroup | undefined;
-
-  return group ?? null;
-}
-
-function ensureAssignedStudentIsGroupMember(
-  assignedStudentId: string,
-  groupId: string,
-  schoolId: string,
-): void {
-  const assignedStudent = db
-    .prepare(
-      `SELECT id
-       FROM students
-       WHERE id = ? AND school_id = ? AND status = 'active'
-       LIMIT 1`,
-    )
-    .get(assignedStudentId, schoolId) as { id: string } | undefined;
-  if (!assignedStudent) {
-    throw new AppError("Assigned student not found", 404);
-  }
-
-  const membership = getMembership(groupId, assignedStudentId, schoolId);
-  if (!membership) {
-    throw new AppError("Assigned student is not a group member", 400);
-  }
-}
-
-function getCollaborationTask(taskId: string, schoolId: string): CollabTaskOwnerRow | null {
-  const task = db
-    .prepare(
-      `SELECT id, group_id
-       FROM collab_tasks
-       WHERE id = ? AND school_id = ?
-       LIMIT 1`,
-    )
-    .get(taskId, schoolId) as CollabTaskOwnerRow | undefined;
-
-  return task ?? null;
-}
-
-function getCollaborationTaskById(
-  taskId: string,
-  schoolId: string,
-): StudentCollaborationTask | null {
-  const task = db
-    .prepare(
-      `SELECT ct.id,
-              ct.group_id,
-              ct.title,
-              ct.description,
-              ct.assigned_to,
-              s.name AS assigned_name,
-              ct.due_date,
-              ct.status,
-              ct.school_id,
-              ct.created_at,
-              ct.updated_at
-       FROM collab_tasks ct
-       LEFT JOIN students s
-         ON s.id = ct.assigned_to AND s.school_id = ct.school_id
-       WHERE ct.id = ? AND ct.school_id = ?
-       LIMIT 1`,
-    )
-    .get(taskId, schoolId) as StudentCollaborationTask | undefined;
-
-  return task ?? null;
-}
-
-router.get(
-  "/groups",
-  validate(studentCollaborationGroupListQuerySchema),
-  catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationGroupListResponse>) => {
-    const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
-    if (!student) {
-      const response: StudentCollaborationGroupListResponse = {
-        status: "success",
-        data: [],
-      };
-      res.json(response);
-      return;
-    }
-
-    const groups = db
-      .prepare(
-        `SELECT cg.id,
-                cg.name,
-                cg.description,
-                cg.course_id,
-                c.name AS course_name,
-                cg.created_by,
-                cgm.role AS current_member_role,
-                (
-                  SELECT COUNT(*)
-                  FROM collab_group_members member_counts
-                  WHERE member_counts.group_id = cg.id
-                    AND member_counts.school_id = cg.school_id
-                ) AS member_count,
-                cg.school_id,
-                cg.created_at,
-                cg.updated_at
-         FROM collab_groups cg
-         LEFT JOIN courses c
-           ON c.id = cg.course_id AND c.school_id = cg.school_id
-         JOIN collab_group_members cgm
-           ON cgm.group_id = cg.id
-          AND cgm.student_id = ?
-          AND cgm.school_id = cg.school_id
-         WHERE cg.school_id = ?
-         ORDER BY cg.updated_at DESC, cg.created_at DESC`,
-      )
-      .all(student.id, schoolId) as StudentCollaborationGroup[];
+       WHERE cg.school_id = ?
+       ORDER BY cg.updated_at DESC, cg.created_at DESC`,
+      [student.id, schoolId],
+    );
 
     const response: StudentCollaborationGroupListResponse = {
       status: "success",
@@ -298,7 +334,7 @@ router.get(
   validate(studentCollaborationGroupListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationGroupListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentCollaborationGroupListResponse = {
         status: "success",
@@ -308,38 +344,37 @@ router.get(
       return;
     }
 
-    const groups = db
-      .prepare(
-        `SELECT cg.id,
-                cg.name,
-                cg.description,
-                cg.course_id,
-                c.name AS course_name,
-                cg.created_by,
-                NULL AS current_member_role,
-                (
-                  SELECT COUNT(*)
-                  FROM collab_group_members member_counts
-                  WHERE member_counts.group_id = cg.id
-                    AND member_counts.school_id = cg.school_id
-                ) AS member_count,
-                cg.school_id,
-                cg.created_at,
-                cg.updated_at
-         FROM collab_groups cg
-         LEFT JOIN courses c
-           ON c.id = cg.course_id AND c.school_id = cg.school_id
-         WHERE cg.school_id = ?
-           AND NOT EXISTS (
-             SELECT 1
-             FROM collab_group_members cgm
-             WHERE cgm.group_id = cg.id
-               AND cgm.student_id = ?
-               AND cgm.school_id = cg.school_id
-           )
-         ORDER BY cg.updated_at DESC, cg.created_at DESC`,
-      )
-      .all(schoolId, student.id) as StudentCollaborationGroup[];
+    const groups = await qAll<StudentCollaborationGroup>(
+      `SELECT cg.id,
+              cg.name,
+              cg.description,
+              cg.course_id,
+              c.name AS course_name,
+              cg.created_by,
+              NULL AS current_member_role,
+              (
+                SELECT COUNT(*)
+                FROM collab_group_members member_counts
+                WHERE member_counts.group_id = cg.id
+                  AND member_counts.school_id = cg.school_id
+              ) AS member_count,
+              cg.school_id,
+              cg.created_at,
+              cg.updated_at
+       FROM collab_groups cg
+       LEFT JOIN courses c
+         ON c.id = cg.course_id AND c.school_id = cg.school_id
+       WHERE cg.school_id = ?
+         AND NOT EXISTS (
+           SELECT 1
+           FROM collab_group_members cgm
+           WHERE cgm.group_id = cg.id
+             AND cgm.student_id = ?
+             AND cgm.school_id = cg.school_id
+         )
+       ORDER BY cg.updated_at DESC, cg.created_at DESC`,
+      [schoolId, student.id],
+    );
 
     const response: StudentCollaborationGroupListResponse = {
       status: "success",
@@ -354,16 +389,16 @@ router.post(
   validate(studentCollaborationGroupCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationGroupResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = requireActiveStudent(req);
+    const student = await requireActiveStudent(req);
     const { name, description, course_id } = req.body as StudentCollaborationGroupCreatePayload;
 
     if (course_id) {
-      ensureCourseInSchool(course_id, schoolId);
+      await ensureCourseInSchool(course_id, schoolId);
     }
 
     const groupId = uuidv4();
-    const createGroup = db.transaction(() => {
-      db.prepare(
+    await knex.transaction(async (trx) => {
+      await trx.raw(
         `INSERT INTO collab_groups (
            id,
            name,
@@ -372,16 +407,17 @@ router.post(
            created_by,
            school_id
          ) VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(
-        groupId,
-        name.trim(),
-        nullableTrimmed(description),
-        course_id ?? null,
-        student.id,
-        schoolId,
+        [
+          groupId,
+          name.trim(),
+          nullableTrimmed(description),
+          course_id ?? null,
+          student.id,
+          schoolId,
+        ],
       );
 
-      db.prepare(
+      await trx.raw(
         `INSERT INTO collab_group_members (
            id,
            group_id,
@@ -389,11 +425,11 @@ router.post(
            role,
            school_id
          ) VALUES (?, ?, ?, 'owner', ?)`,
-      ).run(uuidv4(), groupId, student.id, schoolId);
+        [uuidv4(), groupId, student.id, schoolId],
+      );
     });
-    createGroup();
 
-    const createdGroup = getCollaborationGroupById(groupId, schoolId, student.id);
+    const createdGroup = await getCollaborationGroupById(groupId, schoolId, student.id);
     if (!createdGroup) {
       throw new AppError("Collaboration group could not be loaded", 500);
     }
@@ -411,32 +447,33 @@ router.post(
   validate(studentCollaborationGroupJoinSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationGroupResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = requireActiveStudent(req);
-    const group = getGroup(req.params.id, schoolId);
+    const student = await requireActiveStudent(req);
+    const group = await getGroup(req.params.id, schoolId);
     if (!group) {
       throw new AppError("Collaboration group not found", 404);
     }
 
-    const joinGroup = db.transaction(() => {
-      db.prepare(
-        `INSERT OR IGNORE INTO collab_group_members (
-           id,
-           group_id,
-           student_id,
-           role,
-           school_id
-         ) VALUES (?, ?, ?, 'member', ?)`,
-      ).run(uuidv4(), req.params.id, student.id, schoolId);
+    await knex.transaction(async (trx) => {
+      await trx("collab_group_members")
+        .insert({
+          id: uuidv4(),
+          group_id: req.params.id,
+          student_id: student.id,
+          role: "member",
+          school_id: schoolId,
+        })
+        .onConflict(["group_id", "student_id"])
+        .ignore();
 
-      db.prepare(
+      await trx.raw(
         `UPDATE collab_groups
          SET updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      ).run(req.params.id, schoolId);
+        [req.params.id, schoolId],
+      );
     });
-    joinGroup();
 
-    const joinedGroup = getCollaborationGroupById(req.params.id, schoolId, student.id);
+    const joinedGroup = await getCollaborationGroupById(req.params.id, schoolId, student.id);
     if (!joinedGroup) {
       throw new AppError("Joined collaboration group could not be loaded", 500);
     }
@@ -454,8 +491,8 @@ router.patch(
   validate(studentCollaborationGroupUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationGroupResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = requireActiveStudent(req);
-    ensureGroupOwner(req.params.id, student, schoolId);
+    const student = await requireActiveStudent(req);
+    await ensureGroupOwner(req.params.id, student, schoolId);
 
     const payload = req.body as StudentCollaborationGroupUpdatePayload;
     const nameProvided = Object.hasOwn(payload, "name");
@@ -467,28 +504,29 @@ router.patch(
     const courseId = courseIdProvided ? clearableTrimmed(payload.course_id) : null;
 
     if (courseId) {
-      ensureCourseInSchool(courseId, schoolId);
+      await ensureCourseInSchool(courseId, schoolId);
     }
 
-    db.prepare(
+    await qRun(
       `UPDATE collab_groups
        SET name = CASE WHEN ? THEN ? ELSE name END,
            description = CASE WHEN ? THEN ? ELSE description END,
            course_id = CASE WHEN ? THEN ? ELSE course_id END,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      nameProvided ? 1 : 0,
-      name,
-      descriptionProvided ? 1 : 0,
-      description,
-      courseIdProvided ? 1 : 0,
-      courseId,
-      req.params.id,
-      schoolId,
+      [
+        nameProvided,
+        name,
+        descriptionProvided,
+        description,
+        courseIdProvided,
+        courseId,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const updatedGroup = getCollaborationGroupById(req.params.id, schoolId, student.id);
+    const updatedGroup = await getCollaborationGroupById(req.params.id, schoolId, student.id);
     if (!updatedGroup) {
       throw new AppError("Collaboration group not found", 404);
     }
@@ -506,26 +544,28 @@ router.delete(
   validate(studentCollaborationGroupParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationEmptyResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = requireActiveStudent(req);
-    ensureGroupOwner(req.params.id, student, schoolId);
+    const student = await requireActiveStudent(req);
+    await ensureGroupOwner(req.params.id, student, schoolId);
 
-    const deleteGroup = db.transaction(() => {
-      db.prepare(
+    await knex.transaction(async (trx) => {
+      await trx.raw(
         `DELETE FROM collab_tasks
          WHERE group_id = ? AND school_id = ?`,
-      ).run(req.params.id, schoolId);
+        [req.params.id, schoolId],
+      );
 
-      db.prepare(
+      await trx.raw(
         `DELETE FROM collab_group_members
          WHERE group_id = ? AND school_id = ?`,
-      ).run(req.params.id, schoolId);
+        [req.params.id, schoolId],
+      );
 
-      db.prepare(
+      await trx.raw(
         `DELETE FROM collab_groups
          WHERE id = ? AND school_id = ?`,
-      ).run(req.params.id, schoolId);
+        [req.params.id, schoolId],
+      );
     });
-    deleteGroup();
 
     const response: StudentCollaborationEmptyResponse = {
       status: "success",
@@ -540,7 +580,7 @@ router.get(
   validate(studentCollaborationGroupParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationTaskListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentCollaborationTaskListResponse = {
         status: "success",
@@ -550,28 +590,27 @@ router.get(
       return;
     }
 
-    ensureGroupMember(req.params.id, student, schoolId);
+    await ensureGroupMember(req.params.id, student, schoolId);
 
-    const tasks = db
-      .prepare(
-        `SELECT ct.id,
-                ct.group_id,
-                ct.title,
-                ct.description,
-                ct.assigned_to,
-                s.name AS assigned_name,
-                ct.due_date,
-                ct.status,
-                ct.school_id,
-                ct.created_at,
-                ct.updated_at
-         FROM collab_tasks ct
-         LEFT JOIN students s
-           ON s.id = ct.assigned_to AND s.school_id = ct.school_id
-         WHERE ct.group_id = ? AND ct.school_id = ?
-         ORDER BY ct.status ASC, ct.due_date ASC, ct.created_at DESC`,
-      )
-      .all(req.params.id, schoolId) as StudentCollaborationTask[];
+    const tasks = await qAll<StudentCollaborationTask>(
+      `SELECT ct.id,
+              ct.group_id,
+              ct.title,
+              ct.description,
+              ct.assigned_to,
+              s.name AS assigned_name,
+              ct.due_date,
+              ct.status,
+              ct.school_id,
+              ct.created_at,
+              ct.updated_at
+       FROM collab_tasks ct
+       LEFT JOIN students s
+         ON s.id = ct.assigned_to AND s.school_id = ct.school_id
+       WHERE ct.group_id = ? AND ct.school_id = ?
+       ORDER BY ct.status ASC, ct.due_date ASC, ct.created_at DESC`,
+      [req.params.id, schoolId],
+    );
 
     const response: StudentCollaborationTaskListResponse = {
       status: "success",
@@ -586,18 +625,18 @@ router.post(
   validate(studentCollaborationTaskCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationTaskResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = requireActiveStudent(req);
-    ensureGroupMember(req.params.id, student, schoolId);
+    const student = await requireActiveStudent(req);
+    await ensureGroupMember(req.params.id, student, schoolId);
 
     const { title, description, assigned_to, due_date } =
       req.body as StudentCollaborationTaskCreatePayload;
     if (assigned_to) {
-      ensureAssignedStudentIsGroupMember(assigned_to, req.params.id, schoolId);
+      await ensureAssignedStudentIsGroupMember(assigned_to, req.params.id, schoolId);
     }
 
     const taskId = uuidv4();
-    const createTask = db.transaction(() => {
-      db.prepare(
+    await knex.transaction(async (trx) => {
+      await trx.raw(
         `INSERT INTO collab_tasks (
            id,
            group_id,
@@ -607,25 +646,26 @@ router.post(
            due_date,
            school_id
          ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        taskId,
-        req.params.id,
-        title.trim(),
-        nullableTrimmed(description),
-        assigned_to ?? null,
-        nullableTrimmed(due_date),
-        schoolId,
+        [
+          taskId,
+          req.params.id,
+          title.trim(),
+          nullableTrimmed(description),
+          assigned_to ?? null,
+          nullableTrimmed(due_date),
+          schoolId,
+        ],
       );
 
-      db.prepare(
+      await trx.raw(
         `UPDATE collab_groups
          SET updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      ).run(req.params.id, schoolId);
+        [req.params.id, schoolId],
+      );
     });
-    createTask();
 
-    const createdTask = getCollaborationTaskById(taskId, schoolId);
+    const createdTask = await getCollaborationTaskById(taskId, schoolId);
     if (!createdTask) {
       throw new AppError("Collaboration task could not be loaded", 500);
     }
@@ -643,31 +683,32 @@ router.put(
   validate(studentCollaborationTaskStatusSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationTaskResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = requireActiveStudent(req);
-    const task = getCollaborationTask(req.params.id, schoolId);
+    const student = await requireActiveStudent(req);
+    const task = await getCollaborationTask(req.params.id, schoolId);
     if (!task) {
       throw new AppError("Task not found", 404);
     }
 
-    ensureGroupMember(task.group_id, student, schoolId);
+    await ensureGroupMember(task.group_id, student, schoolId);
 
     const { status } = req.body as StudentCollaborationTaskStatusPayload;
-    const updateTask = db.transaction(() => {
-      db.prepare(
+    await knex.transaction(async (trx) => {
+      await trx.raw(
         `UPDATE collab_tasks
          SET status = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      ).run(status, req.params.id, schoolId);
+        [status, req.params.id, schoolId],
+      );
 
-      db.prepare(
+      await trx.raw(
         `UPDATE collab_groups
          SET updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      ).run(task.group_id, schoolId);
+        [task.group_id, schoolId],
+      );
     });
-    updateTask();
 
-    const updatedTask = getCollaborationTaskById(req.params.id, schoolId);
+    const updatedTask = await getCollaborationTaskById(req.params.id, schoolId);
     if (!updatedTask) {
       throw new AppError("Task not found", 404);
     }
@@ -685,33 +726,22 @@ router.patch(
   validate(studentCollaborationTaskUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationTaskResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = requireActiveStudent(req);
-    const task = getCollaborationTask(req.params.id, schoolId);
+    const student = await requireActiveStudent(req);
+    const task = await getCollaborationTask(req.params.id, schoolId);
     if (!task) {
       throw new AppError("Task not found", 404);
     }
 
-    ensureGroupMember(task.group_id, student, schoolId);
+    await ensureGroupMember(task.group_id, student, schoolId);
 
-    const payload = req.body as StudentCollaborationTaskUpdatePayload;
-    const titleProvided = Object.hasOwn(payload, "title");
-    const descriptionProvided = Object.hasOwn(payload, "description");
-    const assignedToProvided = Object.hasOwn(payload, "assigned_to");
-    const dueDateProvided = Object.hasOwn(payload, "due_date");
-    const statusProvided = Object.hasOwn(payload, "status");
+    const payload = buildTaskUpdateFields(req.body as StudentCollaborationTaskUpdatePayload);
 
-    const title = titleProvided ? (payload.title?.trim() ?? "") : null;
-    const description = descriptionProvided ? clearableTrimmed(payload.description) : null;
-    const assignedTo = assignedToProvided ? clearableTrimmed(payload.assigned_to) : null;
-    const dueDate = dueDateProvided ? clearableTrimmed(payload.due_date) : null;
-    const status = statusProvided ? (payload.status ?? null) : null;
-
-    if (assignedTo) {
-      ensureAssignedStudentIsGroupMember(assignedTo, task.group_id, schoolId);
+    if (payload.assignedTo) {
+      await ensureAssignedStudentIsGroupMember(payload.assignedTo, task.group_id, schoolId);
     }
 
-    const updateTask = db.transaction(() => {
-      db.prepare(
+    await knex.transaction(async (trx) => {
+      await trx.raw(
         `UPDATE collab_tasks
          SET title = CASE WHEN ? THEN ? ELSE title END,
              description = CASE WHEN ? THEN ? ELSE description END,
@@ -720,30 +750,31 @@ router.patch(
              status = CASE WHEN ? THEN ? ELSE status END,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      ).run(
-        titleProvided ? 1 : 0,
-        title,
-        descriptionProvided ? 1 : 0,
-        description,
-        assignedToProvided ? 1 : 0,
-        assignedTo,
-        dueDateProvided ? 1 : 0,
-        dueDate,
-        statusProvided ? 1 : 0,
-        status,
-        req.params.id,
-        schoolId,
+        [
+          payload.titleProvided,
+          payload.title,
+          payload.descriptionProvided,
+          payload.description,
+          payload.assignedToProvided,
+          payload.assignedTo,
+          payload.dueDateProvided,
+          payload.dueDate,
+          payload.statusProvided,
+          payload.status,
+          req.params.id,
+          schoolId,
+        ],
       );
 
-      db.prepare(
+      await trx.raw(
         `UPDATE collab_groups
          SET updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      ).run(task.group_id, schoolId);
+        [task.group_id, schoolId],
+      );
     });
-    updateTask();
 
-    const updatedTask = getCollaborationTaskById(req.params.id, schoolId);
+    const updatedTask = await getCollaborationTaskById(req.params.id, schoolId);
     if (!updatedTask) {
       throw new AppError("Task not found", 404);
     }
@@ -761,27 +792,28 @@ router.delete(
   validate(studentCollaborationTaskParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCollaborationEmptyResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = requireActiveStudent(req);
-    const task = getCollaborationTask(req.params.id, schoolId);
+    const student = await requireActiveStudent(req);
+    const task = await getCollaborationTask(req.params.id, schoolId);
     if (!task) {
       throw new AppError("Task not found", 404);
     }
 
-    ensureGroupMember(task.group_id, student, schoolId);
+    await ensureGroupMember(task.group_id, student, schoolId);
 
-    const deleteTask = db.transaction(() => {
-      db.prepare(
+    await knex.transaction(async (trx) => {
+      await trx.raw(
         `DELETE FROM collab_tasks
          WHERE id = ? AND school_id = ?`,
-      ).run(req.params.id, schoolId);
+        [req.params.id, schoolId],
+      );
 
-      db.prepare(
+      await trx.raw(
         `UPDATE collab_groups
          SET updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      ).run(task.group_id, schoolId);
+        [task.group_id, schoolId],
+      );
     });
-    deleteTask();
 
     const response: StudentCollaborationEmptyResponse = {
       status: "success",

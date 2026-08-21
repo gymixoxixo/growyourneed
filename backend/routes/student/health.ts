@@ -1,7 +1,7 @@
 import { type Response, Router } from "express";
 import { hasImmunizationRecord, parseImmunizationEntries } from "../../../shared/immunizations";
 import type { StudentHealthRecord, StudentHealthResponse } from "../../../shared/student-health";
-import db from "../../db";
+import { qGet } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { catchAsync } from "../../utils/error-handler";
@@ -59,7 +59,7 @@ router.get(
   validate(studentHealthQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentHealthResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
 
     if (!student) {
       const response: StudentHealthResponse = {
@@ -70,9 +70,8 @@ router.get(
       return;
     }
 
-    const row = db
-      .prepare(
-        `SELECT m.id, m.student_id, s.name AS student_name, m.allergies,
+    const row = await qGet<StudentHealthRow>(
+      `SELECT m.id, m.student_id, s.name AS student_name, m.allergies,
                 m.medications, m.conditions, m.immunizations_json,
                 m.emergency_contact, m.insurance_provider, m.insurance_number,
                 m.blood_type, m.last_clinic_visit, m.notes, m.school_id,
@@ -84,8 +83,8 @@ router.get(
          WHERE m.student_id = ?
            AND m.school_id = ?
          LIMIT 1`,
-      )
-      .get(student.id, schoolId) as StudentHealthRow | undefined;
+      [student.id, schoolId],
+    );
     const response: StudentHealthResponse = {
       status: "success",
       data: row ? serializeHealthRecord(row) : null,

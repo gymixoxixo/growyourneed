@@ -1,29 +1,54 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import apiClient from "../../lib/api-client";
 
-interface Poll {
+export type PollStatus = "active" | "closed" | "draft";
+export type PollType = "exit-ticket" | "poll" | "quiz";
+export type PollQuestionType = "multiple_choice" | "open_text" | "rating" | "yes_no";
+
+export interface Poll {
   id: string;
   teacher_id: string;
-  school_id: string;
+  class_id: string;
+  class_name: string | null;
+  title: string;
   question: string;
-  options_json: string;
-  status: "draft" | "active" | "closed";
-  class_id: string | null;
-  course_id: string | null;
+  type: PollType;
+  questions_json: string;
+  response_count: number | string;
+  status: PollStatus;
+  school_id: string;
   created_at: string;
+  updated_at: string;
 }
 
-interface PollResult {
+export interface PollResponse {
+  id: string;
+  poll_id: string;
+  student_id: string;
+  answers_json: string;
+  submitted_at: string;
+  school_id: string;
+  student_name: string;
+}
+
+export interface PollResult {
   option: string;
   count: number;
   percentage: number;
 }
 
-interface CreatePollPayload {
-  question: string;
+export interface PollResultsResponse {
+  poll: Poll;
+  responses: PollResponse[];
+  results: PollResult[];
+  total_responses: number;
+}
+
+export interface CreatePollPayload {
+  class_id: string;
   options: string[];
-  class_id?: string;
-  course_id?: string;
+  poll_type: PollQuestionType;
+  question: string;
 }
 
 export function usePolls(filters?: { status?: string }) {
@@ -46,7 +71,7 @@ export function usePollResults(id: string) {
     queryFn: async () => {
       const { data } = await apiClient.get<{
         status: string;
-        data: { poll: Poll; results: PollResult[]; total_responses: number };
+        data: PollResultsResponse;
       }>(`/teacher/polls/${id}/results`);
       return data.data;
     },
@@ -58,10 +83,22 @@ export function useCreatePoll() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payload: CreatePollPayload) => {
+      const options = payload.options.map((option) => option.trim()).filter(Boolean);
       const { data } = await apiClient.post<{
         status: string;
-        data: { id: string };
-      }>("/teacher/polls", payload);
+        data: Poll;
+      }>("/teacher/polls", {
+        class_id: payload.class_id,
+        questions: [
+          {
+            options,
+            poll_type: payload.poll_type,
+            question: payload.question,
+          },
+        ],
+        title: payload.question,
+        type: "poll",
+      });
       return data.data;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["polls"] }),
@@ -71,7 +108,7 @@ export function useCreatePoll() {
 export function useUpdatePollStatus() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: "draft" | "active" | "closed" }) => {
+    mutationFn: async ({ id, status }: { id: string; status: PollStatus }) => {
       await apiClient.patch(`/teacher/polls/${id}/status`, { status });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["polls"] }),

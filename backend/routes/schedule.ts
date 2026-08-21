@@ -6,7 +6,7 @@ import type {
   AdminScheduleEntry,
   AdminScheduleUpdatePayload,
 } from "../../shared/admin-course-schedule";
-import db from "../db";
+import { qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import {
@@ -38,20 +38,19 @@ function getScheduleEntry(
   id: string,
   schoolId: string,
   teacherId?: string,
-): AdminScheduleEntry | undefined {
+): Promise<AdminScheduleEntry | undefined> {
   const where = teacherId
     ? "WHERE s.id = ? AND s.school_id = ? AND s.teacher_id = ?"
     : "WHERE s.id = ? AND s.school_id = ?";
   const params = teacherId ? [id, schoolId, teacherId] : [id, schoolId];
-  return db
-    .prepare(
-      `SELECT ${JOIN_COLS}
-       FROM schedule s
-       LEFT JOIN courses c ON s.course_id = c.id AND s.school_id = c.school_id
-       LEFT JOIN users u ON s.teacher_id = u.id AND s.school_id = u.school_id
-       ${where}`,
-    )
-    .get(...params) as AdminScheduleEntry | undefined;
+  return qGet<AdminScheduleEntry>(
+    `SELECT ${JOIN_COLS}
+     FROM schedule s
+     LEFT JOIN courses c ON s.course_id = c.id AND s.school_id = c.school_id
+     LEFT JOIN users u ON s.teacher_id = u.id AND s.school_id = u.school_id
+     ${where}`,
+    params,
+  );
 }
 
 router.get(
@@ -93,7 +92,7 @@ router.get(
       params.push(room);
     }
     query += " ORDER BY s.day_of_week, s.start_time";
-    const data = db.prepare(query).all(...params) as AdminScheduleEntry[];
+    const data = await qAll<AdminScheduleEntry>(query, params);
     res.json({ status: "success", data });
   }),
 );
@@ -103,7 +102,7 @@ router.get(
   validate(scheduleIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
-    const data = getScheduleEntry(
+    const data = await getScheduleEntry(
       req.params.id,
       schoolId,
       req.user.role === "teacher" ? req.user.id : undefined,
@@ -122,23 +121,24 @@ router.post(
     const slot = normalizeTimetableSlotPayload(req.user, body, {
       requirePeriod: false,
     });
-    assertTimetableReferences(req.user, slot);
-    assertNoTimetableConflicts("schedule", schoolId, slot);
+    await assertTimetableReferences(req.user, slot);
+    await assertNoTimetableConflicts("schedule", schoolId, slot);
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       "INSERT INTO schedule (id, course_id, teacher_id, room, day_of_week, start_time, end_time, school_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(
-      id,
-      slot.course_id,
-      slot.teacher_id,
-      slot.room,
-      slot.day_of_week,
-      slot.start_time,
-      slot.end_time,
-      schoolId,
+      [
+        id,
+        slot.course_id,
+        slot.teacher_id,
+        slot.room,
+        slot.day_of_week,
+        slot.start_time,
+        slot.end_time,
+        schoolId,
+      ],
     );
-    const entry = getScheduleEntry(
+    const entry = await getScheduleEntry(
       id,
       schoolId,
       req.user.role === "teacher" ? req.user.id : undefined,
@@ -153,7 +153,7 @@ router.put(
   validate(scheduleUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
-    const existing = assertCanManageTimetableSlot(req.user, "schedule", req.params.id);
+    const existing = await assertCanManageTimetableSlot(req.user, "schedule", req.params.id);
     const body = req.body as Omit<AdminScheduleUpdatePayload, "id">;
     const slot = normalizeTimetableSlotPayload(
       req.user,
@@ -169,22 +169,23 @@ router.put(
         requirePeriod: false,
       },
     );
-    assertTimetableReferences(req.user, slot);
-    assertNoTimetableConflicts("schedule", schoolId, slot, req.params.id);
+    await assertTimetableReferences(req.user, slot);
+    await assertNoTimetableConflicts("schedule", schoolId, slot, req.params.id);
 
-    db.prepare(
+    await qRun(
       "UPDATE schedule SET course_id = ?, teacher_id = ?, room = ?, day_of_week = ?, start_time = ?, end_time = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-    ).run(
-      slot.course_id,
-      slot.teacher_id,
-      slot.room,
-      slot.day_of_week,
-      slot.start_time,
-      slot.end_time,
-      req.params.id,
-      schoolId,
+      [
+        slot.course_id,
+        slot.teacher_id,
+        slot.room,
+        slot.day_of_week,
+        slot.start_time,
+        slot.end_time,
+        req.params.id,
+        schoolId,
+      ],
     );
-    const data = getScheduleEntry(
+    const data = await getScheduleEntry(
       req.params.id,
       schoolId,
       req.user.role === "teacher" ? req.user.id : undefined,
@@ -199,8 +200,8 @@ router.delete(
   validate(scheduleDeleteSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireTimetableSchoolId(req.user);
-    assertCanManageTimetableSlot(req.user, "schedule", req.params.id);
-    db.prepare("DELETE FROM schedule WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
+    await assertCanManageTimetableSlot(req.user, "schedule", req.params.id);
+    await qRun("DELETE FROM schedule WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

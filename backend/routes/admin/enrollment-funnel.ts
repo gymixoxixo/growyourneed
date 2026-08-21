@@ -11,7 +11,7 @@ import type {
   AdminEnrollmentStageCounts,
   AdminEnrollmentStageSourceCount,
 } from "../../../shared/admin-enrollment-funnel";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -29,13 +29,17 @@ interface UserIdentityRow {
 }
 
 interface CountRow {
-  count: number;
+  count: number | string;
 }
 
 interface StageCountRow {
   stage: AdminEnrollmentLeadStage;
-  count: number;
+  count: number | string;
 }
+
+type StageSourceCountRow = Omit<AdminEnrollmentStageSourceCount, "count"> & {
+  count: number | string;
+};
 
 const LEAD_COLUMNS = `
   l.id,
@@ -93,35 +97,48 @@ function queryFilters(req: AuthRequest): AdminEnrollmentLeadFilters {
   };
 }
 
-function getAssignableUser(userId: string | undefined, schoolId: string): UserIdentityRow | null {
+function toCount(value: number | string | null | undefined): number {
+  const numeric = Number(value ?? 0);
+  return Number.isFinite(numeric) ? numeric : 0;
+}
+
+function normalizeStageSourceCount(row: StageSourceCountRow): AdminEnrollmentStageSourceCount {
+  return {
+    ...row,
+    count: toCount(row.count),
+  };
+}
+
+async function getAssignableUser(
+  userId: string | undefined,
+  schoolId: string,
+): Promise<UserIdentityRow | null> {
   if (!userId) return null;
-  const user = db
-    .prepare(
-      `SELECT id, name
-       FROM users
-       WHERE id = ? AND school_id = ? AND role IN ('admin', 'staff')`,
-    )
-    .get(userId, schoolId) as UserIdentityRow | undefined;
+  const user = await qGet<UserIdentityRow>(
+    `SELECT id, name
+     FROM users
+     WHERE id = ? AND school_id = ? AND role IN ('admin', 'staff')`,
+    [userId, schoolId],
+  );
   if (!user) {
     throw new AppError("Assigned user not found", 404);
   }
   return user;
 }
 
-function getLead(id: string, schoolId: string): AdminEnrollmentLead | undefined {
-  return db
-    .prepare(
-      `SELECT ${LEAD_COLUMNS}
-       FROM enrollment_leads l
-       LEFT JOIN users u
-         ON l.assigned_to = u.id AND u.school_id = l.school_id
-       WHERE l.id = ? AND l.school_id = ?`,
-    )
-    .get(id, schoolId) as AdminEnrollmentLead | undefined;
+function getLead(id: string, schoolId: string): Promise<AdminEnrollmentLead | undefined> {
+  return qGet<AdminEnrollmentLead>(
+    `SELECT ${LEAD_COLUMNS}
+     FROM enrollment_leads l
+     LEFT JOIN users u
+       ON l.assigned_to = u.id AND u.school_id = l.school_id
+     WHERE l.id = ? AND l.school_id = ?`,
+    [id, schoolId],
+  );
 }
 
-function fetchLead(id: string, schoolId: string): AdminEnrollmentLead {
-  const lead = getLead(id, schoolId);
+async function fetchLead(id: string, schoolId: string): Promise<AdminEnrollmentLead> {
+  const lead = await getLead(id, schoolId);
   if (!lead) {
     throw new AppError("Lead not found", 404);
   }
@@ -144,44 +161,44 @@ function conversionRate(total: number, enrolled: number): number {
   return Number(((enrolled / total) * 100).toFixed(1));
 }
 
-function buildStats(schoolId: string): AdminEnrollmentFunnelStats {
+async function buildStats(schoolId: string): Promise<AdminEnrollmentFunnelStats> {
   const byStage = blankStageCounts();
-  const stageRows = db
-    .prepare(
-      `SELECT stage, COUNT(*) AS count
-       FROM enrollment_leads
-       WHERE school_id = ?
-       GROUP BY stage`,
-    )
-    .all(schoolId) as StageCountRow[];
+  const stageRows = await qAll<StageCountRow>(
+    `SELECT stage, COUNT(*) AS count
+     FROM enrollment_leads
+     WHERE school_id = ?
+     GROUP BY stage`,
+    [schoolId],
+  );
 
   for (const row of stageRows) {
-    byStage[row.stage] = row.count;
+    byStage[row.stage] = toCount(row.count);
   }
 
-  const totalRow = db
-    .prepare(
-      `SELECT COUNT(*) AS count
-       FROM enrollment_leads
-       WHERE school_id = ?`,
-    )
-    .get(schoolId) as CountRow;
+  const totalRow = await qGet<CountRow>(
+    `SELECT COUNT(*) AS count
+     FROM enrollment_leads
+     WHERE school_id = ?`,
+    [schoolId],
+  );
+  const total = toCount(totalRow?.count);
 
-  const byStageSource = db
-    .prepare(
+  const byStageSource = (
+    await qAll<StageSourceCountRow>(
       `SELECT stage, source, COUNT(*) AS count
        FROM enrollment_leads
        WHERE school_id = ?
        GROUP BY stage, source
        ORDER BY stage, source`,
+      [schoolId],
     )
-    .all(schoolId) as AdminEnrollmentStageSourceCount[];
+  ).map(normalizeStageSourceCount);
 
   return {
     by_stage: byStage,
     by_stage_source: byStageSource,
-    total: totalRow.count,
-    conversion_rate: conversionRate(totalRow.count, byStage.enrolled),
+    total,
+    conversion_rate: conversionRate(total, byStage.enrolled),
   };
 }
 
@@ -208,7 +225,7 @@ router.get(
     }
 
     sql += " ORDER BY l.created_at DESC";
-    const leads = db.prepare(sql).all(...params) as AdminEnrollmentLead[];
+    const leads = await qAll<AdminEnrollmentLead>(sql, params);
     res.json({ status: "success", data: leads });
   }),
 );
@@ -218,7 +235,7 @@ router.get(
   validate(enrollmentFunnelStatsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    res.json({ status: "success", data: buildStats(schoolId) });
+    res.json({ status: "success", data: await buildStats(schoolId) });
   }),
 );
 
@@ -229,10 +246,10 @@ router.post(
     const schoolId = requireSchoolId(req);
     const { name, email, phone, grade_level, source, stage, notes, assigned_to, expected_year } =
       req.body as AdminEnrollmentLeadCreatePayload;
-    getAssignableUser(assigned_to, schoolId);
+    await getAssignableUser(assigned_to, schoolId);
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO enrollment_leads (
          id,
          name,
@@ -246,21 +263,22 @@ router.post(
          expected_year,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      name.trim(),
-      normalizeOptionalText(email) ?? null,
-      normalizeOptionalText(phone) ?? null,
-      normalizeOptionalText(grade_level) ?? null,
-      source ?? null,
-      stage ?? "inquiry",
-      normalizeOptionalText(notes) ?? null,
-      assigned_to ?? null,
-      normalizeOptionalText(expected_year) ?? null,
-      schoolId,
+      [
+        id,
+        name.trim(),
+        normalizeOptionalText(email) ?? null,
+        normalizeOptionalText(phone) ?? null,
+        normalizeOptionalText(grade_level) ?? null,
+        source ?? null,
+        stage ?? "inquiry",
+        normalizeOptionalText(notes) ?? null,
+        assigned_to ?? null,
+        normalizeOptionalText(expected_year) ?? null,
+        schoolId,
+      ],
     );
 
-    res.status(201).json({ status: "success", data: fetchLead(id, schoolId) });
+    res.status(201).json({ status: "success", data: await fetchLead(id, schoolId) });
   }),
 );
 
@@ -269,12 +287,12 @@ router.put(
   validate(enrollmentLeadUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = fetchLead(req.params.id, schoolId);
+    const existing = await fetchLead(req.params.id, schoolId);
     const { name, email, phone, grade_level, source, stage, notes, assigned_to, expected_year } =
       req.body as Omit<AdminEnrollmentLeadUpdatePayload, "id">;
-    getAssignableUser(assigned_to, schoolId);
+    await getAssignableUser(assigned_to, schoolId);
 
-    db.prepare(
+    await qRun(
       `UPDATE enrollment_leads SET
          name = ?,
          email = ?,
@@ -287,21 +305,22 @@ router.put(
          expected_year = ?,
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      nextRequiredText(name, existing.name),
-      nextOptionalText(email, existing.email),
-      nextOptionalText(phone, existing.phone),
-      nextOptionalText(grade_level, existing.grade_level),
-      source === undefined ? existing.source : source,
-      stage ?? existing.stage,
-      nextOptionalText(notes, existing.notes),
-      assigned_to === undefined ? existing.assigned_to : assigned_to,
-      nextOptionalText(expected_year, existing.expected_year),
-      existing.id,
-      schoolId,
+      [
+        nextRequiredText(name, existing.name),
+        nextOptionalText(email, existing.email),
+        nextOptionalText(phone, existing.phone),
+        nextOptionalText(grade_level, existing.grade_level),
+        source === undefined ? existing.source : source,
+        stage ?? existing.stage,
+        nextOptionalText(notes, existing.notes),
+        assigned_to === undefined ? existing.assigned_to : assigned_to,
+        nextOptionalText(expected_year, existing.expected_year),
+        existing.id,
+        schoolId,
+      ],
     );
 
-    res.json({ status: "success", data: fetchLead(existing.id, schoolId) });
+    res.json({ status: "success", data: await fetchLead(existing.id, schoolId) });
   }),
 );
 
@@ -310,11 +329,12 @@ router.delete(
   validate(enrollmentLeadIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = fetchLead(req.params.id, schoolId);
-    db.prepare(
+    const existing = await fetchLead(req.params.id, schoolId);
+    await qRun(
       `DELETE FROM enrollment_leads
        WHERE id = ? AND school_id = ?`,
-    ).run(existing.id, schoolId);
+      [existing.id, schoolId],
+    );
     res.json({ status: "success", data: { id: existing.id } });
   }),
 );

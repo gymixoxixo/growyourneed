@@ -6,9 +6,10 @@ import type {
   AdminAssetCategoryCount,
   AdminAssetCreatePayload,
   AdminAssetStats,
+  AdminAssetStatus,
   AdminAssetUpdatePayload,
 } from "../../shared/admin-assets";
-import db from "../db";
+import { qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -25,57 +26,90 @@ const ASSET_COLUMNS =
   "id, name, asset_tag, category, brand, model, serial_number, purchase_date, purchase_cost, warranty_expiry, condition, assigned_to, assigned_to_name, location, status, notes, school_id, created_at, updated_at";
 
 interface CountRow {
-  count: number;
+  count: NumericValue;
 }
 
 interface TotalValueRow {
-  total: number;
+  total: NumericValue | null;
 }
 
 interface UserNameRow {
   name: string | null;
 }
 
+type NumericValue = number | string;
+
+interface DbAdminAsset extends Omit<AdminAsset, "purchase_cost"> {
+  purchase_cost: NumericValue | null;
+}
+
+interface DbAdminAssetCategoryCount extends Omit<AdminAssetCategoryCount, "count"> {
+  count: NumericValue;
+}
+
 const router = Router();
 router.use(protect);
 router.use(restrictTo("admin"));
 
-function requireSchoolId(req: AuthRequest) {
+function requireSchoolId(req: AuthRequest): string {
   if (!req.user.school_id) {
     throw new AppError("School-scoped admin access required", 403);
   }
   return req.user.school_id;
 }
 
-function normalizeOptionalText(value: string | undefined) {
+function toNumber(value: NumericValue | null | undefined): number {
+  if (value === null || value === undefined) return 0;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : 0;
+}
+
+function normalizeAsset(row: DbAdminAsset): AdminAsset {
+  return {
+    ...row,
+    purchase_cost: row.purchase_cost === null ? null : toNumber(row.purchase_cost),
+  };
+}
+
+function normalizeCategoryCount(row: DbAdminAssetCategoryCount): AdminAssetCategoryCount {
+  return {
+    category: row.category,
+    count: toNumber(row.count),
+  };
+}
+
+function normalizeOptionalText(value: string | undefined): string | null | undefined {
   if (value === undefined) return;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function nextOptionalText(value: string | undefined, fallback: string | null) {
+function nextOptionalText(value: string | undefined, fallback: string | null): string | null {
   const normalized = normalizeOptionalText(value);
   return normalized === undefined ? fallback : normalized;
 }
 
-function nextRequiredText(value: string | undefined, fallback: string) {
+function nextRequiredText(value: string | undefined, fallback: string): string {
   return value === undefined ? fallback : value.trim();
 }
 
-function nullableDate(value: string | undefined) {
+function nullableDate(value: string | undefined): string | null | undefined {
   return normalizeOptionalText(value);
 }
 
-function getAsset(id: string, schoolId: string) {
-  return db
-    .prepare(`SELECT ${ASSET_COLUMNS} FROM assets WHERE id = ? AND school_id = ?`)
-    .get(id, schoolId) as AdminAsset | undefined;
+async function getAsset(id: string, schoolId: string): Promise<AdminAsset | undefined> {
+  const row = await qGet<DbAdminAsset>(
+    `SELECT ${ASSET_COLUMNS} FROM assets WHERE id = ? AND school_id = ?`,
+    [id, schoolId],
+  );
+  return row ? normalizeAsset(row) : undefined;
 }
 
-function ensureSameSchoolUser(userId: string, schoolId: string) {
-  const user = db
-    .prepare("SELECT name FROM users WHERE id = ? AND school_id = ?")
-    .get(userId, schoolId) as UserNameRow | undefined;
+async function ensureSameSchoolUser(userId: string, schoolId: string): Promise<UserNameRow> {
+  const user = await qGet<UserNameRow>("SELECT name FROM users WHERE id = ? AND school_id = ?", [
+    userId,
+    schoolId,
+  ]);
 
   if (!user) {
     throw new AppError("Asset assignee not found for this school", 404);
@@ -84,18 +118,19 @@ function ensureSameSchoolUser(userId: string, schoolId: string) {
   return user;
 }
 
-function countAssets(schoolId: string, status?: string) {
+async function countAssets(schoolId: string, status?: AdminAssetStatus): Promise<number> {
   if (status) {
-    return (
-      db
-        .prepare("SELECT COUNT(*) as count FROM assets WHERE school_id = ? AND status = ?")
-        .get(schoolId, status) as CountRow
-    ).count;
+    const row = await qGet<CountRow>(
+      "SELECT COUNT(*) as count FROM assets WHERE school_id = ? AND status = ?",
+      [schoolId, status],
+    );
+    return toNumber(row?.count);
   }
 
-  return (
-    db.prepare("SELECT COUNT(*) as count FROM assets WHERE school_id = ?").get(schoolId) as CountRow
-  ).count;
+  const row = await qGet<CountRow>("SELECT COUNT(*) as count FROM assets WHERE school_id = ?", [
+    schoolId,
+  ]);
+  return toNumber(row?.count);
 }
 
 router.get(
@@ -131,7 +166,7 @@ router.get(
     }
 
     sql += " ORDER BY created_at DESC";
-    const data = db.prepare(sql).all(...params) as AdminAsset[];
+    const data = (await qAll<DbAdminAsset>(sql, params)).map(normalizeAsset);
     res.json({ status: "success", data });
   }),
 );
@@ -141,24 +176,33 @@ router.get(
   validate(assetStatsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const totalValue = db
-      .prepare("SELECT COALESCE(SUM(purchase_cost), 0) as total FROM assets WHERE school_id = ?")
-      .get(schoolId) as TotalValueRow;
-    const byCategory = db
-      .prepare(
-        "SELECT category, COUNT(*) as count FROM assets WHERE school_id = ? GROUP BY category ORDER BY category ASC",
-      )
-      .all(schoolId) as AdminAssetCategoryCount[];
+    const [totalValue, byCategory, total, assigned, available, maintenance, retired, lost] =
+      await Promise.all([
+        qGet<TotalValueRow>(
+          "SELECT COALESCE(SUM(purchase_cost), 0) as total FROM assets WHERE school_id = ?",
+          [schoolId],
+        ),
+        qAll<DbAdminAssetCategoryCount>(
+          "SELECT category, COUNT(*) as count FROM assets WHERE school_id = ? GROUP BY category ORDER BY category ASC",
+          [schoolId],
+        ),
+        countAssets(schoolId),
+        countAssets(schoolId, "assigned"),
+        countAssets(schoolId, "available"),
+        countAssets(schoolId, "maintenance"),
+        countAssets(schoolId, "retired"),
+        countAssets(schoolId, "lost"),
+      ]);
 
     const data: AdminAssetStats = {
-      total: countAssets(schoolId),
-      assigned: countAssets(schoolId, "assigned"),
-      available: countAssets(schoolId, "available"),
-      maintenance: countAssets(schoolId, "maintenance"),
-      retired: countAssets(schoolId, "retired"),
-      lost: countAssets(schoolId, "lost"),
-      total_value: totalValue.total,
-      by_category: byCategory,
+      total,
+      assigned,
+      available,
+      maintenance,
+      retired,
+      lost,
+      total_value: toNumber(totalValue?.total),
+      by_category: byCategory.map(normalizeCategoryCount),
     };
 
     res.json({ status: "success", data });
@@ -170,7 +214,7 @@ router.get(
   validate(assetIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = getAsset(req.params.id, schoolId);
+    const data = await getAsset(req.params.id, schoolId);
     if (!data) throw new AppError("Asset not found", 404);
     res.json({ status: "success", data });
   }),
@@ -198,31 +242,32 @@ router.post(
     } = req.body as AdminAssetCreatePayload;
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO assets (
          id, name, asset_tag, category, brand, model, serial_number,
          purchase_date, purchase_cost, warranty_expiry, condition, location,
          status, notes, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      name.trim(),
-      normalizeOptionalText(asset_tag) ?? null,
-      category,
-      normalizeOptionalText(brand) ?? null,
-      normalizeOptionalText(model) ?? null,
-      normalizeOptionalText(serial_number) ?? null,
-      nullableDate(purchase_date) ?? null,
-      purchase_cost ?? null,
-      nullableDate(warranty_expiry) ?? null,
-      condition ?? "good",
-      normalizeOptionalText(location) ?? null,
-      status ?? "available",
-      normalizeOptionalText(notes) ?? null,
-      schoolId,
+      [
+        id,
+        name.trim(),
+        normalizeOptionalText(asset_tag) ?? null,
+        category,
+        normalizeOptionalText(brand) ?? null,
+        normalizeOptionalText(model) ?? null,
+        normalizeOptionalText(serial_number) ?? null,
+        nullableDate(purchase_date) ?? null,
+        purchase_cost ?? null,
+        nullableDate(warranty_expiry) ?? null,
+        condition ?? "good",
+        normalizeOptionalText(location) ?? null,
+        status ?? "available",
+        normalizeOptionalText(notes) ?? null,
+        schoolId,
+      ],
     );
 
-    const asset = getAsset(id, schoolId);
+    const asset = await getAsset(id, schoolId);
     if (!asset) throw new AppError("Asset could not be loaded", 500);
     res.status(201).json({ status: "success", data: asset });
   }),
@@ -233,7 +278,7 @@ router.put(
   validate(assetUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getAsset(req.params.id, schoolId);
+    const existing = await getAsset(req.params.id, schoolId);
     if (!existing) throw new AppError("Asset not found", 404);
 
     const {
@@ -252,7 +297,7 @@ router.put(
       notes,
     } = req.body as Omit<AdminAssetUpdatePayload, "id">;
 
-    db.prepare(
+    await qRun(
       `UPDATE assets SET
          name = ?,
          asset_tag = ?,
@@ -269,25 +314,26 @@ router.put(
          notes = ?,
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      nextRequiredText(name, existing.name),
-      nextOptionalText(asset_tag, existing.asset_tag),
-      category ?? existing.category,
-      nextOptionalText(brand, existing.brand),
-      nextOptionalText(model, existing.model),
-      nextOptionalText(serial_number, existing.serial_number),
-      nextOptionalText(purchase_date, existing.purchase_date),
-      purchase_cost ?? existing.purchase_cost,
-      nextOptionalText(warranty_expiry, existing.warranty_expiry),
-      condition ?? existing.condition,
-      nextOptionalText(location, existing.location),
-      status ?? existing.status,
-      nextOptionalText(notes, existing.notes),
-      req.params.id,
-      schoolId,
+      [
+        nextRequiredText(name, existing.name),
+        nextOptionalText(asset_tag, existing.asset_tag),
+        category ?? existing.category,
+        nextOptionalText(brand, existing.brand),
+        nextOptionalText(model, existing.model),
+        nextOptionalText(serial_number, existing.serial_number),
+        nextOptionalText(purchase_date, existing.purchase_date),
+        purchase_cost ?? existing.purchase_cost,
+        nextOptionalText(warranty_expiry, existing.warranty_expiry),
+        condition ?? existing.condition,
+        nextOptionalText(location, existing.location),
+        status ?? existing.status,
+        nextOptionalText(notes, existing.notes),
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const data = getAsset(req.params.id, schoolId);
+    const data = await getAsset(req.params.id, schoolId);
     if (!data) throw new AppError("Asset could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -298,16 +344,16 @@ router.post(
   validate(assetAssignSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getAsset(req.params.id, schoolId);
+    const existing = await getAsset(req.params.id, schoolId);
     if (!existing) throw new AppError("Asset not found", 404);
 
     const { assigned_to, assigned_to_name, location } = req.body as Omit<
       AdminAssetAssignPayload,
       "id"
     >;
-    ensureSameSchoolUser(assigned_to, schoolId);
+    await ensureSameSchoolUser(assigned_to, schoolId);
 
-    db.prepare(
+    await qRun(
       `UPDATE assets SET
          assigned_to = ?,
          assigned_to_name = ?,
@@ -315,15 +361,16 @@ router.post(
          status = 'assigned',
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      assigned_to,
-      assigned_to_name.trim(),
-      nextOptionalText(location, existing.location),
-      req.params.id,
-      schoolId,
+      [
+        assigned_to,
+        assigned_to_name.trim(),
+        nextOptionalText(location, existing.location),
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const data = getAsset(req.params.id, schoolId);
+    const data = await getAsset(req.params.id, schoolId);
     if (!data) throw new AppError("Asset could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -334,19 +381,20 @@ router.post(
   validate(assetIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getAsset(req.params.id, schoolId);
+    const existing = await getAsset(req.params.id, schoolId);
     if (!existing) throw new AppError("Asset not found", 404);
 
-    db.prepare(
+    await qRun(
       `UPDATE assets SET
          assigned_to = NULL,
          assigned_to_name = NULL,
          status = 'available',
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(req.params.id, schoolId);
+      [req.params.id, schoolId],
+    );
 
-    const data = getAsset(req.params.id, schoolId);
+    const data = await getAsset(req.params.id, schoolId);
     if (!data) throw new AppError("Asset could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -357,10 +405,10 @@ router.delete(
   validate(assetIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getAsset(req.params.id, schoolId);
+    const existing = await getAsset(req.params.id, schoolId);
     if (!existing) throw new AppError("Asset not found", 404);
 
-    db.prepare("DELETE FROM assets WHERE id = ? AND school_id = ?").run(req.params.id, schoolId);
+    await qRun("DELETE FROM assets WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

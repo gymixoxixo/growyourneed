@@ -4,7 +4,7 @@ import type {
   StudentGradeListResponse,
   StudentGradePublishStatus,
 } from "../../../shared/student-grades";
-import db from "../../db";
+import { qAll } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { VISIBLE_GRADE_SQL } from "../../services/gradebook";
@@ -88,7 +88,7 @@ router.get(
   validate(studentGradeListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentGradeListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
 
     if (!student) {
       const response: StudentGradeListResponse = {
@@ -102,9 +102,8 @@ router.get(
     const courseId = getOptionalQueryString(req.query.course_id, "course ID");
     const semester = getOptionalQueryString(req.query.semester, "semester");
 
-    const grades = db
-      .prepare(
-        `SELECT ${COLS}
+    const grades = await qAll<StudentGradeRow>(
+      `SELECT ${COLS}
        FROM grades g
        INNER JOIN students s
          ON s.id = g.student_id
@@ -121,15 +120,15 @@ router.get(
          AND (? IS NULL OR g.course_id = ?)
          AND (? IS NULL OR g.semester = ?)
        ORDER BY g.created_at DESC, g.id ASC`,
-      )
-      .all(
+      [
         student.id,
         schoolId,
         courseId ?? null,
         courseId ?? null,
         semester ?? null,
         semester ?? null,
-      ) as StudentGradeRow[];
+      ],
+    );
 
     const response: StudentGradeListResponse = {
       status: "success",

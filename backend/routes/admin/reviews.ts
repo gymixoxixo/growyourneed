@@ -5,7 +5,7 @@ import type {
   AdminTeacherReviewCreatePayload,
   AdminTeacherReviewUpdatePayload,
 } from "../../../shared/admin-hr-performance";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -15,6 +15,12 @@ import {
   teacherReviewListSchema,
   teacherReviewUpdateSchema,
 } from "../../validations";
+
+type NullableNumericValue = number | string | null;
+
+interface DbTeacherReview extends Omit<AdminTeacherReview, "overall_score"> {
+  overall_score: NullableNumericValue;
+}
 
 const REVIEW_COLUMNS = `
   r.id, r.teacher_id, r.reviewer_id, r.review_period, r.categories_json,
@@ -49,29 +55,43 @@ function nextRequiredText(value: string | undefined, fallback: string) {
   return value === undefined ? fallback : value.trim();
 }
 
-function assertTeacherBelongsToSchool(teacherId: string, schoolId: string) {
-  const teacher = db
-    .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'")
-    .get(teacherId, schoolId) as { id: string } | undefined;
+function toNullableNumber(value: NullableNumericValue | undefined) {
+  if (value === null || value === undefined) return null;
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue) ? numericValue : null;
+}
+
+function normalizeReview(row: DbTeacherReview): AdminTeacherReview {
+  return {
+    ...row,
+    overall_score: toNullableNumber(row.overall_score),
+  };
+}
+
+async function assertTeacherBelongsToSchool(teacherId: string, schoolId: string) {
+  const teacher = await qGet<{ id: string }>(
+    "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
+    [teacherId, schoolId],
+  );
   if (!teacher) {
     throw new AppError("Teacher not found", 404);
   }
 }
 
-function getTeacherReview(id: string, schoolId: string) {
-  return db
-    .prepare(
-      `SELECT ${REVIEW_COLUMNS}
-       FROM teacher_reviews r
-       INNER JOIN users u
-         ON u.id = r.teacher_id
-        AND u.school_id = r.school_id
-       LEFT JOIN users rv
-         ON rv.id = r.reviewer_id
-        AND rv.school_id = r.school_id
-       WHERE r.id = ? AND r.school_id = ?`,
-    )
-    .get(id, schoolId) as AdminTeacherReview | undefined;
+async function getTeacherReview(id: string, schoolId: string) {
+  const row = await qGet<DbTeacherReview>(
+    `SELECT ${REVIEW_COLUMNS}
+     FROM teacher_reviews r
+     INNER JOIN users u
+       ON u.id = r.teacher_id
+      AND u.school_id = r.school_id
+     LEFT JOIN users rv
+       ON rv.id = r.reviewer_id
+      AND rv.school_id = r.school_id
+     WHERE r.id = ? AND r.school_id = ?`,
+    [id, schoolId],
+  );
+  return row ? normalizeReview(row) : undefined;
 }
 
 router.get(
@@ -108,7 +128,8 @@ router.get(
     }
 
     sql += " ORDER BY r.created_at DESC";
-    const reviews = db.prepare(sql).all(...params) as AdminTeacherReview[];
+    const rows = await qAll<DbTeacherReview>(sql, params);
+    const reviews = rows.map(normalizeReview);
     res.json({ status: "success", data: reviews });
   }),
 );
@@ -129,30 +150,31 @@ router.post(
       status,
     } = req.body as AdminTeacherReviewCreatePayload;
 
-    assertTeacherBelongsToSchool(teacher_id, schoolId);
+    await assertTeacherBelongsToSchool(teacher_id, schoolId);
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO teacher_reviews (
          id, teacher_id, reviewer_id, review_period, categories_json,
          overall_score, strengths, areas_for_growth, goals_json, status,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      teacher_id,
-      req.user.id,
-      review_period.trim(),
-      JSON.stringify(categories ?? {}),
-      overall_score ?? null,
-      normalizeOptionalText(strengths) ?? null,
-      normalizeOptionalText(areas_for_growth) ?? null,
-      JSON.stringify(goals ?? []),
-      status ?? "draft",
-      schoolId,
+      [
+        id,
+        teacher_id,
+        req.user.id,
+        review_period.trim(),
+        JSON.stringify(categories ?? {}),
+        overall_score ?? null,
+        normalizeOptionalText(strengths) ?? null,
+        normalizeOptionalText(areas_for_growth) ?? null,
+        JSON.stringify(goals ?? []),
+        status ?? "draft",
+        schoolId,
+      ],
     );
 
-    const review = getTeacherReview(id, schoolId);
+    const review = await getTeacherReview(id, schoolId);
     if (!review) throw new AppError("Teacher review could not be loaded", 500);
     res.status(201).json({ status: "success", data: review });
   }),
@@ -163,13 +185,13 @@ router.put(
   validate(teacherReviewUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getTeacherReview(req.params.id, schoolId);
+    const existing = await getTeacherReview(req.params.id, schoolId);
     if (!existing) throw new AppError("Review not found", 404);
 
     const { review_period, categories, overall_score, strengths, areas_for_growth, goals, status } =
       req.body as Omit<AdminTeacherReviewUpdatePayload, "id">;
 
-    db.prepare(
+    await qRun(
       `UPDATE teacher_reviews SET
          review_period = ?,
          categories_json = ?,
@@ -180,19 +202,20 @@ router.put(
          status = ?,
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      nextRequiredText(review_period, existing.review_period),
-      categories !== undefined ? JSON.stringify(categories) : existing.categories_json,
-      overall_score ?? existing.overall_score,
-      nextOptionalText(strengths, existing.strengths),
-      nextOptionalText(areas_for_growth, existing.areas_for_growth),
-      goals !== undefined ? JSON.stringify(goals) : existing.goals_json,
-      status ?? existing.status,
-      req.params.id,
-      schoolId,
+      [
+        nextRequiredText(review_period, existing.review_period),
+        categories !== undefined ? JSON.stringify(categories) : existing.categories_json,
+        overall_score ?? existing.overall_score,
+        nextOptionalText(strengths, existing.strengths),
+        nextOptionalText(areas_for_growth, existing.areas_for_growth),
+        goals !== undefined ? JSON.stringify(goals) : existing.goals_json,
+        status ?? existing.status,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const review = getTeacherReview(req.params.id, schoolId);
+    const review = await getTeacherReview(req.params.id, schoolId);
     if (!review) throw new AppError("Teacher review could not be loaded", 500);
     res.json({ status: "success", data: review });
   }),
@@ -203,13 +226,13 @@ router.delete(
   validate(teacherReviewIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getTeacherReview(req.params.id, schoolId);
+    const existing = await getTeacherReview(req.params.id, schoolId);
     if (!existing) throw new AppError("Review not found", 404);
 
-    db.prepare("DELETE FROM teacher_reviews WHERE id = ? AND school_id = ?").run(
+    await qRun("DELETE FROM teacher_reviews WHERE id = ? AND school_id = ?", [
       req.params.id,
       schoolId,
-    );
+    ]);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

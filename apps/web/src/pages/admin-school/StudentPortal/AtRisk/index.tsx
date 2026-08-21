@@ -180,6 +180,30 @@ export default function AtRisk() {
     }
   };
 
+  const retryStats = () => {
+    refetchStats().catch((error: unknown) => {
+      toast.error(
+        getErrorMessage(error, t("at_risk.retry_summary_error", "Could not reload summary")),
+      );
+    });
+  };
+
+  const retryFlags = () => {
+    refetch().catch((error: unknown) => {
+      toast.error(
+        getErrorMessage(error, t("at_risk.load_error_title", "At-risk flags unavailable")),
+      );
+    });
+  };
+
+  const retryStudents = () => {
+    refetchStudents().catch((error: unknown) => {
+      toast.error(
+        getErrorMessage(error, t("at_risk.students_load_error", "Students could not be loaded.")),
+      );
+    });
+  };
+
   const createStudentUnavailable = studentsLoading || studentsError || students.length === 0;
 
   return (
@@ -270,7 +294,7 @@ export default function AtRisk() {
         ) : statsError ? (
           <button
             type="button"
-            onClick={() => void refetchStats()}
+            onClick={retryStats}
             disabled={statsFetching}
             className="inline-flex items-center gap-2 rounded-xl border border-red-100 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 disabled:opacity-60"
           >
@@ -300,7 +324,7 @@ export default function AtRisk() {
           </p>
           <button
             type="button"
-            onClick={() => void refetch()}
+            onClick={retryFlags}
             disabled={isFetching}
             className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
           >
@@ -398,10 +422,14 @@ export default function AtRisk() {
             </div>
             <div className="flex flex-col gap-4 p-6">
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-500">
+                <label
+                  htmlFor="at-risk-student"
+                  className="mb-1 block text-xs font-medium text-gray-500"
+                >
                   {t("at_risk.student", "Student")} *
                 </label>
                 <select
+                  id="at-risk-student"
                   value={studentId}
                   onChange={(event) => setStudentId(event.target.value)}
                   disabled={studentsLoading}
@@ -428,7 +456,7 @@ export default function AtRisk() {
                     <span>{t("at_risk.students_load_error", "Students could not be loaded.")}</span>
                     <button
                       type="button"
-                      onClick={() => void refetchStudents()}
+                      onClick={retryStudents}
                       disabled={studentsFetching}
                       className="inline-flex items-center gap-1 text-red-700 underline-offset-2 hover:underline disabled:opacity-60"
                     >
@@ -441,10 +469,14 @@ export default function AtRisk() {
                 )}
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-500">
+                <label
+                  htmlFor="at-risk-level"
+                  className="mb-1 block text-xs font-medium text-gray-500"
+                >
                   {t("at_risk.risk_level", "Risk Level")} *
                 </label>
                 <select
+                  id="at-risk-level"
                   value={riskLevel}
                   onChange={(event) => setRiskLevel(event.target.value as AdminAtRiskLevel)}
                   className="w-full rounded-xl border border-gray-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
@@ -457,10 +489,14 @@ export default function AtRisk() {
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-500">
+                <label
+                  htmlFor="at-risk-factors"
+                  className="mb-1 block text-xs font-medium text-gray-500"
+                >
                   {t("at_risk.factors", "Risk Factors")} *
                 </label>
                 <textarea
+                  id="at-risk-factors"
                   value={factors}
                   onChange={(event) => setFactors(event.target.value)}
                   rows={3}
@@ -472,10 +508,14 @@ export default function AtRisk() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-gray-500">
+                <label
+                  htmlFor="at-risk-notes"
+                  className="mb-1 block text-xs font-medium text-gray-500"
+                >
                   {t("at_risk.notes", "Notes")}
                 </label>
                 <textarea
+                  id="at-risk-notes"
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
                   rows={2}

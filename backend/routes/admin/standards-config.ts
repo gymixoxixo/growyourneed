@@ -5,7 +5,7 @@ import type {
   AdminGradingStandardsConfigCreatePayload,
   AdminGradingStandardsConfigUpdatePayload,
 } from "../../../shared/admin-standards-config";
-import db from "../../db";
+import { knex, qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -41,31 +41,24 @@ function nextOptionalText(value: string | undefined, fallback: string | null): s
   return normalized === undefined ? fallback : normalized;
 }
 
-function getConfig(id: string, schoolId: string): AdminGradingStandardsConfig | undefined {
-  return db
-    .prepare(
-      `SELECT ${CONFIG_COLUMNS}
-       FROM grading_standards_config
-       WHERE id = ? AND school_id = ?`,
-    )
-    .get(id, schoolId) as AdminGradingStandardsConfig | undefined;
+async function getConfig(
+  id: string,
+  schoolId: string,
+): Promise<AdminGradingStandardsConfig | undefined> {
+  return qGet<AdminGradingStandardsConfig>(
+    `SELECT ${CONFIG_COLUMNS}
+     FROM grading_standards_config
+     WHERE id = ? AND school_id = ?`,
+    [id, schoolId],
+  );
 }
 
-function fetchConfig(id: string, schoolId: string): AdminGradingStandardsConfig {
-  const config = getConfig(id, schoolId);
+async function fetchConfig(id: string, schoolId: string): Promise<AdminGradingStandardsConfig> {
+  const config = await getConfig(id, schoolId);
   if (!config) {
     throw new AppError("Config not found", 404);
   }
   return config;
-}
-
-function clearDefaultConfig(schoolId: string) {
-  db.prepare(
-    `UPDATE grading_standards_config
-     SET is_default = 0,
-         updated_at = CURRENT_TIMESTAMP
-     WHERE school_id = ?`,
-  ).run(schoolId);
 }
 
 function normalizeLevels(levels: AdminGradingStandardsConfigCreatePayload["levels"]) {
@@ -85,14 +78,13 @@ router.get(
   validate(standardsConfigListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const configs = db
-      .prepare(
-        `SELECT ${CONFIG_COLUMNS}
-         FROM grading_standards_config
-         WHERE school_id = ?
-         ORDER BY is_default DESC, created_at DESC`,
-      )
-      .all(schoolId) as AdminGradingStandardsConfig[];
+    const configs = await qAll<AdminGradingStandardsConfig>(
+      `SELECT ${CONFIG_COLUMNS}
+       FROM grading_standards_config
+       WHERE school_id = ?
+       ORDER BY is_default DESC, created_at DESC`,
+      [schoolId],
+    );
     res.json({ status: "success", data: configs });
   }),
 );
@@ -106,11 +98,17 @@ router.post(
       req.body as AdminGradingStandardsConfigCreatePayload;
     const id = uuidv4();
 
-    const createConfig = db.transaction(() => {
+    await knex.transaction(async (trx) => {
       if (is_default) {
-        clearDefaultConfig(schoolId);
+        await trx.raw(
+          `UPDATE grading_standards_config
+           SET is_default = 0,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE school_id = ?`,
+          [schoolId],
+        );
       }
-      db.prepare(
+      await trx.raw(
         `INSERT INTO grading_standards_config (
            id,
            name,
@@ -119,20 +117,20 @@ router.post(
            is_default,
            school_id
          ) VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(
-        id,
-        name.trim(),
-        JSON.stringify(normalizeLevels(levels)),
-        normalizeOptionalText(description) ?? null,
-        is_default ? 1 : 0,
-        schoolId,
+        [
+          id,
+          name.trim(),
+          JSON.stringify(normalizeLevels(levels)),
+          normalizeOptionalText(description) ?? null,
+          is_default ? 1 : 0,
+          schoolId,
+        ],
       );
     });
-    createConfig();
 
     res.status(201).json({
       status: "success",
-      data: fetchConfig(id, schoolId),
+      data: await fetchConfig(id, schoolId),
     });
   }),
 );
@@ -142,17 +140,23 @@ router.put(
   validate(standardsConfigUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = fetchConfig(req.params.id, schoolId);
+    const existing = await fetchConfig(req.params.id, schoolId);
     const { name, levels, description, is_default } = req.body as Omit<
       AdminGradingStandardsConfigUpdatePayload,
       "id"
     >;
 
-    const updateConfig = db.transaction(() => {
+    await knex.transaction(async (trx) => {
       if (is_default) {
-        clearDefaultConfig(schoolId);
+        await trx.raw(
+          `UPDATE grading_standards_config
+           SET is_default = 0,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE school_id = ?`,
+          [schoolId],
+        );
       }
-      db.prepare(
+      await trx.raw(
         `UPDATE grading_standards_config SET
            name = ?,
            levels_json = ?,
@@ -160,20 +164,20 @@ router.put(
            is_default = ?,
            updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      ).run(
-        name === undefined ? existing.name : name.trim(),
-        levels === undefined ? existing.levels_json : JSON.stringify(normalizeLevels(levels)),
-        nextOptionalText(description, existing.description),
-        is_default === undefined ? existing.is_default : is_default ? 1 : 0,
-        existing.id,
-        schoolId,
+        [
+          name === undefined ? existing.name : name.trim(),
+          levels === undefined ? existing.levels_json : JSON.stringify(normalizeLevels(levels)),
+          nextOptionalText(description, existing.description),
+          is_default === undefined ? existing.is_default : is_default ? 1 : 0,
+          existing.id,
+          schoolId,
+        ],
       );
     });
-    updateConfig();
 
     res.json({
       status: "success",
-      data: fetchConfig(existing.id, schoolId),
+      data: await fetchConfig(existing.id, schoolId),
     });
   }),
 );
@@ -183,11 +187,12 @@ router.delete(
   validate(standardsConfigIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = fetchConfig(req.params.id, schoolId);
-    db.prepare(
+    const existing = await fetchConfig(req.params.id, schoolId);
+    await qRun(
       `DELETE FROM grading_standards_config
        WHERE id = ? AND school_id = ?`,
-    ).run(existing.id, schoolId);
+      [existing.id, schoolId],
+    );
     res.json({ status: "success", data: { id: existing.id } });
   }),
 );

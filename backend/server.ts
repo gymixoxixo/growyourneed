@@ -37,6 +37,7 @@ import { createServer as createViteServer, type ViteDevServer } from "vite";
 import config from "./config";
 import db from "./db";
 import knexInstance from "./db-knex";
+import { qGet } from "./db-query";
 import { type AuthRequest, protect } from "./middleware/auth";
 import { initSocketIO } from "./socket";
 import { swaggerSpec } from "./swagger";
@@ -729,10 +730,9 @@ class AdvancedMonitoring {
   private async checkDatabase(): Promise<"connected" | "error" | "disconnected"> {
     try {
       const result = await this.dbCircuitBreaker.execute(async () => {
-        const row = db.prepare("SELECT 1 as ok").get() as DatabaseRow | null;
-        return row;
+        return qGet<DatabaseRow>("SELECT 1 as ok");
       });
-      return result !== null && result.ok === 1 ? "connected" : "error";
+      return result?.ok === 1 ? "connected" : "error";
     } catch (error) {
       console.error("Database health check failed:", error);
       return "error";
@@ -831,6 +831,7 @@ interface RateLimitAuthContext {
 
 interface RateLimitAuthRequest extends AuthRequest {
   rateLimitAuthContext?: RateLimitAuthContext | null;
+  rateLimitAuthContextPromise?: Promise<RateLimitAuthContext | null>;
 }
 
 function getRequestPath(req: Request): string {
@@ -864,93 +865,101 @@ function planToRateLimitTier(plan: RateLimitPlan | null | undefined): UserTier {
   return "free";
 }
 
-function resolveAccountRateLimitTier(
+async function resolveAccountRateLimitTier(
   user: Pick<AuthUser, "role" | "school_id" | "individual_account_id">,
-): UserTier {
+): Promise<UserTier> {
   if (user.role === "provider") {
     return "enterprise";
   }
 
   if (user.role === "individual" && user.individual_account_id) {
-    const account = db
-      .prepare("SELECT plan FROM individual_accounts WHERE id = ?")
-      .get(user.individual_account_id) as RateLimitPlanRow | undefined;
+    const account = await qGet<RateLimitPlanRow>(
+      "SELECT plan FROM individual_accounts WHERE id = ?",
+      [user.individual_account_id],
+    );
     return planToRateLimitTier(account?.plan);
   }
 
   if (user.school_id) {
-    const school = db.prepare("SELECT plan FROM schools WHERE id = ?").get(user.school_id) as
-      | RateLimitPlanRow
-      | undefined;
+    const school = await qGet<RateLimitPlanRow>("SELECT plan FROM schools WHERE id = ?", [
+      user.school_id,
+    ]);
     return planToRateLimitTier(school?.plan);
   }
 
   return "free";
 }
 
-function resolveRateLimitAuthContext(req: Request): RateLimitAuthContext | null {
+async function loadRateLimitAuthContext(req: Request): Promise<RateLimitAuthContext | null> {
   const authReq = req as RateLimitAuthRequest;
-  if (authReq.rateLimitAuthContext !== undefined) {
-    return authReq.rateLimitAuthContext;
-  }
-
   const authenticatedUser = authReq.user;
   if (authenticatedUser?.id) {
     const authenticatedTier = (authenticatedUser as AuthUser & { tier?: string }).tier;
     const tier: UserTier =
       authenticatedTier === "premium" || authenticatedTier === "enterprise"
         ? authenticatedTier
-        : resolveAccountRateLimitTier(authenticatedUser);
+        : await resolveAccountRateLimitTier(authenticatedUser);
 
-    authReq.rateLimitAuthContext = {
+    return {
       userId: authenticatedUser.id,
       role: authenticatedUser.role,
       tier,
     };
-    return authReq.rateLimitAuthContext;
   }
 
   const authorizationHeader = req.headers.authorization;
   if (!(authorizationHeader && authorizationHeader.startsWith("Bearer "))) {
-    authReq.rateLimitAuthContext = null;
     return null;
   }
 
   const token = authorizationHeader.split(" ")[1];
   if (!token) {
-    authReq.rateLimitAuthContext = null;
     return null;
   }
 
   try {
     const decoded = jwt.verify(token, config.jwtSecret) as RateLimitJwtPayload;
     if (!decoded.id) {
-      authReq.rateLimitAuthContext = null;
       return null;
     }
 
-    const user = db
-      .prepare("SELECT id, role, school_id, individual_account_id FROM users WHERE id = ?")
-      .get(decoded.id) as RateLimitUserRow | undefined;
+    const user = await qGet<RateLimitUserRow>(
+      "SELECT id, role, school_id, individual_account_id FROM users WHERE id = ?",
+      [decoded.id],
+    );
 
     if (!user) {
-      authReq.rateLimitAuthContext = null;
       return null;
     }
 
-    authReq.rateLimitAuthContext = {
+    return {
       userId: user.id,
       role: user.role,
-      tier: resolveAccountRateLimitTier(user),
+      tier: await resolveAccountRateLimitTier(user),
     };
-    return authReq.rateLimitAuthContext;
   } catch {
-    authReq.rateLimitAuthContext = null;
     return null;
   }
 }
 
-function getUserTier(req: Request): UserTier {
+async function resolveRateLimitAuthContext(req: Request): Promise<RateLimitAuthContext | null> {
+  const authReq = req as RateLimitAuthRequest;
+  if (authReq.rateLimitAuthContext !== undefined) {
+    return authReq.rateLimitAuthContext;
+  }
+
+  if (authReq.rateLimitAuthContextPromise) {
+    return authReq.rateLimitAuthContextPromise;
+  }
+
+  const contextPromise = loadRateLimitAuthContext(req);
+  authReq.rateLimitAuthContextPromise = contextPromise;
+  const context = await contextPromise;
+  authReq.rateLimitAuthContext = context;
+  return context;
+}
+
+async function getUserTier(req: Request): Promise<UserTier> {
   const authReq = req as AuthRequest & {
     user?: AuthUser & { tier?: string };
   };
@@ -959,11 +968,11 @@ function getUserTier(req: Request): UserTier {
     return authenticatedTier;
   }
 
-  return resolveRateLimitAuthContext(req)?.tier ?? "free";
+  return (await resolveRateLimitAuthContext(req))?.tier ?? "free";
 }
 
-function getRateLimitKey(req: Request): string {
-  const authContext = resolveRateLimitAuthContext(req);
+async function getRateLimitKey(req: Request): Promise<string> {
+  const authContext = await resolveRateLimitAuthContext(req);
   if (authContext?.userId) {
     return `user:${authContext.userId}`;
   }
@@ -1295,8 +1304,8 @@ async function startServer(): Promise<{
     // Dynamic rate limiter based on user tier
     const dynamicRateLimiter: RateLimitRequestHandler = rateLimit({
       windowMs: 15 * 60 * 1000, // 15 minutes
-      max: (req: Request): number => {
-        const tier = getUserTier(req);
+      max: async (req: Request): Promise<number> => {
+        const tier = await getUserTier(req);
         return RATE_LIMIT_TIERS[tier];
       },
       standardHeaders: true,
@@ -1318,8 +1327,8 @@ async function startServer(): Promise<{
 
     const analyticsEventsRateLimiter: RateLimitRequestHandler = rateLimit({
       windowMs: 5 * 60 * 1000,
-      max: (req: Request): number => {
-        const tier = getUserTier(req);
+      max: async (req: Request): Promise<number> => {
+        const tier = await getUserTier(req);
         if (tier === "enterprise") {
           return 20000;
         }

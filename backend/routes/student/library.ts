@@ -5,7 +5,7 @@ import type {
   StudentLibraryTransaction,
   StudentLibraryTransactionListResponse,
 } from "../../../shared/student-library";
-import db from "../../db";
+import { qAll } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { catchAsync } from "../../utils/error-handler";
@@ -26,7 +26,7 @@ router.get(
   "/books",
   validate(studentLibraryBooksQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentLibraryBookListResponse>) => {
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentLibraryBookListResponse = {
         status: "success",
@@ -61,14 +61,13 @@ router.get(
       params.push(pattern, pattern, pattern);
     }
 
-    const books = db
-      .prepare(
-        `SELECT ${BOOK_COLS}
+    const books = await qAll<StudentLibraryBook>(
+      `SELECT ${BOOK_COLS}
          FROM library_books
          WHERE ${where.join(" AND ")}
          ORDER BY title ASC`,
-      )
-      .all(...params) as StudentLibraryBook[];
+      params,
+    );
 
     const response: StudentLibraryBookListResponse = {
       status: "success",
@@ -82,7 +81,7 @@ router.get(
   "/transactions",
   validate(studentLibraryTransactionsQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentLibraryTransactionListResponse>) => {
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentLibraryTransactionListResponse = {
         status: "success",
@@ -92,9 +91,8 @@ router.get(
       return;
     }
 
-    const transactions = db
-      .prepare(
-        `SELECT
+    const transactions = await qAll<StudentLibraryTransaction>(
+      `SELECT
            t.id,
            t.book_id,
            t.borrower_id,
@@ -118,8 +116,8 @@ router.get(
            AND t.borrower_id = ?
          ORDER BY COALESCE(t.return_date, t.due_date, t.issue_date) DESC,
                   t.created_at DESC`,
-      )
-      .all(student.school_id, student.id) as StudentLibraryTransaction[];
+      [student.school_id, student.id],
+    );
 
     const response: StudentLibraryTransactionListResponse = {
       status: "success",

@@ -71,6 +71,10 @@ export const providerSchoolParamsSchema = z.object({
   params: providerIdParams,
 });
 
+export const providerIndividualParamsSchema = z.object({
+  params: providerIdParams,
+});
+
 export const providerSchoolTransportLocationSchema = z.object({
   params: providerSchoolTransportParams,
   body: z.object({
@@ -141,6 +145,16 @@ export const providerChangePlanSchema = z.object({
     max_teachers: z.number().int().positive().optional(),
     notes: z.string().trim().max(500).optional(),
   }),
+});
+
+export const providerChangeIndividualPlanSchema = z.object({
+  params: providerIdParams,
+  body: z
+    .object({
+      plan: providerPlanSchema,
+      notes: z.string().trim().max(500).optional(),
+    })
+    .strict(),
 });
 
 export const providerExtendTrialSchema = z.object({

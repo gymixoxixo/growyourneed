@@ -169,7 +169,19 @@ export default function SkillsTracking() {
     },
   ];
 
-  if (isError) return <ErrorState onRetry={() => void refetch()} />;
+  const retrySkills = () => {
+    refetch().catch(() => {
+      toast.error(t("skills.reload_failed", "Unable to reload skills"));
+    });
+  };
+
+  const retryStudents = () => {
+    refetchStudents().catch(() => {
+      toast.error(t("skills.students_reload_failed", "Unable to reload students"));
+    });
+  };
+
+  if (isError) return <ErrorState onRetry={retrySkills} />;
 
   return (
     <motion.div
@@ -203,6 +215,7 @@ export default function SkillsTracking() {
           },
         ].map((tab) => (
           <button
+            type="button"
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap transition-all ${
@@ -230,6 +243,7 @@ export default function SkillsTracking() {
             </p>
           </div>
           <button
+            type="button"
             onClick={() => setShowModal(true)}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5"
           >
@@ -383,7 +397,7 @@ export default function SkillsTracking() {
           students={studentOptions}
           isStudentsLoading={isStudentsLoading}
           isStudentsError={isStudentsError}
-          onRetryStudents={() => void refetchStudents()}
+          onRetryStudents={retryStudents}
           onClose={() => setShowModal(false)}
         />
       )}
@@ -454,6 +468,7 @@ function SkillCard({
       <div className="flex gap-2">
         {!skill.verified && (
           <button
+            type="button"
             onClick={() =>
               verifySkill.mutate(skill.id, {
                 onSuccess: () => toast.success(t("skills.verified_success", "Skill verified")),
@@ -471,12 +486,14 @@ function SkillCard({
           </button>
         )}
         <button
+          type="button"
           onClick={() =>
             deleteSkill.mutate(skill.id, {
               onSuccess: () => toast.success(t("skills.deleted", "Skill removed")),
             })
           }
           disabled={deleteSkill.isPending}
+          aria-label={t("skills.delete", "Delete skill")}
           className="py-2 px-3 bg-red-50 text-red-500 rounded-xl text-sm font-medium hover:bg-red-100 transition-colors"
         >
           <X className="w-3.5 h-3.5" />
@@ -503,7 +520,6 @@ function AddSkillModal({
 }: AddSkillModalProps) {
   const { t } = useTranslation();
   const createSkill = useCreateSkill();
-  const overlayRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState<CreateSkillPayload>({
     student_id: "",
@@ -550,15 +566,17 @@ function AddSkillModal({
     "w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent focus:bg-white transition-all";
 
   return (
-    <div
-      ref={overlayRef}
-      onClick={(e) => e.target === overlayRef.current && onClose()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+      <button
+        type="button"
+        aria-label={t("common.close", "Close")}
+        onClick={onClose}
+        className="absolute inset-0 h-full w-full cursor-default"
+      />
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
+        className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100 shrink-0">
@@ -580,7 +598,7 @@ function AddSkillModal({
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
+        <form id="add-skill-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
           <div className="px-6 py-5 space-y-5">
             <StudentSelector
               value={form.student_id}
@@ -594,10 +612,14 @@ function AddSkillModal({
               onRetry={onRetryStudents}
             />
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+              <label
+                htmlFor="skill-name"
+                className="block text-xs font-semibold text-gray-600 mb-1.5"
+              >
                 {t("skills.name", "Skill Name")} *
               </label>
               <input
+                id="skill-name"
                 ref={nameRef}
                 type="text"
                 value={form.name}
@@ -609,10 +631,14 @@ function AddSkillModal({
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                <label
+                  htmlFor="skill-category"
+                  className="block text-xs font-semibold text-gray-600 mb-1.5"
+                >
                   {t("skills.category", "Category")}
                 </label>
                 <select
+                  id="skill-category"
                   value={form.category}
                   onChange={(e) => {
                     const nextCategory = e.target.value;
@@ -635,10 +661,14 @@ function AddSkillModal({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                <label
+                  htmlFor="skill-level"
+                  className="block text-xs font-semibold text-gray-600 mb-1.5"
+                >
                   {t("skills.level", "Level")}
                 </label>
                 <select
+                  id="skill-level"
                   value={form.level}
                   onChange={(e) => {
                     const nextLevel = e.target.value;
@@ -662,10 +692,14 @@ function AddSkillModal({
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+              <label
+                htmlFor="skill-progress"
+                className="block text-xs font-semibold text-gray-600 mb-1.5"
+              >
                 {t("skills.progress", "Progress")} ({form.progress}%)
               </label>
               <input
+                id="skill-progress"
                 type="range"
                 min="0"
                 max="100"
@@ -680,10 +714,14 @@ function AddSkillModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+              <label
+                htmlFor="skill-notes"
+                className="block text-xs font-semibold text-gray-600 mb-1.5"
+              >
                 {t("skills.notes", "Notes")}
               </label>
               <textarea
+                id="skill-notes"
                 value={form.notes ?? ""}
                 onChange={(e) => setForm((prev) => ({ ...prev, notes: e.target.value }))}
                 rows={3}
@@ -704,7 +742,8 @@ function AddSkillModal({
             {t("common.cancel", "Cancel")}
           </button>
           <button
-            onClick={handleSubmit}
+            type="submit"
+            form="add-skill-form"
             disabled={createSkill.isPending}
             className="px-5 py-2.5 rounded-xl text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all disabled:opacity-50 flex items-center gap-2"
           >

@@ -6,7 +6,7 @@ import type {
   AdminCollaborationRoom,
 } from "../../shared/admin-collaboration";
 import { parseAdminCollaborationParticipantIds } from "../../shared/admin-collaboration";
-import db from "../db";
+import { qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -24,10 +24,15 @@ type CollaborationListQuery = NonNullable<z.infer<typeof collaborationListSchema
 type CollaborationCreateBody = z.infer<typeof collaborationCreateSchema>["body"];
 type CollaborationUpdateBody = z.infer<typeof collaborationUpdateSchema>["body"];
 
-type CollaborationRoomRow = Omit<AdminCollaborationRoom, "participant_count">;
+type CollaborationRoomRow = Omit<
+  AdminCollaborationRoom,
+  "max_participants" | "participant_count"
+> & {
+  max_participants: number | string;
+};
 
 interface CountRow {
-  count: number;
+  count: number | string;
 }
 
 function requireSchoolId(req: AuthRequest): string {
@@ -81,35 +86,45 @@ function normalizeOptionalText(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function toNumber(value: number | string | null | undefined, label: string): number {
+  const numericValue = Number(value ?? 0);
+  if (!Number.isFinite(numericValue)) {
+    throw new AppError(`${label} is invalid`, 422);
+  }
+  return numericValue;
+}
+
 function mapRoom(row: CollaborationRoomRow): AdminCollaborationRoom {
   return {
     ...row,
+    max_participants: toNumber(row.max_participants, "Collaboration room capacity"),
     participant_count: parseParticipantIds(row.participant_ids).length,
   };
 }
 
-function getRoomById(id: string, schoolId: string): AdminCollaborationRoom | undefined {
-  const row = db
-    .prepare(
-      `SELECT ${COLLABORATION_COLUMNS}
+async function getRoomById(
+  id: string,
+  schoolId: string,
+): Promise<AdminCollaborationRoom | undefined> {
+  const row = await qGet<CollaborationRoomRow>(
+    `SELECT ${COLLABORATION_COLUMNS}
        FROM collaboration_rooms
        WHERE id = ? AND school_id = ?`,
-    )
-    .get(id, schoolId) as CollaborationRoomRow | undefined;
+    [id, schoolId],
+  );
   return row ? mapRoom(row) : undefined;
 }
 
-function assertParticipantsBelongToSchool(participantIds: string[], schoolId: string) {
+async function assertParticipantsBelongToSchool(participantIds: string[], schoolId: string) {
   if (participantIds.length === 0) return;
   const placeholders = participantIds.map(() => "?").join(", ");
-  const row = db
-    .prepare(
-      `SELECT COUNT(*) as count
+  const row = await qGet<CountRow>(
+    `SELECT COUNT(*) as count
        FROM users
        WHERE school_id = ? AND id IN (${placeholders})`,
-    )
-    .get(schoolId, ...participantIds) as CountRow;
-  if (row.count !== participantIds.length) {
+    [schoolId, ...participantIds],
+  );
+  if (toNumber(row?.count, "Participant count") !== participantIds.length) {
     throw new AppError("One or more participants were not found", 404);
   }
 }
@@ -143,7 +158,7 @@ router.get(
     }
 
     query += " ORDER BY created_at DESC";
-    const data = (db.prepare(query).all(...params) as CollaborationRoomRow[]).map(mapRoom);
+    const data = (await qAll<CollaborationRoomRow>(query, params)).map(mapRoom);
     res.json({ status: "success", data });
   }),
 );
@@ -153,7 +168,7 @@ router.get(
   validate(collaborationIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = getRoomById(req.params.id, schoolId);
+    const data = await getRoomById(req.params.id, schoolId);
     if (!data) throw new AppError("Collaboration room not found", 404);
     res.json({ status: "success", data });
   }),
@@ -168,26 +183,27 @@ router.post(
     const participantIds = uniqueParticipantIds(body.participant_ids);
     const maxParticipants = body.max_participants ?? 10;
 
-    assertParticipantsBelongToSchool(participantIds, schoolId);
+    await assertParticipantsBelongToSchool(participantIds, schoolId);
     assertRoomCapacity(participantIds.length, maxParticipants);
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO collaboration_rooms (
          id, name, description, owner_id, max_participants, participant_ids,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      body.name,
-      normalizeOptionalText(body.description),
-      req.user.id,
-      maxParticipants,
-      JSON.stringify(participantIds),
-      schoolId,
+      [
+        id,
+        body.name,
+        normalizeOptionalText(body.description),
+        req.user.id,
+        maxParticipants,
+        JSON.stringify(participantIds),
+        schoolId,
+      ],
     );
 
-    const data = getRoomById(id, schoolId);
+    const data = await getRoomById(id, schoolId);
     if (!data) {
       throw new AppError("Created collaboration room could not be loaded", 500);
     }
@@ -200,7 +216,7 @@ router.put(
   validate(collaborationUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getRoomById(req.params.id, schoolId);
+    const existing = await getRoomById(req.params.id, schoolId);
     if (!existing) throw new AppError("Collaboration room not found", 404);
 
     const body = parseCollaborationUpdate(req);
@@ -210,10 +226,10 @@ router.put(
         : parseParticipantIds(existing.participant_ids);
     const maxParticipants = body.max_participants ?? existing.max_participants;
 
-    assertParticipantsBelongToSchool(participantIds, schoolId);
+    await assertParticipantsBelongToSchool(participantIds, schoolId);
     assertRoomCapacity(participantIds.length, maxParticipants);
 
-    db.prepare(
+    await qRun(
       `UPDATE collaboration_rooms
        SET name = ?,
            description = ?,
@@ -221,18 +237,19 @@ router.put(
            participant_ids = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      body.name ?? existing.name,
-      body.description !== undefined
-        ? normalizeOptionalText(body.description)
-        : existing.description,
-      maxParticipants,
-      JSON.stringify(participantIds),
-      req.params.id,
-      schoolId,
+      [
+        body.name ?? existing.name,
+        body.description !== undefined
+          ? normalizeOptionalText(body.description)
+          : existing.description,
+        maxParticipants,
+        JSON.stringify(participantIds),
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const data = getRoomById(req.params.id, schoolId);
+    const data = await getRoomById(req.params.id, schoolId);
     if (!data) {
       throw new AppError("Updated collaboration room could not be loaded", 500);
     }
@@ -245,7 +262,7 @@ router.patch(
   validate(collaborationIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const room = getRoomById(req.params.id, schoolId);
+    const room = await getRoomById(req.params.id, schoolId);
     if (!room) throw new AppError("Collaboration room not found", 404);
 
     const participants = parseParticipantIds(room.participant_ids);
@@ -257,13 +274,14 @@ router.patch(
     }
 
     participants.push(req.user.id);
-    db.prepare(
+    await qRun(
       `UPDATE collaboration_rooms
        SET participant_ids = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(JSON.stringify(participants), req.params.id, schoolId);
+      [JSON.stringify(participants), req.params.id, schoolId],
+    );
 
-    const data = getRoomById(req.params.id, schoolId);
+    const data = await getRoomById(req.params.id, schoolId);
     if (!data) {
       throw new AppError("Joined collaboration room could not be loaded", 500);
     }
@@ -276,19 +294,20 @@ router.patch(
   validate(collaborationIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const room = getRoomById(req.params.id, schoolId);
+    const room = await getRoomById(req.params.id, schoolId);
     if (!room) throw new AppError("Collaboration room not found", 404);
 
     const participants = parseParticipantIds(room.participant_ids).filter(
       (participantId) => participantId !== req.user.id,
     );
-    db.prepare(
+    await qRun(
       `UPDATE collaboration_rooms
        SET participant_ids = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(JSON.stringify(participants), req.params.id, schoolId);
+      [JSON.stringify(participants), req.params.id, schoolId],
+    );
 
-    const data = getRoomById(req.params.id, schoolId);
+    const data = await getRoomById(req.params.id, schoolId);
     if (!data) {
       throw new AppError("Left collaboration room could not be loaded", 500);
     }
@@ -301,13 +320,13 @@ router.delete(
   validate(collaborationIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getRoomById(req.params.id, schoolId);
+    const existing = await getRoomById(req.params.id, schoolId);
     if (!existing) throw new AppError("Collaboration room not found", 404);
 
-    db.prepare("DELETE FROM collaboration_rooms WHERE id = ? AND school_id = ?").run(
+    await qRun("DELETE FROM collaboration_rooms WHERE id = ? AND school_id = ?", [
       req.params.id,
       schoolId,
-    );
+    ]);
     res.json({ status: "success", data: deleteResult(req.params.id) });
   }),
 );

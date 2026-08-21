@@ -12,7 +12,7 @@ import {
   Hash,
   Languages,
   Loader2,
-  Map,
+  Map as MapIcon,
   MapPin,
   Radio,
   RotateCcw,
@@ -22,7 +22,7 @@ import {
   Type,
 } from "lucide-react";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ErrorState from "../../../../components/ErrorState";
 import { useLocalizationSettings } from "../../../../hooks/admin-school/useSettings";
@@ -31,28 +31,39 @@ import { useLocalizationSettings } from "../../../../hooks/admin-school/useSetti
 function useTilt(ref: React.RefObject<HTMLDivElement | null>, intensity = 4) {
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [active, setActive] = useState(false);
-  const onMove = useCallback(
-    (e: React.MouseEvent) => {
-      if (!ref.current) return;
-      const r = ref.current.getBoundingClientRect();
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+
+    const onMove = (event: MouseEvent) => {
+      const r = element.getBoundingClientRect();
       setPos({
-        x: (e.clientX - r.left) / r.width - 0.5,
-        y: (e.clientY - r.top) / r.height - 0.5,
+        x: (event.clientX - r.left) / r.width - 0.5,
+        y: (event.clientY - r.top) / r.height - 0.5,
       });
       setActive(true);
-    },
-    [ref],
-  );
-  const onLeave = useCallback(() => {
-    setPos({ x: 0, y: 0 });
-    setActive(false);
-  }, []);
+    };
+    const onLeave = () => {
+      setPos({ x: 0, y: 0 });
+      setActive(false);
+    };
+
+    element.addEventListener("mousemove", onMove);
+    element.addEventListener("mouseleave", onLeave);
+
+    return () => {
+      element.removeEventListener("mousemove", onMove);
+      element.removeEventListener("mouseleave", onLeave);
+    };
+  }, [ref]);
+
   const style: React.CSSProperties = {
     transform: `perspective(1200px) rotateY(${pos.x * intensity}deg) rotateX(${-pos.y * intensity}deg)`,
     transition: active ? "transform .05s ease-out" : "transform .6s cubic-bezier(.3,0,.2,1)",
     transformStyle: "preserve-3d" as const,
   };
-  return { style, onMove, onLeave };
+  return { style };
 }
 
 /* ═══════════ DATA ═══════════ */
@@ -78,13 +89,15 @@ const TABS = [
   {
     id: "timezone",
     label: "Timezone",
-    icon: Map,
+    icon: MapIcon,
     color: "#0ea5e9",
     bg: "linear-gradient(135deg, #0ea5e9, #0284c7)",
     lightBg: "linear-gradient(145deg, #e0f2fe, #bae6fd)",
     border: "#7dd3fc",
   },
 ] as const;
+
+type LocalizationTabId = (typeof TABS)[number]["id"];
 
 const TIMEZONES = [
   {
@@ -180,6 +193,8 @@ const TIMEZONES = [
   },
 ];
 
+type TimezoneOption = (typeof TIMEZONES)[number];
+
 const LANGUAGES = [
   { value: "English", code: "en", native: "English", flag: "🇬🇧", dir: "ltr" },
   { value: "Spanish", code: "es", native: "Español", flag: "🇪🇸", dir: "ltr" },
@@ -270,7 +285,7 @@ export default function Localization() {
     isUpdating,
     isError,
   } = useLocalizationSettings();
-  const [activeTab, setActiveTab] = useState("region");
+  const [activeTab, setActiveTab] = useState<LocalizationTabId>("region");
   const [formData, setFormData] = useState({
     timezone: "UTC",
     date_format: "YYYY-MM-DD",
@@ -402,8 +417,6 @@ export default function Localization() {
               ═══════════════════════════════════════ */}
           <div
             ref={navRef}
-            onMouseMove={navTilt.onMove}
-            onMouseLeave={navTilt.onLeave}
             style={{ ...navTilt.style, animation: "lsSlideIn .6s ease-out" }}
             className="shrink-0"
           >
@@ -430,6 +443,7 @@ export default function Localization() {
                   const isActive = activeTab === tab.id;
                   return (
                     <button
+                      type="button"
                       key={tab.id}
                       onClick={() => setActiveTab(tab.id)}
                       className="ls-nav-btn group/nav"
@@ -499,8 +513,6 @@ export default function Localization() {
               ═══════════════════════════════════════ */}
           <div
             ref={contentRef}
-            onMouseMove={contentTilt.onMove}
-            onMouseLeave={contentTilt.onLeave}
             style={{
               ...contentTilt.style,
               animation: "lsSlideIn .7s ease-out .1s both",
@@ -536,7 +548,7 @@ export default function Localization() {
                     <div className="flex items-center gap-3">
                       <div className="ls-header-icon">
                         {(() => {
-                          const tab = TABS.find((t) => t.id === activeTab)!;
+                          const tab = TABS.find((item) => item.id === activeTab) ?? TABS[0];
                           return (
                             <div
                               className="w-full h-full rounded-[inherit] flex items-center justify-center"
@@ -908,11 +920,11 @@ export default function Localization() {
 
                       <div className="space-y-2">
                         {(() => {
-                          const groups: Record<string, typeof TIMEZONES> = {};
-                          TIMEZONES.forEach((tz) => {
-                            if (!groups[tz.region]) groups[tz.region] = [];
+                          const groups: Record<string, TimezoneOption[]> = {};
+                          for (const tz of TIMEZONES) {
+                            groups[tz.region] ??= [];
                             groups[tz.region].push(tz);
-                          });
+                          }
                           return Object.entries(groups).map(([region, zones], gi) => (
                             <div
                               key={region}

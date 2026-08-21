@@ -10,7 +10,7 @@ import type {
   StudentPortfolioUpdatePayload,
 } from "../../../shared/student-portfolio";
 import { getSafeStudentPortfolioFileUrl } from "../../../shared/student-portfolio";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -25,6 +25,17 @@ import {
 const router = Router();
 router.use(protect);
 router.use(restrictTo("student"));
+
+const PORTFOLIO_ITEM_COLUMNS = `id,
+  student_id,
+  title,
+  description,
+  category,
+  file_url,
+  achievement_date,
+  school_id,
+  created_at,
+  updated_at`;
 
 function nullableTrimmed(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
@@ -46,29 +57,19 @@ function getOwnedPortfolioItem(
   itemId: string,
   studentId: string,
   schoolId: string,
-): StudentPortfolioItem {
-  const item = db
-    .prepare(
-      `SELECT id,
-              student_id,
-              title,
-              description,
-              category,
-              file_url,
-              achievement_date,
-              school_id,
-              created_at,
-              updated_at
+): Promise<StudentPortfolioItem> {
+  return qGet<StudentPortfolioItem>(
+    `SELECT ${PORTFOLIO_ITEM_COLUMNS}
        FROM portfolio_items
        WHERE id = ? AND student_id = ? AND school_id = ?`,
-    )
-    .get(itemId, studentId, schoolId) as StudentPortfolioItem | undefined;
+    [itemId, studentId, schoolId],
+  ).then((item) => {
+    if (!item) {
+      throw new AppError("Portfolio item not found", 404);
+    }
 
-  if (!item) {
-    throw new AppError("Portfolio item not found", 404);
-  }
-
-  return item;
+    return item;
+  });
 }
 
 router.get(
@@ -76,7 +77,7 @@ router.get(
   validate(studentPortfolioListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentPortfolioListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentPortfolioListResponse = {
         status: "success",
@@ -86,23 +87,13 @@ router.get(
       return;
     }
 
-    const items = db
-      .prepare(
-        `SELECT id,
-                student_id,
-                title,
-                description,
-                category,
-                file_url,
-                achievement_date,
-                school_id,
-                created_at,
-                updated_at
+    const items = await qAll<StudentPortfolioItem>(
+      `SELECT ${PORTFOLIO_ITEM_COLUMNS}
          FROM portfolio_items
          WHERE student_id = ? AND school_id = ?
          ORDER BY achievement_date DESC, created_at DESC`,
-      )
-      .all(student.id, schoolId) as StudentPortfolioItem[];
+      [student.id, schoolId],
+    );
 
     const response: StudentPortfolioListResponse = {
       status: "success",
@@ -117,7 +108,7 @@ router.post(
   validate(studentPortfolioCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentPortfolioCreateResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
@@ -126,7 +117,7 @@ router.post(
       req.body as StudentPortfolioCreatePayload;
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO portfolio_items (
          id,
          student_id,
@@ -137,20 +128,21 @@ router.post(
          achievement_date,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      student.id,
-      title.trim(),
-      nullableTrimmed(description),
-      category,
-      nullableSafeFileUrl(file_url),
-      nullableTrimmed(achievement_date),
-      schoolId,
+      [
+        id,
+        student.id,
+        title.trim(),
+        nullableTrimmed(description),
+        category,
+        nullableSafeFileUrl(file_url),
+        nullableTrimmed(achievement_date),
+        schoolId,
+      ],
     );
 
     const response: StudentPortfolioCreateResponse = {
       status: "success",
-      data: serializePortfolioItem(getOwnedPortfolioItem(id, student.id, schoolId)),
+      data: serializePortfolioItem(await getOwnedPortfolioItem(id, student.id, schoolId)),
     };
     res.status(201).json(response);
   }),
@@ -161,12 +153,12 @@ router.put(
   validate(studentPortfolioUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentPortfolioItemResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
 
-    const item = getOwnedPortfolioItem(req.params.id, student.id, schoolId);
+    const item = await getOwnedPortfolioItem(req.params.id, student.id, schoolId);
     const payload = req.body as StudentPortfolioUpdatePayload;
     const hasDescription = Object.hasOwn(payload, "description");
     const hasFileUrl = Object.hasOwn(payload, "file_url");
@@ -181,7 +173,7 @@ router.put(
       ? nullableTrimmed(payload.achievement_date)
       : item.achievement_date;
 
-    db.prepare(
+    await qRun(
       `UPDATE portfolio_items
          SET title = ?,
              description = ?,
@@ -190,20 +182,23 @@ router.put(
              achievement_date = ?,
              updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND student_id = ? AND school_id = ?`,
-    ).run(
-      nextTitle,
-      nextDescription,
-      nextCategory,
-      nextFileUrl,
-      nextAchievementDate,
-      req.params.id,
-      student.id,
-      schoolId,
+      [
+        nextTitle,
+        nextDescription,
+        nextCategory,
+        nextFileUrl,
+        nextAchievementDate,
+        req.params.id,
+        student.id,
+        schoolId,
+      ],
     );
 
     const response: StudentPortfolioItemResponse = {
       status: "success",
-      data: serializePortfolioItem(getOwnedPortfolioItem(req.params.id, student.id, schoolId)),
+      data: serializePortfolioItem(
+        await getOwnedPortfolioItem(req.params.id, student.id, schoolId),
+      ),
     };
     res.json(response);
   }),
@@ -214,17 +209,18 @@ router.delete(
   validate(studentPortfolioItemParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentPortfolioEmptyResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
 
-    getOwnedPortfolioItem(req.params.id, student.id, schoolId);
+    await getOwnedPortfolioItem(req.params.id, student.id, schoolId);
 
-    db.prepare(
+    await qRun(
       `DELETE FROM portfolio_items
       WHERE id = ? AND student_id = ? AND school_id = ?`,
-    ).run(req.params.id, student.id, schoolId);
+      [req.params.id, student.id, schoolId],
+    );
 
     const response: StudentPortfolioEmptyResponse = {
       status: "success",

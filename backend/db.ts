@@ -3075,7 +3075,7 @@ const legacyUsersTableNeedsRebuild = (): boolean => {
 };
 
 const ensureUsersLegacyCompatibility = () => {
-  if (!tableExists("users") || !(tableExists("users_legacy_roles") || hasLegacyUserReferences())) {
+  if (!(tableExists("users") && (tableExists("users_legacy_roles") || hasLegacyUserReferences()))) {
     return;
   }
 
@@ -4836,7 +4836,10 @@ db.exec(`
     description TEXT,
     subject TEXT,
     grade_level TEXT,
+    academic_year TEXT,
+    units_json TEXT DEFAULT '[]',
     lessons_json TEXT DEFAULT '[]',
+    is_shared INTEGER DEFAULT 0,
     status TEXT DEFAULT 'draft' CHECK(status IN ('draft','shared','archived')),
     school_id TEXT NOT NULL,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -4867,6 +4870,19 @@ db.exec(`
 `);
 
 // ── Multi-school SaaS: schools registry ─────────────────────────────────────
+addColumnIfNotExists("curriculum_blueprints", "academic_year", "TEXT");
+addColumnIfNotExists("curriculum_blueprints", "units_json", "TEXT DEFAULT '[]'");
+addColumnIfNotExists("curriculum_blueprints", "is_shared", "INTEGER DEFAULT 0");
+db.exec(`
+  UPDATE curriculum_blueprints
+     SET units_json = COALESCE(NULLIF(units_json, ''), lessons_json, '[]'),
+         is_shared = CASE WHEN status = 'shared' THEN 1 ELSE COALESCE(is_shared, 0) END
+   WHERE units_json IS NULL
+      OR units_json = ''
+      OR is_shared IS NULL
+      OR status = 'shared';
+`);
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS schools (
     id TEXT PRIMARY KEY,

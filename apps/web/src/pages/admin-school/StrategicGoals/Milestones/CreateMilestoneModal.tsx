@@ -1,6 +1,6 @@
 import { isAxiosError } from "axios";
 import { Flag, Loader2, X } from "lucide-react";
-import type { ChangeEvent, FormEvent, MouseEvent as ReactMouseEvent } from "react";
+import type { ChangeEvent, FormEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
@@ -69,7 +69,6 @@ export default function CreateMilestoneModal({ isOpen, onClose }: CreateMileston
     isLoading: isObjectivesLoading,
     isError: isObjectivesError,
   } = useObjectives();
-  const overlayRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -84,10 +83,6 @@ export default function CreateMilestoneModal({ isOpen, onClose }: CreateMileston
   const closeModal = (force = false) => {
     if (!force && createMilestone.isPending) return;
     onClose();
-  };
-
-  const handleOverlayClick = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (event.target === overlayRef.current) closeModal();
   };
 
   const setTextField =
@@ -139,20 +134,26 @@ export default function CreateMilestoneModal({ isOpen, onClose }: CreateMileston
   const labelClassName = "block text-xs font-semibold text-gray-600 mb-1.5";
 
   return (
-    <div
-      ref={overlayRef}
-      onClick={handleOverlayClick}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
-    >
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+      <button
+        type="button"
+        aria-label={t("common.close", "Close")}
+        onClick={() => closeModal()}
+        className="absolute inset-0 h-full w-full cursor-default"
+      />
+      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
               <Flag className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-gray-900">New Milestone</h2>
-              <p className="text-xs text-gray-500">Track a strategic goal milestone</p>
+              <h2 className="text-lg font-bold text-gray-900">
+                {t("strategic.new_milestone", "New Milestone")}
+              </h2>
+              <p className="text-xs text-gray-500">
+                {t("strategic.track_milestone", "Track a strategic goal milestone")}
+              </p>
             </div>
           </div>
           <button
@@ -169,24 +170,36 @@ export default function CreateMilestoneModal({ isOpen, onClose }: CreateMileston
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
           <div className="px-6 py-5 space-y-5">
             <div>
-              <label className={labelClassName}>Title *</label>
+              <label htmlFor="milestone-title" className={labelClassName}>
+                {t("common.title", "Title")} *
+              </label>
               <input
                 ref={titleRef}
+                id="milestone-title"
                 type="text"
                 value={form.title}
                 onChange={setTextField("title")}
-                placeholder="e.g. Q3 Enrollment Target"
+                placeholder={t(
+                  "strategic.milestone_title_placeholder",
+                  "e.g. Q3 Enrollment Target",
+                )}
                 className={inputClassName}
                 required
               />
             </div>
 
             <div>
-              <label className={labelClassName}>Description</label>
+              <label htmlFor="milestone-description" className={labelClassName}>
+                {t("common.description", "Description")}
+              </label>
               <textarea
+                id="milestone-description"
                 value={form.description}
                 onChange={setTextField("description")}
-                placeholder="Describe this milestone..."
+                placeholder={t(
+                  "strategic.milestone_description_placeholder",
+                  "Describe this milestone...",
+                )}
                 rows={3}
                 className={`${inputClassName} resize-none`}
               />
@@ -194,8 +207,11 @@ export default function CreateMilestoneModal({ isOpen, onClose }: CreateMileston
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className={labelClassName}>Due Date</label>
+                <label htmlFor="milestone-due-date" className={labelClassName}>
+                  {t("strategic.due_date", "Due Date")}
+                </label>
                 <input
+                  id="milestone-due-date"
                   type="date"
                   value={form.due_date}
                   onChange={setTextField("due_date")}
@@ -203,8 +219,11 @@ export default function CreateMilestoneModal({ isOpen, onClose }: CreateMileston
                 />
               </div>
               <div>
-                <label className={labelClassName}>Objective</label>
+                <label htmlFor="milestone-objective" className={labelClassName}>
+                  {t("strategic.objective", "Objective")}
+                </label>
                 <select
+                  id="milestone-objective"
                   value={form.objective_id}
                   onChange={(event) =>
                     setForm((prev) => ({
@@ -217,10 +236,10 @@ export default function CreateMilestoneModal({ isOpen, onClose }: CreateMileston
                 >
                   <option value="">
                     {isObjectivesLoading
-                      ? "Loading objectives"
+                      ? t("strategic.loading_objectives", "Loading objectives")
                       : isObjectivesError
-                        ? "Objectives unavailable"
-                        : "No linked objective"}
+                        ? t("strategic.objectives_unavailable", "Objectives unavailable")
+                        : t("strategic.no_linked_objective", "No linked objective")}
                   </option>
                   {(objectives ?? []).map((objective) => (
                     <option key={objective.id} value={objective.id}>
@@ -231,14 +250,15 @@ export default function CreateMilestoneModal({ isOpen, onClose }: CreateMileston
               </div>
             </div>
 
-            <div>
-              <label className={labelClassName}>Status</label>
+            <fieldset>
+              <legend className={labelClassName}>{t("common.status", "Status")}</legend>
               <div className="flex flex-wrap gap-2 mt-0.5">
                 {STATUS_OPTIONS.map((option) => (
                   <button
                     key={option.value}
                     type="button"
                     onClick={() => setForm((prev) => ({ ...prev, status: option.value }))}
+                    aria-pressed={form.status === option.value}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
                       form.status === option.value
                         ? `${option.color} ring-2 ring-offset-1 ring-indigo-300`
@@ -249,7 +269,7 @@ export default function CreateMilestoneModal({ isOpen, onClose }: CreateMileston
                   </button>
                 ))}
               </div>
-            </div>
+            </fieldset>
           </div>
         </form>
 
@@ -269,7 +289,7 @@ export default function CreateMilestoneModal({ isOpen, onClose }: CreateMileston
             className="px-5 py-2.5 rounded-xl text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 transition-colors flex items-center gap-2 disabled:opacity-50"
           >
             {createMilestone.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
-            Create Milestone
+            {t("strategic.create_milestone", "Create Milestone")}
           </button>
         </div>
       </div>

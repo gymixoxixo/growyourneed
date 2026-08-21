@@ -10,7 +10,7 @@ import type {
   TeacherReportSummary,
   TeacherStudentProgressReport,
 } from "../../../shared/teacher-reports";
-import db from "../../db";
+import { qAll, qGet } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { AppError, catchAsync } from "../../utils/error-handler";
 
@@ -93,9 +93,12 @@ function averageOrNull(values: number[]): number | null {
   return roundPercent(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
-function getTeacherReportDataset(schoolId: string, teacherId: string): TeacherReportDataset {
-  const students = db
-    .prepare(
+async function getTeacherReportDataset(
+  schoolId: string,
+  teacherId: string,
+): Promise<TeacherReportDataset> {
+  const [students, grades, attendance, classCount, courseCount] = await Promise.all([
+    qAll<TeacherStudentRow>(
       `SELECT DISTINCT s.id, s.name, s.email, s.grade
        FROM students s
        JOIN enrollments e
@@ -108,11 +111,9 @@ function getTeacherReportDataset(schoolId: string, teacherId: string): TeacherRe
        WHERE s.school_id = ?
          AND c.teacher_id = ?
        ORDER BY s.name ASC`,
-    )
-    .all(schoolId, teacherId) as TeacherStudentRow[];
-
-  const grades = db
-    .prepare(
+      [schoolId, teacherId],
+    ),
+    qAll<TeacherGradeRow>(
       `SELECT g.id, g.student_id, g.grade, g.score, g.created_at
        FROM grades g
        JOIN courses c
@@ -121,11 +122,9 @@ function getTeacherReportDataset(schoolId: string, teacherId: string): TeacherRe
        WHERE g.school_id = ?
          AND c.teacher_id = ?
        ORDER BY g.created_at ASC, g.id ASC`,
-    )
-    .all(schoolId, teacherId) as TeacherGradeRow[];
-
-  const attendance = db
-    .prepare(
+      [schoolId, teacherId],
+    ),
+    qAll<TeacherAttendanceRow>(
       `SELECT DISTINCT a.id, a.student_id, a.status, a.date
        FROM attendance a
        JOIN enrollments e
@@ -138,132 +137,177 @@ function getTeacherReportDataset(schoolId: string, teacherId: string): TeacherRe
        WHERE a.school_id = ?
          AND c.teacher_id = ?
        ORDER BY a.date ASC, a.id ASC`,
-    )
-    .all(schoolId, teacherId) as TeacherAttendanceRow[];
-
-  const classCount = (
-    db
-      .prepare(
-        `SELECT COUNT(DISTINCT cl.id) AS count
+      [schoolId, teacherId],
+    ),
+    qGet<CountRow>(
+      `SELECT COUNT(DISTINCT cl.id) AS count
          FROM classes cl
          JOIN courses c
            ON c.id = cl.course_id
           AND c.school_id = cl.school_id
          WHERE cl.school_id = ?
            AND c.teacher_id = ?`,
-      )
-      .get(schoolId, teacherId) as CountRow
-  ).count;
-
-  const courseCount = (
-    db
-      .prepare(
-        `SELECT COUNT(*) AS count
+      [schoolId, teacherId],
+    ),
+    qGet<CountRow>(
+      `SELECT COUNT(*) AS count
          FROM courses
          WHERE school_id = ?
            AND teacher_id = ?`,
-      )
-      .get(schoolId, teacherId) as CountRow
-  ).count;
+      [schoolId, teacherId],
+    ),
+  ]);
 
   return {
     students,
     grades,
     attendance,
-    classCount,
-    courseCount,
+    classCount: classCount?.count ?? 0,
+    courseCount: courseCount?.count ?? 0,
+  };
+}
+
+type ScoredGradeRow = TeacherGradeRow & { score: number };
+
+interface StudentAttendanceCounts {
+  total: number;
+  present: number;
+  absent: number;
+  late: number;
+  excused: number;
+  rate: number | null;
+}
+
+interface StudentScoreTrend {
+  averageScore: number | null;
+  firstScore: number | null;
+  latestScore: number | null;
+  trendDelta: number | null;
+}
+
+interface StudentRiskProfile {
+  riskLevel: TeacherReportRiskLevel;
+  riskReasons: TeacherReportRiskReason[];
+}
+
+function groupByStudent<T extends { student_id: string }>(rows: T[]): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const row of rows) {
+    const existing = grouped.get(row.student_id) ?? [];
+    existing.push(row);
+    grouped.set(row.student_id, existing);
+  }
+  return grouped;
+}
+
+function getScoredGrades(grades: TeacherGradeRow[]): ScoredGradeRow[] {
+  return grades.filter((grade): grade is ScoredGradeRow => grade.score !== null);
+}
+
+function getAttendanceCounts(attendance: TeacherAttendanceRow[]): StudentAttendanceCounts {
+  const present = attendance.filter((record) => record.status === "present").length;
+  const absent = attendance.filter((record) => record.status === "absent").length;
+  const late = attendance.filter((record) => record.status === "late").length;
+  const excused = attendance.filter((record) => record.status === "excused").length;
+  const rate = attendance.length > 0 ? Math.round((present / attendance.length) * 100) : null;
+
+  return {
+    total: attendance.length,
+    present,
+    absent,
+    late,
+    excused,
+    rate,
+  };
+}
+
+function getScoreTrend(scoredGrades: ScoredGradeRow[]): StudentScoreTrend {
+  const averageScore = averageOrNull(scoredGrades.map((grade) => grade.score));
+  const firstScore = scoredGrades[0]?.score ?? null;
+  const latestScore = scoredGrades[scoredGrades.length - 1]?.score ?? null;
+  const trendDelta =
+    firstScore !== null && latestScore !== null && scoredGrades.length >= 2
+      ? roundPercent(latestScore - firstScore)
+      : null;
+
+  return { averageScore, firstScore, latestScore, trendDelta };
+}
+
+function getRiskLevel(riskScore: number): TeacherReportRiskLevel {
+  if (riskScore >= 3) return "high";
+  if (riskScore === 2) return "medium";
+  if (riskScore === 1) return "low";
+  return "on_track";
+}
+
+function getRiskProfile(
+  scoreTrend: StudentScoreTrend,
+  attendance: StudentAttendanceCounts,
+): StudentRiskProfile {
+  const riskReasons: TeacherReportRiskReason[] = [];
+  let riskScore = 0;
+
+  if (scoreTrend.averageScore !== null && scoreTrend.averageScore < LOW_SCORE_THRESHOLD) {
+    riskReasons.push("low_average_score");
+    riskScore += scoreTrend.averageScore < PASSING_SCORE ? 2 : 1;
+  }
+  if (scoreTrend.trendDelta !== null && scoreTrend.trendDelta <= FALLING_TREND_THRESHOLD) {
+    riskReasons.push("falling_score_trend");
+    riskScore += 1;
+  }
+  if (attendance.absent >= MEDIUM_ABSENCE_THRESHOLD) {
+    riskReasons.push("high_absences");
+    riskScore += attendance.absent >= HIGH_ABSENCE_THRESHOLD ? 2 : 1;
+  }
+  if (attendance.rate !== null && attendance.rate < LOW_ATTENDANCE_RATE) {
+    riskReasons.push("low_attendance_rate");
+    riskScore += 1;
+  }
+
+  return { riskLevel: getRiskLevel(riskScore), riskReasons };
+}
+
+function getStudentProgressRow(
+  student: TeacherStudentRow,
+  studentGrades: TeacherGradeRow[],
+  studentAttendance: TeacherAttendanceRow[],
+): TeacherStudentProgressReport {
+  const scoreTrend = getScoreTrend(getScoredGrades(studentGrades));
+  const attendance = getAttendanceCounts(studentAttendance);
+  const risk = getRiskProfile(scoreTrend, attendance);
+
+  return {
+    student_id: student.id,
+    student_name: student.name,
+    student_email: student.email,
+    grade_level: student.grade,
+    grade_count: studentGrades.length,
+    average_score: scoreTrend.averageScore,
+    first_score: scoreTrend.firstScore,
+    latest_score: scoreTrend.latestScore,
+    trend_delta: scoreTrend.trendDelta,
+    attendance_total: attendance.total,
+    present_count: attendance.present,
+    absent_count: attendance.absent,
+    late_count: attendance.late,
+    excused_count: attendance.excused,
+    attendance_rate: attendance.rate,
+    risk_level: risk.riskLevel,
+    risk_reasons: risk.riskReasons,
   };
 }
 
 function getStudentProgress(dataset: TeacherReportDataset): TeacherStudentProgressReport[] {
-  const gradesByStudent = new Map<string, TeacherGradeRow[]>();
-  const attendanceByStudent = new Map<string, TeacherAttendanceRow[]>();
+  const gradesByStudent = groupByStudent(dataset.grades);
+  const attendanceByStudent = groupByStudent(dataset.attendance);
 
-  for (const grade of dataset.grades) {
-    const existing = gradesByStudent.get(grade.student_id) ?? [];
-    existing.push(grade);
-    gradesByStudent.set(grade.student_id, existing);
-  }
-
-  for (const attendance of dataset.attendance) {
-    const existing = attendanceByStudent.get(attendance.student_id) ?? [];
-    existing.push(attendance);
-    attendanceByStudent.set(attendance.student_id, existing);
-  }
-
-  return dataset.students.map((student) => {
-    const studentGrades = gradesByStudent.get(student.id) ?? [];
-    const scoredGrades = studentGrades.filter(
-      (grade): grade is TeacherGradeRow & { score: number } => grade.score !== null,
-    );
-    const studentAttendance = attendanceByStudent.get(student.id) ?? [];
-    const presentCount = studentAttendance.filter((record) => record.status === "present").length;
-    const absentCount = studentAttendance.filter((record) => record.status === "absent").length;
-    const lateCount = studentAttendance.filter((record) => record.status === "late").length;
-    const excusedCount = studentAttendance.filter((record) => record.status === "excused").length;
-    const attendanceRate =
-      studentAttendance.length > 0
-        ? Math.round((presentCount / studentAttendance.length) * 100)
-        : null;
-    const averageScore = averageOrNull(scoredGrades.map((grade) => grade.score));
-    const firstScore = scoredGrades[0]?.score ?? null;
-    const latestScore = scoredGrades[scoredGrades.length - 1]?.score ?? null;
-    const trendDelta =
-      firstScore !== null && latestScore !== null && scoredGrades.length >= 2
-        ? roundPercent(latestScore - firstScore)
-        : null;
-    const riskReasons: TeacherReportRiskReason[] = [];
-    let riskScore = 0;
-
-    if (averageScore !== null && averageScore < LOW_SCORE_THRESHOLD) {
-      riskReasons.push("low_average_score");
-      riskScore += averageScore < PASSING_SCORE ? 2 : 1;
-    }
-
-    if (trendDelta !== null && trendDelta <= FALLING_TREND_THRESHOLD) {
-      riskReasons.push("falling_score_trend");
-      riskScore += 1;
-    }
-
-    if (absentCount >= MEDIUM_ABSENCE_THRESHOLD) {
-      riskReasons.push("high_absences");
-      riskScore += absentCount >= HIGH_ABSENCE_THRESHOLD ? 2 : 1;
-    }
-
-    if (attendanceRate !== null && attendanceRate < LOW_ATTENDANCE_RATE) {
-      riskReasons.push("low_attendance_rate");
-      riskScore += 1;
-    }
-
-    let riskLevel: TeacherReportRiskLevel = "on_track";
-    if (riskScore >= 3) {
-      riskLevel = "high";
-    } else if (riskScore === 2) {
-      riskLevel = "medium";
-    } else if (riskScore === 1) {
-      riskLevel = "low";
-    }
-
-    return {
-      student_id: student.id,
-      student_name: student.name,
-      student_email: student.email,
-      grade_level: student.grade,
-      grade_count: studentGrades.length,
-      average_score: averageScore,
-      first_score: firstScore,
-      latest_score: latestScore,
-      trend_delta: trendDelta,
-      attendance_total: studentAttendance.length,
-      present_count: presentCount,
-      absent_count: absentCount,
-      late_count: lateCount,
-      excused_count: excusedCount,
-      attendance_rate: attendanceRate,
-      risk_level: riskLevel,
-      risk_reasons: riskReasons,
-    };
-  });
+  return dataset.students.map((student) =>
+    getStudentProgressRow(
+      student,
+      gradesByStudent.get(student.id) ?? [],
+      attendanceByStudent.get(student.id) ?? [],
+    ),
+  );
 }
 
 function getReportSummary(
@@ -381,7 +425,7 @@ function getClassAnalyticsReport(dataset: TeacherReportDataset): TeacherClassAna
 router.get(
   "/class-analytics",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const dataset = getTeacherReportDataset(requireSchoolId(req), req.user.id);
+    const dataset = await getTeacherReportDataset(requireSchoolId(req), req.user.id);
     res.json({ status: "success", data: getClassAnalyticsReport(dataset) });
   }),
 );
@@ -390,7 +434,7 @@ router.get(
 router.get(
   "/student-progress",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const dataset = getTeacherReportDataset(requireSchoolId(req), req.user.id);
+    const dataset = await getTeacherReportDataset(requireSchoolId(req), req.user.id);
     const data = getStudentProgress(dataset);
     res.json({ status: "success", results: data.length, data });
   }),
@@ -400,7 +444,7 @@ router.get(
 router.get(
   "/stats",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const dataset = getTeacherReportDataset(requireSchoolId(req), req.user.id);
+    const dataset = await getTeacherReportDataset(requireSchoolId(req), req.user.id);
     const summary = getReportSummary(dataset, getStudentProgress(dataset));
     const stats: TeacherStats = {
       studentCount: summary.student_count,
@@ -417,7 +461,7 @@ router.get(
 router.get(
   "/at-risk",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const dataset = getTeacherReportDataset(requireSchoolId(req), req.user.id);
+    const dataset = await getTeacherReportDataset(requireSchoolId(req), req.user.id);
     const data = getStudentProgress(dataset).filter((student) => student.risk_level !== "on_track");
     res.json({ status: "success", results: data.length, data });
   }),
@@ -427,7 +471,7 @@ router.get(
 router.get(
   "/grade-distribution",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const dataset = getTeacherReportDataset(requireSchoolId(req), req.user.id);
+    const dataset = await getTeacherReportDataset(requireSchoolId(req), req.user.id);
     const data = getGradeDistribution(dataset.grades);
     res.json({ status: "success", data });
   }),
@@ -437,7 +481,7 @@ router.get(
 router.get(
   "/attendance-trend",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const dataset = getTeacherReportDataset(requireSchoolId(req), req.user.id);
+    const dataset = await getTeacherReportDataset(requireSchoolId(req), req.user.id);
     const data = getAttendanceTrend(dataset.attendance);
     res.json({ status: "success", data });
   }),

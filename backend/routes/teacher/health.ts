@@ -1,6 +1,6 @@
 import { type Response, Router } from "express";
 import type { TeacherHealthRecord, TeacherHealthResponse } from "../../../shared/teacher-health";
-import db from "../../db";
+import { qAll } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -45,7 +45,7 @@ router.get(
     }
 
     sql += " ORDER BY s.name ASC";
-    const rows = db.prepare(sql).all(...params) as TeacherHealthRecord[];
+    const rows = await qAll<TeacherHealthRecord>(sql, params);
 
     const response: TeacherHealthResponse = {
       status: "success",

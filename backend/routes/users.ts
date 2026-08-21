@@ -168,7 +168,7 @@ router.post(
       return next(new AppError("A user with this email already exists", 409));
     }
 
-    assertPasswordMeetsPolicy(password, schoolId);
+    await assertPasswordMeetsPolicy(password, schoolId);
     const id = uuidv4();
     const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -261,7 +261,7 @@ router.patch(
     if (!existingUser) return next(new AppError("User not found", 404));
 
     const { newPassword } = req.body as { newPassword: string };
-    assertPasswordMeetsPolicy(newPassword, schoolId);
+    await assertPasswordMeetsPolicy(newPassword, schoolId);
     const hashedPassword = await bcrypt.hash(newPassword, 10);
 
     await qRun(

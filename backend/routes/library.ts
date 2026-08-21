@@ -9,10 +9,10 @@ import type {
   AdminLibraryIssuePayload,
   AdminLibraryTransaction,
 } from "../../shared/admin-library";
-import db from "../db";
+import { knex, qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import type { CountRow, LibraryTransactionRow } from "../types/db-rows";
+import type { LibraryTransactionRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import {
   libraryBookIdSchema,
@@ -62,6 +62,10 @@ interface BorrowerRow {
   name: string | null;
 }
 
+interface CountRow {
+  count: number | string | null;
+}
+
 const router = Router();
 router.use(protect);
 
@@ -96,36 +100,55 @@ function deriveBookStatus(totalCopies: number, availableCopies: number): AdminLi
   return availableCopies < totalCopies ? "low-stock" : "available";
 }
 
-function getBook(id: string, schoolId: string) {
-  return db
-    .prepare(`SELECT ${BOOK_COLUMNS} FROM library_books WHERE id = ? AND school_id = ?`)
-    .get(id, schoolId) as AdminLibraryBook | undefined;
+function todayDate(): string {
+  return new Date().toISOString().split("T")[0];
 }
 
-function getTransaction(id: string, schoolId: string) {
-  return db.prepare(`${TRANSACTION_SELECT} WHERE t.id = ? AND t.school_id = ?`).get(id, schoolId) as
-    | AdminLibraryTransaction
-    | undefined;
+function countValue(row: CountRow | undefined): number {
+  const value = Number(row?.count ?? 0);
+  if (!Number.isFinite(value)) {
+    throw new AppError("Library stats could not be calculated", 500);
+  }
+  return value;
 }
 
-function ensureBorrower(
+async function getBook(id: string, schoolId: string): Promise<AdminLibraryBook | undefined> {
+  return qGet<AdminLibraryBook>(
+    `SELECT ${BOOK_COLUMNS} FROM library_books WHERE id = ? AND school_id = ?`,
+    [id, schoolId],
+  );
+}
+
+async function getTransaction(
+  id: string,
+  schoolId: string,
+): Promise<AdminLibraryTransaction | undefined> {
+  return qGet<AdminLibraryTransaction>(`${TRANSACTION_SELECT} WHERE t.id = ? AND t.school_id = ?`, [
+    id,
+    schoolId,
+  ]);
+}
+
+async function ensureBorrower(
   borrowerId: string,
   borrowerType: AdminLibraryBorrowerType,
   schoolId: string,
-) {
+): Promise<BorrowerRow> {
   if (borrowerType === "student") {
-    const student = db
-      .prepare("SELECT name FROM students WHERE id = ? AND school_id = ?")
-      .get(borrowerId, schoolId) as BorrowerRow | undefined;
+    const student = await qGet<BorrowerRow>(
+      "SELECT name FROM students WHERE id = ? AND school_id = ?",
+      [borrowerId, schoolId],
+    );
     if (!student) {
       throw new AppError("Library borrower not found for this school", 404);
     }
     return student;
   }
 
-  const user = db
-    .prepare("SELECT name FROM users WHERE id = ? AND school_id = ? AND role = ?")
-    .get(borrowerId, schoolId, borrowerType) as BorrowerRow | undefined;
+  const user = await qGet<BorrowerRow>(
+    "SELECT name FROM users WHERE id = ? AND school_id = ? AND role = ?",
+    [borrowerId, schoolId, borrowerType],
+  );
   if (!user) {
     throw new AppError("Library borrower not found for this school", 404);
   }
@@ -164,7 +187,7 @@ router.get(
     }
 
     query += " ORDER BY title ASC";
-    const data = db.prepare(query).all(...params) as AdminLibraryBook[];
+    const data = await qAll<AdminLibraryBook>(query, params);
     res.json({ status: "success", data });
   }),
 );
@@ -174,7 +197,7 @@ router.get(
   validate(libraryBookIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = getBook(req.params.id, schoolId);
+    const data = await getBook(req.params.id, schoolId);
     if (!data) throw new AppError("Book not found", 404);
     res.json({ status: "success", data });
   }),
@@ -207,27 +230,28 @@ router.post(
     }
     const nextStatus = status ?? deriveBookStatus(nextTotalCopies, nextAvailableCopies);
 
-    db.prepare(
+    await qRun(
       `INSERT INTO library_books (
          id, title, author, isbn, category, publisher, year_published,
          total_copies, available_copies, location, status, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      title.trim(),
-      author.trim(),
-      normalizeOptionalText(isbn) ?? null,
-      normalizeOptionalText(category) ?? "general",
-      normalizeOptionalText(publisher) ?? null,
-      year_published ?? null,
-      nextTotalCopies,
-      nextAvailableCopies,
-      normalizeOptionalText(location) ?? null,
-      nextStatus,
-      schoolId,
+      [
+        id,
+        title.trim(),
+        author.trim(),
+        normalizeOptionalText(isbn) ?? null,
+        normalizeOptionalText(category) ?? "general",
+        normalizeOptionalText(publisher) ?? null,
+        year_published ?? null,
+        nextTotalCopies,
+        nextAvailableCopies,
+        normalizeOptionalText(location) ?? null,
+        nextStatus,
+        schoolId,
+      ],
     );
 
-    const data = getBook(id, schoolId);
+    const data = await getBook(id, schoolId);
     if (!data) throw new AppError("Book could not be loaded", 500);
     res.status(201).json({ status: "success", data });
   }),
@@ -239,7 +263,7 @@ router.put(
   validate(libraryBookUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getBook(req.params.id, schoolId);
+    const existing = await getBook(req.params.id, schoolId);
     if (!existing) throw new AppError("Book not found", 404);
 
     const {
@@ -265,7 +289,7 @@ router.put(
       status ??
       (stockChanged ? deriveBookStatus(nextTotalCopies, nextAvailableCopies) : existing.status);
 
-    db.prepare(
+    await qRun(
       `UPDATE library_books SET
          title = ?,
          author = ?,
@@ -279,22 +303,23 @@ router.put(
          status = ?,
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      nextRequiredText(title, existing.title),
-      nextNullableRequiredText(author, existing.author),
-      nextOptionalText(isbn, existing.isbn),
-      nextOptionalText(category, existing.category),
-      nextOptionalText(publisher, existing.publisher),
-      year_published ?? existing.year_published,
-      nextTotalCopies,
-      nextAvailableCopies,
-      nextOptionalText(location, existing.location),
-      nextStatus,
-      req.params.id,
-      schoolId,
+      [
+        nextRequiredText(title, existing.title),
+        nextNullableRequiredText(author, existing.author),
+        nextOptionalText(isbn, existing.isbn),
+        nextOptionalText(category, existing.category),
+        nextOptionalText(publisher, existing.publisher),
+        year_published ?? existing.year_published,
+        nextTotalCopies,
+        nextAvailableCopies,
+        nextOptionalText(location, existing.location),
+        nextStatus,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const data = getBook(req.params.id, schoolId);
+    const data = await getBook(req.params.id, schoolId);
     if (!data) throw new AppError("Book could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -306,22 +331,21 @@ router.delete(
   validate(libraryBookIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getBook(req.params.id, schoolId);
+    const existing = await getBook(req.params.id, schoolId);
     if (!existing) throw new AppError("Book not found", 404);
 
-    const transactionCount = db
-      .prepare(
-        "SELECT COUNT(*) as count FROM library_transactions WHERE book_id = ? AND school_id = ?",
-      )
-      .get(req.params.id, schoolId) as CountRow;
-    if (transactionCount.count > 0) {
+    const transactionCount = await qGet<CountRow>(
+      "SELECT COUNT(*) as count FROM library_transactions WHERE book_id = ? AND school_id = ?",
+      [req.params.id, schoolId],
+    );
+    if (countValue(transactionCount) > 0) {
       throw new AppError("Book has lending history and cannot be deleted", 409);
     }
 
-    db.prepare("DELETE FROM library_books WHERE id = ? AND school_id = ?").run(
+    await qRun("DELETE FROM library_books WHERE id = ? AND school_id = ?", [
       req.params.id,
       schoolId,
-    );
+    ]);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );
@@ -360,7 +384,7 @@ router.get(
     }
 
     query += " ORDER BY t.issue_date DESC, t.created_at DESC";
-    const data = db.prepare(query).all(...params) as AdminLibraryTransaction[];
+    const data = await qAll<AdminLibraryTransaction>(query, params);
     res.json({ status: "success", data });
   }),
 );
@@ -375,28 +399,29 @@ router.post(
     const { book_id, borrower_id, due_date } = issuePayload;
     const borrower_type = issuePayload.borrower_type ?? "student";
 
-    const book = getBook(book_id, schoolId);
+    const book = await getBook(book_id, schoolId);
     if (!book) throw new AppError("Book not found", 404);
     if (book.available_copies <= 0) {
       throw new AppError("No copies available", 400);
     }
-    ensureBorrower(borrower_id, borrower_type, schoolId);
+    await ensureBorrower(borrower_id, borrower_type, schoolId);
 
-    const issueDate = new Date().toISOString().split("T")[0];
+    const issueDate = todayDate();
     const nextDueDate = normalizeDueDate(due_date);
     if (nextDueDate < issueDate) {
       throw new AppError("Due date cannot be before the issue date", 400);
     }
     const id = uuidv4();
 
-    const issueTransaction = db.transaction(() => {
-      db.prepare(
+    await knex.transaction(async (trx) => {
+      await trx.raw(
         `INSERT INTO library_transactions (
            id, book_id, borrower_id, borrower_type, issue_date, due_date,
            status, school_id
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(id, book_id, borrower_id, borrower_type, issueDate, nextDueDate, "issued", schoolId);
-      db.prepare(
+        [id, book_id, borrower_id, borrower_type, issueDate, nextDueDate, "issued", schoolId],
+      );
+      await trx.raw(
         `UPDATE library_books SET
            available_copies = available_copies - 1,
            status = CASE
@@ -406,11 +431,11 @@ router.post(
            END,
            updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      ).run(book_id, schoolId);
+        [book_id, schoolId],
+      );
     });
-    issueTransaction();
 
-    const data = getTransaction(id, schoolId);
+    const data = await getTransaction(id, schoolId);
     if (!data) throw new AppError("Transaction could not be loaded", 500);
     res.status(201).json({ status: "success", data });
   }),
@@ -422,19 +447,16 @@ router.put(
   validate(libraryTransactionReturnSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const txn = db
-      .prepare(
-        "SELECT id, book_id, due_date, status FROM library_transactions WHERE id = ? AND school_id = ?",
-      )
-      .get(req.params.id, schoolId) as
-      | Pick<LibraryTransactionRow, "id" | "book_id" | "due_date" | "status">
-      | undefined;
+    const txn = await qGet<Pick<LibraryTransactionRow, "id" | "book_id" | "due_date" | "status">>(
+      "SELECT id, book_id, due_date, status FROM library_transactions WHERE id = ? AND school_id = ?",
+      [req.params.id, schoolId],
+    );
     if (!txn) throw new AppError("Transaction not found", 404);
     if (txn.status === "returned") {
       throw new AppError("Book already returned", 400);
     }
 
-    const returnDate = new Date().toISOString().split("T")[0];
+    const returnDate = todayDate();
     const dueDate = new Date(txn.due_date);
     const today = new Date(returnDate);
     let fine = 0;
@@ -443,30 +465,40 @@ router.put(
       fine = daysLate;
     }
 
-    const returnTransaction = db.transaction(() => {
-      db.prepare(
+    await knex.transaction(async (trx) => {
+      await trx.raw(
         `UPDATE library_transactions SET
            return_date = ?,
            fine_amount = ?,
            status = ?,
            updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      ).run(returnDate, fine, "returned", req.params.id, schoolId);
-      db.prepare(
+        [returnDate, fine, "returned", req.params.id, schoolId],
+      );
+      await trx.raw(
         `UPDATE library_books SET
-           available_copies = MIN(total_copies, available_copies + 1),
+           available_copies = CASE
+             WHEN available_copies + 1 > total_copies THEN total_copies
+             ELSE available_copies + 1
+           END,
            status = CASE
-             WHEN MIN(total_copies, available_copies + 1) <= 0 THEN 'unavailable'
-             WHEN MIN(total_copies, available_copies + 1) < total_copies THEN 'low-stock'
+             WHEN CASE
+               WHEN available_copies + 1 > total_copies THEN total_copies
+               ELSE available_copies + 1
+             END <= 0 THEN 'unavailable'
+             WHEN CASE
+               WHEN available_copies + 1 > total_copies THEN total_copies
+               ELSE available_copies + 1
+             END < total_copies THEN 'low-stock'
              ELSE 'available'
            END,
            updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND school_id = ?`,
-      ).run(txn.book_id, schoolId);
+        [txn.book_id, schoolId],
+      );
     });
-    returnTransaction();
 
-    const data = getTransaction(req.params.id, schoolId);
+    const data = await getTransaction(req.params.id, schoolId);
     if (!data) throw new AppError("Transaction could not be loaded", 500);
     res.json({ status: "success", data });
   }),
@@ -478,32 +510,30 @@ router.get(
   validate(libraryStatsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const totalBooks = db
-      .prepare("SELECT COUNT(*) as count FROM library_books WHERE school_id = ?")
-      .get(schoolId) as CountRow;
-    const issuedBooks = db
-      .prepare(
-        "SELECT COUNT(*) as count FROM library_transactions WHERE school_id = ? AND status = 'issued'",
-      )
-      .get(schoolId) as CountRow;
-    const overdueBooks = db
-      .prepare(
-        "SELECT COUNT(*) as count FROM library_transactions WHERE school_id = ? AND status = 'issued' AND due_date < date('now')",
-      )
-      .get(schoolId) as CountRow;
-    const totalMembers = db
-      .prepare(
-        "SELECT COUNT(DISTINCT borrower_id) as count FROM library_transactions WHERE school_id = ?",
-      )
-      .get(schoolId) as CountRow;
+    const totalBooks = await qGet<CountRow>(
+      "SELECT COUNT(*) as count FROM library_books WHERE school_id = ?",
+      [schoolId],
+    );
+    const issuedBooks = await qGet<CountRow>(
+      "SELECT COUNT(*) as count FROM library_transactions WHERE school_id = ? AND status = 'issued'",
+      [schoolId],
+    );
+    const overdueBooks = await qGet<CountRow>(
+      "SELECT COUNT(*) as count FROM library_transactions WHERE school_id = ? AND status = 'issued' AND due_date < ?",
+      [schoolId, todayDate()],
+    );
+    const totalMembers = await qGet<CountRow>(
+      "SELECT COUNT(DISTINCT borrower_id) as count FROM library_transactions WHERE school_id = ?",
+      [schoolId],
+    );
 
     res.json({
       status: "success",
       data: {
-        total_books: totalBooks.count,
-        issued_books: issuedBooks.count,
-        overdue_books: overdueBooks.count,
-        total_members: totalMembers.count,
+        total_books: countValue(totalBooks),
+        issued_books: countValue(issuedBooks),
+        overdue_books: countValue(overdueBooks),
+        total_members: countValue(totalMembers),
       },
     });
   }),

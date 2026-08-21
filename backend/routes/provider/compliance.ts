@@ -22,7 +22,7 @@ router.get(
   catchAsync(async (_req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: getProviderComplianceOverview(),
+      data: await getProviderComplianceOverview(),
     });
   }),
 );
@@ -33,7 +33,7 @@ router.get(
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: listProviderComplianceReports({
+      data: await listProviderComplianceReports({
         report_type: typeof req.query.report_type === "string" ? req.query.report_type : undefined,
         status: typeof req.query.status === "string" ? req.query.status : undefined,
         year: typeof req.query.year === "string" ? req.query.year : undefined,

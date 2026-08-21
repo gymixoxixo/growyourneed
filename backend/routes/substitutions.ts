@@ -5,7 +5,7 @@ import type {
   AdminSubstitutionCreatePayload,
   AdminSubstitutionUpdatePayload,
 } from "../../shared/admin-substitutions";
-import db from "../db";
+import { qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -52,38 +52,39 @@ function normalizeOptionalText(value: string | undefined) {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function getSubstitution(id: string, schoolId: string) {
-  return db
-    .prepare(
-      `SELECT ${SUBSTITUTION_COLUMNS}
-       FROM substitutions s
-       INNER JOIN users ot
-         ON ot.id = s.original_teacher_id
-        AND ot.school_id = s.school_id
-       LEFT JOIN users st
-         ON st.id = s.substitute_teacher_id
-        AND st.school_id = s.school_id
-       LEFT JOIN courses c
-         ON c.id = s.course_id
-        AND c.school_id = s.school_id
-       WHERE s.id = ? AND s.school_id = ?`,
-    )
-    .get(id, schoolId) as AdminSubstitution | undefined;
+function getSubstitution(id: string, schoolId: string): Promise<AdminSubstitution | undefined> {
+  return qGet<AdminSubstitution>(
+    `SELECT ${SUBSTITUTION_COLUMNS}
+     FROM substitutions s
+     INNER JOIN users ot
+       ON ot.id = s.original_teacher_id
+      AND ot.school_id = s.school_id
+     LEFT JOIN users st
+       ON st.id = s.substitute_teacher_id
+      AND st.school_id = s.school_id
+     LEFT JOIN courses c
+       ON c.id = s.course_id
+      AND c.school_id = s.school_id
+     WHERE s.id = ? AND s.school_id = ?`,
+    [id, schoolId],
+  );
 }
 
-function assertTeacherBelongsToSchool(teacherId: string, schoolId: string, label: string) {
-  const teacher = db
-    .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'")
-    .get(teacherId, schoolId) as { id: string } | undefined;
+async function assertTeacherBelongsToSchool(teacherId: string, schoolId: string, label: string) {
+  const teacher = await qGet<{ id: string }>(
+    "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
+    [teacherId, schoolId],
+  );
   if (!teacher) {
     throw new AppError(`${label} not found`, 404);
   }
 }
 
-function assertCourseBelongsToSchool(courseId: string, schoolId: string) {
-  const course = db
-    .prepare("SELECT id FROM courses WHERE id = ? AND school_id = ?")
-    .get(courseId, schoolId) as { id: string } | undefined;
+async function assertCourseBelongsToSchool(courseId: string, schoolId: string) {
+  const course = await qGet<{ id: string }>(
+    "SELECT id FROM courses WHERE id = ? AND school_id = ?",
+    [courseId, schoolId],
+  );
   if (!course) {
     throw new AppError("Course not found", 404);
   }
@@ -133,7 +134,7 @@ router.get(
     }
 
     sql += " ORDER BY s.date DESC, s.start_time ASC";
-    const substitutions = db.prepare(sql).all(...params) as AdminSubstitution[];
+    const substitutions = await qAll<AdminSubstitution>(sql, params);
     res.json({ status: "success", data: substitutions });
   }),
 );
@@ -143,7 +144,7 @@ router.get(
   validate(substitutionIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const substitution = getSubstitution(req.params.id, schoolId);
+    const substitution = await getSubstitution(req.params.id, schoolId);
     if (!substitution) {
       throw new AppError("Substitution not found", 404);
     }
@@ -167,14 +168,14 @@ router.post(
       status,
     } = req.body as AdminSubstitutionCreatePayload;
 
-    assertTeacherBelongsToSchool(original_teacher_id, schoolId, "Original teacher");
-    assertTeacherBelongsToSchool(substitute_teacher_id, schoolId, "Substitute teacher");
+    await assertTeacherBelongsToSchool(original_teacher_id, schoolId, "Original teacher");
+    await assertTeacherBelongsToSchool(substitute_teacher_id, schoolId, "Substitute teacher");
     if (course_id) {
-      assertCourseBelongsToSchool(course_id, schoolId);
+      await assertCourseBelongsToSchool(course_id, schoolId);
     }
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO substitutions (
          id,
          original_teacher_id,
@@ -187,20 +188,21 @@ router.post(
          status,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      original_teacher_id,
-      substitute_teacher_id,
-      course_id ?? null,
-      date,
-      start_time,
-      end_time,
-      normalizeOptionalText(reason),
-      status ?? "pending",
-      schoolId,
+      [
+        id,
+        original_teacher_id,
+        substitute_teacher_id,
+        course_id ?? null,
+        date,
+        start_time,
+        end_time,
+        normalizeOptionalText(reason),
+        status ?? "pending",
+        schoolId,
+      ],
     );
 
-    const substitution = getSubstitution(id, schoolId);
+    const substitution = await getSubstitution(id, schoolId);
     if (!substitution) {
       throw new AppError("Substitution could not be loaded", 500);
     }
@@ -213,7 +215,7 @@ router.put(
   validate(substitutionUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getSubstitution(req.params.id, schoolId);
+    const existing = await getSubstitution(req.params.id, schoolId);
     if (!existing) {
       throw new AppError("Substitution not found", 404);
     }
@@ -224,16 +226,20 @@ router.put(
     const courseId = body.course_id === undefined ? existing.course_id : body.course_id;
 
     if (body.original_teacher_id !== undefined) {
-      assertTeacherBelongsToSchool(body.original_teacher_id, schoolId, "Original teacher");
+      await assertTeacherBelongsToSchool(body.original_teacher_id, schoolId, "Original teacher");
     }
     if (body.substitute_teacher_id !== undefined) {
-      assertTeacherBelongsToSchool(body.substitute_teacher_id, schoolId, "Substitute teacher");
+      await assertTeacherBelongsToSchool(
+        body.substitute_teacher_id,
+        schoolId,
+        "Substitute teacher",
+      );
     }
     if (body.course_id) {
-      assertCourseBelongsToSchool(body.course_id, schoolId);
+      await assertCourseBelongsToSchool(body.course_id, schoolId);
     }
 
-    db.prepare(
+    await qRun(
       `UPDATE substitutions
        SET original_teacher_id = ?,
            substitute_teacher_id = ?,
@@ -245,20 +251,21 @@ router.put(
            status = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      originalTeacherId,
-      substituteTeacherId,
-      courseId,
-      body.date ?? existing.date,
-      body.start_time ?? existing.start_time,
-      body.end_time ?? existing.end_time,
-      body.reason === undefined ? existing.reason : normalizeOptionalText(body.reason),
-      body.status ?? existing.status,
-      req.params.id,
-      schoolId,
+      [
+        originalTeacherId,
+        substituteTeacherId,
+        courseId,
+        body.date ?? existing.date,
+        body.start_time ?? existing.start_time,
+        body.end_time ?? existing.end_time,
+        body.reason === undefined ? existing.reason : normalizeOptionalText(body.reason),
+        body.status ?? existing.status,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const updated = getSubstitution(req.params.id, schoolId);
+    const updated = await getSubstitution(req.params.id, schoolId);
     if (!updated) {
       throw new AppError("Substitution could not be loaded", 500);
     }
@@ -271,15 +278,15 @@ router.delete(
   validate(substitutionIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getSubstitution(req.params.id, schoolId);
+    const existing = await getSubstitution(req.params.id, schoolId);
     if (!existing) {
       throw new AppError("Substitution not found", 404);
     }
 
-    db.prepare("DELETE FROM substitutions WHERE id = ? AND school_id = ?").run(
+    await qRun("DELETE FROM substitutions WHERE id = ? AND school_id = ?", [
       req.params.id,
       schoolId,
-    );
+    ]);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

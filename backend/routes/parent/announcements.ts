@@ -3,7 +3,7 @@ import type {
   ParentAnnouncement,
   ParentAnnouncementListResponse,
 } from "../../../shared/parent-announcements";
-import db from "../../db";
+import { qAll } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -25,17 +25,16 @@ router.get(
       throw new AppError("Parent school scope is required.", 403);
     }
 
-    const announcements = db
-      .prepare(
-        `SELECT ${COLS}
-         FROM announcements a
-         LEFT JOIN users u ON a.author_id = u.id
-         WHERE a.school_id = ?
-           AND a.status = 'published'
-           AND (a.target_audience = 'all' OR a.target_audience = 'parents')
-         ORDER BY a.created_at DESC`,
-      )
-      .all(req.user.school_id) as ParentAnnouncement[];
+    const announcements = await qAll<ParentAnnouncement>(
+      `SELECT ${COLS}
+       FROM announcements a
+       LEFT JOIN users u ON a.author_id = u.id
+       WHERE a.school_id = ?
+         AND a.status = 'published'
+         AND (a.target_audience = 'all' OR a.target_audience = 'parents')
+       ORDER BY a.created_at DESC`,
+      [req.user.school_id],
+    );
 
     res.json({ status: "success", data: announcements });
   }),

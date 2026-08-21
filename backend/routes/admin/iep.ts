@@ -9,7 +9,7 @@ import type {
   AdminIepStatus,
   AdminStudentSupportDeleteResult,
 } from "../../../shared/admin-student-support";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -56,26 +56,26 @@ function nextNullableText(value: string | undefined, fallback: string | null) {
   return normalizeNullableText(value);
 }
 
-function assertStudentBelongsToSchool(studentId: string, schoolId: string) {
-  const student = db
-    .prepare("SELECT id FROM students WHERE id = ? AND school_id = ?")
-    .get(studentId, schoolId) as { id: string } | undefined;
+async function assertStudentBelongsToSchool(studentId: string, schoolId: string) {
+  const student = await qGet<{ id: string }>(
+    "SELECT id FROM students WHERE id = ? AND school_id = ?",
+    [studentId, schoolId],
+  );
   if (!student) {
     throw new AppError("Student not found", 404);
   }
 }
 
 function getIepRecordById(id: string, schoolId: string) {
-  return db
-    .prepare(
-      `SELECT ${IEP_WITH_STUDENT_COLUMNS}
-       FROM iep_records i
-       INNER JOIN students s
-         ON s.id = i.student_id
-        AND s.school_id = i.school_id
-       WHERE i.id = ? AND i.school_id = ?`,
-    )
-    .get(id, schoolId) as AdminIepRecord | undefined;
+  return qGet<AdminIepRecord>(
+    `SELECT ${IEP_WITH_STUDENT_COLUMNS}
+     FROM iep_records i
+     INNER JOIN students s
+       ON s.id = i.student_id
+      AND s.school_id = i.school_id
+     WHERE i.id = ? AND i.school_id = ?`,
+    [id, schoolId],
+  );
 }
 
 router.get(
@@ -106,7 +106,7 @@ router.get(
       params.push(programType);
     }
     sql += " ORDER BY s.name ASC, i.start_date DESC";
-    const records = db.prepare(sql).all(...params) as AdminIepRecord[];
+    const records = await qAll<AdminIepRecord>(sql, params);
     res.json({ status: "success", data: records });
   }),
 );
@@ -116,15 +116,14 @@ router.get(
   validate(iepStudentSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    assertStudentBelongsToSchool(req.params.studentId, schoolId);
-    const records = db
-      .prepare(
-        `SELECT ${IEP_COLUMNS}
-         FROM iep_records
-         WHERE student_id = ? AND school_id = ?
-         ORDER BY start_date DESC`,
-      )
-      .all(req.params.studentId, schoolId) as AdminIepRecordBase[];
+    await assertStudentBelongsToSchool(req.params.studentId, schoolId);
+    const records = await qAll<AdminIepRecordBase>(
+      `SELECT ${IEP_COLUMNS}
+       FROM iep_records
+       WHERE student_id = ? AND school_id = ?
+       ORDER BY start_date DESC`,
+      [req.params.studentId, schoolId],
+    );
     res.json({ status: "success", data: records });
   }),
 );
@@ -146,30 +145,31 @@ router.post(
       notes,
     } = req.body as AdminIepRecordCreatePayload;
 
-    assertStudentBelongsToSchool(student_id, schoolId);
+    await assertStudentBelongsToSchool(student_id, schoolId);
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO iep_records (
          id, student_id, program_type, start_date, review_date, goals_json,
          accommodations_json, case_manager, status, school_id, notes
        )
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      student_id,
-      program_type,
-      start_date,
-      normalizeNullableText(review_date) ?? null,
-      JSON.stringify(goals ?? []),
-      JSON.stringify(accommodations ?? []),
-      normalizeNullableText(case_manager) ?? null,
-      status ?? "active",
-      schoolId,
-      normalizeNullableText(notes) ?? null,
+      [
+        id,
+        student_id,
+        program_type,
+        start_date,
+        normalizeNullableText(review_date) ?? null,
+        JSON.stringify(goals ?? []),
+        JSON.stringify(accommodations ?? []),
+        normalizeNullableText(case_manager) ?? null,
+        status ?? "active",
+        schoolId,
+        normalizeNullableText(notes) ?? null,
+      ],
     );
 
-    const record = getIepRecordById(id, schoolId);
+    const record = await getIepRecordById(id, schoolId);
     if (!record) {
       throw new AppError("IEP record could not be loaded after create", 500);
     }
@@ -182,13 +182,12 @@ router.put(
   validate(iepUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare(
-        `SELECT ${IEP_COLUMNS}
-         FROM iep_records
-         WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, schoolId) as AdminIepRecordBase | undefined;
+    const existing = await qGet<AdminIepRecordBase>(
+      `SELECT ${IEP_COLUMNS}
+       FROM iep_records
+       WHERE id = ? AND school_id = ?`,
+      [req.params.id, schoolId],
+    );
     if (!existing) throw new AppError("IEP record not found", 404);
 
     const {
@@ -203,7 +202,7 @@ router.put(
       notes,
     } = req.body as Omit<AdminIepRecordUpdatePayload, "id">;
 
-    db.prepare(
+    await qRun(
       `UPDATE iep_records SET
         program_type = ?,
         start_date = ?,
@@ -216,21 +215,24 @@ router.put(
         notes = ?,
         updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      program_type ?? existing.program_type,
-      start_date ?? existing.start_date,
-      nextNullableText(review_date, existing.review_date),
-      goals !== undefined ? JSON.stringify(goals) : existing.goals_json,
-      accommodations !== undefined ? JSON.stringify(accommodations) : existing.accommodations_json,
-      nextNullableText(case_manager, existing.case_manager),
-      status ?? existing.status,
-      compliance_flag !== undefined ? (compliance_flag ? 1 : 0) : existing.compliance_flag,
-      nextNullableText(notes, existing.notes),
-      req.params.id,
-      schoolId,
+      [
+        program_type ?? existing.program_type,
+        start_date ?? existing.start_date,
+        nextNullableText(review_date, existing.review_date),
+        goals !== undefined ? JSON.stringify(goals) : existing.goals_json,
+        accommodations !== undefined
+          ? JSON.stringify(accommodations)
+          : existing.accommodations_json,
+        nextNullableText(case_manager, existing.case_manager),
+        status ?? existing.status,
+        compliance_flag !== undefined ? (compliance_flag ? 1 : 0) : existing.compliance_flag,
+        nextNullableText(notes, existing.notes),
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const record = getIepRecordById(req.params.id, schoolId);
+    const record = await getIepRecordById(req.params.id, schoolId);
     if (!record) {
       throw new AppError("IEP record could not be loaded after update", 500);
     }
@@ -243,15 +245,13 @@ router.delete(
   validate(iepDeleteSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare("SELECT id, student_id FROM iep_records WHERE id = ? AND school_id = ?")
-      .get(req.params.id, schoolId) as AdminStudentSupportDeleteResult | undefined;
+    const existing = await qGet<AdminStudentSupportDeleteResult>(
+      "SELECT id, student_id FROM iep_records WHERE id = ? AND school_id = ?",
+      [req.params.id, schoolId],
+    );
     if (!existing) throw new AppError("IEP record not found", 404);
 
-    db.prepare("DELETE FROM iep_records WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    await qRun("DELETE FROM iep_records WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
     res.json({ status: "success", data: existing });
   }),
 );

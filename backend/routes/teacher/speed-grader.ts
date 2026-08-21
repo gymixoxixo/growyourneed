@@ -1,7 +1,7 @@
 import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import { getSafeInternalOrHttpUrl } from "../../../shared/platform";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { emitToSchool } from "../../socket";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -106,15 +106,28 @@ function canAccessTeacherOwnedRow(req: AuthRequest, teacherId: string): boolean 
   return req.user.role === "admin" || teacherId === req.user.id;
 }
 
-function getAccessibleAssignment(req: AuthRequest, assignmentId: string): AccessibleAssignmentRow {
-  const assignment = db
-    .prepare(
-      `SELECT a.id, a.course_id, c.teacher_id, a.max_score
-       FROM assignments a
-       JOIN courses c ON c.id = a.course_id AND c.school_id = a.school_id
-       WHERE a.id = ? AND a.school_id = ?`,
-    )
-    .get(assignmentId, req.user.school_id) as AccessibleAssignmentRow | undefined;
+function requireSpeedGraderSchoolId(req: AuthRequest): string {
+  if (!req.user.school_id) {
+    throw new AppError("School-scoped grading access required", 403);
+  }
+  return req.user.school_id;
+}
+
+async function getAccessibleAssignment(
+  req: AuthRequest,
+  assignmentId: string,
+  schoolId: string,
+): Promise<AccessibleAssignmentRow> {
+  const assignment = await qGet<AccessibleAssignmentRow>(
+    `SELECT a.id, a.course_id, c.teacher_id, a.max_score
+     FROM assignments a
+     JOIN courses c
+       ON c.id = a.course_id
+      AND c.school_id = a.school_id
+     WHERE a.id = ?
+       AND a.school_id = ?`,
+    [assignmentId, schoolId],
+  );
 
   if (!(assignment && canAccessTeacherOwnedRow(req, assignment.teacher_id))) {
     throw new AppError("Assignment not found", 404);
@@ -123,18 +136,26 @@ function getAccessibleAssignment(req: AuthRequest, assignmentId: string): Access
   return assignment;
 }
 
-function getAccessibleSubmission(req: AuthRequest, submissionId: string): SubmissionAccessRow {
-  const submission = db
-    .prepare(
-      `SELECT sub.id, sub.assignment_id, sub.student_id, sub.file_url,
-              sub.text_content, sub.submitted_at, sub.status, sub.score,
-              sub.feedback, sub.school_id, c.teacher_id, a.max_score
-       FROM submissions sub
-       JOIN assignments a ON a.id = sub.assignment_id AND a.school_id = sub.school_id
-       JOIN courses c ON c.id = a.course_id AND c.school_id = a.school_id
-       WHERE sub.id = ? AND sub.school_id = ?`,
-    )
-    .get(submissionId, req.user.school_id) as SubmissionAccessRow | undefined;
+async function getAccessibleSubmission(
+  req: AuthRequest,
+  submissionId: string,
+  schoolId: string,
+): Promise<SubmissionAccessRow> {
+  const submission = await qGet<SubmissionAccessRow>(
+    `SELECT sub.id, sub.assignment_id, sub.student_id, sub.file_url,
+            sub.text_content, sub.submitted_at, sub.status, sub.score,
+            sub.feedback, sub.school_id, c.teacher_id, a.max_score
+     FROM submissions sub
+     JOIN assignments a
+       ON a.id = sub.assignment_id
+      AND a.school_id = sub.school_id
+     JOIN courses c
+       ON c.id = a.course_id
+      AND c.school_id = a.school_id
+     WHERE sub.id = ?
+       AND sub.school_id = ?`,
+    [submissionId, schoolId],
+  );
 
   if (!(submission && canAccessTeacherOwnedRow(req, submission.teacher_id))) {
     throw new AppError("Submission not found", 404);
@@ -201,27 +222,31 @@ function parseOptionalText(value: unknown): string | null {
 router.get(
   "/submissions/:assignmentId",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    getAccessibleAssignment(req, req.params.assignmentId);
+    const schoolId = requireSpeedGraderSchoolId(req);
+    await getAccessibleAssignment(req, req.params.assignmentId, schoolId);
 
-    const submissions = db
-      .prepare(
-        `SELECT sub.*, s.name AS student_name, s.id AS student_number
-         FROM submissions sub
-         JOIN students s ON s.id = sub.student_id AND s.school_id = sub.school_id
-         WHERE sub.assignment_id = ?
-           AND sub.school_id = ?
-           AND sub.id = (
-             SELECT sub2.id
-             FROM submissions sub2
-             WHERE sub2.assignment_id = sub.assignment_id
-               AND sub2.student_id = sub.student_id
-               AND sub2.school_id = sub.school_id
-             ORDER BY sub2.submitted_at DESC, sub2.id DESC
-             LIMIT 1
-           )
-         ORDER BY s.name`,
-      )
-      .all(req.params.assignmentId, req.user.school_id) as SubmissionWithStudent[];
+    const submissions = await qAll<SubmissionWithStudent>(
+      `SELECT sub.id, sub.assignment_id, sub.student_id, sub.file_url,
+              sub.text_content, sub.submitted_at, sub.status, sub.score,
+              sub.feedback, sub.school_id, s.name AS student_name, s.id AS student_number
+       FROM submissions sub
+       JOIN students s
+         ON s.id = sub.student_id
+        AND s.school_id = sub.school_id
+       WHERE sub.assignment_id = ?
+         AND sub.school_id = ?
+         AND sub.id = (
+           SELECT sub2.id
+           FROM submissions sub2
+           WHERE sub2.assignment_id = sub.assignment_id
+             AND sub2.student_id = sub.student_id
+             AND sub2.school_id = sub.school_id
+           ORDER BY sub2.submitted_at DESC, sub2.id DESC
+           LIMIT 1
+         )
+       ORDER BY s.name`,
+      [req.params.assignmentId, schoolId],
+    );
 
     res.json({
       status: "success",
@@ -234,33 +259,35 @@ router.get(
 router.get(
   "/submissions/:assignmentId/:submissionId",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    getAccessibleAssignment(req, req.params.assignmentId);
+    const schoolId = requireSpeedGraderSchoolId(req);
+    await getAccessibleAssignment(req, req.params.assignmentId, schoolId);
 
-    const submission = db
-      .prepare(
-        `SELECT sub.*, s.name AS student_name
-         FROM submissions sub
-         JOIN students s ON s.id = sub.student_id AND s.school_id = sub.school_id
-         WHERE sub.id = ?
-           AND sub.assignment_id = ?
-           AND sub.school_id = ?`,
-      )
-      .get(req.params.submissionId, req.params.assignmentId, req.user.school_id) as
-      | SubmissionDetailRow
-      | undefined;
+    const submission = await qGet<SubmissionDetailRow>(
+      `SELECT sub.id, sub.assignment_id, sub.student_id, sub.file_url,
+              sub.text_content, sub.submitted_at, sub.status, sub.score,
+              sub.feedback, sub.school_id, s.name AS student_name
+       FROM submissions sub
+       JOIN students s
+         ON s.id = sub.student_id
+        AND s.school_id = sub.school_id
+       WHERE sub.id = ?
+         AND sub.assignment_id = ?
+         AND sub.school_id = ?`,
+      [req.params.submissionId, req.params.assignmentId, schoolId],
+    );
     if (!submission) throw new AppError("Submission not found", 404);
 
-    getAccessibleSubmission(req, submission.id);
+    await getAccessibleSubmission(req, submission.id, schoolId);
 
-    const annotations = db
-      .prepare(
-        `SELECT id, submission_id, teacher_id, annotation_type, content,
-                x_pos, y_pos, rubric_id, score, school_id, created_at
-         FROM submission_annotations
-         WHERE submission_id = ? AND school_id = ?
-         ORDER BY created_at`,
-      )
-      .all(req.params.submissionId, req.user.school_id) as AnnotationRow[];
+    const annotations = await qAll<AnnotationRow>(
+      `SELECT id, submission_id, teacher_id, annotation_type, content,
+              x_pos, y_pos, rubric_id, score, school_id, created_at
+       FROM submission_annotations
+       WHERE submission_id = ?
+         AND school_id = ?
+       ORDER BY created_at`,
+      [req.params.submissionId, schoolId],
+    );
 
     res.json({
       status: "success",
@@ -273,7 +300,8 @@ router.get(
 router.patch(
   "/submissions/:submissionId/grade",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const existing = getAccessibleSubmission(req, req.params.submissionId);
+    const schoolId = requireSpeedGraderSchoolId(req);
+    const existing = await getAccessibleSubmission(req, req.params.submissionId, schoolId);
     const payload = req.body as GradePayload | undefined;
     const score = parseOptionalScore(payload?.score, existing.max_score);
     const feedback = parseOptionalFeedback(payload?.feedback);
@@ -298,15 +326,15 @@ router.patch(
       throw new AppError("No grading changes were provided.", 400);
     }
 
-    db.prepare(`UPDATE submissions SET ${updates.join(", ")} WHERE id = ? AND school_id = ?`).run(
+    await qRun(`UPDATE submissions SET ${updates.join(", ")} WHERE id = ? AND school_id = ?`, [
       ...values,
       req.params.submissionId,
-      req.user.school_id,
-    );
+      schoolId,
+    ]);
 
-    const updated = getAccessibleSubmission(req, req.params.submissionId);
+    const updated = await getAccessibleSubmission(req, req.params.submissionId, schoolId);
 
-    emitToSchool(req.user.school_id, "submission:graded", {
+    emitToSchool(schoolId, "submission:graded", {
       id: updated.id,
       assignment_id: updated.assignment_id,
       student_id: updated.student_id,
@@ -322,6 +350,7 @@ router.patch(
 router.post(
   "/annotations",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireSpeedGraderSchoolId(req);
     const payload = req.body as AnnotationPayload | undefined;
     if (typeof payload?.submission_id !== "string") {
       throw new AppError("submission_id is required.", 400);
@@ -330,7 +359,7 @@ router.post(
       throw new AppError("content is required.", 400);
     }
 
-    const submission = getAccessibleSubmission(req, payload.submission_id);
+    const submission = await getAccessibleSubmission(req, payload.submission_id, schoolId);
     const annotationType = parseAnnotationType(payload.annotation_type);
     const xPos = parseOptionalNumber(payload.x_pos, "x_pos");
     const yPos = parseOptionalNumber(payload.y_pos, "y_pos");
@@ -338,7 +367,7 @@ router.post(
     const score = parseOptionalScore(payload.score, submission.max_score) ?? null;
     const id = uuidv4();
 
-    db.prepare(
+    await qRun(
       `INSERT INTO submission_annotations (
         id,
         submission_id,
@@ -351,20 +380,21 @@ router.post(
         score,
         school_id
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      payload.submission_id,
-      req.user.id,
-      annotationType,
-      payload.content.trim(),
-      xPos,
-      yPos,
-      rubricId,
-      score,
-      req.user.school_id,
+      [
+        id,
+        payload.submission_id,
+        req.user.id,
+        annotationType,
+        payload.content.trim(),
+        xPos,
+        yPos,
+        rubricId,
+        score,
+        schoolId,
+      ],
     );
 
-    emitToSchool(req.user.school_id, "submission:annotation:created", {
+    emitToSchool(schoolId, "submission:annotation:created", {
       id,
       submission_id: payload.submission_id,
       assignment_id: submission.assignment_id,
@@ -379,36 +409,41 @@ router.post(
 router.delete(
   "/annotations/:id",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const annotation = db
-      .prepare(
-        `SELECT ann.id, ann.submission_id, sub.assignment_id, sub.student_id,
-                c.teacher_id
-         FROM submission_annotations ann
-         JOIN submissions sub ON sub.id = ann.submission_id AND sub.school_id = ann.school_id
-         JOIN assignments a ON a.id = sub.assignment_id AND a.school_id = sub.school_id
-         JOIN courses c ON c.id = a.course_id AND c.school_id = a.school_id
-         WHERE ann.id = ? AND ann.school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as
-      | {
-          id: string;
-          submission_id: string;
-          assignment_id: string;
-          student_id: string;
-          teacher_id: string;
-        }
-      | undefined;
+    const schoolId = requireSpeedGraderSchoolId(req);
+    const annotation = await qGet<{
+      id: string;
+      submission_id: string;
+      assignment_id: string;
+      student_id: string;
+      teacher_id: string;
+    }>(
+      `SELECT ann.id, ann.submission_id, sub.assignment_id, sub.student_id,
+              c.teacher_id
+       FROM submission_annotations ann
+       JOIN submissions sub
+         ON sub.id = ann.submission_id
+        AND sub.school_id = ann.school_id
+       JOIN assignments a
+         ON a.id = sub.assignment_id
+        AND a.school_id = sub.school_id
+       JOIN courses c
+         ON c.id = a.course_id
+        AND c.school_id = a.school_id
+       WHERE ann.id = ?
+         AND ann.school_id = ?`,
+      [req.params.id, schoolId],
+    );
 
     if (!(annotation && canAccessTeacherOwnedRow(req, annotation.teacher_id))) {
       throw new AppError("Annotation not found", 404);
     }
 
-    db.prepare("DELETE FROM submission_annotations WHERE id = ? AND school_id = ?").run(
+    await qRun("DELETE FROM submission_annotations WHERE id = ? AND school_id = ?", [
       req.params.id,
-      req.user.school_id,
-    );
+      schoolId,
+    ]);
 
-    emitToSchool(req.user.school_id, "submission:annotation:deleted", {
+    emitToSchool(schoolId, "submission:annotation:deleted", {
       id: annotation.id,
       submission_id: annotation.submission_id,
       assignment_id: annotation.assignment_id,

@@ -6,7 +6,7 @@ import type {
   AdminProfessionalDevSummaryEntry,
   AdminProfessionalDevUpdatePayload,
 } from "../../../shared/admin-hr-performance";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -17,6 +17,18 @@ import {
   professionalDevSummarySchema,
   professionalDevUpdateSchema,
 } from "../../validations";
+
+type NumericValue = number | string;
+
+interface DbProfessionalDevRecord extends Omit<AdminProfessionalDevRecord, "hours"> {
+  hours: NumericValue;
+}
+
+interface DbProfessionalDevSummaryEntry
+  extends Omit<AdminProfessionalDevSummaryEntry, "completed_hours" | "total_activities"> {
+  completed_hours: NumericValue | null;
+  total_activities: NumericValue;
+}
 
 const PD_COLUMNS = `
   p.id, p.teacher_id, p.title, p.pd_type, p.provider, p.hours,
@@ -50,26 +62,49 @@ function nextRequiredText(value: string | undefined, fallback: string) {
   return value === undefined ? fallback : value.trim();
 }
 
-function assertTeacherBelongsToSchool(teacherId: string, schoolId: string) {
-  const teacher = db
-    .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'")
-    .get(teacherId, schoolId) as { id: string } | undefined;
+function toNumber(value: NumericValue | null | undefined) {
+  const numericValue = Number(value ?? 0);
+  return Number.isFinite(numericValue) ? numericValue : 0;
+}
+
+function normalizeRecord(row: DbProfessionalDevRecord): AdminProfessionalDevRecord {
+  return {
+    ...row,
+    hours: toNumber(row.hours),
+  };
+}
+
+function normalizeSummaryEntry(
+  row: DbProfessionalDevSummaryEntry,
+): AdminProfessionalDevSummaryEntry {
+  return {
+    ...row,
+    completed_hours: toNumber(row.completed_hours),
+    total_activities: toNumber(row.total_activities),
+  };
+}
+
+async function assertTeacherBelongsToSchool(teacherId: string, schoolId: string) {
+  const teacher = await qGet<{ id: string }>(
+    "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
+    [teacherId, schoolId],
+  );
   if (!teacher) {
     throw new AppError("Teacher not found", 404);
   }
 }
 
-function getProfessionalDevRecord(id: string, schoolId: string) {
-  return db
-    .prepare(
-      `SELECT ${PD_COLUMNS}
-       FROM professional_development p
-       INNER JOIN users u
-         ON u.id = p.teacher_id
-        AND u.school_id = p.school_id
-       WHERE p.id = ? AND p.school_id = ?`,
-    )
-    .get(id, schoolId) as AdminProfessionalDevRecord | undefined;
+async function getProfessionalDevRecord(id: string, schoolId: string) {
+  const row = await qGet<DbProfessionalDevRecord>(
+    `SELECT ${PD_COLUMNS}
+     FROM professional_development p
+     INNER JOIN users u
+       ON u.id = p.teacher_id
+      AND u.school_id = p.school_id
+     WHERE p.id = ? AND p.school_id = ?`,
+    [id, schoolId],
+  );
+  return row ? normalizeRecord(row) : undefined;
 }
 
 router.get(
@@ -103,7 +138,8 @@ router.get(
     }
 
     sql += " ORDER BY p.created_at DESC";
-    const records = db.prepare(sql).all(...params) as AdminProfessionalDevRecord[];
+    const rows = await qAll<DbProfessionalDevRecord>(sql, params);
+    const records = rows.map(normalizeRecord);
     res.json({ status: "success", data: records });
   }),
 );
@@ -113,22 +149,22 @@ router.get(
   validate(professionalDevSummarySchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const summary = db
-      .prepare(
-        `SELECT
-           p.teacher_id,
-           u.name AS teacher_name,
-           SUM(CASE WHEN p.status = 'completed' THEN p.hours ELSE 0 END) AS completed_hours,
-           COUNT(*) AS total_activities
-         FROM professional_development p
-         INNER JOIN users u
-           ON u.id = p.teacher_id
-          AND u.school_id = p.school_id
-         WHERE p.school_id = ?
-         GROUP BY p.teacher_id, u.name
-         ORDER BY completed_hours DESC`,
-      )
-      .all(schoolId) as AdminProfessionalDevSummaryEntry[];
+    const rows = await qAll<DbProfessionalDevSummaryEntry>(
+      `SELECT
+         p.teacher_id,
+         u.name AS teacher_name,
+         SUM(CASE WHEN p.status = 'completed' THEN p.hours ELSE 0 END) AS completed_hours,
+         COUNT(*) AS total_activities
+       FROM professional_development p
+       INNER JOIN users u
+         ON u.id = p.teacher_id
+        AND u.school_id = p.school_id
+       WHERE p.school_id = ?
+       GROUP BY p.teacher_id, u.name
+       ORDER BY completed_hours DESC`,
+      [schoolId],
+    );
+    const summary = rows.map(normalizeSummaryEntry);
     res.json({ status: "success", data: summary });
   }),
 );
@@ -150,29 +186,30 @@ router.post(
       notes,
     } = req.body as AdminProfessionalDevCreatePayload;
 
-    assertTeacherBelongsToSchool(teacher_id, schoolId);
+    await assertTeacherBelongsToSchool(teacher_id, schoolId);
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO professional_development (
          id, teacher_id, title, pd_type, provider, hours, completed_date,
          certificate_url, status, notes, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      teacher_id,
-      title.trim(),
-      pd_type,
-      normalizeOptionalText(provider) ?? null,
-      hours ?? 0,
-      normalizeOptionalText(completed_date) ?? null,
-      normalizeOptionalText(certificate_url) ?? null,
-      status ?? "planned",
-      normalizeOptionalText(notes) ?? null,
-      schoolId,
+      [
+        id,
+        teacher_id,
+        title.trim(),
+        pd_type,
+        normalizeOptionalText(provider) ?? null,
+        hours ?? 0,
+        normalizeOptionalText(completed_date) ?? null,
+        normalizeOptionalText(certificate_url) ?? null,
+        status ?? "planned",
+        normalizeOptionalText(notes) ?? null,
+        schoolId,
+      ],
     );
 
-    const record = getProfessionalDevRecord(id, schoolId);
+    const record = await getProfessionalDevRecord(id, schoolId);
     if (!record) {
       throw new AppError("Professional development record could not be loaded", 500);
     }
@@ -185,13 +222,13 @@ router.put(
   validate(professionalDevUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getProfessionalDevRecord(req.params.id, schoolId);
+    const existing = await getProfessionalDevRecord(req.params.id, schoolId);
     if (!existing) throw new AppError("PD record not found", 404);
 
     const { title, pd_type, provider, hours, completed_date, certificate_url, status, notes } =
       req.body as Omit<AdminProfessionalDevUpdatePayload, "id">;
 
-    db.prepare(
+    await qRun(
       `UPDATE professional_development SET
          title = ?,
          pd_type = ?,
@@ -203,20 +240,21 @@ router.put(
          notes = ?,
          updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      nextRequiredText(title, existing.title),
-      pd_type ?? existing.pd_type,
-      nextOptionalText(provider, existing.provider),
-      hours ?? existing.hours,
-      nextOptionalText(completed_date, existing.completed_date),
-      nextOptionalText(certificate_url, existing.certificate_url),
-      status ?? existing.status,
-      nextOptionalText(notes, existing.notes),
-      req.params.id,
-      schoolId,
+      [
+        nextRequiredText(title, existing.title),
+        pd_type ?? existing.pd_type,
+        nextOptionalText(provider, existing.provider),
+        hours ?? existing.hours,
+        nextOptionalText(completed_date, existing.completed_date),
+        nextOptionalText(certificate_url, existing.certificate_url),
+        status ?? existing.status,
+        nextOptionalText(notes, existing.notes),
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const record = getProfessionalDevRecord(req.params.id, schoolId);
+    const record = await getProfessionalDevRecord(req.params.id, schoolId);
     if (!record) {
       throw new AppError("Professional development record could not be loaded", 500);
     }
@@ -229,13 +267,13 @@ router.delete(
   validate(professionalDevIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getProfessionalDevRecord(req.params.id, schoolId);
+    const existing = await getProfessionalDevRecord(req.params.id, schoolId);
     if (!existing) throw new AppError("PD record not found", 404);
 
-    db.prepare("DELETE FROM professional_development WHERE id = ? AND school_id = ?").run(
+    await qRun("DELETE FROM professional_development WHERE id = ? AND school_id = ?", [
       req.params.id,
       schoolId,
-    );
+    ]);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

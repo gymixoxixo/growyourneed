@@ -34,11 +34,11 @@ interface ApiErrorResponse {
   message?: string;
 }
 
-function getErrorMessage(error: Error, fallback: string) {
+function getErrorMessage(error: unknown, fallback: string) {
   if (isAxiosError<ApiErrorResponse>(error)) {
     return error.response?.data?.message ?? fallback;
   }
-  return error.message || fallback;
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 function statusLabel(status: AdminMilestoneStatus) {
@@ -131,7 +131,6 @@ export default function Milestones() {
   const [editDue, setEditDue] = useState("");
   const [editStatus, setEditStatus] = useState<AdminMilestoneStatus>("pending");
   const [editObjectiveId, setEditObjectiveId] = useState("");
-  const overlayRef = useRef<HTMLDivElement>(null);
   const firstInputRef = useRef<HTMLInputElement>(null);
 
   const openEdit = (m: AdminMilestone) => {
@@ -178,6 +177,17 @@ export default function Milestones() {
 
   const isLoading = milestonesLoading || statsLoading;
   const isError = milestonesError || statsError;
+
+  const retryMilestones = () => {
+    Promise.all([refetchMilestones(), refetchAllMilestones()]).catch((error: unknown) => {
+      toast.error(
+        getErrorMessage(
+          error,
+          t("strategic.milestones_load_failed", "Failed to load strategic milestones."),
+        ),
+      );
+    });
+  };
 
   const renderContent = () => {
     if (isLoading) {
@@ -251,10 +261,7 @@ export default function Milestones() {
     return (
       <ErrorState
         message={t("strategic.milestones_load_failed", "Failed to load strategic milestones.")}
-        onRetry={() => {
-          void refetchMilestones();
-          void refetchAllMilestones();
-        }}
+        onRetry={retryMilestones}
       />
     );
   }
@@ -317,17 +324,21 @@ export default function Milestones() {
       <CreateMilestoneModal isOpen={showModal} onClose={closeCreateModal} />
 
       {editTarget && (
-        <div
-          ref={overlayRef}
-          onClick={(e) => e.target === overlayRef.current && closeEditModal()}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-        >
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <button
+            type="button"
+            aria-label={t("common.close", "Close")}
+            onClick={() => closeEditModal()}
+            className="absolute inset-0 h-full w-full cursor-default"
+          />
           <form
             onSubmit={handleEditSubmit}
-            className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4"
+            className="relative bg-white rounded-2xl shadow-xl w-full max-w-md p-6 space-y-4"
           >
             <div className="flex items-center justify-between mb-2">
-              <h2 className="text-lg font-bold text-gray-900">Edit Milestone</h2>
+              <h2 className="text-lg font-bold text-gray-900">
+                {t("strategic.edit_milestone", "Edit Milestone")}
+              </h2>
               <button
                 type="button"
                 onClick={() => closeEditModal()}
@@ -339,9 +350,15 @@ export default function Milestones() {
               </button>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Title *</label>
+              <label
+                htmlFor="edit-milestone-title"
+                className="block text-xs font-semibold text-gray-600 mb-1"
+              >
+                {t("common.title", "Title")} *
+              </label>
               <input
                 ref={firstInputRef}
+                id="edit-milestone-title"
                 value={editTitle}
                 onChange={(e) => setEditTitle(e.target.value)}
                 required
@@ -349,8 +366,14 @@ export default function Milestones() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Description</label>
+              <label
+                htmlFor="edit-milestone-description"
+                className="block text-xs font-semibold text-gray-600 mb-1"
+              >
+                {t("common.description", "Description")}
+              </label>
               <textarea
+                id="edit-milestone-description"
                 value={editDesc}
                 onChange={(e) => setEditDesc(e.target.value)}
                 rows={2}
@@ -358,8 +381,14 @@ export default function Milestones() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Due Date</label>
+              <label
+                htmlFor="edit-milestone-due-date"
+                className="block text-xs font-semibold text-gray-600 mb-1"
+              >
+                {t("strategic.due_date", "Due Date")}
+              </label>
               <input
+                id="edit-milestone-due-date"
                 type="date"
                 value={editDue}
                 onChange={(e) => setEditDue(e.target.value)}
@@ -367,29 +396,43 @@ export default function Milestones() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Status</label>
+              <label
+                htmlFor="edit-milestone-status"
+                className="block text-xs font-semibold text-gray-600 mb-1"
+              >
+                {t("common.status", "Status")}
+              </label>
               <select
+                id="edit-milestone-status"
                 value={editStatus}
                 onChange={(e) => setEditStatus(e.target.value as AdminMilestoneStatus)}
                 className="w-full border rounded-xl px-3 py-2 text-sm"
               >
                 {STATUS_OPTIONS.map((s) => (
                   <option key={s} value={s}>
-                    {s}
+                    {statusLabel(s)}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1">Objective</label>
+              <label
+                htmlFor="edit-milestone-objective"
+                className="block text-xs font-semibold text-gray-600 mb-1"
+              >
+                {t("strategic.objective", "Objective")}
+              </label>
               <select
+                id="edit-milestone-objective"
                 value={editObjectiveId}
                 onChange={(e) => setEditObjectiveId(e.target.value)}
                 disabled={isObjectivesLoading || isObjectivesError}
                 className="w-full border rounded-xl px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-400"
               >
                 <option value="">
-                  {isObjectivesError ? "Objectives unavailable" : "No linked objective"}
+                  {isObjectivesError
+                    ? t("strategic.objectives_unavailable", "Objectives unavailable")
+                    : t("strategic.no_linked_objective", "No linked objective")}
                 </option>
                 {(objectives ?? []).map((objective) => (
                   <option key={objective.id} value={objective.id}>
@@ -420,9 +463,12 @@ export default function Milestones() {
       )}
 
       <ConfirmModal
-        isOpen={!!deleteTarget}
-        title="Delete Milestone"
-        message="Are you sure you want to delete this milestone? This action cannot be undone."
+        isOpen={Boolean(deleteTarget)}
+        title={t("strategic.delete_milestone_title", "Delete Milestone")}
+        message={t(
+          "strategic.delete_milestone_message",
+          "Are you sure you want to delete this milestone? This action cannot be undone.",
+        )}
         confirmLabel={t("common.delete")}
         loading={deleteMilestone.isPending}
         onConfirm={() => {

@@ -1,4 +1,4 @@
-import crypto from "crypto";
+import crypto from "node:crypto";
 import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
@@ -10,7 +10,7 @@ import type {
   WebhookSubscriptionEvent,
 } from "../../shared/webhooks";
 import { isWebhookSubscriptionEvent, webhookDeliveryPageSize } from "../../shared/webhooks";
-import db from "../db";
+import { knex, qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import type { IdRow, TotalRow } from "../types/db-rows";
@@ -112,16 +112,23 @@ function parseWebhook(row: WebhookRow): Webhook {
   };
 }
 
+function webhookSelectSql(whereClause: string): string {
+  return `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE ${whereClause}`;
+}
+
+function readWebhook(id: string, schoolId: string): Promise<WebhookRow | undefined> {
+  return qGet<WebhookRow>(webhookSelectSql("id = ? AND school_id = ?"), [id, schoolId]);
+}
+
 router.get(
   "/",
   validate(webhookListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const rows = db
-      .prepare(
-        `SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE school_id = ? ORDER BY created_at DESC`,
-      )
-      .all(schoolId) as WebhookRow[];
+    const rows = await qAll<WebhookRow>(
+      `${webhookSelectSql("school_id = ?")} ORDER BY created_at DESC`,
+      [schoolId],
+    );
 
     res.json({
       status: "success",
@@ -138,9 +145,10 @@ router.post(
     const { name, url, events, is_active } = req.body as WebhookCreateBody;
     const isActive = is_active ?? true;
 
-    const existing = db
-      .prepare("SELECT id FROM webhooks WHERE url = ? AND school_id = ?")
-      .get(url, schoolId) as IdRow | undefined;
+    const existing = await qGet<IdRow>("SELECT id FROM webhooks WHERE url = ? AND school_id = ?", [
+      url,
+      schoolId,
+    ]);
     if (existing) {
       throw new AppError("A webhook with this URL already exists", 409);
     }
@@ -148,14 +156,14 @@ router.post(
     const id = uuidv4();
     const secret = crypto.randomBytes(32).toString("hex");
 
-    db.prepare(
+    await qRun(
       `INSERT INTO webhooks (id, name, url, secret, events, is_active, school_id)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, name, url, secret, JSON.stringify(events), isActive ? 1 : 0, schoolId);
+      [id, name, url, secret, JSON.stringify(events), isActive ? 1 : 0, schoolId],
+    );
 
-    const row = db
-      .prepare(`SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`)
-      .get(id, schoolId) as WebhookRow;
+    const row = await readWebhook(id, schoolId);
+    if (!row) throw new AppError("Webhook could not be loaded", 500);
 
     res.status(201).json({ status: "success", data: parseWebhook(row) });
   }),
@@ -166,9 +174,7 @@ router.get(
   validate(webhookParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const row = db
-      .prepare(`SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, schoolId) as WebhookRow | undefined;
+    const row = await readWebhook(req.params.id, schoolId);
 
     if (!row) throw new AppError("Webhook not found", 404);
     res.json({ status: "success", data: parseWebhook(row) });
@@ -180,9 +186,7 @@ router.put(
   validate(webhookUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare(`SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, schoolId) as WebhookRow | undefined;
+    const existing = await readWebhook(req.params.id, schoolId);
 
     if (!existing) throw new AppError("Webhook not found", 404);
 
@@ -194,30 +198,31 @@ router.put(
     } = req.body as WebhookUpdateBody;
 
     if (url !== existing.url) {
-      const conflict = db
-        .prepare("SELECT id FROM webhooks WHERE url = ? AND school_id = ? AND id != ?")
-        .get(url, schoolId, req.params.id) as IdRow | undefined;
+      const conflict = await qGet<IdRow>(
+        "SELECT id FROM webhooks WHERE url = ? AND school_id = ? AND id != ?",
+        [url, schoolId, req.params.id],
+      );
       if (conflict) {
         throw new AppError("Another webhook already uses this URL", 409);
       }
     }
 
-    db.prepare(
+    await qRun(
       `UPDATE webhooks
        SET name = ?, url = ?, events = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      name,
-      url,
-      JSON.stringify(events ?? parseWebhookEvents(existing)),
-      is_active !== undefined ? (is_active ? 1 : 0) : existing.is_active,
-      req.params.id,
-      schoolId,
+      [
+        name,
+        url,
+        JSON.stringify(events ?? parseWebhookEvents(existing)),
+        is_active !== undefined ? (is_active ? 1 : 0) : existing.is_active,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const updated = db
-      .prepare(`SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, schoolId) as WebhookRow;
+    const updated = await readWebhook(req.params.id, schoolId);
+    if (!updated) throw new AppError("Webhook not found", 404);
 
     res.json({ status: "success", data: parseWebhook(updated) });
   }),
@@ -228,21 +233,23 @@ router.delete(
   validate(webhookParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare("SELECT id FROM webhooks WHERE id = ? AND school_id = ?")
-      .get(req.params.id, schoolId) as IdRow | undefined;
+    const existing = await qGet<IdRow>("SELECT id FROM webhooks WHERE id = ? AND school_id = ?", [
+      req.params.id,
+      schoolId,
+    ]);
 
     if (!existing) throw new AppError("Webhook not found", 404);
 
-    const deleteWebhook = db.transaction((id: string, targetSchoolId: string) => {
-      db.prepare("DELETE FROM webhook_deliveries WHERE webhook_id = ? AND school_id = ?").run(
-        id,
-        targetSchoolId,
-      );
-      db.prepare("DELETE FROM webhooks WHERE id = ? AND school_id = ?").run(id, targetSchoolId);
+    await knex.transaction(async (trx) => {
+      await trx.raw("DELETE FROM webhook_deliveries WHERE webhook_id = ? AND school_id = ?", [
+        req.params.id,
+        schoolId,
+      ]);
+      await trx.raw("DELETE FROM webhooks WHERE id = ? AND school_id = ?", [
+        req.params.id,
+        schoolId,
+      ]);
     });
-
-    deleteWebhook(req.params.id, schoolId);
 
     res.json({ status: "success", data: getDeleteResult(req.params.id) });
   }),
@@ -253,9 +260,7 @@ router.post(
   validate(webhookParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const row = db
-      .prepare(`SELECT ${WEBHOOK_COLUMNS} FROM webhooks WHERE id = ? AND school_id = ?`)
-      .get(req.params.id, schoolId) as WebhookRow | undefined;
+    const row = await readWebhook(req.params.id, schoolId);
 
     if (!row) throw new AppError("Webhook not found", 404);
     if (!row.is_active) throw new AppError("Webhook is disabled", 400);
@@ -274,9 +279,10 @@ router.get(
   validate(webhookDeliveriesQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const exists = db
-      .prepare("SELECT id FROM webhooks WHERE id = ? AND school_id = ?")
-      .get(req.params.id, schoolId) as IdRow | undefined;
+    const exists = await qGet<IdRow>("SELECT id FROM webhooks WHERE id = ? AND school_id = ?", [
+      req.params.id,
+      schoolId,
+    ]);
 
     if (!exists) throw new AppError("Webhook not found", 404);
 
@@ -284,21 +290,20 @@ router.get(
     const pageSize = webhookDeliveryPageSize;
     const offset = (page - 1) * pageSize;
 
-    const rows = db
-      .prepare(
-        `SELECT id, webhook_id, event, status, response_status, error_message, attempt, delivered_at, created_at
+    const rows = await qAll<DeliveryRow>(
+      `SELECT id, webhook_id, event, status, response_status, error_message, attempt, delivered_at, created_at
          FROM webhook_deliveries
          WHERE webhook_id = ? AND school_id = ?
          ORDER BY created_at DESC
          LIMIT ? OFFSET ?`,
-      )
-      .all(req.params.id, schoolId, pageSize, offset) as DeliveryRow[];
+      [req.params.id, schoolId, pageSize, offset],
+    );
 
-    const { total } = db
-      .prepare(
-        "SELECT COUNT(*) as total FROM webhook_deliveries WHERE webhook_id = ? AND school_id = ?",
-      )
-      .get(req.params.id, schoolId) as TotalRow;
+    const totalRow = await qGet<TotalRow>(
+      "SELECT COUNT(*) as total FROM webhook_deliveries WHERE webhook_id = ? AND school_id = ?",
+      [req.params.id, schoolId],
+    );
+    const total = Number(totalRow?.total ?? 0);
 
     const deliveries: WebhookDelivery[] = rows;
 

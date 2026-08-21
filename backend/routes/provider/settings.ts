@@ -73,7 +73,7 @@ router.patch(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: updateProviderThemeSettings(req.user.id, req.body ?? {}),
+      data: await updateProviderThemeSettings(req.user.id, req.body ?? {}),
     });
   }),
 );

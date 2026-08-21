@@ -493,7 +493,7 @@ export default function Appearance() {
 
   useEffect(() => {
     if (settings && !local) setLocal(settings);
-  }, [settings]);
+  }, [settings, local]);
 
   // Live preview
   useEffect(() => {
@@ -644,6 +644,7 @@ export default function Appearance() {
                 ].map((m) => (
                   <button
                     key={m.key}
+                    type="button"
                     onClick={() => setVal("theme", m.key)}
                     className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-all ${
                       local.theme === m.key
@@ -664,23 +665,24 @@ export default function Appearance() {
                 {t("appearance.presets") || "Color Presets"}
               </h3>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {PRESET_THEMES.map((preset, idx) => (
+                {PRESET_THEMES.map((preset) => (
                   <button
-                    key={idx}
+                    key={preset.name}
+                    type="button"
                     onClick={() => handlePreset(preset)}
                     className="group p-3 rounded-xl border border-gray-200 hover:border-indigo-300 hover:shadow-md transition-all text-start"
                   >
                     <div className="flex gap-1 mb-2">
                       {[
-                        preset.colors.primary_color,
-                        preset.colors.subnav_bg,
-                        preset.colors.left_panel_bg,
-                        preset.colors.page_bg,
-                      ].map((c, i) => (
+                        { key: "primary", color: preset.colors.primary_color },
+                        { key: "subnav", color: preset.colors.subnav_bg },
+                        { key: "panel", color: preset.colors.left_panel_bg },
+                        { key: "page", color: preset.colors.page_bg },
+                      ].map((swatch) => (
                         <div
-                          key={i}
+                          key={swatch.key}
                           className="w-6 h-6 rounded-full border border-gray-200"
-                          style={{ backgroundColor: c }}
+                          style={{ backgroundColor: swatch.color }}
                         />
                       ))}
                     </div>
@@ -712,13 +714,14 @@ export default function Appearance() {
                 />
               </div>
               <div>
-                <label className="text-sm font-medium text-gray-700 mb-2 block">
+                <div className="text-sm font-medium text-gray-700 mb-2">
                   {t("appearance.border_radius") || "Border Radius"}
-                </label>
+                </div>
                 <div className="flex gap-2">
                   {RADIUS_OPTIONS.map((r) => (
                     <button
                       key={r.value}
+                      type="button"
                       onClick={() => setVal("border_radius", r.value)}
                       className={`flex-1 py-2 px-3 text-sm font-medium rounded-lg border transition-all ${
                         local.border_radius === r.value
@@ -887,6 +890,7 @@ export default function Appearance() {
                 {FONTS.map((f) => (
                   <button
                     key={f.value}
+                    type="button"
                     onClick={() => setVal("font_family", f.value)}
                     className={`p-4 rounded-xl border-2 text-start transition-all ${
                       local.font_family === f.value
@@ -948,9 +952,9 @@ export default function Appearance() {
               </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
-                  <label className="text-sm font-medium text-gray-700 mb-2 block">
+                  <div className="text-sm font-medium text-gray-700 mb-2">
                     {t("appearance.heading_weight") || "Heading Weight"}
-                  </label>
+                  </div>
                   <div className="flex gap-2">
                     {[
                       { value: "400", label: "Normal" },
@@ -960,6 +964,7 @@ export default function Appearance() {
                     ].map((w) => (
                       <button
                         key={w.value}
+                        type="button"
                         onClick={() => setVal("font_weight_heading", w.value)}
                         className={`flex-1 py-1.5 text-xs font-medium rounded-lg border transition-all ${
                           local.font_weight_heading === w.value
@@ -1117,13 +1122,14 @@ export default function Appearance() {
                 />
               </div>
               <div className="mt-3">
-                <label className="text-sm font-medium text-gray-700 mb-2 block">
+                <div className="text-sm font-medium text-gray-700 mb-2">
                   {t("appearance.card_shadow") || "Card Shadow"}
-                </label>
+                </div>
                 <div className="flex gap-2">
                   {SHADOW_OPTIONS.map((s) => (
                     <button
                       key={s.value}
+                      type="button"
                       onClick={() => setVal("card_shadow", s.value)}
                       className={`flex-1 py-3 px-3 text-sm font-medium rounded-lg border transition-all ${
                         local.card_shadow === s.value
@@ -1184,15 +1190,15 @@ export default function Appearance() {
                   >
                     Caption or timestamp
                   </p>
-                  <a
+                  <span
                     style={{
                       fontSize: `${local.font_size_base}px`,
                       color: local.content_link_color,
                     }}
-                    className="mt-2 inline-block underline cursor-pointer"
+                    className="mt-2 inline-block underline"
                   >
-                    Action Link
-                  </a>
+                    {t("appearance.action_link_preview", "Action Link")}
+                  </span>
                 </div>
                 <div
                   style={{
@@ -1326,10 +1332,11 @@ export default function Appearance() {
               {/* Button Preview */}
               <div className="mt-4 p-4 bg-gray-50 rounded-xl border border-gray-100">
                 <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3 block">
-                  Preview
+                  {t("appearance.preview", "Preview")}
                 </span>
                 <div className="flex flex-wrap gap-3">
                   <button
+                    type="button"
                     className="px-5 py-2.5 text-sm font-medium transition-colors"
                     style={{
                       backgroundColor: local.button_primary_bg,
@@ -1337,9 +1344,10 @@ export default function Appearance() {
                       borderRadius: `${local.button_radius}px`,
                     }}
                   >
-                    Primary Action
+                    {t("appearance.primary_action_preview", "Primary Action")}
                   </button>
                   <button
+                    type="button"
                     className="px-5 py-2.5 text-sm font-medium border transition-colors"
                     style={{
                       backgroundColor: local.button_secondary_bg,
@@ -1348,9 +1356,10 @@ export default function Appearance() {
                       borderColor: local.input_border,
                     }}
                   >
-                    Secondary
+                    {t("appearance.secondary_action_preview", "Secondary")}
                   </button>
                   <button
+                    type="button"
                     className="px-5 py-2.5 text-sm font-medium transition-colors"
                     style={{
                       backgroundColor: local.button_danger_bg,
@@ -1358,7 +1367,7 @@ export default function Appearance() {
                       borderRadius: `${local.button_radius}px`,
                     }}
                   >
-                    Delete
+                    {t("common.delete", "Delete")}
                   </button>
                 </div>
               </div>
@@ -1556,6 +1565,7 @@ export default function Appearance() {
                 {DENSITY_OPTIONS.map((d) => (
                   <button
                     key={d.value}
+                    type="button"
                     onClick={() => setVal("content_density", d.value)}
                     className={`flex flex-col items-center gap-2 p-4 rounded-xl border-2 transition-all ${
                       local.content_density === d.value
@@ -1774,6 +1784,7 @@ export default function Appearance() {
                   </p>
                   <div className="flex gap-2">
                     <button
+                      type="button"
                       onClick={() => logoInputRef.current?.click()}
                       disabled={uploadLogo.isPending}
                       className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white text-sm rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50"
@@ -1787,6 +1798,7 @@ export default function Appearance() {
                     </button>
                     {local.logo_url && (
                       <button
+                        type="button"
                         onClick={() =>
                           deleteLogo.mutate(undefined, {
                             onSuccess: () =>
@@ -1834,6 +1846,7 @@ export default function Appearance() {
                       "PNG, ICO, or SVG. Max 2MB. Recommended 32×32."}
                   </p>
                   <button
+                    type="button"
                     onClick={() => faviconInputRef.current?.click()}
                     disabled={uploadFavicon.isPending}
                     className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white text-sm rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50"
@@ -1878,13 +1891,14 @@ export default function Appearance() {
                 />
               </div>
               <div className="mb-3">
-                <label className="block text-xs font-medium text-gray-600 mb-1.5">
+                <div className="block text-xs font-medium text-gray-600 mb-1.5">
                   {t("appearance.login_card_shadow") || "Card Shadow"}
-                </label>
+                </div>
                 <div className="flex flex-wrap gap-2">
                   {SHADOW_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
+                      type="button"
                       onClick={() => setVal("login_card_shadow", opt.value)}
                       className={`px-3 py-1.5 text-xs rounded-lg border transition-all ${
                         local.login_card_shadow === opt.value
@@ -2021,6 +2035,7 @@ export default function Appearance() {
                   {t("appearance.enable_animations") || "Enable Animations"}
                 </span>
                 <button
+                  type="button"
                   onClick={() =>
                     setVal(
                       "animations_enabled",
@@ -2086,6 +2101,7 @@ export default function Appearance() {
               </p>
               <div className="flex flex-wrap gap-3">
                 <button
+                  type="button"
                   onClick={handleExportTheme}
                   disabled={exportTheme.isPending}
                   className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white text-sm rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50"
@@ -2098,6 +2114,7 @@ export default function Appearance() {
                   {t("appearance.export_theme") || "Export Theme"}
                 </button>
                 <button
+                  type="button"
                   onClick={() => importInputRef.current?.click()}
                   disabled={importTheme.isPending}
                   className="flex items-center gap-2 px-5 py-2.5 bg-white border border-gray-200 text-gray-700 text-sm rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
@@ -2177,6 +2194,7 @@ export default function Appearance() {
         {tabs.map((tab) => (
           <button
             key={tab.key}
+            type="button"
             onClick={() => setActiveTab(tab.key)}
             className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${
               activeTab === tab.key
@@ -2197,12 +2215,14 @@ export default function Appearance() {
         {/* Save / Reset bar */}
         <div className="mt-8 pt-6 border-t border-gray-100 flex items-center justify-between shrink-0">
           <button
+            type="button"
             onClick={() => setShowResetConfirm(true)}
             className="flex items-center gap-1.5 px-4 py-2 text-sm text-gray-500 hover:text-red-600 transition-colors rounded-lg hover:bg-red-50"
           >
             <RotateCcw className="w-4 h-4" /> {t("appearance.reset_all") || "Reset to Defaults"}
           </button>
           <button
+            type="button"
             onClick={handleSave}
             disabled={isUpdating || !hasChanges}
             className="flex items-center gap-2 px-6 py-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-500/25 disabled:opacity-50"

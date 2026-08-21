@@ -260,17 +260,27 @@ const closeProviderJarvisStream = async (
 };
 
 const buildProviderJarvisSnapshot = async (userId: string): Promise<ProviderJarvisSnapshot> => {
-  const [commandCenter, support, analytics] = await Promise.all([
+  const [
+    commandCenter,
+    support,
+    analytics,
+    billing,
+    growth,
+    compliance,
+    marketplace,
+    activity,
+    alerts,
+  ] = await Promise.all([
     getProviderOwnerCommandCenter(userId),
     getProviderSupportSummary(),
     getProviderAnalyticsOverview(),
+    getProviderBillingSummary(),
+    getProviderGrowthOverview(),
+    getProviderComplianceOverview(),
+    getProviderMarketplaceOverview(),
+    listProviderActivity({ page: 1, limit: 8 }),
+    getProviderAlerts(),
   ]);
-
-  const billing = getProviderBillingSummary();
-  const growth = getProviderGrowthOverview();
-  const compliance = getProviderComplianceOverview();
-  const marketplace = getProviderMarketplaceOverview();
-  const activity = listProviderActivity({ page: 1, limit: 8 });
 
   return {
     generated_at: commandCenter.generated_at,
@@ -301,7 +311,7 @@ const buildProviderJarvisSnapshot = async (userId: string): Promise<ProviderJarv
         adoption_rate: module.adoption_rate,
       })),
     },
-    alerts: getProviderAlerts().slice(0, 8),
+    alerts: alerts.slice(0, 8),
     action_items: commandCenter.action_items.slice(0, 8),
     recent_activity: activity.items.slice(0, 8).map((item) => ({
       id: item.id,

@@ -5,7 +5,7 @@ import type {
   AdminStudentGrowthDeleteResult,
   AdminWellnessRecord,
 } from "../../shared/admin-student-growth";
-import db from "../db";
+import { qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -66,23 +66,23 @@ function normalizeOptionalText(value: string | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function assertStudentBelongsToSchool(studentId: string, schoolId: string): void {
-  const student = db
-    .prepare("SELECT id FROM students WHERE id = ? AND school_id = ?")
-    .get(studentId, schoolId) as StudentIdentityRow | undefined;
+async function assertStudentBelongsToSchool(studentId: string, schoolId: string): Promise<void> {
+  const student = await qGet<StudentIdentityRow>(
+    "SELECT id FROM students WHERE id = ? AND school_id = ?",
+    [studentId, schoolId],
+  );
   if (!student) {
     throw new AppError("Student not found", 404);
   }
 }
 
-function getWellnessById(id: string, schoolId: string): AdminWellnessRecord | undefined {
-  return db
-    .prepare(
-      `SELECT ${WELLNESS_COLUMNS}
+function getWellnessById(id: string, schoolId: string): Promise<AdminWellnessRecord | undefined> {
+  return qGet<AdminWellnessRecord>(
+    `SELECT ${WELLNESS_COLUMNS}
        FROM wellness_records
        WHERE id = ? AND school_id = ?`,
-    )
-    .get(id, schoolId) as AdminWellnessRecord | undefined;
+    [id, schoolId],
+  );
 }
 
 function getDeleteResult(id: string): AdminStudentGrowthDeleteResult {
@@ -103,7 +103,7 @@ router.get(
     const params: Array<string | number> = [schoolId];
 
     if (queryFilters.student_id) {
-      assertStudentBelongsToSchool(queryFilters.student_id, schoolId);
+      await assertStudentBelongsToSchool(queryFilters.student_id, schoolId);
       query += " AND student_id = ?";
       params.push(queryFilters.student_id);
     }
@@ -121,7 +121,7 @@ router.get(
     }
 
     query += " ORDER BY created_at DESC";
-    const data = db.prepare(query).all(...params) as AdminWellnessRecord[];
+    const data = await qAll<AdminWellnessRecord>(query, params);
     res.json({ status: "success", data });
   }),
 );
@@ -131,7 +131,7 @@ router.get(
   validate(wellnessIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = getWellnessById(req.params.id, schoolId);
+    const data = await getWellnessById(req.params.id, schoolId);
     if (!data) throw new AppError("Wellness record not found", 404);
     res.json({ status: "success", data });
   }),
@@ -143,26 +143,27 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const body = parseWellnessCreate(req);
-    assertStudentBelongsToSchool(body.student_id, schoolId);
+    await assertStudentBelongsToSchool(body.student_id, schoolId);
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO wellness_records (
          id, student_id, category, severity, title, description,
          recommendations, school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      body.student_id,
-      body.category ?? "mental",
-      body.severity ?? "low",
-      body.title,
-      normalizeOptionalText(body.description),
-      normalizeOptionalText(body.recommendations),
-      schoolId,
+      [
+        id,
+        body.student_id,
+        body.category ?? "mental",
+        body.severity ?? "low",
+        body.title,
+        normalizeOptionalText(body.description),
+        normalizeOptionalText(body.recommendations),
+        schoolId,
+      ],
     );
 
-    const data = getWellnessById(id, schoolId);
+    const data = await getWellnessById(id, schoolId);
     if (!data) {
       throw new AppError("Created wellness record could not be loaded", 500);
     }
@@ -175,14 +176,14 @@ router.put(
   validate(wellnessUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getWellnessById(req.params.id, schoolId);
+    const existing = await getWellnessById(req.params.id, schoolId);
     if (!existing) throw new AppError("Wellness record not found", 404);
 
     const body = parseWellnessUpdate(req);
     const studentId = body.student_id ?? existing.student_id;
-    assertStudentBelongsToSchool(studentId, schoolId);
+    await assertStudentBelongsToSchool(studentId, schoolId);
 
-    db.prepare(
+    await qRun(
       `UPDATE wellness_records
        SET student_id = ?,
            category = ?,
@@ -192,22 +193,23 @@ router.put(
            recommendations = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      studentId,
-      body.category ?? existing.category,
-      body.severity ?? existing.severity,
-      body.title ?? existing.title,
-      body.description !== undefined
-        ? normalizeOptionalText(body.description)
-        : existing.description,
-      body.recommendations !== undefined
-        ? normalizeOptionalText(body.recommendations)
-        : existing.recommendations,
-      req.params.id,
-      schoolId,
+      [
+        studentId,
+        body.category ?? existing.category,
+        body.severity ?? existing.severity,
+        body.title ?? existing.title,
+        body.description !== undefined
+          ? normalizeOptionalText(body.description)
+          : existing.description,
+        body.recommendations !== undefined
+          ? normalizeOptionalText(body.recommendations)
+          : existing.recommendations,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const data = getWellnessById(req.params.id, schoolId);
+    const data = await getWellnessById(req.params.id, schoolId);
     if (!data) {
       throw new AppError("Updated wellness record could not be loaded", 500);
     }
@@ -220,19 +222,20 @@ router.patch(
   validate(wellnessIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getWellnessById(req.params.id, schoolId);
+    const existing = await getWellnessById(req.params.id, schoolId);
     if (!existing) throw new AppError("Wellness record not found", 404);
 
-    db.prepare(
+    await qRun(
       `UPDATE wellness_records
        SET resolved = 1,
            resolved_at = CURRENT_TIMESTAMP,
            counselor_id = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(req.user.id, req.params.id, schoolId);
+      [req.user.id, req.params.id, schoolId],
+    );
 
-    const data = getWellnessById(req.params.id, schoolId);
+    const data = await getWellnessById(req.params.id, schoolId);
     if (!data) {
       throw new AppError("Resolved wellness record could not be loaded", 500);
     }
@@ -245,13 +248,13 @@ router.delete(
   validate(wellnessIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = getWellnessById(req.params.id, schoolId);
+    const existing = await getWellnessById(req.params.id, schoolId);
     if (!existing) throw new AppError("Wellness record not found", 404);
 
-    db.prepare("DELETE FROM wellness_records WHERE id = ? AND school_id = ?").run(
+    await qRun("DELETE FROM wellness_records WHERE id = ? AND school_id = ?", [
       req.params.id,
       schoolId,
-    );
+    ]);
     res.json({ status: "success", data: getDeleteResult(req.params.id) });
   }),
 );

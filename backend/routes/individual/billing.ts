@@ -197,7 +197,7 @@ router.get(
       status: "success",
       data: {
         current_plan: account.plan,
-        plans: listBillingPlans(),
+        plans: await listBillingPlans(),
       },
     });
   }),

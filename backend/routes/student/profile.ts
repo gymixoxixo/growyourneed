@@ -10,7 +10,7 @@ import type {
   StudentProfileUser,
 } from "../../../shared/student-profile";
 import { studentProfilePreferenceDefaults } from "../../../shared/student-profile";
-import db from "../../db";
+import { knex, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -53,6 +53,11 @@ interface StudentRow {
 
 interface UserPreferenceRow {
   preferences: string;
+}
+
+interface UserUpdateStatement {
+  clauses: string[];
+  params: Array<string | null>;
 }
 
 const USER_COLS = "id, name, email, role, phone, avatar_url, school_id, created_at, updated_at";
@@ -126,14 +131,13 @@ function serializeStudentRecord(student: StudentRow): StudentProfileRecord {
   };
 }
 
-function getStudentUser(userId: string, schoolId: string): UserRow {
-  const user = db
-    .prepare(
-      `SELECT ${USER_COLS}
+async function getStudentUser(userId: string, schoolId: string): Promise<UserRow> {
+  const user = await qGet<UserRow>(
+    `SELECT ${USER_COLS}
        FROM users
        WHERE id = ? AND school_id = ? AND role = 'student'`,
-    )
-    .get(userId, schoolId) as UserRow | undefined;
+    [userId, schoolId],
+  );
 
   if (!user) {
     throw new AppError("User not found", 404);
@@ -142,36 +146,36 @@ function getStudentUser(userId: string, schoolId: string): UserRow {
   return user;
 }
 
-function getStudentRecordByEmail(email: string, schoolId: string): StudentRow | undefined {
-  return db
-    .prepare(
-      `SELECT ${STUDENT_COLS}
+function getStudentRecordByEmail(email: string, schoolId: string): Promise<StudentRow | undefined> {
+  return qGet<StudentRow>(
+    `SELECT ${STUDENT_COLS}
        FROM students
        WHERE email = ? AND school_id = ?
        LIMIT 1`,
-    )
-    .get(email, schoolId) as StudentRow | undefined;
+    [email, schoolId],
+  );
 }
 
-function getStudentRecordById(id: string, schoolId: string): StudentRow | undefined {
-  return db
-    .prepare(
-      `SELECT ${STUDENT_COLS}
+function getStudentRecordById(id: string, schoolId: string): Promise<StudentRow | undefined> {
+  return qGet<StudentRow>(
+    `SELECT ${STUDENT_COLS}
        FROM students
        WHERE id = ? AND school_id = ?
        LIMIT 1`,
-    )
-    .get(id, schoolId) as StudentRow | undefined;
+    [id, schoolId],
+  );
 }
 
-function readStudentPreferences(userId: string, schoolId: string): StudentProfilePreferences {
-  const row = db
-    .prepare(
-      `SELECT preferences
+async function readStudentPreferences(
+  userId: string,
+  schoolId: string,
+): Promise<StudentProfilePreferences> {
+  const row = await qGet<UserPreferenceRow>(
+    `SELECT preferences
        FROM user_preferences
        WHERE user_id = ? AND category = ? AND school_id = ?`,
-    )
-    .get(userId, STUDENT_PREFERENCES_CATEGORY, schoolId) as UserPreferenceRow | undefined;
+    [userId, STUDENT_PREFERENCES_CATEGORY, schoolId],
+  );
 
   if (!row) {
     return { ...studentProfilePreferenceDefaults };
@@ -202,12 +206,12 @@ function readStudentPreferences(userId: string, schoolId: string): StudentProfil
   };
 }
 
-function saveStudentPreferences(
+async function saveStudentPreferences(
   userId: string,
   schoolId: string,
   preferences: StudentProfilePreferences,
 ) {
-  db.prepare(
+  await qRun(
     `INSERT INTO user_preferences (
        id,
        user_id,
@@ -218,7 +222,118 @@ function saveStudentPreferences(
      ON CONFLICT(user_id, category, school_id)
      DO UPDATE SET preferences = excluded.preferences,
                    updated_at = CURRENT_TIMESTAMP`,
-  ).run(uuidv4(), userId, STUDENT_PREFERENCES_CATEGORY, JSON.stringify(preferences), schoolId);
+    [uuidv4(), userId, STUDENT_PREFERENCES_CATEGORY, JSON.stringify(preferences), schoolId],
+  );
+}
+
+async function assertProfileEmailAvailable(
+  payload: StudentProfileUpdatePayload,
+  userId: string,
+  schoolId: string,
+  existingStudentId: string | undefined,
+) {
+  if (!payload.email) {
+    return;
+  }
+
+  const conflict = await qGet<{ id: string }>(
+    `SELECT id
+       FROM users
+       WHERE email = ?
+         AND id != ?
+         AND school_id = ?`,
+    [payload.email, userId, schoolId],
+  );
+
+  if (conflict) {
+    throw new AppError("Email already in use", 409);
+  }
+
+  const studentConflict = await qGet<{ id: string }>(
+    `SELECT id
+       FROM students
+       WHERE email = ?
+         AND school_id = ?
+         AND id != ?`,
+    [payload.email, schoolId, existingStudentId ?? ""],
+  );
+
+  if (studentConflict) {
+    throw new AppError("Email already in use", 409);
+  }
+}
+
+function buildUserUpdateStatement(payload: StudentProfileUpdatePayload): UserUpdateStatement {
+  const statement: UserUpdateStatement = { clauses: [], params: [] };
+
+  if (payload.name !== undefined) {
+    statement.clauses.push("name = ?");
+    statement.params.push(payload.name);
+  }
+  if (payload.email !== undefined) {
+    statement.clauses.push("email = ?");
+    statement.params.push(payload.email);
+  }
+  if (payload.phone !== undefined) {
+    statement.clauses.push("phone = ?");
+    statement.params.push(payload.phone);
+  }
+  if (payload.avatar_url !== undefined) {
+    statement.clauses.push("avatar_url = ?");
+    statement.params.push(payload.avatar_url);
+  }
+
+  return statement;
+}
+
+async function persistProfileUpdate({
+  existingStudent,
+  payload,
+  schoolId,
+  statement,
+  userId,
+}: {
+  existingStudent: StudentRow | undefined;
+  payload: StudentProfileUpdatePayload;
+  schoolId: string;
+  statement: UserUpdateStatement;
+  userId: string;
+}) {
+  await knex.transaction(async (trx) => {
+    if (statement.clauses.length > 0) {
+      await trx.raw(
+        `UPDATE users
+         SET ${statement.clauses.join(", ")}, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND school_id = ? AND role = 'student'`,
+        [...statement.params, userId, schoolId],
+      );
+    }
+
+    if (existingStudent && payload.email !== undefined) {
+      await trx.raw(
+        `UPDATE students
+         SET email = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND school_id = ?`,
+        [payload.email, existingStudent.id, schoolId],
+      );
+    }
+  });
+}
+
+async function loadProfileResponse(
+  userId: string,
+  schoolId: string,
+  studentId?: string,
+): Promise<StudentProfileResponse> {
+  const user = await getStudentUser(userId, schoolId);
+  const student = studentId
+    ? await getStudentRecordById(studentId, schoolId)
+    : await getStudentRecordByEmail(user.email, schoolId);
+
+  return {
+    status: "success",
+    data: serializeProfile(user, student),
+  };
 }
 
 router.get(
@@ -226,14 +341,7 @@ router.get(
   validate(studentProfileQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentProfileResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const user = getStudentUser(req.user.id, schoolId);
-    const student = getStudentRecordByEmail(user.email, schoolId);
-    const response: StudentProfileResponse = {
-      status: "success",
-      data: serializeProfile(user, student),
-    };
-
-    res.json(response);
+    res.json(await loadProfileResponse(req.user.id, schoolId));
   }),
 );
 
@@ -242,90 +350,20 @@ router.put(
   validate(studentProfileUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentProfileResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const existingUser = getStudentUser(req.user.id, schoolId);
-    const existingStudent = getStudentRecordByEmail(existingUser.email, schoolId);
+    const existingUser = await getStudentUser(req.user.id, schoolId);
+    const existingStudent = await getStudentRecordByEmail(existingUser.email, schoolId);
     const payload = normalizeProfilePayload(req.body as StudentProfileUpdatePayload);
+    await assertProfileEmailAvailable(payload, req.user.id, schoolId, existingStudent?.id);
 
-    if (payload.email) {
-      const conflict = db
-        .prepare(
-          `SELECT id
-           FROM users
-           WHERE email = ?
-             AND id != ?
-             AND school_id = ?`,
-        )
-        .get(payload.email, req.user.id, schoolId) as { id: string } | undefined;
-
-      if (conflict) {
-        throw new AppError("Email already in use", 409);
-      }
-
-      const studentConflict = db
-        .prepare(
-          `SELECT id
-           FROM students
-           WHERE email = ?
-             AND school_id = ?
-             AND id != ?`,
-        )
-        .get(payload.email, schoolId, existingStudent?.id ?? "") as { id: string } | undefined;
-
-      if (studentConflict) {
-        throw new AppError("Email already in use", 409);
-      }
-    }
-
-    const updates: string[] = [];
-    const params: Array<string | null> = [];
-
-    if (payload.name !== undefined) {
-      updates.push("name = ?");
-      params.push(payload.name);
-    }
-    if (payload.email !== undefined) {
-      updates.push("email = ?");
-      params.push(payload.email);
-    }
-    if (payload.phone !== undefined) {
-      updates.push("phone = ?");
-      params.push(payload.phone);
-    }
-    if (payload.avatar_url !== undefined) {
-      updates.push("avatar_url = ?");
-      params.push(payload.avatar_url);
-    }
-
-    const updateProfile = db.transaction(() => {
-      if (updates.length > 0) {
-        db.prepare(
-          `UPDATE users
-           SET ${updates.join(", ")}, updated_at = CURRENT_TIMESTAMP
-           WHERE id = ? AND school_id = ? AND role = 'student'`,
-        ).run(...params, req.user.id, schoolId);
-      }
-
-      if (existingStudent && payload.email !== undefined) {
-        db.prepare(
-          `UPDATE students
-           SET email = ?, updated_at = CURRENT_TIMESTAMP
-           WHERE id = ? AND school_id = ?`,
-        ).run(payload.email, existingStudent.id, schoolId);
-      }
+    await persistProfileUpdate({
+      existingStudent,
+      payload,
+      schoolId,
+      statement: buildUserUpdateStatement(payload),
+      userId: req.user.id,
     });
 
-    updateProfile();
-
-    const updatedUser = getStudentUser(req.user.id, schoolId);
-    const updatedStudent = existingStudent
-      ? getStudentRecordById(existingStudent.id, schoolId)
-      : getStudentRecordByEmail(updatedUser.email, schoolId);
-    const response: StudentProfileResponse = {
-      status: "success",
-      data: serializeProfile(updatedUser, updatedStudent),
-    };
-
-    res.json(response);
+    res.json(await loadProfileResponse(req.user.id, schoolId, existingStudent?.id));
   }),
 );
 
@@ -334,10 +372,10 @@ router.get(
   validate(studentProfilePreferencesQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentProfilePreferencesResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    getStudentUser(req.user.id, schoolId);
+    await getStudentUser(req.user.id, schoolId);
     const response: StudentProfilePreferencesResponse = {
       status: "success",
-      data: readStudentPreferences(req.user.id, schoolId),
+      data: await readStudentPreferences(req.user.id, schoolId),
     };
 
     res.json(response);
@@ -349,9 +387,9 @@ router.put(
   validate(studentProfilePreferencesUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentProfilePreferencesResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    getStudentUser(req.user.id, schoolId);
+    await getStudentUser(req.user.id, schoolId);
     const preferences = req.body as StudentProfilePreferences;
-    saveStudentPreferences(req.user.id, schoolId, preferences);
+    await saveStudentPreferences(req.user.id, schoolId, preferences);
 
     const response: StudentProfilePreferencesResponse = {
       status: "success",

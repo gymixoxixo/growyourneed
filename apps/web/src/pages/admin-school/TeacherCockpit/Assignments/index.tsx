@@ -154,6 +154,7 @@ export default function Assignments() {
         {tabs.map((tab) => (
           <button
             key={tab.key}
+            type="button"
             onClick={() => setActiveTab(tab.key)}
             className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${
               activeTab === tab.key
@@ -192,6 +193,7 @@ export default function Assignments() {
             </p>
           </div>
           <button
+            type="button"
             onClick={openCreate}
             className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors"
           >
@@ -234,6 +236,7 @@ export default function Assignments() {
 
                   <div className="relative shrink-0">
                     <button
+                      type="button"
                       onClick={() =>
                         setOpenDropdownId(openDropdownId === assignment.id ? null : assignment.id)
                       }
@@ -244,12 +247,15 @@ export default function Assignments() {
                     </button>
                     {openDropdownId === assignment.id && (
                       <>
-                        <div
+                        <button
+                          type="button"
+                          aria-label={t("common.close", "Close")}
                           className="fixed inset-0 z-20"
                           onClick={() => setOpenDropdownId(null)}
                         />
                         <div className="absolute inset-e-0 top-full mt-1 z-30 bg-white border border-gray-200 rounded-xl shadow-lg py-1 w-48">
                           <button
+                            type="button"
                             onClick={() => openEdit(assignment)}
                             className="w-full text-start px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
                           >
@@ -258,6 +264,7 @@ export default function Assignments() {
                           </button>
                           {assignment.status !== "closed" ? (
                             <button
+                              type="button"
                               onClick={() => updateStatus(assignment, "closed")}
                               disabled={updateAssignment.isPending}
                               className="w-full text-start px-4 py-2 text-sm text-amber-700 hover:bg-amber-50 flex items-center gap-2 disabled:opacity-50"
@@ -267,6 +274,7 @@ export default function Assignments() {
                             </button>
                           ) : (
                             <button
+                              type="button"
                               onClick={() => updateStatus(assignment, "active")}
                               disabled={updateAssignment.isPending}
                               className="w-full text-start px-4 py-2 text-sm text-indigo-700 hover:bg-indigo-50 flex items-center gap-2 disabled:opacity-50"
@@ -276,6 +284,7 @@ export default function Assignments() {
                             </button>
                           )}
                           <button
+                            type="button"
                             onClick={() => {
                               setDeleteTarget(assignment);
                               setOpenDropdownId(null);
@@ -320,7 +329,7 @@ export default function Assignments() {
 
       <CreateAssignmentModal isOpen={showModal} onClose={closeModal} assignment={editAssignment} />
       <ConfirmModal
-        isOpen={!!deleteTarget}
+        isOpen={Boolean(deleteTarget)}
         title={t("teacher.delete_assignment", "Delete Assignment")}
         message={t(
           "teacher.delete_assignment_message",

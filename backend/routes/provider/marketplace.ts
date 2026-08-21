@@ -22,7 +22,7 @@ router.get(
   catchAsync(async (_req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: getProviderMarketplaceOverview(),
+      data: await getProviderMarketplaceOverview(),
     });
   }),
 );
@@ -33,7 +33,7 @@ router.patch(
   catchAsync<AuthRequest>(async (req, res) => {
     res.json({
       status: "success",
-      data: updateProviderModuleCatalog(req.params.key, req.body ?? {}, req.user.id),
+      data: await updateProviderModuleCatalog(req.params.key, req.body ?? {}, req.user.id),
     });
   }),
 );

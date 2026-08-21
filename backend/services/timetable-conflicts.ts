@@ -1,4 +1,4 @@
-import db from "../db";
+import { qAll, qGet } from "../db-query";
 import type { AuthUser } from "../middleware/auth";
 import { AppError } from "../utils/error-handler";
 
@@ -16,7 +16,7 @@ export interface TimetableSlotPayload {
   teacher_id?: string | null;
   room?: string | null;
   day_of_week: string | number;
-  period?: number | null;
+  period?: number | string | null;
   start_time: string;
   end_time: string;
 }
@@ -40,7 +40,7 @@ interface ExistingSlotRow {
   teacher_id: string | null;
   room: string | null;
   day_of_week: string;
-  period?: number | null;
+  period?: number | string | null;
   start_time: string;
   end_time: string;
 }
@@ -156,23 +156,34 @@ export function normalizeTimetableSlotPayload(
   };
 }
 
-export function assertTimetableReferences(user: AuthUser, slot: NormalizedTimetableSlotPayload) {
+function optionalNumber(value: number | string | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+export async function assertTimetableReferences(
+  user: AuthUser,
+  slot: NormalizedTimetableSlotPayload,
+) {
   const schoolId = requireTimetableSchoolId(user);
   let course: CourseRow | undefined;
 
   if (slot.course_id) {
-    course = db
-      .prepare("SELECT id, teacher_id FROM courses WHERE id = ? AND school_id = ?")
-      .get(slot.course_id, schoolId) as CourseRow | undefined;
+    course = await qGet<CourseRow>(
+      "SELECT id, teacher_id FROM courses WHERE id = ? AND school_id = ?",
+      [slot.course_id, schoolId],
+    );
     if (!course) {
       throw new AppError("Course not found", 404);
     }
   }
 
   if (slot.teacher_id) {
-    const teacher = db
-      .prepare("SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'")
-      .get(slot.teacher_id, schoolId) as { id: string } | undefined;
+    const teacher = await qGet<{ id: string }>(
+      "SELECT id FROM users WHERE id = ? AND school_id = ? AND role = 'teacher'",
+      [slot.teacher_id, schoolId],
+    );
     if (!teacher) {
       throw new AppError("Teacher not found", 404);
     }
@@ -192,12 +203,8 @@ function samePeriodOrTimeOverlap(
   existing: ExistingSlotRow,
   next: NormalizedTimetableSlotPayload,
 ): boolean {
-  if (
-    existing.period !== undefined &&
-    existing.period !== null &&
-    next.period !== null &&
-    existing.period === next.period
-  ) {
+  const existingPeriod = optionalNumber(existing.period);
+  if (existingPeriod !== null && next.period !== null && existingPeriod === next.period) {
     return true;
   }
 
@@ -210,25 +217,22 @@ function samePeriodOrTimeOverlap(
   );
 }
 
-export function assertNoTimetableConflicts(
+export async function assertNoTimetableConflicts(
   table: "timetable_slots" | "schedule",
   schoolId: string,
   next: NormalizedTimetableSlotPayload,
   excludeId?: string,
 ) {
-  const rows = db
-    .prepare(
-      `SELECT id, course_id, teacher_id, room, day_of_week,
-              ${table === "timetable_slots" ? "period," : "NULL AS period,"}
-              start_time, end_time
-         FROM ${table}
-        WHERE school_id = ?
-          AND day_of_week = ?
-          ${excludeId ? "AND id != ?" : ""}`,
-    )
-    .all(
-      ...(excludeId ? [schoolId, next.day_of_week, excludeId] : [schoolId, next.day_of_week]),
-    ) as ExistingSlotRow[];
+  const rows = await qAll<ExistingSlotRow>(
+    `SELECT id, course_id, teacher_id, room, day_of_week,
+            ${table === "timetable_slots" ? "period," : "NULL AS period,"}
+            start_time, end_time
+       FROM ${table}
+      WHERE school_id = ?
+        AND day_of_week = ?
+        ${excludeId ? "AND id != ?" : ""}`,
+    excludeId ? [schoolId, next.day_of_week, excludeId] : [schoolId, next.day_of_week],
+  );
 
   for (const row of rows) {
     if (!samePeriodOrTimeOverlap(row, next)) continue;
@@ -247,21 +251,20 @@ export function assertNoTimetableConflicts(
   }
 }
 
-export function assertCanManageTimetableSlot(
+export async function assertCanManageTimetableSlot(
   user: AuthUser,
   table: "timetable_slots" | "schedule",
   id: string,
-): ExistingSlotRow {
+): Promise<ExistingSlotRow> {
   const schoolId = requireTimetableSchoolId(user);
-  const row = db
-    .prepare(
-      `SELECT id, course_id, teacher_id, room, day_of_week,
-              ${table === "timetable_slots" ? "period," : "NULL AS period,"}
-              start_time, end_time
-         FROM ${table}
-        WHERE id = ? AND school_id = ?`,
-    )
-    .get(id, schoolId) as ExistingSlotRow | undefined;
+  const row = await qGet<ExistingSlotRow>(
+    `SELECT id, course_id, teacher_id, room, day_of_week,
+            ${table === "timetable_slots" ? "period," : "NULL AS period,"}
+            start_time, end_time
+       FROM ${table}
+      WHERE id = ? AND school_id = ?`,
+    [id, schoolId],
+  );
 
   if (!row) {
     throw new AppError("Timetable slot not found", 404);

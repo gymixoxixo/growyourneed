@@ -1,13 +1,13 @@
+import fs from "node:fs";
 import { type Response, Router } from "express";
-import fs from "fs";
 import { v4 as uuidv4 } from "uuid";
-import db from "../db";
+import { knex, qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { uploadDocument } from "../middleware/upload";
 import { validate } from "../middleware/validate";
 import * as conciergeProvider from "../services/concierge-provider";
 import { generateConciergeResponse, streamConciergeResponse } from "../services/concierge-runtime";
-import type { AvgRow, ConversationRow, CountCRow } from "../types/db-rows";
+import type { ConversationRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import logger from "../utils/logger";
 import { getOwnershipScope, isIndividualRole } from "../utils/ownership";
@@ -33,6 +33,135 @@ import {
 
 const router = Router();
 
+interface IdRow {
+  id: string;
+}
+
+interface NumericCountRow {
+  c: number | string | null;
+}
+
+interface NumericAvgRow {
+  avg: number | string | null;
+}
+
+interface ChatMessageRow {
+  id: string;
+  role: string;
+  content: string;
+  confidence_json: string | null;
+  citations_json: string | null;
+  search_method: string | null;
+  attachment_json: string | null;
+  created_at: string;
+}
+
+interface ExportMessageRow {
+  role: string;
+  content: string;
+  created_at: string;
+}
+
+interface DocumentListRow {
+  id: string;
+  title: string;
+  type: string;
+  created_at: string;
+}
+
+interface KnowledgeEntityRow {
+  id: string;
+  name: string;
+  entity_type: string;
+  description: string | null;
+  mentions: number;
+  school_id?: string | null;
+  individual_account_id?: string | null;
+  created_at?: string;
+}
+
+interface KnowledgeRelationRow {
+  id: string;
+  source_entity_id: string;
+  target_entity_id: string;
+  relation_type: string;
+  weight: number;
+  school_id: string | null;
+  individual_account_id: string | null;
+  source_name: string;
+  target_name: string;
+}
+
+interface SearchAnalyticsRow {
+  id: string;
+  query: string;
+  response_time_ms: number | null;
+  top_score: number | null;
+  result_count: number;
+  search_method: string | null;
+  school_id: string | null;
+  individual_account_id: string | null;
+  created_at: string;
+}
+
+interface ChatHistoryRow {
+  role: string;
+  content: string;
+}
+
+interface PromptInput {
+  context: string;
+  historyContext: string;
+  message: string;
+  audience: "school" | "individual";
+}
+
+type ConciergeConfidence = ReturnType<typeof calculateConfidence>;
+
+interface PreparedChatContext {
+  convId: string;
+  context: string;
+  prompt: string;
+  searchResults: SearchResult[];
+  citations: Citation[];
+  confidence: ConciergeConfidence;
+  userMsgId: string;
+}
+
+interface SseSession {
+  signal: AbortSignal;
+  isDisconnected: () => boolean;
+}
+
+interface AssistantMessageInput {
+  scope: ConciergeScope;
+  convId: string;
+  content: string;
+  confidence: ConciergeConfidence;
+  citations: Citation[];
+  method: string;
+}
+
+interface StreamedAssistantResponseInput {
+  res: Response;
+  scope: ConciergeScope;
+  convId: string;
+  prompt: string;
+  searchResults: SearchResult[];
+  citations: Citation[];
+  confidence: ConciergeConfidence;
+  errorLogLabel: string;
+  metaExtra?: object;
+}
+
+interface AttachmentMeta {
+  name: string;
+  type: string;
+  size: number;
+  url: string;
+  extractedPreview?: string;
+}
+
 const getConciergeScope = (req: AuthRequest) => {
   const ownership = getOwnershipScope(req.user);
   if (!ownership.scopeId) {
@@ -54,31 +183,40 @@ const getConciergeScope = (req: AuthRequest) => {
 
 type ConciergeScope = ReturnType<typeof getConciergeScope>;
 
-const assertConversationBelongsToScope = (
+function numericCount(row: NumericCountRow | undefined): number {
+  const value = Number(row?.c ?? 0);
+  if (!Number.isFinite(value)) {
+    throw new AppError("Concierge count could not be calculated", 500);
+  }
+  return value;
+}
+
+function numericAverage(row: NumericAvgRow | undefined): number {
+  const value = Number(row?.avg ?? 0);
+  if (!Number.isFinite(value)) {
+    throw new AppError("Concierge analytics could not be calculated", 500);
+  }
+  return value;
+}
+
+const assertConversationBelongsToScope = async (
   conversationId: string,
   req: AuthRequest,
   scope: ConciergeScope,
-) => {
-  const conversation = db
-    .prepare(
-      `SELECT id
+): Promise<void> => {
+  const conversation = await qGet<IdRow>(
+    `SELECT id
        FROM conversations
        WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
-    )
-    .get(conversationId, req.user.id, scope.scopeId) as { id: string } | undefined;
+    [conversationId, req.user.id, scope.scopeId],
+  );
 
   if (!conversation) {
     throw new AppError("Conversation not found", 404);
   }
 };
 
-function buildPrompt(
-  context: string,
-  historyContext: string,
-  message: string,
-  citations: Citation[],
-  audience: "school" | "individual",
-): string {
+function buildPrompt({ context, historyContext, message, audience }: PromptInput): string {
   const parts: string[] = [
     audience === "individual"
       ? "You are a personal workspace assistant for one direct customer. Keep answers under 150 words. Be direct. Use markdown. Cite sources as [1]. If no context is provided, say you do not have that information in this workspace yet and suggest adding a note, file, or training source."
@@ -92,6 +230,194 @@ function buildPrompt(
   return parts.join("\n\n");
 }
 
+function searchMethod(searchResults: SearchResult[]): string {
+  return searchResults[0]?.searchMethod || "none";
+}
+
+async function saveAssistantMessage({
+  scope,
+  convId,
+  content,
+  confidence,
+  citations,
+  method,
+}: AssistantMessageInput): Promise<string> {
+  const assistMsgId = uuidv4();
+  await qRun(
+    "INSERT INTO chat_messages (id, conversation_id, role, content, school_id, individual_account_id, confidence_json, citations_json, search_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    [
+      assistMsgId,
+      convId,
+      "assistant",
+      content,
+      scope.schoolId,
+      scope.individualAccountId,
+      JSON.stringify(confidence),
+      JSON.stringify(citations),
+      method,
+    ],
+  );
+  await qRun(
+    `UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND ${scope.scopeColumn} = ?`,
+    [convId, scope.scopeId],
+  );
+  return assistMsgId;
+}
+
+function createSseSession(res: Response): SseSession {
+  const abortController = new AbortController();
+  let clientDisconnected = false;
+  res.on("close", () => {
+    clientDisconnected = true;
+    abortController.abort();
+  });
+  return {
+    signal: abortController.signal,
+    isDisconnected: () => clientDisconnected,
+  };
+}
+
+function writeSseEvent(res: Response, payload: object): void {
+  res.write(`data: ${JSON.stringify(payload)}\n\n`);
+}
+
+function startSseResponse(res: Response, convId: string): void {
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+    "X-Conversation-Id": convId,
+  });
+}
+
+async function streamReplyToResponse(
+  prompt: string,
+  res: Response,
+  session: SseSession,
+  errorLogLabel: string,
+): Promise<string> {
+  let fullReply = "";
+  try {
+    for await (const text of streamConciergeResponse(prompt, session.signal)) {
+      if (session.isDisconnected()) break;
+      fullReply += text;
+      const ok = res.write(`data: ${JSON.stringify({ type: "chunk", text })}\n\n`);
+      if (!(ok || session.isDisconnected())) {
+        await new Promise<void>((resolve) => res.once("drain", resolve));
+      }
+    }
+  } catch (error) {
+    if (!session.isDisconnected()) {
+      logger.error(errorLogLabel, {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      fullReply = "I'm currently having trouble reaching my AI core. Please try again later.";
+      writeSseEvent(res, { type: "chunk", text: fullReply });
+    }
+  }
+  return fullReply;
+}
+
+async function sendStreamedAssistantResponse({
+  res,
+  scope,
+  convId,
+  prompt,
+  searchResults,
+  citations,
+  confidence,
+  errorLogLabel,
+  metaExtra,
+}: StreamedAssistantResponseInput): Promise<void> {
+  const method = searchMethod(searchResults);
+  const session = createSseSession(res);
+  startSseResponse(res, convId);
+  writeSseEvent(res, {
+    type: "meta",
+    conversationId: convId,
+    confidence,
+    citations,
+    searchMethod: method,
+    ...metaExtra,
+  });
+
+  const fullReply = await streamReplyToResponse(prompt, res, session, errorLogLabel);
+  const messageId = fullReply
+    ? await saveAssistantMessage({
+        scope,
+        convId,
+        content: fullReply,
+        confidence,
+        citations,
+        method,
+      })
+    : uuidv4();
+
+  if (!session.isDisconnected()) {
+    writeSseEvent(res, { type: "done", messageId });
+    res.end();
+  }
+}
+
+function requireUploadedDocumentFile(req: AuthRequest): Express.Multer.File {
+  const file = req.file;
+  if (!file) {
+    throw new AppError("No file uploaded", 400);
+  }
+  return file;
+}
+
+async function assertFileChatReady(file: Express.Multer.File): Promise<void> {
+  try {
+    await conciergeProvider.assertConciergeChatReady();
+  } catch (error) {
+    if (fs.existsSync(file.path)) {
+      fs.unlinkSync(file.path);
+    }
+    throw error;
+  }
+}
+
+function buildAttachmentMeta(file: Express.Multer.File): AttachmentMeta {
+  return {
+    name: file.originalname,
+    type: file.mimetype,
+    size: file.size,
+    url: `/uploads/documents/${file.filename}`,
+  };
+}
+
+async function buildAttachmentFileContext(
+  file: Express.Multer.File,
+  attachmentMeta: AttachmentMeta,
+): Promise<string> {
+  const isImage = file.mimetype.startsWith("image/");
+  if (isImage) {
+    return `[The user attached an image file: "${file.originalname}" (${(file.size / 1024).toFixed(1)} KB). Acknowledge the image and respond helpfully based on the user's message.]`;
+  }
+
+  if (!canExtract(file.originalname)) {
+    return `[The user attached a file: "${file.originalname}" (${file.mimetype}, ${(file.size / 1024).toFixed(1)} KB). The file content could not be extracted. Acknowledge the attachment.]`;
+  }
+
+  try {
+    const result = await extractText(file.path);
+    attachmentMeta.extractedPreview = result.text.substring(0, 200);
+    const wordCount = result.text.split(/\s+/).length;
+    return `[The user attached a file: "${file.originalname}". Here is the extracted content (${wordCount} words):\n---\n${result.text.substring(0, 4000)}\n---\nUse this content to answer the user's question.]`;
+  } catch (error) {
+    logger.warn("Text extraction failed for attachment:", {
+      file: file.originalname,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return `[The user attached a file: "${file.originalname}" (${file.mimetype}, ${(file.size / 1024).toFixed(1)} KB). The file content could not be extracted. Acknowledge the attachment.]`;
+  }
+}
+
+function buildFullAttachmentMessage(message: string, fileContext: string): string {
+  return message ? `${message}\n\n${fileContext}` : `Please analyze this file.\n\n${fileContext}`;
+}
+
 // ── Conversations ───────────────────────────────────
 
 // List conversations for current user
@@ -101,14 +427,13 @@ router.get(
   validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    const data = db
-      .prepare(
-        `SELECT id, user_id, title, school_id, individual_account_id, created_at, updated_at
+    const data = await qAll<ConversationRow>(
+      `SELECT id, user_id, title, school_id, individual_account_id, created_at, updated_at
          FROM conversations
          WHERE user_id = ? AND ${scope.scopeColumn} = ?
          ORDER BY updated_at DESC`,
-      )
-      .all(req.user.id, scope.scopeId);
+      [req.user.id, scope.scopeId],
+    );
     res.json({ status: "success", data });
   }),
 );
@@ -120,22 +445,20 @@ router.get(
   validate(conversationParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    const conv = db
-      .prepare(
-        `SELECT id, user_id, title, school_id, individual_account_id, created_at, updated_at
+    const conv = await qGet<ConversationRow>(
+      `SELECT id, user_id, title, school_id, individual_account_id, created_at, updated_at
          FROM conversations
          WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
-      )
-      .get(req.params.id, req.user.id, scope.scopeId);
+      [req.params.id, req.user.id, scope.scopeId],
+    );
     if (!conv) return res.status(404).json({ status: "error", message: "Conversation not found" });
-    const messages = db
-      .prepare(
-        `SELECT id, role, content, confidence_json, citations_json, search_method, attachment_json, created_at
+    const messages = await qAll<ChatMessageRow>(
+      `SELECT id, role, content, confidence_json, citations_json, search_method, attachment_json, created_at
          FROM chat_messages
          WHERE conversation_id = ? AND ${scope.scopeColumn} = ?
          ORDER BY created_at ASC`,
-      )
-      .all(req.params.id, scope.scopeId);
+      [req.params.id, scope.scopeId],
+    );
     res.json({ status: "success", data: messages });
   }),
 );
@@ -148,14 +471,14 @@ router.post(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       "INSERT INTO conversations (id, user_id, title, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?)",
-    ).run(id, req.user.id, req.body.title || "New Chat", scope.schoolId, scope.individualAccountId);
-    const conv = db
-      .prepare(
-        "SELECT id, user_id, title, school_id, individual_account_id, created_at, updated_at FROM conversations WHERE id = ?",
-      )
-      .get(id);
+      [id, req.user.id, req.body.title || "New Chat", scope.schoolId, scope.individualAccountId],
+    );
+    const conv = await qGet<ConversationRow>(
+      "SELECT id, user_id, title, school_id, individual_account_id, created_at, updated_at FROM conversations WHERE id = ?",
+      [id],
+    );
     res.status(201).json({ status: "success", data: conv });
   }),
 );
@@ -167,18 +490,19 @@ router.delete(
   validate(conversationParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    assertConversationBelongsToScope(req.params.id, req, scope);
+    await assertConversationBelongsToScope(req.params.id, req, scope);
 
-    const deleteConversation = db.transaction(() => {
-      db.prepare(
+    await knex.transaction(async (trx) => {
+      await trx.raw(
         `DELETE FROM chat_messages WHERE conversation_id = ? AND ${scope.scopeColumn} = ?`,
-      ).run(req.params.id, scope.scopeId);
-      db.prepare(
+        [req.params.id, scope.scopeId],
+      );
+      await trx.raw(
         `DELETE FROM conversations WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
-      ).run(req.params.id, req.user.id, scope.scopeId);
+        [req.params.id, req.user.id, scope.scopeId],
+      );
     });
 
-    deleteConversation();
     res.json({ status: "success" });
   }),
 );
@@ -190,24 +514,23 @@ router.put(
   validate(conversationUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    const conv = db
-      .prepare(
-        `SELECT id FROM conversations WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
-      )
-      .get(req.params.id, req.user.id, scope.scopeId);
+    const conv = await qGet<IdRow>(
+      `SELECT id FROM conversations WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
+      [req.params.id, req.user.id, scope.scopeId],
+    );
     if (!conv) return res.status(404).json({ status: "error", message: "Conversation not found" });
-    db.prepare(
+    await qRun(
       `UPDATE conversations
        SET title = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND ${scope.scopeColumn} = ?`,
-    ).run(req.body.title || "Untitled", req.params.id, scope.scopeId);
-    const updated = db
-      .prepare(
-        `SELECT id, user_id, title, school_id, individual_account_id, created_at, updated_at
+      [req.body.title || "Untitled", req.params.id, scope.scopeId],
+    );
+    const updated = await qGet<ConversationRow>(
+      `SELECT id, user_id, title, school_id, individual_account_id, created_at, updated_at
          FROM conversations
          WHERE id = ? AND ${scope.scopeColumn} = ?`,
-      )
-      .get(req.params.id, scope.scopeId);
+      [req.params.id, scope.scopeId],
+    );
     res.json({ status: "success", data: updated });
   }),
 );
@@ -219,22 +542,20 @@ router.get(
   validate(conversationParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    const conv = db
-      .prepare(
-        `SELECT id, user_id, title, school_id, individual_account_id, created_at, updated_at
+    const conv = await qGet<ConversationRow>(
+      `SELECT id, user_id, title, school_id, individual_account_id, created_at, updated_at
          FROM conversations
          WHERE id = ? AND user_id = ? AND ${scope.scopeColumn} = ?`,
-      )
-      .get(req.params.id, req.user.id, scope.scopeId) as ConversationRow | undefined;
+      [req.params.id, req.user.id, scope.scopeId],
+    );
     if (!conv) return res.status(404).json({ status: "error", message: "Conversation not found" });
-    const messages = db
-      .prepare(
-        `SELECT role, content, created_at
+    const messages = await qAll<ExportMessageRow>(
+      `SELECT role, content, created_at
          FROM chat_messages
          WHERE conversation_id = ? AND ${scope.scopeColumn} = ?
          ORDER BY created_at ASC`,
-      )
-      .all(req.params.id, scope.scopeId);
+      [req.params.id, scope.scopeId],
+    );
     res.json({ status: "success", data: { conversation: conv, messages } });
   }),
 );
@@ -248,9 +569,10 @@ router.get(
   validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    const docs = db
-      .prepare(`SELECT id, title, type, created_at FROM documents WHERE ${scope.scopeColumn} = ?`)
-      .all(scope.scopeId);
+    const docs = await qAll<DocumentListRow>(
+      `SELECT id, title, type, created_at FROM documents WHERE ${scope.scopeColumn} = ?`,
+      [scope.scopeId],
+    );
     res.json({ status: "success", data: docs });
   }),
 );
@@ -263,10 +585,10 @@ router.delete(
   validate(conciergeDocumentParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    db.prepare(`DELETE FROM documents WHERE id = ? AND ${scope.scopeColumn} = ?`).run(
+    await qRun(`DELETE FROM documents WHERE id = ? AND ${scope.scopeColumn} = ?`, [
       req.params.id,
       scope.scopeId,
-    );
+    ]);
     res.json({ status: "success" });
   }),
 );
@@ -282,9 +604,10 @@ router.post(
     const { title, content, type } = req.body;
     const id = uuidv4();
 
-    db.prepare(
+    await qRun(
       "INSERT INTO documents (id, title, content, type, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(id, title, content, type || "general", scope.schoolId, scope.individualAccountId);
+      [id, title, content, type || "general", scope.schoolId, scope.individualAccountId],
+    );
 
     // Chunk and embed the document
     const result = await ingestDocument(id, content, scope.scopeId);
@@ -334,9 +657,10 @@ router.post(
     const type = req.body.type || "document";
     const id = uuidv4();
 
-    db.prepare(
+    await qRun(
       "INSERT INTO documents (id, title, content, type, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(id, title, extraction.text, type, scope.schoolId, scope.individualAccountId);
+      [id, title, extraction.text, type, scope.schoolId, scope.individualAccountId],
+    );
 
     const result = await ingestDocument(id, extraction.text, scope.scopeId);
 
@@ -360,7 +684,7 @@ router.get(
   "/provider",
   protect,
   validate(conciergeEmptyRequestSchema),
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  catchAsync(async (_req: AuthRequest, res: Response) => {
     const data = await conciergeProvider.probeConciergeProvider();
     res.json({
       status: "success",
@@ -373,7 +697,7 @@ router.post(
   "/provider/start",
   protect,
   validate(conciergeEmptyRequestSchema),
-  catchAsync(async (req: AuthRequest, res: Response) => {
+  catchAsync(async (_req: AuthRequest, res: Response) => {
     const data = await conciergeProvider.startConciergeProvider();
     res.json({
       status: "success",
@@ -390,64 +714,103 @@ router.get(
   validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    const stats = getKnowledgeStats(scope.scopeId);
+    const stats = await getKnowledgeStats(scope.scopeId);
     res.json({ status: "success", data: stats });
   }),
 );
 
 // ── Chat with RAG ───────────────────────────────────
 
-/** Shared: prepare a conversation, save user message, build RAG prompt with hybrid vector search */
-async function prepareChatContext(req: AuthRequest, message: string, conversationId?: string) {
-  const scope = getConciergeScope(req);
-  let convId = conversationId;
-  if (!convId) {
-    convId = uuidv4();
-    const title = message.length > 50 ? message.substring(0, 50) + "..." : message;
-    db.prepare(
-      "INSERT INTO conversations (id, user_id, title, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?)",
-    ).run(convId, req.user.id, title, scope.schoolId, scope.individualAccountId);
-  } else {
-    assertConversationBelongsToScope(convId, req, scope);
+async function resolveConversationId(
+  req: AuthRequest,
+  scope: ConciergeScope,
+  message: string,
+  conversationId?: string,
+): Promise<string> {
+  if (conversationId) {
+    await assertConversationBelongsToScope(conversationId, req, scope);
+    return conversationId;
   }
 
-  const userMsgId = uuidv4();
-  db.prepare(
-    "INSERT INTO chat_messages (id, conversation_id, role, content, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?)",
-  ).run(userMsgId, convId, "user", message, scope.schoolId, scope.individualAccountId);
+  const convId = uuidv4();
+  const title = message.length > 50 ? `${message.substring(0, 50)}...` : message;
+  await qRun(
+    "INSERT INTO conversations (id, user_id, title, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?)",
+    [convId, req.user.id, title, scope.schoolId, scope.individualAccountId],
+  );
+  return convId;
+}
 
-  const history = db
-    .prepare(
-      `SELECT role, content
+async function saveUserMessage(
+  scope: ConciergeScope,
+  convId: string,
+  message: string,
+): Promise<string> {
+  const userMsgId = await saveUserMessage(scope, convId, message);
+  return userMsgId;
+}
+
+async function loadHistoryContext(scope: ConciergeScope, convId: string): Promise<string> {
+  const history = await qAll<ChatHistoryRow>(
+    `SELECT role, content
        FROM chat_messages
        WHERE conversation_id = ? AND ${scope.scopeColumn} = ?
        ORDER BY created_at DESC LIMIT 4`,
-    )
-    .all(convId, scope.scopeId) as { role: string; content: string }[];
-  const historyContext = history
+    [convId, scope.scopeId],
+  );
+  return history
     .reverse()
-    .map((m) => `${m.role}: ${m.content.substring(0, 300)}`)
+    .map((message) => `${message.role}: ${message.content.substring(0, 300)}`)
     .join("\n");
+}
+
+async function searchKnowledgeForMessage(
+  scope: ConciergeScope,
+  message: string,
+): Promise<SearchResult[]> {
+  const { embeddedChunks } = await getKnowledgeStats(scope.scopeId);
+  if (embeddedChunks <= 0) return [];
+
+  try {
+    return await semanticSearch(message, scope.scopeId, 3, {
+      useQueryExpansion: false,
+      useHybrid: true,
+      useReranking: false,
+      includeMetadata: false,
+    });
+  } catch (error) {
+    logger.warn("Semantic search failed during concierge chat", {
+      error: error instanceof Error ? error.message : String(error),
+      scopeId: scope.scopeId,
+    });
+    return [];
+  }
+}
+
+function buildSearchContext(searchResults: SearchResult[]): string {
+  return searchResults.length > 0
+    ? searchResults
+        .map((result, index) => `[${index + 1}] ${result.content.substring(0, 500)}`)
+        .join("\n\n")
+    : "";
+}
+
+/** Shared: prepare a conversation, save user message, build RAG prompt with hybrid vector search */
+async function prepareChatContext(
+  req: AuthRequest,
+  message: string,
+  conversationId?: string,
+): Promise<PreparedChatContext> {
+  const scope = getConciergeScope(req);
+  const convId = await resolveConversationId(req, scope, message, conversationId);
+
+  const userMsgId = await saveUserMessage(scope, convId, message);
+
+  const historyContext = await loadHistoryContext(scope, convId);
 
   // Fast hybrid search — skip query expansion and reranking for real-time chat
   // Skip entirely if no knowledge base has been indexed yet
-  const { embeddedChunks } = getKnowledgeStats(scope.scopeId);
-  let searchResults: SearchResult[] = [];
-  if (embeddedChunks > 0) {
-    try {
-      searchResults = await semanticSearch(message, scope.scopeId, 3, {
-        useQueryExpansion: false,
-        useHybrid: true,
-        useReranking: false,
-        includeMetadata: false,
-      });
-    } catch (error) {
-      logger.warn("Semantic search failed during concierge chat", {
-        error: error instanceof Error ? error.message : String(error),
-        scopeId: scope.scopeId,
-      });
-    }
-  }
+  const searchResults = await searchKnowledgeForMessage(scope, message);
 
   // Build citations from search results
   const citations = buildCitations(searchResults);
@@ -455,18 +818,14 @@ async function prepareChatContext(req: AuthRequest, message: string, conversatio
   // Calculate confidence
   const confidence = calculateConfidence(searchResults, message);
 
-  const context =
-    searchResults.length > 0
-      ? searchResults.map((r, i) => `[${i + 1}] ${r.content.substring(0, 500)}`).join("\n\n")
-      : "";
+  const context = buildSearchContext(searchResults);
 
-  const prompt = buildPrompt(
+  const prompt = buildPrompt({
     context,
     historyContext,
     message,
-    citations,
-    isIndividualRole(req.user.role) ? "individual" : "school",
-  );
+    audience: isIndividualRole(req.user.role) ? "individual" : "school",
+  });
 
   return {
     convId,
@@ -499,10 +858,7 @@ router.post(
       });
       // If we have context from the knowledge base, provide it; otherwise 503
       if (context) {
-        reply =
-          "I'm currently having trouble reaching my AI core, but I found some relevant information: " +
-          context.substring(0, 500) +
-          "...";
+        reply = `I'm currently having trouble reaching my AI core, but I found some relevant information: ${context.substring(0, 500)}...`;
       } else {
         return res.status(503).json({
           status: "error",
@@ -511,23 +867,15 @@ router.post(
       }
     }
 
-    const assistMsgId = uuidv4();
-    db.prepare(
-      "INSERT INTO chat_messages (id, conversation_id, role, content, school_id, individual_account_id, confidence_json, citations_json, search_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(
-      assistMsgId,
+    const method = searchMethod(searchResults);
+    const assistMsgId = await saveAssistantMessage({
+      scope,
       convId,
-      "assistant",
-      reply,
-      scope.schoolId,
-      scope.individualAccountId,
-      JSON.stringify(confidence),
-      JSON.stringify(citations),
-      searchResults[0]?.searchMethod || "none",
-    );
-    db.prepare(
-      `UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND ${scope.scopeColumn} = ?`,
-    ).run(convId, scope.scopeId);
+      content: reply,
+      confidence,
+      citations,
+      method,
+    });
 
     res.json({
       status: "success",
@@ -536,7 +884,7 @@ router.post(
       messageId: assistMsgId,
       confidence,
       citations,
-      searchMethod: searchResults[0]?.searchMethod || "none",
+      searchMethod: method,
     });
   }),
 );
@@ -556,95 +904,20 @@ router.post(
       message,
       conversationId,
     );
-
-    // Abort controller for client disconnect
-    const abortController = new AbortController();
-    let clientDisconnected = false;
-
-    res.on("close", () => {
-      clientDisconnected = true;
-      abortController.abort();
+    await sendStreamedAssistantResponse({
+      res,
+      scope,
+      convId,
+      prompt,
+      searchResults,
+      citations,
+      confidence,
+      errorLogLabel: "AI Streaming Error:",
     });
-
-    res.writeHead(200, {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      Connection: "keep-alive",
-      "X-Conversation-Id": convId,
-    });
-
-    // Send metadata first (citations, confidence, search method)
-    res.write(
-      `data: ${JSON.stringify({
-        type: "meta",
-        conversationId: convId,
-        confidence,
-        citations,
-        searchMethod: searchResults[0]?.searchMethod || "none",
-      })}\n\n`,
-    );
-
-    let fullReply = "";
-
-    try {
-      for await (const text of streamConciergeResponse(prompt, abortController.signal)) {
-        if (clientDisconnected) break;
-        fullReply += text;
-        const ok = res.write(`data: ${JSON.stringify({ type: "chunk", text })}\n\n`);
-        // Backpressure: if buffer is full, wait for drain
-        if (!(ok || clientDisconnected)) {
-          await new Promise<void>((resolve) => res.once("drain", resolve));
-        }
-      }
-    } catch (error) {
-      if (clientDisconnected) {
-        // Client left, just save what we have
-      } else {
-        logger.error("AI Streaming Error:", {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        fullReply = "I'm currently having trouble reaching my AI core. Please try again later.";
-        res.write(`data: ${JSON.stringify({ type: "chunk", text: fullReply })}\n\n`);
-      }
-    }
-
-    // Save the message even if client disconnected (so conversation is consistent)
-    const assistMsgId = uuidv4();
-    if (fullReply) {
-      db.prepare(
-        "INSERT INTO chat_messages (id, conversation_id, role, content, school_id, individual_account_id, confidence_json, citations_json, search_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      ).run(
-        assistMsgId,
-        convId,
-        "assistant",
-        fullReply,
-        scope.schoolId,
-        scope.individualAccountId,
-        JSON.stringify(confidence),
-        JSON.stringify(citations),
-        searchResults[0]?.searchMethod || "none",
-      );
-      db.prepare(
-        `UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND ${scope.scopeColumn} = ?`,
-      ).run(convId, scope.scopeId);
-    }
-
-    if (!clientDisconnected) {
-      res.write(`data: ${JSON.stringify({ type: "done", messageId: assistMsgId })}\n\n`);
-      res.end();
-    }
   }),
 );
 
 // ── Streaming Chat with File Attachment (SSE) ───────
-
-interface AttachmentMeta {
-  name: string;
-  type: string;
-  size: number;
-  url: string;
-  extractedPreview?: string;
-}
 
 router.post(
   "/chat/stream-with-file",
@@ -654,140 +927,33 @@ router.post(
     const scope = getConciergeScope(req);
     const message: string = (req.body.message || "").trim();
     const rawConvId: string | undefined = req.body.conversationId || undefined;
+    const file = requireUploadedDocumentFile(req);
 
-    const file = req.file;
-    if (!file) throw new AppError("No file uploaded", 400);
-
-    try {
-      await conciergeProvider.assertConciergeChatReady();
-    } catch (error) {
-      if (fs.existsSync(file.path)) {
-        fs.unlinkSync(file.path);
-      }
-      throw error;
-    }
-
-    // Build attachment meta
-    const fileUrl = `/uploads/documents/${file.filename}`;
-    const attachmentMeta: AttachmentMeta = {
-      name: file.originalname,
-      type: file.mimetype,
-      size: file.size,
-      url: fileUrl,
-    };
-
-    // Extract text from supported file types
-    let extractedText = "";
-    const isImage = file.mimetype.startsWith("image/");
-    if (!isImage && canExtract(file.originalname)) {
-      try {
-        const result = await extractText(file.path);
-        extractedText = result.text;
-        // Keep a preview for the attachment display
-        attachmentMeta.extractedPreview = extractedText.substring(0, 200);
-      } catch (err) {
-        logger.warn("Text extraction failed for attachment:", {
-          file: file.originalname,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
-    }
-
-    // For images, describe them in the prompt
-    const fileContext = isImage
-      ? `[The user attached an image file: "${file.originalname}" (${(file.size / 1024).toFixed(1)} KB). Acknowledge the image and respond helpfully based on the user's message.]`
-      : extractedText
-        ? `[The user attached a file: "${file.originalname}". Here is the extracted content (${extractedText.split(/\s+/).length} words):\n---\n${extractedText.substring(0, 4000)}\n---\nUse this content to answer the user's question.]`
-        : `[The user attached a file: "${file.originalname}" (${file.mimetype}, ${(file.size / 1024).toFixed(1)} KB). The file content could not be extracted. Acknowledge the attachment.]`;
-
-    // Combine user message with file context
-    const fullMessage = message
-      ? `${message}\n\n${fileContext}`
-      : `Please analyze this file.\n\n${fileContext}`;
+    await assertFileChatReady(file);
+    const attachmentMeta = buildAttachmentMeta(file);
+    const fileContext = await buildAttachmentFileContext(file, attachmentMeta);
+    const fullMessage = buildFullAttachmentMessage(message, fileContext);
 
     // Use the normal chat context pipeline
     const { convId, prompt, searchResults, citations, confidence, userMsgId } =
       await prepareChatContext(req, fullMessage, rawConvId);
 
     // Update the user message with attachment metadata
-    db.prepare("UPDATE chat_messages SET attachment_json = ? WHERE id = ?").run(
+    await qRun("UPDATE chat_messages SET attachment_json = ? WHERE id = ?", [
       JSON.stringify(attachmentMeta),
       userMsgId,
-    );
-
-    // SSE streaming (same as /chat/stream)
-    const abortController = new AbortController();
-    let clientDisconnected = false;
-    res.on("close", () => {
-      clientDisconnected = true;
-      abortController.abort();
+    ]);
+    await sendStreamedAssistantResponse({
+      res,
+      scope,
+      convId,
+      prompt,
+      searchResults,
+      citations,
+      confidence,
+      errorLogLabel: "AI Streaming Error (with file):",
+      metaExtra: { attachment: attachmentMeta },
     });
-
-    res.writeHead(200, {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      Connection: "keep-alive",
-      "X-Conversation-Id": convId,
-    });
-
-    res.write(
-      `data: ${JSON.stringify({
-        type: "meta",
-        conversationId: convId,
-        confidence,
-        citations,
-        searchMethod: searchResults[0]?.searchMethod || "none",
-        attachment: attachmentMeta,
-      })}\n\n`,
-    );
-
-    let fullReply = "";
-
-    try {
-      for await (const text of streamConciergeResponse(prompt, abortController.signal)) {
-        if (clientDisconnected) break;
-        fullReply += text;
-        const ok = res.write(`data: ${JSON.stringify({ type: "chunk", text })}\n\n`);
-        if (!(ok || clientDisconnected)) {
-          await new Promise<void>((resolve) => res.once("drain", resolve));
-        }
-      }
-    } catch (error) {
-      if (clientDisconnected) {
-        // Client left
-      } else {
-        logger.error("AI Streaming Error (with file):", {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        fullReply = "I'm currently having trouble reaching my AI core. Please try again later.";
-        res.write(`data: ${JSON.stringify({ type: "chunk", text: fullReply })}\n\n`);
-      }
-    }
-
-    const assistMsgId = uuidv4();
-    if (fullReply) {
-      db.prepare(
-        "INSERT INTO chat_messages (id, conversation_id, role, content, school_id, individual_account_id, confidence_json, citations_json, search_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      ).run(
-        assistMsgId,
-        convId,
-        "assistant",
-        fullReply,
-        scope.schoolId,
-        scope.individualAccountId,
-        JSON.stringify(confidence),
-        JSON.stringify(citations),
-        searchResults[0]?.searchMethod || "none",
-      );
-      db.prepare(
-        `UPDATE conversations SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND ${scope.scopeColumn} = ?`,
-      ).run(convId, scope.scopeId);
-    }
-
-    if (!clientDisconnected) {
-      res.write(`data: ${JSON.stringify({ type: "done", messageId: assistMsgId })}\n\n`);
-      res.end();
-    }
   }),
 );
 
@@ -803,17 +969,18 @@ router.post(
     const { messageId, conversationId, rating, comment } = req.body;
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       "INSERT INTO chat_feedback (id, message_id, conversation_id, user_id, school_id, individual_account_id, rating, comment) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(
-      id,
-      messageId,
-      conversationId || null,
-      req.user.id,
-      scope.schoolId,
-      scope.individualAccountId,
-      rating,
-      comment || null,
+      [
+        id,
+        messageId,
+        conversationId || null,
+        req.user.id,
+        scope.schoolId,
+        scope.individualAccountId,
+        rating,
+        comment || null,
+      ],
     );
 
     res.status(201).json({ status: "success", data: { id } });
@@ -827,25 +994,24 @@ router.get(
   validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    const total = (
-      db
-        .prepare(`SELECT COUNT(*) as c FROM chat_feedback WHERE ${scope.scopeColumn} = ?`)
-        .get(scope.scopeId) as CountCRow
-    ).c;
-    const thumbsUp = (
-      db
-        .prepare(
-          `SELECT COUNT(*) as c FROM chat_feedback WHERE ${scope.scopeColumn} = ? AND rating = 'up'`,
-        )
-        .get(scope.scopeId) as CountCRow
-    ).c;
-    const thumbsDown = (
-      db
-        .prepare(
-          `SELECT COUNT(*) as c FROM chat_feedback WHERE ${scope.scopeColumn} = ? AND rating = 'down'`,
-        )
-        .get(scope.scopeId) as CountCRow
-    ).c;
+    const total = numericCount(
+      await qGet<NumericCountRow>(
+        `SELECT COUNT(*) as c FROM chat_feedback WHERE ${scope.scopeColumn} = ?`,
+        [scope.scopeId],
+      ),
+    );
+    const thumbsUp = numericCount(
+      await qGet<NumericCountRow>(
+        `SELECT COUNT(*) as c FROM chat_feedback WHERE ${scope.scopeColumn} = ? AND rating = 'up'`,
+        [scope.scopeId],
+      ),
+    );
+    const thumbsDown = numericCount(
+      await qGet<NumericCountRow>(
+        `SELECT COUNT(*) as c FROM chat_feedback WHERE ${scope.scopeColumn} = ? AND rating = 'down'`,
+        [scope.scopeId],
+      ),
+    );
     const satisfaction = total > 0 ? Math.round((thumbsUp / total) * 100) : 0;
 
     res.json({
@@ -864,14 +1030,13 @@ router.get(
   validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    const entities = db
-      .prepare(
-        `SELECT id, name, entity_type, description, mentions, school_id, individual_account_id, created_at
+    const entities = await qAll<KnowledgeEntityRow>(
+      `SELECT id, name, entity_type, description, mentions, school_id, individual_account_id, created_at
          FROM knowledge_entities
          WHERE ${scope.scopeColumn} = ?
          ORDER BY mentions DESC LIMIT 100`,
-      )
-      .all(scope.scopeId);
+      [scope.scopeId],
+    );
     res.json({ status: "success", data: entities });
   }),
 );
@@ -883,18 +1048,16 @@ router.get(
   validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    const entities = db
-      .prepare(
-        `SELECT id, name, entity_type, description, mentions
+    const entities = await qAll<KnowledgeEntityRow>(
+      `SELECT id, name, entity_type, description, mentions
          FROM knowledge_entities
          WHERE ${scope.scopeColumn} = ?
          ORDER BY mentions DESC LIMIT 50`,
-      )
-      .all(scope.scopeId);
+      [scope.scopeId],
+    );
 
-    const relations = db
-      .prepare(
-        `SELECT
+    const relations = await qAll<KnowledgeRelationRow>(
+      `SELECT
            er.id,
            er.source_entity_id,
            er.target_entity_id,
@@ -908,8 +1071,8 @@ router.get(
          JOIN knowledge_entities ke1 ON er.source_entity_id = ke1.id
          JOIN knowledge_entities ke2 ON er.target_entity_id = ke2.id
          WHERE er.${scope.scopeColumn} = ?`,
-      )
-      .all(scope.scopeId);
+      [scope.scopeId],
+    );
 
     res.json({ status: "success", data: { entities, relations } });
   }),
@@ -923,36 +1086,32 @@ router.get(
   validate(conciergeEmptyRequestSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const scope = getConciergeScope(req);
-    const recent = db
-      .prepare(
-        `SELECT id, query, response_time_ms, top_score, results_count as result_count, search_method, school_id, individual_account_id, created_at
+    const recent = await qAll<SearchAnalyticsRow>(
+      `SELECT id, query, response_time_ms, top_score, results_count as result_count, search_method, school_id, individual_account_id, created_at
          FROM search_analytics
          WHERE ${scope.scopeColumn} = ?
          ORDER BY created_at DESC LIMIT 50`,
-      )
-      .all(scope.scopeId);
+      [scope.scopeId],
+    );
 
-    const avgTime =
-      (
-        db
-          .prepare(
-            `SELECT AVG(response_time_ms) as avg FROM search_analytics WHERE ${scope.scopeColumn} = ?`,
-          )
-          .get(scope.scopeId) as AvgRow | undefined
-      )?.avg || 0;
-    const avgScore =
-      (
-        db
-          .prepare(
-            `SELECT AVG(top_score) as avg FROM search_analytics WHERE ${scope.scopeColumn} = ?`,
-          )
-          .get(scope.scopeId) as AvgRow | undefined
-      )?.avg || 0;
-    const totalSearches = (
-      db
-        .prepare(`SELECT COUNT(*) as c FROM search_analytics WHERE ${scope.scopeColumn} = ?`)
-        .get(scope.scopeId) as CountCRow
-    ).c;
+    const avgTime = numericAverage(
+      await qGet<NumericAvgRow>(
+        `SELECT AVG(response_time_ms) as avg FROM search_analytics WHERE ${scope.scopeColumn} = ?`,
+        [scope.scopeId],
+      ),
+    );
+    const avgScore = numericAverage(
+      await qGet<NumericAvgRow>(
+        `SELECT AVG(top_score) as avg FROM search_analytics WHERE ${scope.scopeColumn} = ?`,
+        [scope.scopeId],
+      ),
+    );
+    const totalSearches = numericCount(
+      await qGet<NumericCountRow>(
+        `SELECT COUNT(*) as c FROM search_analytics WHERE ${scope.scopeColumn} = ?`,
+        [scope.scopeId],
+      ),
+    );
 
     res.json({
       status: "success",

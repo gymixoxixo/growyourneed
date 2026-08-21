@@ -1,6 +1,7 @@
 import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import db from "../../db";
+import type { TeacherAssignmentStatus } from "../../../shared/teacher-instruction";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { emitToSchool } from "../../socket";
@@ -14,7 +15,7 @@ interface AssignmentRow {
   description: string | null;
   due_date: string | null;
   max_score: number | null;
-  status: "active" | "closed" | "draft";
+  status: TeacherAssignmentStatus;
   school_id: string;
   course_name: string | null;
   enrolled_student_count: number;
@@ -96,11 +97,59 @@ const STATS_JOINS = `
 
 const router = Router();
 router.use(protect);
+router.use(restrictTo("teacher", "admin"));
+
+function requireTeacherAssignmentSchoolId(req: AuthRequest): string {
+  if (!req.user.school_id) {
+    throw new AppError("School-scoped assignment access required", 403);
+  }
+  return req.user.school_id;
+}
+
+async function ensureTeacherCourse(courseId: string, teacherId: string, schoolId: string) {
+  const course = await qGet<{ id: string }>(
+    "SELECT id FROM courses WHERE id = ? AND school_id = ? AND teacher_id = ?",
+    [courseId, schoolId, teacherId],
+  );
+  if (!course) {
+    throw new AppError("Course not found or not yours", 403);
+  }
+}
+
+async function getTeacherAssignmentIdentity(id: string, teacherId: string, schoolId: string) {
+  return qGet<{ id: string; course_id: string }>(
+    `SELECT a.id, a.course_id
+     FROM assignments a
+     JOIN courses c
+       ON c.id = a.course_id
+      AND c.school_id = a.school_id
+     WHERE a.id = ?
+       AND a.school_id = ?
+       AND c.teacher_id = ?`,
+    [id, schoolId, teacherId],
+  );
+}
+
+async function getTeacherAssignment(id: string, teacherId: string, schoolId: string) {
+  return qGet<AssignmentRow>(
+    `SELECT ${COLS}
+     FROM assignments a
+     JOIN courses c
+       ON c.id = a.course_id
+      AND c.school_id = a.school_id
+     ${STATS_JOINS}
+     WHERE a.id = ?
+       AND a.school_id = ?
+       AND c.teacher_id = ?`,
+    [id, schoolId, teacherId],
+  );
+}
 
 // GET /api/teacher/assignments — all assignments for teacher's courses
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireTeacherAssignmentSchoolId(req);
     const course_id = typeof req.query.course_id === "string" ? req.query.course_id : undefined;
     const status = typeof req.query.status === "string" ? req.query.status : undefined;
     const due_before = typeof req.query.due_before === "string" ? req.query.due_before : undefined;
@@ -108,10 +157,12 @@ router.get(
 
     let query = `SELECT ${COLS}
       FROM assignments a
-      JOIN courses c ON a.course_id = c.id
+      JOIN courses c
+        ON c.id = a.course_id
+       AND c.school_id = a.school_id
       ${STATS_JOINS}
       WHERE a.school_id = ? AND c.teacher_id = ?`;
-    const params: (string | number)[] = [req.user.school_id, req.user.id];
+    const params: string[] = [schoolId, req.user.id];
 
     if (course_id) {
       query += " AND a.course_id = ?";
@@ -131,7 +182,7 @@ router.get(
     }
     query += " ORDER BY a.created_at DESC";
 
-    const data = db.prepare(query).all(...params) as AssignmentRow[];
+    const data = await qAll<AssignmentRow>(query, params);
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -140,31 +191,26 @@ router.get(
 router.get(
   "/:id/students",
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const assignment = db
-      .prepare(
-        `SELECT a.course_id
-         FROM assignments a
-         JOIN courses c ON a.course_id = c.id
-         WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as { course_id: string } | undefined;
+    const schoolId = requireTeacherAssignmentSchoolId(req);
+    const assignment = await getTeacherAssignmentIdentity(req.params.id, req.user.id, schoolId);
 
     if (!assignment) return next(new AppError("Assignment not found", 404));
 
-    const data = db
-      .prepare(
-        `SELECT DISTINCT s.id, s.name, s.email, s.grade, s.status,
-                s.parent_name, s.parent_email, s.parent_phone,
-                s.date_of_birth, s.address, s.school_id,
-                s.created_at, s.updated_at
-         FROM students s
-         JOIN enrollments e ON e.student_id = s.id AND e.school_id = s.school_id
-         WHERE e.course_id = ?
-           AND e.school_id = ?
-           AND e.status = 'active'
-         ORDER BY s.name ASC`,
-      )
-      .all(assignment.course_id, req.user.school_id) as AssignmentStudentRow[];
+    const data = await qAll<AssignmentStudentRow>(
+      `SELECT DISTINCT s.id, s.name, s.email, s.grade, s.status,
+              s.parent_name, s.parent_email, s.parent_phone,
+              s.date_of_birth, s.address, s.school_id,
+              s.created_at, s.updated_at
+       FROM students s
+       JOIN enrollments e
+         ON e.student_id = s.id
+        AND e.school_id = s.school_id
+       WHERE e.course_id = ?
+         AND e.school_id = ?
+         AND e.status = 'active'
+       ORDER BY s.name ASC`,
+      [assignment.course_id, schoolId],
+    );
 
     res.json({ status: "success", results: data.length, data });
   }),
@@ -174,15 +220,8 @@ router.get(
 router.get(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const data = db
-      .prepare(
-        `SELECT ${COLS}
-         FROM assignments a
-         JOIN courses c ON a.course_id = c.id
-         ${STATS_JOINS}
-         WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as AssignmentRow | undefined;
+    const schoolId = requireTeacherAssignmentSchoolId(req);
+    const data = await getTeacherAssignment(req.params.id, req.user.id, schoolId);
     if (!data) return next(new AppError("Assignment not found", 404));
     res.json({ status: "success", data });
   }),
@@ -191,49 +230,42 @@ router.get(
 // POST /api/teacher/assignments — create assignment
 router.post(
   "/",
-  restrictTo("teacher", "admin"),
   validate(assignmentSchema),
-  catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
+  catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireTeacherAssignmentSchoolId(req);
     const { course_id, title, description, due_date, max_score, status } = req.body as {
       course_id: string;
       title: string;
       description?: string;
       due_date?: string;
       max_score?: number;
-      status?: "active" | "closed" | "draft";
+      status?: TeacherAssignmentStatus;
     };
 
-    // Verify course belongs to this teacher
-    const course = db
-      .prepare("SELECT id FROM courses WHERE id = ? AND school_id = ? AND teacher_id = ?")
-      .get(course_id, req.user.school_id, req.user.id) as { id: string } | undefined;
-    if (!course) return next(new AppError("Course not found or not yours", 403));
+    await ensureTeacherCourse(course_id, req.user.id, schoolId);
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO assignments
         (id, course_id, title, description, due_date, max_score, status, school_id)
        VALUES (?,?,?,?,?,?,?,?)`,
-    ).run(
-      id,
-      course_id,
-      title,
-      description ?? null,
-      due_date ?? null,
-      max_score ?? null,
-      status ?? "draft",
-      req.user.school_id,
+      [
+        id,
+        course_id,
+        title,
+        description ?? null,
+        due_date ?? null,
+        max_score ?? null,
+        status ?? "draft",
+        schoolId,
+      ],
     );
 
-    const created = db
-      .prepare(
-        `SELECT ${COLS} FROM assignments a
-         JOIN courses c ON a.course_id = c.id
-         ${STATS_JOINS}
-         WHERE a.id = ? AND a.school_id = ?`,
-      )
-      .get(id, req.user.school_id) as AssignmentRow;
-    emitToSchool(req.user.school_id, "assignment:created", {
+    const created = await getTeacherAssignment(id, req.user.id, schoolId);
+    if (!created) {
+      throw new AppError("Assignment could not be loaded after creation", 500);
+    }
+    emitToSchool(schoolId, "assignment:created", {
       id: created.id,
       course_id: created.course_id,
       status: created.status,
@@ -246,15 +278,9 @@ router.post(
 // PUT /api/teacher/assignments/:id — update assignment
 router.put(
   "/:id",
-  restrictTo("teacher", "admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare(
-        `SELECT a.id FROM assignments a
-         JOIN courses c ON a.course_id = c.id
-         WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
+    const schoolId = requireTeacherAssignmentSchoolId(req);
+    const existing = await getTeacherAssignmentIdentity(req.params.id, req.user.id, schoolId);
     if (!existing) return next(new AppError("Assignment not found", 404));
 
     const { title, description, due_date, max_score, status } = req.body as {
@@ -262,9 +288,9 @@ router.put(
       description?: string;
       due_date?: string;
       max_score?: number;
-      status?: "active" | "closed" | "draft";
+      status?: TeacherAssignmentStatus;
     };
-    db.prepare(
+    await qRun(
       `UPDATE assignments SET
         title = COALESCE(?, title),
         description = COALESCE(?, description),
@@ -273,25 +299,22 @@ router.put(
         status = COALESCE(?, status),
         updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      title ?? null,
-      description ?? null,
-      due_date ?? null,
-      max_score ?? null,
-      status ?? null,
-      req.params.id,
-      req.user.school_id,
+      [
+        title ?? null,
+        description ?? null,
+        due_date ?? null,
+        max_score ?? null,
+        status ?? null,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const updated = db
-      .prepare(
-        `SELECT ${COLS} FROM assignments a
-         JOIN courses c ON a.course_id = c.id
-         ${STATS_JOINS}
-         WHERE a.id = ? AND a.school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as AssignmentRow;
-    emitToSchool(req.user.school_id, "assignment:updated", {
+    const updated = await getTeacherAssignment(req.params.id, req.user.id, schoolId);
+    if (!updated) {
+      throw new AppError("Assignment could not be loaded after update", 500);
+    }
+    emitToSchool(schoolId, "assignment:updated", {
       id: updated.id,
       course_id: updated.course_id,
       status: updated.status,
@@ -304,30 +327,21 @@ router.put(
 // PUT /api/teacher/assignments/:id/publish — set status to active
 router.put(
   "/:id/publish",
-  restrictTo("teacher", "admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare(
-        `SELECT a.id FROM assignments a
-         JOIN courses c ON a.course_id = c.id
-         WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
+    const schoolId = requireTeacherAssignmentSchoolId(req);
+    const existing = await getTeacherAssignmentIdentity(req.params.id, req.user.id, schoolId);
     if (!existing) return next(new AppError("Assignment not found", 404));
 
-    db.prepare(
+    await qRun(
       "UPDATE assignments SET status = 'active', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, req.user.school_id);
+      [req.params.id, schoolId],
+    );
 
-    const updated = db
-      .prepare(
-        `SELECT ${COLS} FROM assignments a
-         JOIN courses c ON a.course_id = c.id
-         ${STATS_JOINS}
-         WHERE a.id = ? AND a.school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as AssignmentRow;
-    emitToSchool(req.user.school_id, "assignment:updated", {
+    const updated = await getTeacherAssignment(req.params.id, req.user.id, schoolId);
+    if (!updated) {
+      throw new AppError("Assignment could not be loaded after publish", 500);
+    }
+    emitToSchool(schoolId, "assignment:updated", {
       id: updated.id,
       course_id: updated.course_id,
       status: updated.status,
@@ -340,30 +354,21 @@ router.put(
 // PUT /api/teacher/assignments/:id/close — set status to closed
 router.put(
   "/:id/close",
-  restrictTo("teacher", "admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare(
-        `SELECT a.id FROM assignments a
-         JOIN courses c ON a.course_id = c.id
-         WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
+    const schoolId = requireTeacherAssignmentSchoolId(req);
+    const existing = await getTeacherAssignmentIdentity(req.params.id, req.user.id, schoolId);
     if (!existing) return next(new AppError("Assignment not found", 404));
 
-    db.prepare(
+    await qRun(
       "UPDATE assignments SET status = 'closed', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, req.user.school_id);
+      [req.params.id, schoolId],
+    );
 
-    const updated = db
-      .prepare(
-        `SELECT ${COLS} FROM assignments a
-         JOIN courses c ON a.course_id = c.id
-         ${STATS_JOINS}
-         WHERE a.id = ? AND a.school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as AssignmentRow;
-    emitToSchool(req.user.school_id, "assignment:updated", {
+    const updated = await getTeacherAssignment(req.params.id, req.user.id, schoolId);
+    if (!updated) {
+      throw new AppError("Assignment could not be loaded after close", 500);
+    }
+    emitToSchool(schoolId, "assignment:updated", {
       id: updated.id,
       course_id: updated.course_id,
       status: updated.status,
@@ -376,22 +381,13 @@ router.put(
 // DELETE /api/teacher/assignments/:id
 router.delete(
   "/:id",
-  restrictTo("teacher", "admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare(
-        `SELECT a.id FROM assignments a
-         JOIN courses c ON a.course_id = c.id
-         WHERE a.id = ? AND a.school_id = ? AND c.teacher_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as { id: string } | undefined;
+    const schoolId = requireTeacherAssignmentSchoolId(req);
+    const existing = await getTeacherAssignmentIdentity(req.params.id, req.user.id, schoolId);
     if (!existing) return next(new AppError("Assignment not found", 404));
 
-    db.prepare("DELETE FROM assignments WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      req.user.school_id,
-    );
-    emitToSchool(req.user.school_id, "assignment:deleted", {
+    await qRun("DELETE FROM assignments WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
+    emitToSchool(schoolId, "assignment:deleted", {
       id: existing.id,
       action: "deleted",
     });

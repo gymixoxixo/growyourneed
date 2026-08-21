@@ -180,7 +180,7 @@ export default function DisciplinePage() {
             description: editingRecord.description ?? "",
             action_taken: editingRecord.action_taken ?? "",
             date: editingRecord.date || new Date().toISOString().split("T")[0],
-            parent_notified: !!editingRecord.parent_notified,
+            parent_notified: Boolean(editingRecord.parent_notified),
             status: editingRecord.status,
           }
         : {
@@ -295,6 +295,14 @@ export default function DisciplinePage() {
 
   const saving = createRecord.isPending || updateRecord.isPending;
 
+  const reportUnexpectedActionError = (err: unknown) => {
+    toast.error(getApiErrorMessage(err, t("common.error_loading")));
+  };
+
+  const retryLoad = () => {
+    Promise.all([refetch(), refetchStats(), refetchStudents()]).catch(reportUnexpectedActionError);
+  };
+
   if (isLoading || isStatsLoading || isStudentsLoading) {
     return (
       <div className="flex-1 flex items-center justify-center">
@@ -304,16 +312,7 @@ export default function DisciplinePage() {
   }
 
   if (isError || isStatsError || isStudentsError) {
-    return (
-      <ErrorState
-        message={t("common.error_loading")}
-        onRetry={() => {
-          void refetch();
-          void refetchStats();
-          void refetchStudents();
-        }}
-      />
-    );
+    return <ErrorState message={t("common.error_loading")} onRetry={retryLoad} />;
   }
 
   return (
@@ -576,10 +575,14 @@ export default function DisciplinePage() {
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
+                <label
+                  htmlFor="discipline-student-id"
+                  className="block text-xs font-medium text-gray-600 mb-1"
+                >
                   {t("school_life.student")} *
                 </label>
                 <select
+                  id="discipline-student-id"
                   {...register("student_id")}
                   className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.student_id ? "border-red-500" : "border-gray-200"}`}
                 >
@@ -596,10 +599,14 @@ export default function DisciplinePage() {
                 )}
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
+                <label
+                  htmlFor="discipline-title"
+                  className="block text-xs font-medium text-gray-600 mb-1"
+                >
                   {t("school_life.title")} *
                 </label>
                 <input
+                  id="discipline-title"
                   {...register("title")}
                   className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.title ? "border-red-500" : "border-gray-200"}`}
                 />
@@ -609,10 +616,14 @@ export default function DisciplinePage() {
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="discipline-incident-type"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.type")}
                   </label>
                   <select
+                    id="discipline-incident-type"
                     {...register("incident_type")}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer"
                   >
@@ -624,10 +635,14 @@ export default function DisciplinePage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="discipline-category"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.category")}
                   </label>
                   <select
+                    id="discipline-category"
                     {...register("category")}
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer"
                   >
@@ -639,10 +654,14 @@ export default function DisciplinePage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="discipline-date"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("common.date")}
                   </label>
                   <input
+                    id="discipline-date"
                     {...register("date")}
                     type="date"
                     className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm"
@@ -650,20 +669,28 @@ export default function DisciplinePage() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
+                <label
+                  htmlFor="discipline-description"
+                  className="block text-xs font-medium text-gray-600 mb-1"
+                >
                   {t("school_life.description")}
                 </label>
                 <textarea
+                  id="discipline-description"
                   {...register("description")}
                   rows={2}
                   className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
+                <label
+                  htmlFor="discipline-action-taken"
+                  className="block text-xs font-medium text-gray-600 mb-1"
+                >
                   {t("school_life.action_taken")}
                 </label>
                 <textarea
+                  id="discipline-action-taken"
                   {...register("action_taken")}
                   rows={2}
                   className="w-full px-3 py-2 border border-gray-200 rounded-xl text-sm resize-none"
@@ -678,10 +705,14 @@ export default function DisciplinePage() {
                 </label>
                 {editingRecord && (
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">
+                    <label
+                      htmlFor="discipline-status"
+                      className="block text-xs font-medium text-gray-600 mb-1"
+                    >
                       {t("credentials.status")}
                     </label>
                     <select
+                      id="discipline-status"
                       {...register("status")}
                       className="px-3 py-2 border border-gray-200 rounded-xl text-sm cursor-pointer"
                     >
@@ -717,7 +748,7 @@ export default function DisciplinePage() {
         </div>
       )}
       <ConfirmModal
-        isOpen={!!deleteTarget}
+        isOpen={Boolean(deleteTarget)}
         title={t("school_life.delete_record_title")}
         message={t("school_life.delete_record_message")}
         loading={deleteRecord.isPending}

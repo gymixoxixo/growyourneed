@@ -1,6 +1,6 @@
 import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import db from "../../db";
+import { knex, qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import {
@@ -63,40 +63,36 @@ function getAttendanceFilters(req: AuthRequest): AttendanceQueryFilters {
   };
 }
 
-function canManageStudent(req: AuthRequest, studentId: string): boolean {
+async function canManageStudent(req: AuthRequest, studentId: string): Promise<boolean> {
   const studentAccess = buildManageableStudentAccessFilter(req.user, "s");
-  const student = db
-    .prepare(
-      `SELECT s.id
-       FROM students s
-       WHERE s.id = ?
-         AND ${studentAccess.sql}`,
-    )
-    .get(studentId, ...studentAccess.params) as StudentAccessRow | undefined;
+  const student = await qGet<StudentAccessRow>(
+    `SELECT s.id
+     FROM students s
+     WHERE s.id = ?
+       AND ${studentAccess.sql}`,
+    [studentId, ...studentAccess.params],
+  );
   return Boolean(student);
 }
 
-function assertCanManageStudent(req: AuthRequest, studentId: string) {
-  if (!canManageStudent(req, studentId)) {
+async function assertCanManageStudent(req: AuthRequest, studentId: string) {
+  if (!(await canManageStudent(req, studentId))) {
     throw new AppError("Student not found or not assigned to you", 403);
   }
 }
 
-function getAccessibleAttendanceRecord(
+async function getAccessibleAttendanceRecord(
   req: AuthRequest,
   attendanceId: string,
-): Pick<AttendanceRow, "id" | "student_id" | "date" | "status"> | undefined {
+): Promise<Pick<AttendanceRow, "id" | "student_id" | "date" | "status"> | undefined> {
   const access = buildAttendanceRecordAccessFilter(req.user, "a");
-  return db
-    .prepare(
-      `SELECT a.id, a.student_id, a.date, a.status
-       FROM attendance a
-       WHERE a.id = ?
-         AND ${access.sql}`,
-    )
-    .get(attendanceId, ...access.params) as
-    | Pick<AttendanceRow, "id" | "student_id" | "date" | "status">
-    | undefined;
+  return qGet<Pick<AttendanceRow, "id" | "student_id" | "date" | "status">>(
+    `SELECT a.id, a.student_id, a.date, a.status
+     FROM attendance a
+     WHERE a.id = ?
+       AND ${access.sql}`,
+    [attendanceId, ...access.params],
+  );
 }
 
 // GET /api/teacher/attendance — attendance records for teacher's students
@@ -115,7 +111,7 @@ router.get(
     const params = [...access.params, ...filters.params];
     query += " ORDER BY a.date DESC";
 
-    const data = db.prepare(query).all(...params) as AttendanceRow[];
+    const data = await qAll<AttendanceRow>(query, params);
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -128,17 +124,16 @@ router.get(
     const rawFilters = getAttendanceFilters(req);
     const access = buildAttendanceRecordAccessFilter(req.user, "a");
     const filters = buildAttendanceQueryFilter(rawFilters, "a");
-    const records = db
-      .prepare(
-        `SELECT a.student_id, s.name AS student_name, a.status
-         FROM attendance a
-         LEFT JOIN students s
-           ON a.student_id = s.id
-          AND a.school_id = s.school_id
-         WHERE ${access.sql}${filters.sql}
-         ORDER BY s.name ASC, a.date ASC`,
-      )
-      .all(...access.params, ...filters.params) as AttendanceReportRecord[];
+    const records = await qAll<AttendanceReportRecord>(
+      `SELECT a.student_id, s.name AS student_name, a.status
+       FROM attendance a
+       LEFT JOIN students s
+         ON a.student_id = s.id
+        AND a.school_id = s.school_id
+       WHERE ${access.sql}${filters.sql}
+       ORDER BY s.name ASC, a.date ASC`,
+      [...access.params, ...filters.params],
+    );
     const summary = calculateAttendanceSummary(records);
 
     res.json({
@@ -156,40 +151,19 @@ router.get(
 router.get(
   "/my-classes",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const date = typeof req.query.date === "string" ? req.query.date : undefined;
-    const date_from = typeof req.query.date_from === "string" ? req.query.date_from : undefined;
-    const date_to = typeof req.query.date_to === "string" ? req.query.date_to : undefined;
-    const status = parseAttendanceStatusFilter(
-      typeof req.query.status === "string" ? req.query.status : undefined,
+    requireAttendanceSchoolId(req.user);
+    const filters = buildAttendanceQueryFilter(getAttendanceFilters(req), "a");
+    const access = buildAttendanceRecordAccessFilter(req.user, "a");
+    const data = await qAll<AttendanceRow>(
+      `SELECT ${COLS}
+       FROM attendance a
+       LEFT JOIN students s
+         ON a.student_id = s.id
+        AND a.school_id = s.school_id
+       WHERE ${access.sql}${filters.sql}
+       ORDER BY a.date DESC`,
+      [...access.params, ...filters.params],
     );
-
-    let query = `SELECT ${COLS}
-      FROM attendance a
-      LEFT JOIN students s ON a.student_id = s.id
-      JOIN enrollments e ON e.student_id = a.student_id
-      JOIN courses c ON e.course_id = c.id
-      WHERE a.school_id = ? AND c.teacher_id = ?`;
-    const params: (string | number)[] = [req.user.school_id, req.user.id];
-
-    if (date) {
-      query += " AND a.date = ?";
-      params.push(date);
-    }
-    if (date_from) {
-      query += " AND a.date >= ?";
-      params.push(date_from);
-    }
-    if (date_to) {
-      query += " AND a.date <= ?";
-      params.push(date_to);
-    }
-    if (status) {
-      query += " AND a.status = ?";
-      params.push(status);
-    }
-    query += " GROUP BY a.id ORDER BY a.date DESC";
-
-    const data = db.prepare(query).all(...params) as AttendanceRow[];
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -199,17 +173,16 @@ router.get(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const access = buildAttendanceRecordAccessFilter(req.user, "a");
-    const data = db
-      .prepare(
-        `SELECT ${COLS}
-         FROM attendance a
-         LEFT JOIN students s
-           ON a.student_id = s.id
-          AND a.school_id = s.school_id
-         WHERE a.id = ?
-           AND ${access.sql}`,
-      )
-      .get(req.params.id, ...access.params) as AttendanceRow | undefined;
+    const data = await qGet<AttendanceRow>(
+      `SELECT ${COLS}
+       FROM attendance a
+       LEFT JOIN students s
+         ON a.student_id = s.id
+        AND a.school_id = s.school_id
+       WHERE a.id = ?
+         AND ${access.sql}`,
+      [req.params.id, ...access.params],
+    );
     if (!data) return next(new AppError("Attendance record not found", 404));
     res.json({ status: "success", data });
   }),
@@ -228,21 +201,24 @@ router.post(
       status: AttendanceStatus;
       notes?: string;
     };
-    assertCanManageStudent(req, student_id);
+    await assertCanManageStudent(req, student_id);
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       "INSERT INTO attendance (id, student_id, date, status, notes, school_id) VALUES (?,?,?,?,?,?)",
-    ).run(id, student_id, date, status, notes ?? null, schoolId);
+      [id, student_id, date, status, notes ?? null, schoolId],
+    );
 
-    const record = db
-      .prepare(
-        `SELECT ${COLS} FROM attendance a
-         LEFT JOIN students s
-           ON a.student_id = s.id
-          AND a.school_id = s.school_id
-         WHERE a.id = ? AND a.school_id = ?`,
-      )
-      .get(id, schoolId) as AttendanceRow;
+    const record = await qGet<AttendanceRow>(
+      `SELECT ${COLS} FROM attendance a
+       LEFT JOIN students s
+         ON a.student_id = s.id
+        AND a.school_id = s.school_id
+       WHERE a.id = ? AND a.school_id = ?`,
+      [id, schoolId],
+    );
+    if (!record) {
+      throw new AppError("Attendance record could not be loaded", 500);
+    }
     emitAttendanceUpdate(schoolId, {
       id,
       student_id,
@@ -274,23 +250,22 @@ router.post(
       ) {
         throw new AppError("Invalid attendance entry", 400);
       }
-      assertCanManageStudent(req, entry.student_id);
+      await assertCanManageStudent(req, entry.student_id);
     }
 
-    const insert = db.prepare(
-      "INSERT INTO attendance (id, student_id, date, status, notes, school_id) VALUES (?,?,?,?,?,?)",
-    );
-    const insertMany = db.transaction((rows: BulkAttendanceEntry[]) => {
+    const ids = await knex.transaction(async (trx) => {
       const ids: string[] = [];
-      for (const row of rows) {
+      for (const row of entries) {
         const id = uuidv4();
-        insert.run(id, row.student_id, row.date, row.status, row.notes ?? null, schoolId);
+        await trx.raw(
+          "INSERT INTO attendance (id, student_id, date, status, notes, school_id) VALUES (?,?,?,?,?,?)",
+          [id, row.student_id, row.date, row.status, row.notes ?? null, schoolId],
+        );
         ids.push(id);
       }
       return ids;
     });
 
-    const ids = insertMany(entries);
     entries.forEach((entry, index) => {
       const id = ids[index];
       if (!id) return;
@@ -312,7 +287,7 @@ router.put(
   restrictTo("teacher", "admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireAttendanceSchoolId(req.user);
-    const existing = getAccessibleAttendanceRecord(req, req.params.id);
+    const existing = await getAccessibleAttendanceRecord(req, req.params.id);
     if (!existing) return next(new AppError("Attendance record not found", 404));
 
     const { status, notes } = req.body as {
@@ -322,23 +297,26 @@ router.put(
     if (status && !isAttendanceStatus(status)) {
       return next(new AppError("Invalid attendance status", 400));
     }
-    db.prepare(
+    await qRun(
       `UPDATE attendance SET
         status = COALESCE(?, status),
         notes = COALESCE(?, notes),
         updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(status ?? null, notes ?? null, req.params.id, schoolId);
+      [status ?? null, notes ?? null, req.params.id, schoolId],
+    );
 
-    const updated = db
-      .prepare(
-        `SELECT ${COLS} FROM attendance a
-         LEFT JOIN students s
-           ON a.student_id = s.id
-          AND a.school_id = s.school_id
-         WHERE a.id = ? AND a.school_id = ?`,
-      )
-      .get(req.params.id, schoolId) as AttendanceRow;
+    const updated = await qGet<AttendanceRow>(
+      `SELECT ${COLS} FROM attendance a
+       LEFT JOIN students s
+         ON a.student_id = s.id
+        AND a.school_id = s.school_id
+       WHERE a.id = ? AND a.school_id = ?`,
+      [req.params.id, schoolId],
+    );
+    if (!updated) {
+      throw new AppError("Attendance record could not be loaded", 500);
+    }
     emitAttendanceUpdate(schoolId, {
       id: updated.id,
       student_id: updated.student_id,
@@ -356,13 +334,10 @@ router.delete(
   restrictTo("teacher", "admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const schoolId = requireAttendanceSchoolId(req.user);
-    const existing = getAccessibleAttendanceRecord(req, req.params.id);
+    const existing = await getAccessibleAttendanceRecord(req, req.params.id);
     if (!existing) return next(new AppError("Attendance record not found", 404));
 
-    db.prepare("DELETE FROM attendance WHERE id = ? AND school_id = ?").run(
-      req.params.id,
-      schoolId,
-    );
+    await qRun("DELETE FROM attendance WHERE id = ? AND school_id = ?", [req.params.id, schoolId]);
     emitAttendanceUpdate(schoolId, {
       id: existing.id,
       student_id: existing.student_id,

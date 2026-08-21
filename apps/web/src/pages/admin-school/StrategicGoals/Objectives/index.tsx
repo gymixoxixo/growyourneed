@@ -34,11 +34,11 @@ interface ApiErrorResponse {
   message?: string;
 }
 
-function getErrorMessage(error: Error, fallback: string) {
+function getErrorMessage(error: unknown, fallback: string) {
   if (isAxiosError<ApiErrorResponse>(error)) {
     return error.response?.data?.message ?? fallback;
   }
-  return error.message || fallback;
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 function statusLabel(status: AdminObjectiveStatus) {
@@ -59,7 +59,6 @@ export default function Objectives() {
   const [formStatus, setFormStatus] = useState<AdminObjectiveStatus>("active");
   const [formProgress, setFormProgress] = useState(0);
 
-  const overlayRef = useRef<HTMLDivElement>(null);
   const firstInputRef = useRef<HTMLInputElement>(null);
 
   const listFilters = useMemo(
@@ -175,6 +174,17 @@ export default function Objectives() {
   const isLoading = objectivesLoading || statsLoading;
   const isError = objectivesError || statsError;
 
+  const retryObjectives = () => {
+    Promise.all([refetchObjectives(), refetchAllObjectives()]).catch((error: unknown) => {
+      toast.error(
+        getErrorMessage(
+          error,
+          t("strategic.objectives_load_failed", "Failed to load strategic objectives."),
+        ),
+      );
+    });
+  };
+
   const summaryItems = [
     {
       key: "total",
@@ -222,10 +232,7 @@ export default function Objectives() {
     return (
       <ErrorState
         message={t("strategic.objectives_load_failed", "Failed to load strategic objectives.")}
-        onRetry={() => {
-          void refetchObjectives();
-          void refetchAllObjectives();
-        }}
+        onRetry={retryObjectives}
       />
     );
   }
@@ -332,7 +339,7 @@ export default function Objectives() {
                 {/* Progress bar */}
                 <div className="mb-3">
                   <div className="flex justify-between text-xs text-gray-500 mb-1">
-                    <span>Progress</span>
+                    <span>{t("strategic.progress", "Progress")}</span>
                     <span>{obj.progress ?? 0}%</span>
                   </div>
                   <div className="h-2 bg-gray-200 rounded-full overflow-hidden">
@@ -364,15 +371,19 @@ export default function Objectives() {
 
       {/* Create/Edit Modal */}
       {showModal && (
-        <div
-          ref={overlayRef}
-          onClick={(e) => e.target === overlayRef.current && closeModal()}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-        >
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <button
+            type="button"
+            aria-label={t("common.close", "Close")}
+            onClick={() => closeModal()}
+            className="absolute inset-0 h-full w-full cursor-default"
+          />
+          <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
             <div className="flex items-center justify-between p-6 border-b border-gray-100">
               <h2 className="text-lg font-bold text-gray-900">
-                {editTarget ? "Edit Objective" : "New Objective"}
+                {editTarget
+                  ? t("strategic.edit_objective", "Edit Objective")
+                  : t("strategic.new_objective", "New Objective")}
               </h2>
               <button
                 type="button"
@@ -386,35 +397,52 @@ export default function Objectives() {
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">Title</label>
+                <label
+                  htmlFor="objective-title"
+                  className="block text-sm font-medium text-gray-700 mb-1.5"
+                >
+                  {t("common.title", "Title")}
+                </label>
                 <input
                   ref={firstInputRef}
+                  id="objective-title"
                   type="text"
                   required
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
-                  placeholder="Objective title"
+                  placeholder={t("strategic.objective_title_placeholder", "Objective title")}
                   className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Description
+                <label
+                  htmlFor="objective-description"
+                  className="block text-sm font-medium text-gray-700 mb-1.5"
+                >
+                  {t("common.description", "Description")}
                 </label>
                 <textarea
+                  id="objective-description"
                   value={formDesc}
                   onChange={(e) => setFormDesc(e.target.value)}
                   rows={3}
-                  placeholder="Describe this objective..."
+                  placeholder={t(
+                    "strategic.objective_description_placeholder",
+                    "Describe this objective...",
+                  )}
                   className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all resize-none"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                    Target Date
+                  <label
+                    htmlFor="objective-target-date"
+                    className="block text-sm font-medium text-gray-700 mb-1.5"
+                  >
+                    {t("strategic.target_date", "Target Date")}
                   </label>
                   <input
+                    id="objective-target-date"
                     type="date"
                     value={formDate}
                     onChange={(e) => setFormDate(e.target.value)}
@@ -422,8 +450,14 @@ export default function Objectives() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1.5">Status</label>
+                  <label
+                    htmlFor="objective-status"
+                    className="block text-sm font-medium text-gray-700 mb-1.5"
+                  >
+                    {t("common.status", "Status")}
+                  </label>
                   <select
+                    id="objective-status"
                     value={formStatus}
                     onChange={(e) => setFormStatus(e.target.value as AdminObjectiveStatus)}
                     className="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
@@ -437,10 +471,14 @@ export default function Objectives() {
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                  Progress: {formProgress}%
+                <label
+                  htmlFor="objective-progress"
+                  className="block text-sm font-medium text-gray-700 mb-1.5"
+                >
+                  {t("strategic.progress", "Progress")}: {formProgress}%
                 </label>
                 <input
+                  id="objective-progress"
                   type="range"
                   min={0}
                   max={100}
@@ -474,9 +512,12 @@ export default function Objectives() {
 
       {/* Delete Confirm */}
       <ConfirmModal
-        isOpen={!!deleteTarget}
-        title="Delete Objective"
-        message="Are you sure you want to delete this objective? This action cannot be undone."
+        isOpen={Boolean(deleteTarget)}
+        title={t("strategic.delete_objective_title", "Delete Objective")}
+        message={t(
+          "strategic.delete_objective_message",
+          "Are you sure you want to delete this objective? This action cannot be undone.",
+        )}
         confirmLabel={t("common.delete")}
         variant="danger"
         loading={deleteObjective.isPending}

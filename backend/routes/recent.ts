@@ -1,7 +1,7 @@
 import { type Response, Router } from "express";
 import type { AdminActivityLog } from "../../shared/admin-activity-logs";
 import { adminActivityLogRecentDefaultLimit } from "../../shared/admin-activity-logs";
-import db from "../db";
+import { qAll } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { AppError, catchAsync } from "../utils/error-handler";
@@ -28,9 +28,8 @@ router.get(
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
     const limit = queryNumber(req.query.limit, adminActivityLogRecentDefaultLimit);
-    const data = db
-      .prepare(
-        `SELECT
+    const data = await qAll<AdminActivityLog>(
+      `SELECT
           a.id,
           a.user_id,
           a.action,
@@ -46,8 +45,8 @@ router.get(
          WHERE a.school_id = ?
          ORDER BY a.created_at DESC
          LIMIT ?`,
-      )
-      .all(schoolId, limit) as AdminActivityLog[];
+      [schoolId, limit],
+    );
 
     res.json({ status: "success", data });
   }),

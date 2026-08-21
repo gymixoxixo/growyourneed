@@ -1,14 +1,8 @@
 import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import type {
-  AdminCertificate,
-  AdminCertificateCreatePayload,
-  AdminCertificateTemplate,
-  AdminCertificateTemplateCreatePayload,
-  AdminCertificateTemplateUpdatePayload,
-  AdminCertificateUpdatePayload,
-} from "../../shared/admin-credentials";
-import db from "../db";
+import type { z } from "zod";
+import type { AdminCertificate, AdminCertificateTemplate } from "../../shared/admin-credentials";
+import { qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import { emitToSchool } from "../socket";
@@ -47,8 +41,11 @@ interface CertificateIdentityRow extends IdentityRow {
   student_id: string;
 }
 
-type AdminCertificateUpdateBody = Omit<AdminCertificateUpdatePayload, "id">;
-type AdminCertificateTemplateUpdateBody = Omit<AdminCertificateTemplateUpdatePayload, "id">;
+type CertificateListQuery = NonNullable<z.infer<typeof certificateListSchema>["query"]>;
+type CertificateCreateBody = z.infer<typeof certificateCreateSchema>["body"];
+type CertificateUpdateBody = z.infer<typeof certificateUpdateSchema>["body"];
+type CertificateTemplateCreateBody = z.infer<typeof certificateTemplateCreateSchema>["body"];
+type CertificateTemplateUpdateBody = z.infer<typeof certificateTemplateUpdateSchema>["body"];
 
 const router = Router();
 router.use(protect);
@@ -73,35 +70,82 @@ function nullableDate(value: string | undefined) {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function ensureStudent(id: string, schoolId: string) {
-  const student = db
-    .prepare("SELECT id FROM students WHERE id = ? AND school_id = ?")
-    .get(id, schoolId) as IdentityRow | undefined;
+function parseCertificateList(req: AuthRequest): CertificateListQuery {
+  return (
+    certificateListSchema.parse({
+      params: req.params,
+      query: req.query,
+      body: req.body,
+    }).query ?? {}
+  );
+}
+
+function parseCertificateCreate(req: AuthRequest): CertificateCreateBody {
+  return certificateCreateSchema.parse({
+    params: req.params,
+    query: req.query,
+    body: req.body,
+  }).body;
+}
+
+function parseCertificateUpdate(req: AuthRequest): CertificateUpdateBody {
+  return certificateUpdateSchema.parse({
+    params: req.params,
+    query: req.query,
+    body: req.body,
+  }).body;
+}
+
+function parseTemplateCreate(req: AuthRequest): CertificateTemplateCreateBody {
+  return certificateTemplateCreateSchema.parse({
+    params: req.params,
+    query: req.query,
+    body: req.body,
+  }).body;
+}
+
+function parseTemplateUpdate(req: AuthRequest): CertificateTemplateUpdateBody {
+  return certificateTemplateUpdateSchema.parse({
+    params: req.params,
+    query: req.query,
+    body: req.body,
+  }).body;
+}
+
+async function ensureStudent(id: string, schoolId: string) {
+  const student = await qGet<IdentityRow>(
+    "SELECT id FROM students WHERE id = ? AND school_id = ?",
+    [id, schoolId],
+  );
   if (!student) {
     throw new AppError("Student not found", 404);
   }
   return student;
 }
 
-function selectCertificate(id: string, schoolId: string) {
-  return db
-    .prepare(
-      `SELECT ${CERTIFICATE_SELECT}
-       FROM certificates c
-       LEFT JOIN students s ON s.id = c.student_id AND s.school_id = c.school_id
-       WHERE c.id = ? AND c.school_id = ?`,
-    )
-    .get(id, schoolId) as AdminCertificate | undefined;
+async function selectCertificate(
+  id: string,
+  schoolId: string,
+): Promise<AdminCertificate | undefined> {
+  return qGet<AdminCertificate>(
+    `SELECT ${CERTIFICATE_SELECT}
+     FROM certificates c
+     LEFT JOIN students s ON s.id = c.student_id AND s.school_id = c.school_id
+     WHERE c.id = ? AND c.school_id = ?`,
+    [id, schoolId],
+  );
 }
 
-function selectTemplate(id: string, schoolId: string) {
-  return db
-    .prepare(
-      `SELECT ${TEMPLATE_COLUMNS}
-       FROM certificate_templates
-       WHERE id = ? AND school_id = ?`,
-    )
-    .get(id, schoolId) as AdminCertificateTemplate | undefined;
+async function selectTemplate(
+  id: string,
+  schoolId: string,
+): Promise<AdminCertificateTemplate | undefined> {
+  return qGet<AdminCertificateTemplate>(
+    `SELECT ${TEMPLATE_COLUMNS}
+     FROM certificate_templates
+     WHERE id = ? AND school_id = ?`,
+    [id, schoolId],
+  );
 }
 
 router.get(
@@ -109,9 +153,10 @@ router.get(
   validate(certificateListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const studentId = typeof req.query.student_id === "string" ? req.query.student_id : "";
-    const type = typeof req.query.type === "string" ? req.query.type.trim() : "";
-    const status = typeof req.query.status === "string" ? req.query.status : "";
+    const filters = parseCertificateList(req);
+    const studentId = filters.student_id ?? "";
+    const type = filters.type?.trim() ?? "";
+    const status = filters.status ?? "";
 
     let query = `SELECT ${CERTIFICATE_SELECT}
       FROM certificates c
@@ -133,7 +178,7 @@ router.get(
     }
 
     query += " ORDER BY c.created_at DESC";
-    const data = db.prepare(query).all(...params) as AdminCertificate[];
+    const data = await qAll<AdminCertificate>(query, params);
     res.json({ status: "success", data });
   }),
 );
@@ -143,14 +188,13 @@ router.get(
   validate(certificateTemplateListSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = db
-      .prepare(
-        `SELECT ${TEMPLATE_COLUMNS}
-         FROM certificate_templates
-         WHERE school_id = ?
-         ORDER BY created_at DESC`,
-      )
-      .all(schoolId) as AdminCertificateTemplate[];
+    const data = await qAll<AdminCertificateTemplate>(
+      `SELECT ${TEMPLATE_COLUMNS}
+       FROM certificate_templates
+       WHERE school_id = ?
+       ORDER BY created_at DESC`,
+      [schoolId],
+    );
     res.json({ status: "success", data });
   }),
 );
@@ -160,7 +204,7 @@ router.get(
   validate(certificateIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const data = selectCertificate(req.params.id, schoolId);
+    const data = await selectCertificate(req.params.id, schoolId);
     if (!data) {
       throw new AppError("Certificate not found", 404);
     }
@@ -173,28 +217,30 @@ router.post(
   validate(certificateCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const body = req.body as AdminCertificateCreatePayload;
-    ensureStudent(body.student_id, schoolId);
+    const body = parseCertificateCreate(req);
+    await ensureStudent(body.student_id, schoolId);
 
     const id = uuidv4();
     const status = body.status ?? "active";
     const type = body.type?.trim() || "completion";
-    db.prepare(
+    await qRun(
       `INSERT INTO certificates (
         id, student_id, title, type, issue_date, expiry_date, status, school_id
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      body.student_id,
-      body.title.trim(),
-      type,
-      body.issue_date,
-      nullableDate(body.expiry_date) ?? null,
-      status,
-      schoolId,
+      [
+        id,
+        body.student_id,
+        body.title.trim(),
+        type,
+        body.issue_date,
+        nullableDate(body.expiry_date) ?? null,
+        status,
+        schoolId,
+      ],
     );
 
-    const data = selectCertificate(id, schoolId);
+    const data = await selectCertificate(id, schoolId);
+    if (!data) throw new AppError("Created certificate could not be loaded", 500);
     emitToSchool(schoolId, "certificate:created", {
       id,
       student_id: body.student_id,
@@ -210,20 +256,20 @@ router.put(
   validate(certificateUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = selectCertificate(req.params.id, schoolId);
+    const existing = await selectCertificate(req.params.id, schoolId);
     if (!existing) {
       throw new AppError("Certificate not found", 404);
     }
 
-    const body = req.body as AdminCertificateUpdateBody;
+    const body = parseCertificateUpdate(req);
     if (body.student_id) {
-      ensureStudent(body.student_id, schoolId);
+      await ensureStudent(body.student_id, schoolId);
     }
     const expiryDate = nullableDate(body.expiry_date);
     const studentId = body.student_id ?? existing.student_id;
     const status = body.status ?? existing.status;
 
-    db.prepare(
+    await qRun(
       `UPDATE certificates
        SET student_id = ?,
            title = ?,
@@ -233,18 +279,20 @@ router.put(
            status = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      studentId,
-      body.title?.trim() ?? existing.title,
-      body.type?.trim() || existing.type,
-      body.issue_date ?? existing.issue_date,
-      expiryDate === undefined ? existing.expiry_date : expiryDate,
-      status,
-      req.params.id,
-      schoolId,
+      [
+        studentId,
+        body.title?.trim() ?? existing.title,
+        body.type?.trim() || existing.type,
+        body.issue_date ?? existing.issue_date,
+        expiryDate === undefined ? existing.expiry_date : expiryDate,
+        status,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const data = selectCertificate(req.params.id, schoolId);
+    const data = await selectCertificate(req.params.id, schoolId);
+    if (!data) throw new AppError("Updated certificate could not be loaded", 500);
     emitToSchool(schoolId, "certificate:updated", {
       id: req.params.id,
       student_id: studentId,
@@ -260,20 +308,19 @@ router.delete(
   validate(certificateIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare(
-        `SELECT id, student_id
-         FROM certificates
-         WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, schoolId) as CertificateIdentityRow | undefined;
+    const existing = await qGet<CertificateIdentityRow>(
+      `SELECT id, student_id
+       FROM certificates
+       WHERE id = ? AND school_id = ?`,
+      [req.params.id, schoolId],
+    );
     if (!existing) {
       throw new AppError("Certificate not found", 404);
     }
-    db.prepare("DELETE FROM certificates WHERE id = ? AND school_id = ?").run(
+    await qRun("DELETE FROM certificates WHERE id = ? AND school_id = ?", [
       req.params.id,
       schoolId,
-    );
+    ]);
     emitToSchool(schoolId, "certificate:deleted", {
       id: existing.id,
       student_id: existing.student_id,
@@ -288,21 +335,23 @@ router.post(
   validate(certificateTemplateCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const { name, type, description, content } = req.body as AdminCertificateTemplateCreatePayload;
+    const { name, type, description, content } = parseTemplateCreate(req);
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO certificate_templates (
         id, name, type, description, content, school_id
       ) VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      name.trim(),
-      type ?? "completion",
-      nullableText(description) ?? null,
-      nullableText(content) ?? null,
-      schoolId,
+      [
+        id,
+        name.trim(),
+        type ?? "completion",
+        nullableText(description) ?? null,
+        nullableText(content) ?? null,
+        schoolId,
+      ],
     );
-    const data = selectTemplate(id, schoolId);
+    const data = await selectTemplate(id, schoolId);
+    if (!data) throw new AppError("Created template could not be loaded", 500);
     res.status(201).json({ status: "success", data });
   }),
 );
@@ -312,15 +361,15 @@ router.put(
   validate(certificateTemplateUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = selectTemplate(req.params.id, schoolId);
+    const existing = await selectTemplate(req.params.id, schoolId);
     if (!existing) {
       throw new AppError("Template not found", 404);
     }
-    const body = req.body as AdminCertificateTemplateUpdateBody;
+    const body = parseTemplateUpdate(req);
     const description = nullableText(body.description);
     const content = nullableText(body.content);
 
-    db.prepare(
+    await qRun(
       `UPDATE certificate_templates
        SET name = ?,
            type = ?,
@@ -328,15 +377,17 @@ router.put(
            content = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      body.name?.trim() ?? existing.name,
-      body.type ?? existing.type,
-      description === undefined ? existing.description : description,
-      content === undefined ? existing.content : content,
-      req.params.id,
-      schoolId,
+      [
+        body.name?.trim() ?? existing.name,
+        body.type ?? existing.type,
+        description === undefined ? existing.description : description,
+        content === undefined ? existing.content : content,
+        req.params.id,
+        schoolId,
+      ],
     );
-    const data = selectTemplate(req.params.id, schoolId);
+    const data = await selectTemplate(req.params.id, schoolId);
+    if (!data) throw new AppError("Updated template could not be loaded", 500);
     res.json({ status: "success", data });
   }),
 );
@@ -346,14 +397,14 @@ router.delete(
   validate(certificateIdSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = selectTemplate(req.params.id, schoolId);
+    const existing = await selectTemplate(req.params.id, schoolId);
     if (!existing) {
       throw new AppError("Template not found", 404);
     }
-    db.prepare("DELETE FROM certificate_templates WHERE id = ? AND school_id = ?").run(
+    await qRun("DELETE FROM certificate_templates WHERE id = ? AND school_id = ?", [
       req.params.id,
       schoolId,
-    );
+    ]);
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

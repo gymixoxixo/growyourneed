@@ -26,7 +26,7 @@ router.get(
   catchAsync(async (_req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: getProviderOverviewStats(),
+      data: await getProviderOverviewStats(),
     });
   }),
 );
@@ -37,7 +37,7 @@ router.get(
   catchAsync(async (req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: listProviderActivity({
+      data: await listProviderActivity({
         q: typeof req.query.q === "string" ? req.query.q : undefined,
         entity_type:
           typeof req.query.entity_type === "string" &&
@@ -57,7 +57,7 @@ router.get(
   catchAsync(async (_req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: getProviderAlerts(),
+      data: await getProviderAlerts(),
     });
   }),
 );

@@ -1,13 +1,11 @@
 import { type Response, Router } from "express";
-import db from "../db";
+import { qGet } from "../db-query";
 import { type AuthRequest, protect } from "../middleware/auth";
 import type { AvgRow, CountCRow, CountRow, SumTRow } from "../types/db-rows";
 import { catchAsync } from "../utils/error-handler";
 
 const router = Router();
 router.use(protect);
-
-// ── Types ──────────────────────────────────────────────────────────────────
 
 interface PulseMetric {
   key: string;
@@ -24,7 +22,49 @@ interface PulseResponse {
   computed_at: string;
 }
 
-function gradeFromScore(score: number): "A+" | "A" | "B+" | "B" | "C" | "D" | "F" {
+type QueryParam = string | number | null;
+type PulseTrend = PulseResponse["trend"];
+
+interface PulseInputs {
+  totalAttendance: number;
+  presentAttendance: number;
+  totalInvoiced: number;
+  paidAmount: number;
+  avgGrade: number | null;
+  totalStudents: number;
+  activeStudents: number;
+  totalAssignments: number;
+  completedAssignments: number;
+  staffCount: number;
+  courseCount: number;
+  recentAttendance: number;
+  priorAttendance: number;
+}
+
+const PULSE_SQL = {
+  totalAttendance: "SELECT COUNT(*) as count FROM attendance WHERE school_id = ?",
+  presentAttendance:
+    "SELECT COUNT(*) as count FROM attendance WHERE school_id = ? AND status = 'present'",
+  totalInvoiced: "SELECT COALESCE(SUM(amount), 0) as t FROM invoices WHERE school_id = ?",
+  paidAmount:
+    "SELECT COALESCE(SUM(amount), 0) as t FROM invoices WHERE school_id = ? AND status = 'paid'",
+  avgGrade:
+    "SELECT AVG(CAST(score AS REAL)) as avg FROM grades WHERE school_id = ? AND score IS NOT NULL",
+  totalStudents: "SELECT COUNT(*) as count FROM students WHERE school_id = ?",
+  activeStudents:
+    "SELECT COUNT(*) as count FROM students WHERE school_id = ? AND status = 'active'",
+  totalAssignments: "SELECT COUNT(*) as count FROM assignments WHERE school_id = ?",
+  completedAssignments:
+    "SELECT COUNT(*) as count FROM assignments WHERE school_id = ? AND status != 'pending'",
+  staffCount:
+    "SELECT COUNT(*) as count FROM users WHERE school_id = ? AND role IN ('teacher', 'staff')",
+  courseCount: "SELECT COUNT(*) as count FROM courses WHERE school_id = ?",
+  recentAttendance: "SELECT COUNT(*) as c FROM attendance WHERE school_id = ? AND date >= ?",
+  priorAttendance:
+    "SELECT COUNT(*) as c FROM attendance WHERE school_id = ? AND date >= ? AND date < ?",
+} as const;
+
+function gradeFromScore(score: number): PulseResponse["grade"] {
   if (score >= 95) return "A+";
   if (score >= 85) return "A";
   if (score >= 75) return "B+";
@@ -34,177 +74,166 @@ function gradeFromScore(score: number): "A+" | "A" | "B+" | "B" | "C" | "D" | "F
   return "F";
 }
 
-// ── GET /pulse ─────────────────────────────────────────────────────────────
+function getUtcDateBoundary(daysAgo: number, now = new Date()): string {
+  const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  date.setUTCDate(date.getUTCDate() - daysAgo);
+  return date.toISOString().slice(0, 10);
+}
+
+async function readCount(sql: string, params: QueryParam[]): Promise<number> {
+  const row = await qGet<CountRow>(sql, params);
+  return Number(row?.count ?? 0);
+}
+
+async function readCountAlias(sql: string, params: QueryParam[]): Promise<number> {
+  const row = await qGet<CountCRow>(sql, params);
+  return Number(row?.c ?? 0);
+}
+
+async function readSum(sql: string, params: QueryParam[]): Promise<number> {
+  const row = await qGet<SumTRow>(sql, params);
+  return Number(row?.t ?? 0);
+}
+
+async function readAverage(sql: string, params: QueryParam[]): Promise<number | null> {
+  const row = await qGet<AvgRow>(sql, params);
+  return row?.avg === null || row?.avg === undefined ? null : Number(row.avg);
+}
+
+async function readPulseInputs(schoolId: QueryParam, now = new Date()): Promise<PulseInputs> {
+  const thirtyDaysAgo = getUtcDateBoundary(30, now);
+  const sixtyDaysAgo = getUtcDateBoundary(60, now);
+  const [
+    totalAttendance,
+    presentAttendance,
+    totalInvoiced,
+    paidAmount,
+    avgGrade,
+    totalStudents,
+    activeStudents,
+    totalAssignments,
+    completedAssignments,
+    staffCount,
+    courseCount,
+    recentAttendance,
+    priorAttendance,
+  ] = await Promise.all([
+    readCount(PULSE_SQL.totalAttendance, [schoolId]),
+    readCount(PULSE_SQL.presentAttendance, [schoolId]),
+    readSum(PULSE_SQL.totalInvoiced, [schoolId]),
+    readSum(PULSE_SQL.paidAmount, [schoolId]),
+    readAverage(PULSE_SQL.avgGrade, [schoolId]),
+    readCount(PULSE_SQL.totalStudents, [schoolId]),
+    readCount(PULSE_SQL.activeStudents, [schoolId]),
+    readCount(PULSE_SQL.totalAssignments, [schoolId]),
+    readCount(PULSE_SQL.completedAssignments, [schoolId]),
+    readCount(PULSE_SQL.staffCount, [schoolId]),
+    readCount(PULSE_SQL.courseCount, [schoolId]),
+    readCountAlias(PULSE_SQL.recentAttendance, [schoolId, thirtyDaysAgo]),
+    readCountAlias(PULSE_SQL.priorAttendance, [schoolId, sixtyDaysAgo, thirtyDaysAgo]),
+  ]);
+
+  return {
+    totalAttendance,
+    presentAttendance,
+    totalInvoiced,
+    paidAmount,
+    avgGrade,
+    totalStudents,
+    activeStudents,
+    totalAssignments,
+    completedAssignments,
+    staffCount,
+    courseCount,
+    recentAttendance,
+    priorAttendance,
+  };
+}
+
+function percentage(numerator: number, denominator: number): number {
+  return denominator > 0 ? Math.round((numerator / denominator) * 100) : 0;
+}
+
+function staffCoverageScore(staffCount: number, courseCount: number): number {
+  if (courseCount > 0) return Math.min(Math.round((staffCount / courseCount) * 100), 100);
+  return staffCount > 0 ? 100 : 0;
+}
+
+function trendFromAttendance(recentAttendance: number, priorAttendance: number): PulseTrend {
+  if (recentAttendance > priorAttendance) return "up";
+  if (recentAttendance < priorAttendance) return "down";
+  return "stable";
+}
+
+function buildPulseMetrics(inputs: PulseInputs): PulseMetric[] {
+  const gradeScore = inputs.avgGrade !== null ? Math.min(Math.round(inputs.avgGrade), 100) : 0;
+
+  return [
+    {
+      key: "attendance",
+      label: "Attendance Rate",
+      score: percentage(inputs.presentAttendance, inputs.totalAttendance),
+      weight: 25,
+    },
+    {
+      key: "fees",
+      label: "Fee Collection",
+      score: percentage(inputs.paidAmount, inputs.totalInvoiced),
+      weight: 20,
+    },
+    {
+      key: "grades",
+      label: "Academic Performance",
+      score: gradeScore,
+      weight: 20,
+    },
+    {
+      key: "enrollment",
+      label: "Active Enrollment",
+      score: percentage(inputs.activeStudents, inputs.totalStudents),
+      weight: 15,
+    },
+    {
+      key: "assignments",
+      label: "Assignment Completion",
+      score: percentage(inputs.completedAssignments, inputs.totalAssignments),
+      weight: 10,
+    },
+    {
+      key: "staffing",
+      label: "Staff Coverage",
+      score: staffCoverageScore(inputs.staffCount, inputs.courseCount),
+      weight: 10,
+    },
+  ];
+}
+
+function compositeScore(metrics: PulseMetric[]): number {
+  const totalWeight = metrics.reduce((sum, metric) => sum + metric.weight, 0);
+  return Math.round(
+    metrics.reduce((sum, metric) => sum + metric.score * metric.weight, 0) / totalWeight,
+  );
+}
+
+async function getPulseResponse(schoolId: QueryParam): Promise<PulseResponse> {
+  const inputs = await readPulseInputs(schoolId);
+  const metrics = buildPulseMetrics(inputs);
+  const score = compositeScore(metrics);
+
+  return {
+    score,
+    grade: gradeFromScore(score),
+    metrics,
+    trend: trendFromAttendance(inputs.recentAttendance, inputs.priorAttendance),
+    computed_at: new Date().toISOString(),
+  };
+}
 
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const sid = req.user.school_id;
-
-    // 1. Attendance rate (present / total) — weight 25
-    const totalAttendance = (
-      db
-        .prepare("SELECT COUNT(*) as count FROM attendance WHERE school_id = ?")
-        .get(sid) as CountRow
-    ).count;
-    const presentAttendance = (
-      db
-        .prepare(
-          "SELECT COUNT(*) as count FROM attendance WHERE school_id = ? AND status = 'present'",
-        )
-        .get(sid) as CountRow
-    ).count;
-    const attendanceRate =
-      totalAttendance > 0 ? Math.round((presentAttendance / totalAttendance) * 100) : 0;
-
-    // 2. Fee collection rate (paid / total invoiced) — weight 20
-    const totalInvoiced = (
-      db
-        .prepare("SELECT COALESCE(SUM(amount), 0) as t FROM invoices WHERE school_id = ?")
-        .get(sid) as SumTRow
-    ).t;
-    const paidAmount = (
-      db
-        .prepare(
-          "SELECT COALESCE(SUM(amount), 0) as t FROM invoices WHERE school_id = ? AND status = 'paid'",
-        )
-        .get(sid) as SumTRow
-    ).t;
-    const feeRate = totalInvoiced > 0 ? Math.round((paidAmount / totalInvoiced) * 100) : 0;
-
-    // 3. Average grade score — weight 20
-    const avgGrade = (
-      db
-        .prepare(
-          "SELECT AVG(CAST(score AS REAL)) as avg FROM grades WHERE school_id = ? AND score IS NOT NULL",
-        )
-        .get(sid) as AvgRow
-    ).avg;
-    const gradeScore = avgGrade !== null ? Math.min(Math.round(avgGrade), 100) : 0;
-
-    // 4. Active enrollment ratio (active students / total students) — weight 15
-    const totalStudents = (
-      db.prepare("SELECT COUNT(*) as count FROM students WHERE school_id = ?").get(sid) as CountRow
-    ).count;
-    const activeStudents = (
-      db
-        .prepare("SELECT COUNT(*) as count FROM students WHERE school_id = ? AND status = 'active'")
-        .get(sid) as CountRow
-    ).count;
-    const enrollmentRate =
-      totalStudents > 0 ? Math.round((activeStudents / totalStudents) * 100) : 0;
-
-    // 5. Assignment completion (non-pending / total) — weight 10
-    const totalAssignments = (
-      db
-        .prepare("SELECT COUNT(*) as count FROM assignments WHERE school_id = ?")
-        .get(sid) as CountRow
-    ).count;
-    const completedAssignments = (
-      db
-        .prepare(
-          "SELECT COUNT(*) as count FROM assignments WHERE school_id = ? AND status != 'pending'",
-        )
-        .get(sid) as CountRow
-    ).count;
-    const assignmentRate =
-      totalAssignments > 0 ? Math.round((completedAssignments / totalAssignments) * 100) : 0;
-
-    // 6. Staff coverage (users with teacher/staff role / total courses) — weight 10
-    const staffCount = (
-      db
-        .prepare(
-          "SELECT COUNT(*) as count FROM users WHERE school_id = ? AND role IN ('teacher', 'staff')",
-        )
-        .get(sid) as CountRow
-    ).count;
-    const courseCount = (
-      db.prepare("SELECT COUNT(*) as count FROM courses WHERE school_id = ?").get(sid) as CountRow
-    ).count;
-    const staffScore =
-      courseCount > 0
-        ? Math.min(Math.round((staffCount / courseCount) * 100), 100)
-        : staffCount > 0
-          ? 100
-          : 0;
-
-    // ── Build metrics ────────────────────────────────────────────────────
-    const metrics: PulseMetric[] = [
-      {
-        key: "attendance",
-        label: "Attendance Rate",
-        score: attendanceRate,
-        weight: 25,
-      },
-      {
-        key: "fees",
-        label: "Fee Collection",
-        score: feeRate,
-        weight: 20,
-      },
-      {
-        key: "grades",
-        label: "Academic Performance",
-        score: gradeScore,
-        weight: 20,
-      },
-      {
-        key: "enrollment",
-        label: "Active Enrollment",
-        score: enrollmentRate,
-        weight: 15,
-      },
-      {
-        key: "assignments",
-        label: "Assignment Completion",
-        score: assignmentRate,
-        weight: 10,
-      },
-      {
-        key: "staffing",
-        label: "Staff Coverage",
-        score: staffScore,
-        weight: 10,
-      },
-    ];
-
-    // Weighted composite score
-    const totalWeight = metrics.reduce((s, m) => s + m.weight, 0);
-    const compositeScore = Math.round(
-      metrics.reduce((s, m) => s + m.score * m.weight, 0) / totalWeight,
-    );
-
-    // Trend: compare current 30d attendance vs prior 30d
-    const recentAttendance = (
-      db
-        .prepare(
-          "SELECT COUNT(*) as c FROM attendance WHERE school_id = ? AND date >= date('now', '-30 days')",
-        )
-        .get(sid) as CountCRow
-    ).c;
-    const priorAttendance = (
-      db
-        .prepare(
-          "SELECT COUNT(*) as c FROM attendance WHERE school_id = ? AND date >= date('now', '-60 days') AND date < date('now', '-30 days')",
-        )
-        .get(sid) as CountCRow
-    ).c;
-    const trend: "up" | "down" | "stable" =
-      recentAttendance > priorAttendance
-        ? "up"
-        : recentAttendance < priorAttendance
-          ? "down"
-          : "stable";
-
-    const response: PulseResponse = {
-      score: compositeScore,
-      grade: gradeFromScore(compositeScore),
-      metrics,
-      trend,
-      computed_at: new Date().toISOString(),
-    };
-
-    res.json({ status: "success", data: response });
+    const data = await getPulseResponse(req.user.school_id ?? null);
+    res.json({ status: "success", data });
   }),
 );
 

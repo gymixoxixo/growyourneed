@@ -1,6 +1,6 @@
 import { type NextFunction, type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { emitAnnouncementUpdated, notifySchool } from "../../socket";
@@ -37,6 +37,13 @@ const COLS = `a.id, a.title, a.content, a.target_audience, a.priority,
 
 const router = Router();
 router.use(protect);
+
+function requireAnnouncementSchoolId(req: AuthRequest): string {
+  if (!req.user.school_id) {
+    throw new AppError("School context is required", 403);
+  }
+  return req.user.school_id;
+}
 
 function isAnnouncementPriority(value: string): value is AnnouncementPriority {
   return ANNOUNCEMENT_PRIORITIES.some((priority) => priority === value);
@@ -80,10 +87,27 @@ function getAnnouncementAction(
   return "updated";
 }
 
+async function readAnnouncement(
+  announcementId: string,
+  schoolId: string,
+  authorId?: string,
+): Promise<AnnouncementRow | undefined> {
+  const authorClause = authorId ? " AND a.author_id = ?" : "";
+  const params = authorId ? [announcementId, schoolId, authorId] : [announcementId, schoolId];
+
+  return qGet<AnnouncementRow>(
+    `SELECT ${COLS} FROM announcements a
+     LEFT JOIN users u ON a.author_id = u.id
+     WHERE a.id = ? AND a.school_id = ?${authorClause}`,
+    params,
+  );
+}
+
 // GET /api/teacher/announcements — all school announcements
 router.get(
   "/",
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireAnnouncementSchoolId(req);
     const statusParam = typeof req.query.status === "string" ? req.query.status : undefined;
     const priorityParam = typeof req.query.priority === "string" ? req.query.priority : undefined;
     let status: AnnouncementStatus | undefined;
@@ -106,7 +130,7 @@ router.get(
       FROM announcements a
       LEFT JOIN users u ON a.author_id = u.id
       WHERE a.school_id = ?`;
-    const params: string[] = [req.user.school_id];
+    const params: string[] = [schoolId];
 
     if (status) {
       query += " AND a.status = ?";
@@ -118,7 +142,7 @@ router.get(
     }
     query += " ORDER BY a.created_at DESC";
 
-    const data = db.prepare(query).all(...params) as AnnouncementRow[];
+    const data = await qAll<AnnouncementRow>(query, params);
     res.json({ status: "success", results: data.length, data });
   }),
 );
@@ -127,14 +151,8 @@ router.get(
 router.get(
   "/:id",
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const data = db
-      .prepare(
-        `SELECT ${COLS}
-         FROM announcements a
-         LEFT JOIN users u ON a.author_id = u.id
-         WHERE a.id = ? AND a.school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as AnnouncementRow | undefined;
+    const schoolId = requireAnnouncementSchoolId(req);
+    const data = await readAnnouncement(req.params.id, schoolId);
     if (!data) return next(new AppError("Announcement not found", 404));
     res.json({ status: "success", data });
   }),
@@ -146,6 +164,7 @@ router.post(
   restrictTo("teacher", "admin"),
   validate(announcementSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
+    const schoolId = requireAnnouncementSchoolId(req);
     const { title, content, target_audience, priority, status, expires_at } = req.body as {
       title: string;
       content: string;
@@ -159,29 +178,25 @@ router.post(
     const nextPriority = priority ?? "normal";
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO announcements
          (id, title, content, target_audience, priority, status, expires_at, author_id, school_id)
        VALUES (?,?,?,?,?,?,?,?,?)`,
-    ).run(
-      id,
-      title,
-      content,
-      nextAudience,
-      nextPriority,
-      nextStatus,
-      expires_at ?? null,
-      req.user.id,
-      req.user.school_id,
+      [
+        id,
+        title,
+        content,
+        nextAudience,
+        nextPriority,
+        nextStatus,
+        expires_at ?? null,
+        req.user.id,
+        schoolId,
+      ],
     );
 
-    const announcement = db
-      .prepare(
-        `SELECT ${COLS} FROM announcements a
-         LEFT JOIN users u ON a.author_id = u.id
-         WHERE a.id = ? AND a.school_id = ?`,
-      )
-      .get(id, req.user.school_id) as AnnouncementRow;
+    const announcement = await readAnnouncement(id, schoolId);
+    if (!announcement) throw new AppError("Announcement could not be loaded", 500);
     emitAnnouncementChange(announcement, nextStatus === "published" ? "published" : "created");
     if (nextStatus === "published") {
       notifyPublishedAnnouncement(announcement);
@@ -196,13 +211,8 @@ router.put(
   restrictTo("teacher", "admin"),
   validate(announcementUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare(
-        `SELECT ${COLS} FROM announcements a
-         LEFT JOIN users u ON a.author_id = u.id
-         WHERE a.id = ? AND a.school_id = ? AND a.author_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as AnnouncementRow | undefined;
+    const schoolId = requireAnnouncementSchoolId(req);
+    const existing = await readAnnouncement(req.params.id, schoolId, req.user.id);
     if (!existing) return next(new AppError("Announcement not found", 404));
 
     const { title, content, target_audience, priority, status, expires_at } = req.body as {
@@ -220,29 +230,25 @@ router.put(
     const nextStatus = status ?? existing.status;
     const nextExpiresAt = expires_at !== undefined ? expires_at || null : existing.expires_at;
 
-    db.prepare(
+    await qRun(
       `UPDATE announcements
        SET title=?, content=?, target_audience=?, priority=?, status=?, expires_at=?,
            updated_at=CURRENT_TIMESTAMP
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      nextTitle,
-      nextContent,
-      nextAudience,
-      nextPriority,
-      nextStatus,
-      nextExpiresAt,
-      req.params.id,
-      req.user.school_id,
+      [
+        nextTitle,
+        nextContent,
+        nextAudience,
+        nextPriority,
+        nextStatus,
+        nextExpiresAt,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const updated = db
-      .prepare(
-        `SELECT ${COLS} FROM announcements a
-         LEFT JOIN users u ON a.author_id = u.id
-         WHERE a.id = ? AND a.school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as AnnouncementRow;
+    const updated = await readAnnouncement(req.params.id, schoolId);
+    if (!updated) throw new AppError("Announcement not found", 404);
     const action = getAnnouncementAction(existing.status, updated.status);
     emitAnnouncementChange(updated, action);
     if (action === "published") {
@@ -257,26 +263,17 @@ router.put(
   "/:id/publish",
   restrictTo("teacher", "admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare(
-        `SELECT ${COLS} FROM announcements a
-         LEFT JOIN users u ON a.author_id = u.id
-         WHERE a.id = ? AND a.school_id = ? AND a.author_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as AnnouncementRow | undefined;
+    const schoolId = requireAnnouncementSchoolId(req);
+    const existing = await readAnnouncement(req.params.id, schoolId, req.user.id);
     if (!existing) return next(new AppError("Announcement not found", 404));
 
-    db.prepare(
+    await qRun(
       "UPDATE announcements SET status='published', updated_at=CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, req.user.school_id);
+      [req.params.id, schoolId],
+    );
 
-    const updated = db
-      .prepare(
-        `SELECT ${COLS} FROM announcements a
-         LEFT JOIN users u ON a.author_id = u.id
-         WHERE a.id = ? AND a.school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as AnnouncementRow;
+    const updated = await readAnnouncement(req.params.id, schoolId);
+    if (!updated) throw new AppError("Announcement not found", 404);
     const action = getAnnouncementAction(existing.status, updated.status);
     emitAnnouncementChange(updated, action);
     if (action === "published") {
@@ -291,26 +288,17 @@ router.put(
   "/:id/archive",
   restrictTo("teacher", "admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare(
-        `SELECT ${COLS} FROM announcements a
-         LEFT JOIN users u ON a.author_id = u.id
-         WHERE a.id = ? AND a.school_id = ? AND a.author_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as AnnouncementRow | undefined;
+    const schoolId = requireAnnouncementSchoolId(req);
+    const existing = await readAnnouncement(req.params.id, schoolId, req.user.id);
     if (!existing) return next(new AppError("Announcement not found", 404));
 
-    db.prepare(
+    await qRun(
       "UPDATE announcements SET status='archived', updated_at=CURRENT_TIMESTAMP WHERE id = ? AND school_id = ?",
-    ).run(req.params.id, req.user.school_id);
+      [req.params.id, schoolId],
+    );
 
-    const updated = db
-      .prepare(
-        `SELECT ${COLS} FROM announcements a
-         LEFT JOIN users u ON a.author_id = u.id
-         WHERE a.id = ? AND a.school_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id) as AnnouncementRow;
+    const updated = await readAnnouncement(req.params.id, schoolId);
+    if (!updated) throw new AppError("Announcement not found", 404);
     emitAnnouncementChange(updated, existing.status === "archived" ? "updated" : "archived");
     res.json({ status: "success", data: updated });
   }),
@@ -321,19 +309,14 @@ router.delete(
   "/:id",
   restrictTo("teacher", "admin"),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
-    const existing = db
-      .prepare(
-        `SELECT ${COLS} FROM announcements a
-         LEFT JOIN users u ON a.author_id = u.id
-         WHERE a.id = ? AND a.school_id = ? AND a.author_id = ?`,
-      )
-      .get(req.params.id, req.user.school_id, req.user.id) as AnnouncementRow | undefined;
+    const schoolId = requireAnnouncementSchoolId(req);
+    const existing = await readAnnouncement(req.params.id, schoolId, req.user.id);
     if (!existing) return next(new AppError("Announcement not found", 404));
 
-    db.prepare("DELETE FROM announcements WHERE id = ? AND school_id = ?").run(
+    await qRun("DELETE FROM announcements WHERE id = ? AND school_id = ?", [
       req.params.id,
-      req.user.school_id,
-    );
+      schoolId,
+    ]);
     emitAnnouncementChange(existing, "deleted");
     res.status(204).send();
   }),

@@ -233,6 +233,16 @@ export default function SubstitutionsPage() {
     setEditing(null);
   };
 
+  const reportUnexpectedActionError = (error: unknown, fallbackMessage: string) => {
+    toast.error(getApiErrorMessage(error, fallbackMessage));
+  };
+
+  const retrySubstitutionData = () => {
+    Promise.all([refetch(), refetchTeachers(), refetchCourses()]).catch((error: unknown) => {
+      reportUnexpectedActionError(error, t("common.error_loading"));
+    });
+  };
+
   const onSubmit = async (formData: SubFormValues) => {
     try {
       if (editing) {
@@ -304,7 +314,10 @@ export default function SubstitutionsPage() {
 
   const saving = createSub.isPending || updateSub.isPending;
   const hasActiveFilters =
-    !!filterDate || !!filterStatus || !!filterOriginalTeacherId || !!filterSubstituteTeacherId;
+    Boolean(filterDate) ||
+    Boolean(filterStatus) ||
+    Boolean(filterOriginalTeacherId) ||
+    Boolean(filterSubstituteTeacherId);
 
   const clearFilters = () => {
     setFilterDate("");
@@ -322,16 +335,7 @@ export default function SubstitutionsPage() {
   }
 
   if (isError || isTeachersError || isCoursesError) {
-    return (
-      <ErrorState
-        message={t("common.error_loading")}
-        onRetry={() => {
-          void refetch();
-          void refetchTeachers();
-          void refetchCourses();
-        }}
-      />
-    );
+    return <ErrorState message={t("common.error_loading")} onRetry={retrySubstitutionData} />;
   }
 
   return (
@@ -347,6 +351,7 @@ export default function SubstitutionsPage() {
             {t("school_life.substitutions")}
           </h2>
           <button
+            type="button"
             onClick={openCreate}
             disabled={teachers.length === 0}
             title={teachers.length === 0 ? t("users.no_users") : undefined}
@@ -594,11 +599,15 @@ export default function SubstitutionsPage() {
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
+                <label
+                  htmlFor="substitution-date"
+                  className="block text-xs font-medium text-gray-600 mb-1"
+                >
                   {t("common.date")} *
                 </label>
                 <input
                   {...register("date")}
+                  id="substitution-date"
                   type="date"
                   className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.date ? "border-red-500" : "border-gray-200"}`}
                 />
@@ -606,11 +615,15 @@ export default function SubstitutionsPage() {
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="substitution-original-teacher"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.original_teacher")} *
                   </label>
                   <select
                     {...register("original_teacher_id")}
+                    id="substitution-original-teacher"
                     className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.original_teacher_id ? "border-red-500" : "border-gray-200"}`}
                   >
                     <option value="">{t("school_life.original_teacher")}</option>
@@ -627,11 +640,15 @@ export default function SubstitutionsPage() {
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="substitution-substitute-teacher"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.substitute")} *
                   </label>
                   <select
                     {...register("substitute_teacher_id")}
+                    id="substitution-substitute-teacher"
                     className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.substitute_teacher_id ? "border-red-500" : "border-gray-200"}`}
                   >
                     <option value="">{t("school_life.substitute")}</option>
@@ -649,11 +666,15 @@ export default function SubstitutionsPage() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
+                <label
+                  htmlFor="substitution-course"
+                  className="block text-xs font-medium text-gray-600 mb-1"
+                >
                   {t("courses.course_details")}
                 </label>
                 <select
                   {...register("course_id")}
+                  id="substitution-course"
                   className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.course_id ? "border-red-500" : "border-gray-200"}`}
                 >
                   <option value="">{t("common.none")}</option>
@@ -669,11 +690,15 @@ export default function SubstitutionsPage() {
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="substitution-start-time"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.start_time")} *
                   </label>
                   <input
                     {...register("start_time")}
+                    id="substitution-start-time"
                     type="time"
                     className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.start_time ? "border-red-500" : "border-gray-200"}`}
                   />
@@ -682,11 +707,15 @@ export default function SubstitutionsPage() {
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-gray-600 mb-1">
+                  <label
+                    htmlFor="substitution-end-time"
+                    className="block text-xs font-medium text-gray-600 mb-1"
+                  >
                     {t("school_life.end_time")} *
                   </label>
                   <input
                     {...register("end_time")}
+                    id="substitution-end-time"
                     type="time"
                     className={`w-full px-3 py-2 border rounded-xl text-sm ${errors.end_time ? "border-red-500" : "border-gray-200"}`}
                   />
@@ -696,11 +725,15 @@ export default function SubstitutionsPage() {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">
+                <label
+                  htmlFor="substitution-reason"
+                  className="block text-xs font-medium text-gray-600 mb-1"
+                >
                   {t("school_life.reason")}
                 </label>
                 <textarea
                   {...register("reason")}
+                  id="substitution-reason"
                   rows={2}
                   className={`w-full px-3 py-2 border rounded-xl text-sm resize-none ${errors.reason ? "border-red-500" : "border-gray-200"}`}
                 />
@@ -731,7 +764,7 @@ export default function SubstitutionsPage() {
         </div>
       )}
       <ConfirmModal
-        isOpen={!!deleteTarget}
+        isOpen={Boolean(deleteTarget)}
         title={t("school_life.delete_substitution_title")}
         message={t("school_life.delete_substitution_message")}
         loading={deleteSub.isPending}

@@ -152,11 +152,15 @@ export default function Security() {
               </h3>
               <form onSubmit={handleChangePassword} className="max-w-md space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-sm font-medium text-gray-700">
+                  <label
+                    htmlFor="security-current-password"
+                    className="text-sm font-medium text-gray-700"
+                  >
                     {t("settings.current_password") || "Current Password"}
                   </label>
                   <div className="relative">
                     <input
+                      id="security-current-password"
                       type={showCurrent ? "text" : "password"}
                       value={pwForm.currentPassword}
                       onChange={(e) =>
@@ -171,6 +175,11 @@ export default function Security() {
                       type="button"
                       onClick={() => setShowCurrent((current) => !current)}
                       className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                      aria-label={
+                        showCurrent
+                          ? t("settings.hide_current_password", "Hide current password")
+                          : t("settings.show_current_password", "Show current password")
+                      }
                     >
                       {showCurrent ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -178,11 +187,15 @@ export default function Security() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-sm font-medium text-gray-700">
+                  <label
+                    htmlFor="security-new-password"
+                    className="text-sm font-medium text-gray-700"
+                  >
                     {t("settings.new_password") || "New Password"}
                   </label>
                   <div className="relative">
                     <input
+                      id="security-new-password"
                       type={showNew ? "text" : "password"}
                       value={pwForm.newPassword}
                       onChange={(e) =>
@@ -197,6 +210,11 @@ export default function Security() {
                       type="button"
                       onClick={() => setShowNew((current) => !current)}
                       className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                      aria-label={
+                        showNew
+                          ? t("settings.hide_new_password", "Hide new password")
+                          : t("settings.show_new_password", "Show new password")
+                      }
                     >
                       {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -204,10 +222,14 @@ export default function Security() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-sm font-medium text-gray-700">
+                  <label
+                    htmlFor="security-confirm-password"
+                    className="text-sm font-medium text-gray-700"
+                  >
                     {t("settings.confirm_password") || "Confirm Password"}
                   </label>
                   <input
+                    id="security-confirm-password"
                     type="password"
                     value={pwForm.confirmPassword}
                     onChange={(e) =>
@@ -250,10 +272,14 @@ export default function Security() {
 
               <div className="max-w-md space-y-4">
                 <div className="space-y-1.5">
-                  <label className="text-sm font-medium text-gray-700">
+                  <label
+                    htmlFor="security-min-password-length"
+                    className="text-sm font-medium text-gray-700"
+                  >
                     Minimum Password Length
                   </label>
                   <input
+                    id="security-min-password-length"
                     type="number"
                     min={8}
                     max={32}
@@ -316,6 +342,7 @@ export default function Security() {
 
             <div className="mt-6 flex justify-end">
               <button
+                type="button"
                 onClick={() => handleSubmit()}
                 disabled={isUpdating}
                 className="flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-2 text-white shadow-lg shadow-indigo-500/25 transition-all hover:bg-indigo-700 disabled:opacity-50"
@@ -492,7 +519,6 @@ export default function Security() {
           </>
         );
 
-      case "access":
       default:
         return (
           <>
@@ -506,10 +532,14 @@ export default function Security() {
 
             <form onSubmit={handleSubmit} className="space-y-6">
               <div className="space-y-2">
-                <label className="text-sm font-medium text-gray-700">
+                <label
+                  htmlFor="security-session-timeout"
+                  className="text-sm font-medium text-gray-700"
+                >
                   {t("settings.session_timeout") || "Session Timeout (Minutes)"}
                 </label>
                 <input
+                  id="security-session-timeout"
                   type="number"
                   min={5}
                   max={1440}
@@ -592,6 +622,7 @@ export default function Security() {
           ] as const
         ).map((tab) => (
           <button
+            type="button"
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={`flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition-all ${

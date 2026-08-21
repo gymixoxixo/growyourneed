@@ -12,7 +12,7 @@ import {
   studentCareerMaxSteps,
   studentCareerStepMaxLength,
 } from "../../../shared/student-career";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -40,6 +40,17 @@ interface CareerGoalRow {
 const router = Router();
 router.use(protect);
 router.use(restrictTo("student"));
+
+const CAREER_GOAL_COLUMNS = `id,
+  student_id,
+  career_title,
+  description,
+  steps_json,
+  target_year,
+  status,
+  school_id,
+  created_at,
+  updated_at`;
 
 function nullableTrimmed(value: string | null | undefined): string | null {
   if (value === null) return null;
@@ -112,23 +123,13 @@ function getOwnedCareerGoalRow(
   goalId: string,
   studentId: string,
   schoolId: string,
-): CareerGoalRow | undefined {
-  return db
-    .prepare(
-      `SELECT id,
-              student_id,
-              career_title,
-              description,
-              steps_json,
-              target_year,
-              status,
-              school_id,
-              created_at,
-              updated_at
+): Promise<CareerGoalRow | undefined> {
+  return qGet<CareerGoalRow>(
+    `SELECT ${CAREER_GOAL_COLUMNS}
        FROM career_goals
        WHERE id = ? AND student_id = ? AND school_id = ?`,
-    )
-    .get(goalId, studentId, schoolId) as CareerGoalRow | undefined;
+    [goalId, studentId, schoolId],
+  );
 }
 
 router.get(
@@ -136,7 +137,7 @@ router.get(
   validate(studentCareerGoalListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCareerGoalListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       const response: StudentCareerGoalListResponse = {
         status: "success",
@@ -146,23 +147,13 @@ router.get(
       return;
     }
 
-    const goals = db
-      .prepare(
-        `SELECT id,
-                student_id,
-                career_title,
-                description,
-                steps_json,
-                target_year,
-                status,
-                school_id,
-                created_at,
-                updated_at
+    const goals = await qAll<CareerGoalRow>(
+      `SELECT ${CAREER_GOAL_COLUMNS}
          FROM career_goals
          WHERE student_id = ? AND school_id = ?
          ORDER BY created_at DESC`,
-      )
-      .all(student.id, schoolId) as CareerGoalRow[];
+      [student.id, schoolId],
+    );
 
     const response: StudentCareerGoalListResponse = {
       status: "success",
@@ -177,7 +168,7 @@ router.post(
   validate(studentCareerGoalCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCareerGoalMutationResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
@@ -186,7 +177,7 @@ router.post(
       req.body as StudentCareerGoalCreatePayload;
     const id = uuidv4();
 
-    db.prepare(
+    await qRun(
       `INSERT INTO career_goals (
          id,
          student_id,
@@ -197,18 +188,19 @@ router.post(
          status,
          school_id
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      id,
-      student.id,
-      career_title.trim(),
-      nullableTrimmed(description),
-      stepsToJson(steps),
-      target_year ?? null,
-      status ?? "exploring",
-      schoolId,
+      [
+        id,
+        student.id,
+        career_title.trim(),
+        nullableTrimmed(description),
+        stepsToJson(steps),
+        target_year ?? null,
+        status ?? "exploring",
+        schoolId,
+      ],
     );
 
-    const createdGoal = getOwnedCareerGoalRow(id, student.id, schoolId);
+    const createdGoal = await getOwnedCareerGoalRow(id, student.id, schoolId);
     if (!createdGoal) {
       throw new AppError("Career goal could not be loaded", 500);
     }
@@ -226,12 +218,12 @@ router.put(
   validate(studentCareerGoalUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCareerGoalResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
 
-    const goal = getOwnedCareerGoalRow(req.params.id, student.id, schoolId);
+    const goal = await getOwnedCareerGoalRow(req.params.id, student.id, schoolId);
     if (!goal) {
       throw new AppError("Career goal not found", 404);
     }
@@ -248,7 +240,7 @@ router.put(
       "target_year" in payload ? (payload.target_year ?? null) : goal.target_year;
     const nextStatus = payload.status ?? goal.status;
 
-    db.prepare(
+    await qRun(
       `UPDATE career_goals
        SET career_title = ?,
            description = ?,
@@ -257,18 +249,19 @@ router.put(
            status = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND student_id = ? AND school_id = ?`,
-    ).run(
-      nextTitle,
-      nextDescription,
-      nextStepsJson,
-      nextTargetYear,
-      nextStatus,
-      req.params.id,
-      student.id,
-      schoolId,
+      [
+        nextTitle,
+        nextDescription,
+        nextStepsJson,
+        nextTargetYear,
+        nextStatus,
+        req.params.id,
+        student.id,
+        schoolId,
+      ],
     );
 
-    const updatedGoal = getOwnedCareerGoalRow(req.params.id, student.id, schoolId);
+    const updatedGoal = await getOwnedCareerGoalRow(req.params.id, student.id, schoolId);
     if (!updatedGoal) {
       throw new AppError("Career goal not found", 404);
     }
@@ -286,26 +279,21 @@ router.delete(
   validate(studentCareerGoalItemParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentCareerGoalEmptyResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
 
-    const goal = db
-      .prepare(
-        `SELECT id
-         FROM career_goals
-         WHERE id = ? AND student_id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, student.id, schoolId) as { id: string } | undefined;
+    const goal = await getOwnedCareerGoalRow(req.params.id, student.id, schoolId);
     if (!goal) {
       throw new AppError("Career goal not found", 404);
     }
 
-    db.prepare(
+    await qRun(
       `DELETE FROM career_goals
        WHERE id = ? AND student_id = ? AND school_id = ?`,
-    ).run(req.params.id, student.id, schoolId);
+      [req.params.id, student.id, schoolId],
+    );
 
     const response: StudentCareerGoalEmptyResponse = {
       status: "success",

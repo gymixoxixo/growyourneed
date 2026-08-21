@@ -87,7 +87,7 @@ router.get(
   catchAsync(async (_req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: getProviderBillingSummary(),
+      data: await getProviderBillingSummary(),
     });
   }),
 );
@@ -99,7 +99,7 @@ router.get(
     const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 500);
     res.json({
       status: "success",
-      data: listProviderBillingInvoices(limit),
+      data: await listProviderBillingInvoices(limit),
     });
   }),
 );
@@ -110,7 +110,7 @@ router.get(
   catchAsync(async (_req: Request, res: Response) => {
     res.json({
       status: "success",
-      data: listProviderBillingPlans(),
+      data: await listProviderBillingPlans(),
     });
   }),
 );

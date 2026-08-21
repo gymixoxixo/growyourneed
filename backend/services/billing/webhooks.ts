@@ -195,10 +195,10 @@ const extractInvoicePeriod = (object: Record<string, unknown>) => {
   };
 };
 
-const resolveBillingOwner = (
+const resolveBillingOwner = async (
   eventType: string,
   object: Record<string, unknown>,
-): BillingOwnerRef | null => {
+): Promise<BillingOwnerRef | null> => {
   const metadata = getMetadata(object);
   const ownerType = asString(metadata.owner_type);
   const ownerId = asString(metadata.owner_id);
@@ -251,13 +251,13 @@ const resolveBillingOwner = (
 
   const customerId = getCustomerId(object);
   if (customerId) {
-    const owner = findBillingOwnerByStripeCustomerId(customerId);
+    const owner = await findBillingOwnerByStripeCustomerId(customerId);
     if (owner) return owner;
   }
 
   const subscriptionId = getSubscriptionId(object);
   if (subscriptionId) {
-    const owner = findBillingOwnerByStripeSubscriptionId(subscriptionId);
+    const owner = await findBillingOwnerByStripeSubscriptionId(subscriptionId);
     if (owner) return owner;
   }
 
@@ -271,12 +271,12 @@ const resolveBillingOwner = (
   return null;
 };
 
-const appendOwnerBillingEvent = (
+const appendOwnerBillingEvent = async (
   owner: BillingOwnerRef,
   input: Parameters<typeof appendAccountBillingEvent>[0],
 ) => {
   if (owner.ownerType === "school" && owner.schoolId) {
-    appendSchoolBillingEvent({
+    await appendSchoolBillingEvent({
       schoolId: owner.schoolId,
       eventType: input.eventType,
       oldValue: input.oldValue,
@@ -288,7 +288,7 @@ const appendOwnerBillingEvent = (
     });
   }
 
-  appendAccountBillingEvent({
+  await appendAccountBillingEvent({
     schoolId: owner.schoolId,
     individualAccountId: owner.individualAccountId,
     eventType: input.eventType,
@@ -345,7 +345,7 @@ export async function processStripeWebhookEvent(input: {
   signatureHeader?: string | null;
 }) {
   const object = getEventObject(input.event);
-  let owner = resolveBillingOwner(input.event.type, object);
+  let owner = await resolveBillingOwner(input.event.type, object);
 
   const existingEvent = await getBillingWebhookEvent(input.event.id);
   if (existingEvent?.processed === 1) {
@@ -383,12 +383,12 @@ export async function processStripeWebhookEvent(input: {
         }
 
         const customerId = getCustomerId(object);
-        owner = owner || resolveBillingOwner(input.event.type, object);
+        owner = owner || (await resolveBillingOwner(input.event.type, object));
 
         if (owner && customerId) {
           const customerDetails = isRecord(object.customer_details) ? object.customer_details : {};
 
-          upsertBillingCustomer({
+          await upsertBillingCustomer({
             schoolId: owner.schoolId,
             individualAccountId: owner.individualAccountId,
             providerCustomerId: customerId,
@@ -396,7 +396,7 @@ export async function processStripeWebhookEvent(input: {
             name: asString(customerDetails.name),
           });
 
-          appendOwnerBillingEvent(owner, {
+          await appendOwnerBillingEvent(owner, {
             eventType: "note",
             notes:
               owner.ownerType === "school"
@@ -443,14 +443,14 @@ export async function processStripeWebhookEvent(input: {
       case "customer.updated": {
         const customerId = asString(object.id);
         const ownerFromCustomer = customerId
-          ? findBillingOwnerByStripeCustomerId(customerId)
+          ? await findBillingOwnerByStripeCustomerId(customerId)
           : null;
 
         if (customerId && ownerFromCustomer) {
           owner = owner || ownerFromCustomer;
           const invoiceSettings = isRecord(object.invoice_settings) ? object.invoice_settings : {};
 
-          upsertBillingCustomer({
+          await upsertBillingCustomer({
             schoolId: ownerFromCustomer.schoolId,
             individualAccountId: ownerFromCustomer.individualAccountId,
             providerCustomerId: customerId,
@@ -472,12 +472,12 @@ export async function processStripeWebhookEvent(input: {
           throw new Error("Missing Stripe customer or subscription identifier.");
         }
 
-        owner = owner || findBillingOwnerByStripeCustomerId(customerId);
+        owner = owner || (await findBillingOwnerByStripeCustomerId(customerId));
         if (!owner) {
           throw new Error("Unable to resolve billing owner for the subscription event.");
         }
 
-        upsertBillingCustomer({
+        await upsertBillingCustomer({
           schoolId: owner.schoolId,
           individualAccountId: owner.individualAccountId,
           providerCustomerId: customerId,
@@ -486,20 +486,20 @@ export async function processStripeWebhookEvent(input: {
         const metadata = getMetadata(object);
         const stripePrice = extractStripePrice(object);
         const priceRecord = stripePrice?.stripePriceId
-          ? getBillingPriceByStripePriceId(stripePrice.stripePriceId)
+          ? await getBillingPriceByStripePriceId(stripePrice.stripePriceId)
           : undefined;
 
         const previousState =
           owner.ownerType === "school"
-            ? getSchoolBillingState(owner.ownerId)
-            : getIndividualAccountBillingState(owner.ownerId);
+            ? await getSchoolBillingState(owner.ownerId)
+            : await getIndividualAccountBillingState(owner.ownerId);
         if (!previousState) {
           throw new Error("Billing owner not found for subscription sync.");
         }
 
         const nextPlan = priceRecord?.plan_id || previousState.plan;
         const nextStatus = mapTenantStatus(asString(object.status) || "incomplete");
-        const subscription = upsertBillingSubscription({
+        const subscription = await upsertBillingSubscription({
           schoolId: owner.schoolId,
           individualAccountId: owner.individualAccountId,
           providerSubscriptionId: subscriptionId,
@@ -528,21 +528,21 @@ export async function processStripeWebhookEvent(input: {
         });
 
         if (owner.ownerType === "school" && owner.schoolId) {
-          syncSchoolFromSubscription({
+          await syncSchoolFromSubscription({
             schoolId: owner.schoolId,
             planId: nextPlan,
             status: nextStatus,
             trialEndsAt: subscription?.trial_ends_at ?? null,
           });
         } else if (owner.individualAccountId) {
-          syncIndividualAccountFromSubscription({
+          await syncIndividualAccountFromSubscription({
             individualAccountId: owner.individualAccountId,
             planId: nextPlan,
             status: nextStatus,
           });
         }
 
-        appendOwnerBillingEvent(owner, {
+        await appendOwnerBillingEvent(owner, {
           eventType: determineEventType({
             previousPlan: previousState.plan,
             previousStatus: previousState.status,
@@ -570,17 +570,19 @@ export async function processStripeWebhookEvent(input: {
 
         const customerId = getCustomerId(object);
         const subscriptionId = getSubscriptionId(object);
-        owner =
-          owner ||
-          (customerId ? findBillingOwnerByStripeCustomerId(customerId) : null) ||
-          (subscriptionId ? findBillingOwnerByStripeSubscriptionId(subscriptionId) : null);
+        if (!owner && customerId) {
+          owner = await findBillingOwnerByStripeCustomerId(customerId);
+        }
+        if (!owner && subscriptionId) {
+          owner = await findBillingOwnerByStripeSubscriptionId(subscriptionId);
+        }
 
         if (!owner) {
           throw new Error("Unable to resolve billing owner for the invoice event.");
         }
 
         const period = extractInvoicePeriod(object);
-        const invoice = upsertBillingInvoice({
+        const invoice = await upsertBillingInvoice({
           schoolId: owner.schoolId,
           individualAccountId: owner.individualAccountId,
           providerInvoiceId: invoiceId,
@@ -609,7 +611,7 @@ export async function processStripeWebhookEvent(input: {
           input.event.type === "invoice.paid" ||
           input.event.type === "invoice.payment_succeeded"
         ) {
-          appendOwnerBillingEvent(owner, {
+          await appendOwnerBillingEvent(owner, {
             eventType: "payment",
             amount: invoice?.amount_paid ?? invoice?.amount_due ?? null,
             currency: invoice?.currency ?? "USD",
@@ -619,7 +621,7 @@ export async function processStripeWebhookEvent(input: {
         }
 
         if (input.event.type === "invoice.payment_failed") {
-          appendOwnerBillingEvent(owner, {
+          await appendOwnerBillingEvent(owner, {
             eventType: "note",
             notes: "Stripe invoice payment failed for this account.",
             createdBy: "system:stripe",
@@ -636,22 +638,22 @@ export async function processStripeWebhookEvent(input: {
           throw new Error("Missing Stripe payment method identifiers.");
         }
 
-        owner = owner || findBillingOwnerByStripeCustomerId(customerId);
+        owner = owner || (await findBillingOwnerByStripeCustomerId(customerId));
         if (!owner) {
           throw new Error("Unable to resolve billing owner for the payment method event.");
         }
 
-        const currentCustomer = getBillingCustomerByProviderId(customerId);
+        const currentCustomer = await getBillingCustomerByProviderId(customerId);
         const card = isRecord(object.card) ? object.card : {};
         const hasActiveSubscription =
           owner.ownerType === "school"
-            ? Boolean(owner.schoolId && getCurrentBillingSubscription(owner.schoolId))
+            ? Boolean(owner.schoolId && (await getCurrentBillingSubscription(owner.schoolId)))
             : Boolean(
                 owner.individualAccountId &&
-                  getCurrentBillingSubscriptionForIndividual(owner.individualAccountId),
+                  (await getCurrentBillingSubscriptionForIndividual(owner.individualAccountId)),
               );
 
-        upsertBillingPaymentMethod({
+        await upsertBillingPaymentMethod({
           schoolId: owner.schoolId,
           individualAccountId: owner.individualAccountId,
           providerPaymentMethodId: paymentMethodId,
@@ -688,13 +690,15 @@ export async function processStripeWebhookEvent(input: {
 
         const invoiceId = asString(object.invoice);
         const customerId = getCustomerId(object);
-        owner =
-          owner ||
-          (invoiceId ? findBillingOwnerByStripeInvoiceId(invoiceId) : null) ||
-          (customerId ? findBillingOwnerByStripeCustomerId(customerId) : null);
+        if (!owner && invoiceId) {
+          owner = await findBillingOwnerByStripeInvoiceId(invoiceId);
+        }
+        if (!owner && customerId) {
+          owner = await findBillingOwnerByStripeCustomerId(customerId);
+        }
 
         if (owner) {
-          appendOwnerBillingEvent(owner, {
+          await appendOwnerBillingEvent(owner, {
             eventType: "refund",
             amount: centsToAmount(object.amount_refunded),
             currency: asString(object.currency) || "USD",

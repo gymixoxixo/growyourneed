@@ -10,7 +10,7 @@ import type {
   AdminAtRiskStats,
   AdminAtRiskStatus,
 } from "../../../shared/admin-student-support";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -25,11 +25,16 @@ import {
 interface AtRiskStatsRow {
   risk_level: AdminAtRiskLevel;
   status: AdminAtRiskStatus;
-  count: number;
+  count: number | string;
+}
+
+interface DbAtRiskAttendanceStat {
+  status: string;
+  count: number | string;
 }
 
 interface GradeAverageRow {
-  avg_score: number | null;
+  avg_score: number | string | null;
 }
 
 const AT_RISK_COLUMNS = `
@@ -65,26 +70,44 @@ function nextNullableText(value: string | undefined, fallback: string | null) {
   return normalizeNullableText(value);
 }
 
-function assertStudentBelongsToSchool(studentId: string, schoolId: string) {
-  const student = db
-    .prepare("SELECT id FROM students WHERE id = ? AND school_id = ?")
-    .get(studentId, schoolId) as { id: string } | undefined;
+function toNumber(value: number | string | null | undefined) {
+  const numericValue = Number(value ?? 0);
+  return Number.isFinite(numericValue) ? numericValue : 0;
+}
+
+function toNullableNumber(value: number | string | null | undefined) {
+  if (value === null || value === undefined) return null;
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue) ? numericValue : null;
+}
+
+function normalizeAttendanceStat(row: DbAtRiskAttendanceStat): AdminAtRiskAttendanceStat {
+  return {
+    status: row.status,
+    count: toNumber(row.count),
+  };
+}
+
+async function assertStudentBelongsToSchool(studentId: string, schoolId: string) {
+  const student = await qGet<{ id: string }>(
+    "SELECT id FROM students WHERE id = ? AND school_id = ?",
+    [studentId, schoolId],
+  );
   if (!student) {
     throw new AppError("Student not found", 404);
   }
 }
 
 function getAtRiskFlagById(id: string, schoolId: string) {
-  return db
-    .prepare(
-      `SELECT ${AT_RISK_WITH_STUDENT_COLUMNS}
-       FROM at_risk_flags f
-       INNER JOIN students s
-         ON s.id = f.student_id
-        AND s.school_id = f.school_id
-       WHERE f.id = ? AND f.school_id = ?`,
-    )
-    .get(id, schoolId) as AdminAtRiskFlag | undefined;
+  return qGet<AdminAtRiskFlag>(
+    `SELECT ${AT_RISK_WITH_STUDENT_COLUMNS}
+     FROM at_risk_flags f
+     INNER JOIN students s
+       ON s.id = f.student_id
+      AND s.school_id = f.school_id
+     WHERE f.id = ? AND f.school_id = ?`,
+    [id, schoolId],
+  );
 }
 
 router.get(
@@ -121,7 +144,7 @@ router.get(
         WHEN 'medium' THEN 3
         ELSE 4
       END, f.triggered_at DESC`;
-    const flags = db.prepare(sql).all(...params) as AdminAtRiskFlag[];
+    const flags = await qAll<AdminAtRiskFlag>(sql, params);
     res.json({ status: "success", data: flags });
   }),
 );
@@ -131,14 +154,13 @@ router.get(
   validate(atRiskStatsSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const rows = db
-      .prepare(
-        `SELECT risk_level, status, COUNT(*) AS count
-         FROM at_risk_flags
-         WHERE school_id = ?
-         GROUP BY risk_level, status`,
-      )
-      .all(schoolId) as AtRiskStatsRow[];
+    const rows = await qAll<AtRiskStatsRow>(
+      `SELECT risk_level, status, COUNT(*) AS count
+       FROM at_risk_flags
+       WHERE school_id = ?
+       GROUP BY risk_level, status`,
+      [schoolId],
+    );
 
     const stats: AdminAtRiskStats = {
       total: 0,
@@ -154,7 +176,7 @@ router.get(
     };
 
     for (const row of rows) {
-      const count = Number(row.count);
+      const count = toNumber(row.count);
       stats.total += count;
       stats.by_level[row.risk_level] += count;
       if (row.status === "open") stats.open += count;
@@ -171,39 +193,36 @@ router.get(
   validate(atRiskStudentSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    assertStudentBelongsToSchool(req.params.studentId, schoolId);
-    const flags = db
-      .prepare(
-        `SELECT ${AT_RISK_COLUMNS}
-         FROM at_risk_flags
-         WHERE student_id = ? AND school_id = ?
-         ORDER BY triggered_at DESC`,
-      )
-      .all(req.params.studentId, schoolId) as AdminAtRiskFlagBase[];
+    await assertStudentBelongsToSchool(req.params.studentId, schoolId);
+    const flags = await qAll<AdminAtRiskFlagBase>(
+      `SELECT ${AT_RISK_COLUMNS}
+       FROM at_risk_flags
+       WHERE student_id = ? AND school_id = ?
+       ORDER BY triggered_at DESC`,
+      [req.params.studentId, schoolId],
+    );
 
-    const attendanceStats = db
-      .prepare(
-        `SELECT status, COUNT(*) AS count
-         FROM attendance
-         WHERE student_id = ? AND school_id = ?
-         GROUP BY status`,
-      )
-      .all(req.params.studentId, schoolId) as AdminAtRiskAttendanceStat[];
+    const attendanceRows = await qAll<DbAtRiskAttendanceStat>(
+      `SELECT status, COUNT(*) AS count
+       FROM attendance
+       WHERE student_id = ? AND school_id = ?
+       GROUP BY status`,
+      [req.params.studentId, schoolId],
+    );
 
-    const gradeAvg = db
-      .prepare(
-        `SELECT AVG(score) AS avg_score
-         FROM grades
-         WHERE student_id = ? AND school_id = ?`,
-      )
-      .get(req.params.studentId, schoolId) as GradeAverageRow | undefined;
+    const gradeAvg = await qGet<GradeAverageRow>(
+      `SELECT AVG(score) AS avg_score
+       FROM grades
+       WHERE student_id = ? AND school_id = ?`,
+      [req.params.studentId, schoolId],
+    );
 
     res.json({
       status: "success",
       data: {
         flags,
-        attendance_stats: attendanceStats,
-        grade_average: gradeAvg?.avg_score ?? null,
+        attendance_stats: attendanceRows.map(normalizeAttendanceStat),
+        grade_average: toNullableNumber(gradeAvg?.avg_score),
       },
     });
   }),
@@ -216,24 +235,25 @@ router.post(
     const schoolId = requireSchoolId(req);
     const { student_id, risk_level, factors, notes } = req.body as AdminAtRiskFlagCreatePayload;
 
-    assertStudentBelongsToSchool(student_id, schoolId);
+    await assertStudentBelongsToSchool(student_id, schoolId);
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO at_risk_flags (
          id, student_id, risk_level, factors_json, status, notes, school_id
        )
        VALUES (?, ?, ?, ?, 'open', ?, ?)`,
-    ).run(
-      id,
-      student_id,
-      risk_level,
-      JSON.stringify(factors ?? []),
-      normalizeNullableText(notes) ?? null,
-      schoolId,
+      [
+        id,
+        student_id,
+        risk_level,
+        JSON.stringify(factors ?? []),
+        normalizeNullableText(notes) ?? null,
+        schoolId,
+      ],
     );
 
-    const flag = getAtRiskFlagById(id, schoolId);
+    const flag = await getAtRiskFlagById(id, schoolId);
     if (!flag) {
       throw new AppError("At-risk flag could not be loaded after create", 500);
     }
@@ -246,13 +266,12 @@ router.patch(
   validate(atRiskUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
     const schoolId = requireSchoolId(req);
-    const existing = db
-      .prepare(
-        `SELECT ${AT_RISK_COLUMNS}
-         FROM at_risk_flags
-         WHERE id = ? AND school_id = ?`,
-      )
-      .get(req.params.id, schoolId) as AdminAtRiskFlagBase | undefined;
+    const existing = await qGet<AdminAtRiskFlagBase>(
+      `SELECT ${AT_RISK_COLUMNS}
+       FROM at_risk_flags
+       WHERE id = ? AND school_id = ?`,
+      [req.params.id, schoolId],
+    );
     if (!existing) throw new AppError("Flag not found", 404);
 
     const { status, notes, risk_level } = req.body as Omit<AdminAtRiskFlagUpdatePayload, "id">;
@@ -260,23 +279,24 @@ router.patch(
     const resolvedAt =
       nextStatus === "resolved" ? (existing.resolved_at ?? new Date().toISOString()) : null;
 
-    db.prepare(
+    await qRun(
       `UPDATE at_risk_flags SET
         status = ?,
         notes = ?,
         risk_level = ?,
         resolved_at = ?
        WHERE id = ? AND school_id = ?`,
-    ).run(
-      nextStatus,
-      nextNullableText(notes, existing.notes),
-      risk_level ?? existing.risk_level,
-      resolvedAt,
-      req.params.id,
-      schoolId,
+      [
+        nextStatus,
+        nextNullableText(notes, existing.notes),
+        risk_level ?? existing.risk_level,
+        resolvedAt,
+        req.params.id,
+        schoolId,
+      ],
     );
 
-    const flag = getAtRiskFlagById(req.params.id, schoolId);
+    const flag = await getAtRiskFlagById(req.params.id, schoolId);
     if (!flag) {
       throw new AppError("At-risk flag could not be loaded after update", 500);
     }

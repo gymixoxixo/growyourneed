@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { type Response, Router } from "express";
 import { v4 as uuidv4 } from "uuid";
 import type {
   StudentSupportCategory,
@@ -11,7 +11,7 @@ import type {
   StudentSupportTicketUpdatePayload,
   SupportTicketStatus,
 } from "../../../shared/student-support";
-import db from "../../db";
+import { qAll, qGet, qRun } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { AppError, catchAsync } from "../../utils/error-handler";
@@ -108,23 +108,72 @@ function getOwnedTicket(
   ticketId: string,
   userId: string,
   schoolId: string,
-): StudentSupportTicketRow {
-  const ticket = db
-    .prepare(
-      `SELECT ${STUDENT_SUPPORT_TICKET_COLUMNS}
+): Promise<StudentSupportTicketRow> {
+  return qGet<StudentSupportTicketRow>(
+    `SELECT ${STUDENT_SUPPORT_TICKET_COLUMNS}
        FROM support_tickets
        WHERE id = ?
          AND user_id = ?
          AND school_id = ?
        LIMIT 1`,
-    )
-    .get(ticketId, userId, schoolId) as StudentSupportTicketRow | undefined;
+    [ticketId, userId, schoolId],
+  ).then((ticket) => {
+    if (!ticket) {
+      throw new AppError("Support ticket not found", 404);
+    }
 
-  if (!ticket) {
-    throw new AppError("Support ticket not found", 404);
-  }
+    return ticket;
+  });
+}
 
-  return ticket;
+function buildTicketFilter(status: string | null) {
+  return {
+    clause: status ? " AND status = ?" : "",
+    params: status ? [status] : [],
+  };
+}
+
+async function countOwnedTickets(
+  userId: string,
+  schoolId: string,
+  status: string | null,
+): Promise<number> {
+  const filter = buildTicketFilter(status);
+  const totalRow = await qGet<CountRow>(
+    `SELECT COUNT(*) AS count
+       FROM support_tickets
+       WHERE user_id = ?
+         AND school_id = ?${filter.clause}`,
+    [userId, schoolId, ...filter.params],
+  );
+
+  return Number(totalRow?.count || 0);
+}
+
+function listOwnedTickets({
+  limit,
+  offset,
+  schoolId,
+  status,
+  userId,
+}: {
+  limit: number;
+  offset: number;
+  schoolId: string;
+  status: string | null;
+  userId: string;
+}): Promise<StudentSupportTicketRow[]> {
+  const filter = buildTicketFilter(status);
+
+  return qAll<StudentSupportTicketRow>(
+    `SELECT ${STUDENT_SUPPORT_TICKET_COLUMNS}
+       FROM support_tickets
+       WHERE user_id = ?
+         AND school_id = ?${filter.clause}
+       ORDER BY created_at DESC, id DESC
+       LIMIT ? OFFSET ?`,
+    [userId, schoolId, ...filter.params, limit, offset],
+  );
 }
 
 const router = Router();
@@ -136,7 +185,7 @@ router.get(
   validate(studentSupportTicketListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentSupportTicketListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(Math.max(1, Number(req.query.limit) || 25), 100);
 
@@ -153,49 +202,15 @@ router.get(
     const status =
       typeof req.query.status === "string" && req.query.status.trim() ? req.query.status : null;
 
-    const totalRow = status
-      ? (db
-          .prepare(
-            `SELECT COUNT(*) AS count
-               FROM support_tickets
-               WHERE user_id = ?
-                 AND school_id = ?
-                 AND status = ?`,
-          )
-          .get(req.user.id, schoolId, status) as CountRow)
-      : (db
-          .prepare(
-            `SELECT COUNT(*) AS count
-               FROM support_tickets
-               WHERE user_id = ?
-                 AND school_id = ?`,
-          )
-          .get(req.user.id, schoolId) as CountRow);
-    const total = Number(totalRow.count || 0);
+    const total = await countOwnedTickets(req.user.id, schoolId, status);
     const offset = (page - 1) * limit;
-
-    const tickets = status
-      ? (db
-          .prepare(
-            `SELECT ${STUDENT_SUPPORT_TICKET_COLUMNS}
-               FROM support_tickets
-               WHERE user_id = ?
-                 AND school_id = ?
-                 AND status = ?
-               ORDER BY created_at DESC, id DESC
-               LIMIT ? OFFSET ?`,
-          )
-          .all(req.user.id, schoolId, status, limit, offset) as StudentSupportTicketRow[])
-      : (db
-          .prepare(
-            `SELECT ${STUDENT_SUPPORT_TICKET_COLUMNS}
-               FROM support_tickets
-               WHERE user_id = ?
-                 AND school_id = ?
-               ORDER BY created_at DESC, id DESC
-               LIMIT ? OFFSET ?`,
-          )
-          .all(req.user.id, schoolId, limit, offset) as StudentSupportTicketRow[]);
+    const tickets = await listOwnedTickets({
+      limit,
+      offset,
+      schoolId,
+      status,
+      userId: req.user.id,
+    });
 
     const response: StudentSupportTicketListResponse = {
       status: "success",
@@ -217,12 +232,12 @@ router.get(
   validate(studentSupportTicketParamSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentSupportTicketResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
 
-    const ticket = getOwnedTicket(req.params.id, req.user.id, schoolId);
+    const ticket = await getOwnedTicket(req.params.id, req.user.id, schoolId);
     const response: StudentSupportTicketResponse = {
       status: "success",
       data: serializeStudentSupportTicket(ticket),
@@ -236,7 +251,7 @@ router.post(
   validate(studentSupportTicketCreateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentSupportTicketResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
@@ -244,7 +259,7 @@ router.post(
     const payload = req.body as StudentSupportTicketCreatePayload;
     const id = uuidv4();
 
-    db.prepare(
+    await qRun(
       `INSERT INTO support_tickets (
            id,
            user_id,
@@ -256,17 +271,18 @@ router.post(
            school_id,
            individual_account_id
          ) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, NULL)`,
-    ).run(
-      id,
-      req.user.id,
-      payload.subject.trim(),
-      payload.category,
-      toStoredSupportPriority(payload.priority),
-      payload.message.trim(),
-      schoolId,
+      [
+        id,
+        req.user.id,
+        payload.subject.trim(),
+        payload.category,
+        toStoredSupportPriority(payload.priority),
+        payload.message.trim(),
+        schoolId,
+      ],
     );
 
-    const ticket = getOwnedTicket(id, req.user.id, schoolId);
+    const ticket = await getOwnedTicket(id, req.user.id, schoolId);
     const response: StudentSupportTicketResponse = {
       status: "success",
       data: serializeStudentSupportTicket(ticket),
@@ -280,12 +296,12 @@ router.patch(
   validate(studentSupportTicketUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentSupportTicketResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
 
-    getOwnedTicket(req.params.id, req.user.id, schoolId);
+    await getOwnedTicket(req.params.id, req.user.id, schoolId);
     const payload = req.body as Omit<StudentSupportTicketUpdatePayload, "id">;
     const subject = payload.subject !== undefined ? payload.subject.trim() : null;
     const category = payload.category ?? null;
@@ -294,7 +310,7 @@ router.patch(
     const message = payload.message !== undefined ? payload.message.trim() : null;
     const status = payload.status ?? null;
 
-    db.prepare(
+    await qRun(
       `UPDATE support_tickets
          SET subject = COALESCE(?, subject),
              category = COALESCE(?, category),
@@ -305,9 +321,10 @@ router.patch(
          WHERE id = ?
            AND user_id = ?
            AND school_id = ?`,
-    ).run(subject, category, priority, message, status, req.params.id, req.user.id, schoolId);
+      [subject, category, priority, message, status, req.params.id, req.user.id, schoolId],
+    );
 
-    const ticket = getOwnedTicket(req.params.id, req.user.id, schoolId);
+    const ticket = await getOwnedTicket(req.params.id, req.user.id, schoolId);
     const response: StudentSupportTicketResponse = {
       status: "success",
       data: serializeStudentSupportTicket(ticket),
@@ -321,19 +338,20 @@ router.delete(
   validate(studentSupportTicketParamSchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentSupportTicketEmptyResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       throw new AppError("Student profile not found", 404);
     }
 
-    getOwnedTicket(req.params.id, req.user.id, schoolId);
+    await getOwnedTicket(req.params.id, req.user.id, schoolId);
 
-    db.prepare(
+    await qRun(
       `DELETE FROM support_tickets
          WHERE id = ?
            AND user_id = ?
            AND school_id = ?`,
-    ).run(req.params.id, req.user.id, schoolId);
+      [req.params.id, req.user.id, schoolId],
+    );
 
     const response: StudentSupportTicketEmptyResponse = {
       status: "success",

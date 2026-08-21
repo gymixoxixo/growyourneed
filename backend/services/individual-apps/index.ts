@@ -560,12 +560,12 @@ const buildWalletHistory = async (
 };
 
 type IndividualAccount = NonNullable<Awaited<ReturnType<typeof getIndividualAccountById>>>;
-type BillingCustomer = ReturnType<typeof getBillingCustomerByIndividualAccountId>;
-type BillingSubscription = ReturnType<typeof getCurrentBillingSubscriptionForIndividual>;
-type BillingPaymentMethod = ReturnType<typeof getDefaultPaymentMethodForIndividual>;
-type BillingInvoice = ReturnType<typeof getBillingInvoicesForIndividual>[number];
+type BillingCustomer = Awaited<ReturnType<typeof getBillingCustomerByIndividualAccountId>>;
+type BillingSubscription = Awaited<ReturnType<typeof getCurrentBillingSubscriptionForIndividual>>;
+type BillingPaymentMethod = Awaited<ReturnType<typeof getDefaultPaymentMethodForIndividual>>;
+type BillingInvoice = Awaited<ReturnType<typeof getBillingInvoicesForIndividual>>[number];
 type FinanceReport = Awaited<ReturnType<typeof fetchFinanceReportData>>;
-type BillingPlan = ReturnType<typeof listBillingPlans>[number];
+type BillingPlan = Awaited<ReturnType<typeof listBillingPlans>>[number];
 
 interface WalletAppContext {
   account: IndividualAccount;
@@ -779,17 +779,24 @@ export const getWalletAppData = async (accountId: string): Promise<IndividualWal
   }
 
   const preference = (await getFooterAppPreference(accountId, "wallet")) ?? null;
-  const billingInvoices = getBillingInvoicesForIndividual(accountId, 8);
-  const subscription = getCurrentBillingSubscriptionForIndividual(accountId);
+  const [billingInvoices, subscription, customer, financeReport, paymentMethod] = await Promise.all(
+    [
+      getBillingInvoicesForIndividual(accountId, 8),
+      getCurrentBillingSubscriptionForIndividual(accountId),
+      getBillingCustomerByIndividualAccountId(accountId),
+      fetchFinanceReportData(accountId),
+      getDefaultPaymentMethodForIndividual(accountId),
+    ],
+  );
   const billingCurrency = subscription?.currency || billingInvoices[0]?.currency || "USD";
-  const planCatalog = listBillingPlans();
+  const planCatalog = await listBillingPlans();
   const context: WalletAppContext = {
     account,
     billingCurrency,
     billingInvoices,
-    customer: getBillingCustomerByIndividualAccountId(accountId),
-    financeReport: await fetchFinanceReportData(accountId),
-    paymentMethod: getDefaultPaymentMethodForIndividual(accountId),
+    customer,
+    financeReport,
+    paymentMethod,
     planCatalog,
     selectedPlan: planCatalog.find((plan) => plan.id === account.plan),
     subscription,

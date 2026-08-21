@@ -10,10 +10,9 @@ import {
 import { type ParentSupportCategory, parentSupportCategories } from "../../shared/parent-support";
 import { studentSupportCategories } from "../../shared/student-support";
 import { teacherSupportCategories } from "../../shared/teacher-support";
-import db from "../db";
+import { qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect } from "../middleware/auth";
 import { validate } from "../middleware/validate";
-import type { CountRow } from "../types/db-rows";
 import { AppError, catchAsync } from "../utils/error-handler";
 import { getOwnershipScope, isIndividualRole } from "../utils/ownership";
 import {
@@ -49,6 +48,10 @@ interface SupportTicketUpdateBody {
   priority?: string;
   message?: string;
   status?: SupportTicketStatus;
+}
+
+interface CountRow {
+  count: number | string | null;
 }
 
 const COLS =
@@ -118,10 +121,82 @@ const getSupportScope = (req: AuthRequest) => {
   };
 };
 
+type SupportScope = ReturnType<typeof getSupportScope>;
+
 const serializeSupportTicket = <T extends SupportTicketRow>(ticket: T) => ({
   ...ticket,
   priority: fromStoredSupportPriority(ticket.priority),
 });
+
+function countValue(row: CountRow | undefined): number {
+  const value = Number(row?.count ?? 0);
+  if (!Number.isFinite(value)) {
+    throw new AppError("Support ticket count could not be calculated", 500);
+  }
+  return value;
+}
+
+function buildScopedTicketWhere(
+  ticketId: string,
+  scope: SupportScope,
+  userId: string,
+): { clause: string; params: Array<string | null> } {
+  const clauses = ["id = ?", `${scope.scopeColumn} = ?`];
+  const params: Array<string | null> = [ticketId, scope.ownership.scopeId];
+
+  if (!scope.isSchoolAdmin) {
+    clauses.push("user_id = ?");
+    params.push(userId);
+  }
+
+  return {
+    clause: clauses.join(" AND "),
+    params,
+  };
+}
+
+function buildTicketUpdates(
+  body: SupportTicketUpdateBody,
+  role: string,
+): { updates: string[]; params: Array<string | null> } {
+  const updates: string[] = [];
+  const params: Array<string | null> = [];
+
+  if (body.subject !== undefined) {
+    updates.push("subject = ?");
+    params.push(body.subject.trim());
+  }
+
+  if (body.category !== undefined) {
+    updates.push("category = ?");
+    params.push(validateSupportCategory(role, body.category));
+  }
+
+  if (body.priority !== undefined) {
+    updates.push("priority = ?");
+    params.push(toStoredSupportPriority(normalizeSupportPriority(body.priority)));
+  }
+
+  if (body.message !== undefined) {
+    updates.push("message = ?");
+    params.push(body.message.trim());
+  }
+
+  if (body.status !== undefined) {
+    const requestedStatus = supportTicketStatuses.find((status) => status === body.status);
+    if (requestedStatus) {
+      updates.push("status = ?");
+      params.push(requestedStatus);
+    }
+  }
+
+  if (updates.length === 0) {
+    throw new AppError("At least one support ticket field is required", 400);
+  }
+
+  updates.push("updated_at = CURRENT_TIMESTAMP");
+  return { updates, params };
+}
 
 // GET /api/support/tickets — list own tickets (or all tickets for admin)
 router.get(
@@ -150,23 +225,23 @@ router.get(
       params.push(statusFilter);
     }
 
-    const countRow = db
-      .prepare(`SELECT COUNT(*) as count FROM support_tickets t ${where}`)
-      .get(...params) as CountRow;
-    const total = Number(countRow?.count || 0);
+    const countRow = await qGet<CountRow>(
+      `SELECT COUNT(*) as count FROM support_tickets t ${where}`,
+      params,
+    );
+    const total = countValue(countRow);
 
-    const data = db
-      .prepare(
-        `SELECT ${COLS.split(", ")
-          .map((c) => `t.${c}`)
-          .join(", ")}, u.name as user_name, u.email as user_email, u.role as user_role
+    const data = await qAll<TicketWithUser>(
+      `SELECT ${COLS.split(", ")
+        .map((c) => `t.${c}`)
+        .join(", ")}, u.name as user_name, u.email as user_email, u.role as user_role
          FROM support_tickets t
          LEFT JOIN users u ON t.user_id = u.id
          ${where}
          ORDER BY t.created_at DESC
          LIMIT ? OFFSET ?`,
-      )
-      .all(...params, limit, offset) as TicketWithUser[];
+      [...params, limit, offset],
+    );
 
     const response: IndividualSupportTicketListResponse = {
       status: "success",
@@ -192,7 +267,7 @@ router.get(
       params.push(req.user.id);
     }
 
-    const ticket = db.prepare(sql).get(...params) as SupportTicketRow | undefined;
+    const ticket = await qGet<SupportTicketRow>(sql, params);
     if (!ticket) throw new AppError("Ticket not found", 404);
     res.json({ status: "success", data: serializeSupportTicket(ticket) });
   }),
@@ -222,7 +297,7 @@ router.post(
     const prio = normalizeSupportPriority(priority);
 
     const id = uuidv4();
-    db.prepare(
+    await qRun(
       `INSERT INTO support_tickets (
          id,
          user_id,
@@ -235,20 +310,25 @@ router.post(
          individual_account_id
        )
        VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
-    ).run(
-      id,
-      req.user.id,
-      subject.trim(),
-      cat,
-      toStoredSupportPriority(prio),
-      body.trim(),
-      ownership.schoolId,
-      ownership.individualAccountId,
+      [
+        id,
+        req.user.id,
+        subject.trim(),
+        cat,
+        toStoredSupportPriority(prio),
+        body.trim(),
+        ownership.schoolId,
+        ownership.individualAccountId,
+      ],
     );
 
-    const ticket = db
-      .prepare(`SELECT ${COLS} FROM support_tickets WHERE id = ?`)
-      .get(id) as SupportTicketRow;
+    const ticket = await qGet<SupportTicketRow>(
+      `SELECT ${COLS} FROM support_tickets WHERE id = ?`,
+      [id],
+    );
+    if (!ticket) {
+      throw new AppError("Support ticket was not saved", 500);
+    }
 
     res.status(201).json({ status: "success", data: serializeSupportTicket(ticket) });
   }),
@@ -259,73 +339,31 @@ router.patch(
   "/tickets/:id",
   validate(supportTicketUpdateSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { ownership, scopeColumn, isSchoolAdmin } = getSupportScope(req);
+    const scope = getSupportScope(req);
+    const where = buildScopedTicketWhere(req.params.id, scope, req.user.id);
 
-    let findSql = `SELECT id, user_id FROM support_tickets WHERE id = ? AND ${scopeColumn} = ?`;
-    const findParams: Array<string | null> = [req.params.id, ownership.scopeId];
-    if (!isSchoolAdmin) {
-      findSql += " AND user_id = ?";
-      findParams.push(req.user.id);
-    }
-
-    const existing = db.prepare(findSql).get(...findParams) as
-      | { id: string; user_id: string }
-      | undefined;
+    const existing = await qGet<{ id: string; user_id: string }>(
+      `SELECT id, user_id FROM support_tickets WHERE ${where.clause}`,
+      where.params,
+    );
     if (!existing) throw new AppError("Ticket not found", 404);
 
-    const body = req.body as SupportTicketUpdateBody;
-    const updates: string[] = [];
-    const updateParams: Array<string | null> = [];
+    const { updates, params } = buildTicketUpdates(
+      req.body as SupportTicketUpdateBody,
+      req.user.role,
+    );
+    await qRun(`UPDATE support_tickets SET ${updates.join(", ")} WHERE ${where.clause}`, [
+      ...params,
+      ...where.params,
+    ]);
 
-    if (body.subject !== undefined) {
-      updates.push("subject = ?");
-      updateParams.push(body.subject.trim());
+    const updated = await qGet<SupportTicketRow>(
+      `SELECT ${COLS} FROM support_tickets WHERE ${where.clause}`,
+      where.params,
+    );
+    if (!updated) {
+      throw new AppError("Support ticket was not saved", 500);
     }
-
-    if (body.category !== undefined) {
-      updates.push("category = ?");
-      updateParams.push(validateSupportCategory(req.user.role, body.category));
-    }
-
-    if (body.priority !== undefined) {
-      updates.push("priority = ?");
-      updateParams.push(toStoredSupportPriority(normalizeSupportPriority(body.priority)));
-    }
-
-    if (body.message !== undefined) {
-      updates.push("message = ?");
-      updateParams.push(body.message.trim());
-    }
-
-    if (body.status !== undefined) {
-      const requestedStatus = supportTicketStatuses.find((status) => status === body.status);
-
-      if (requestedStatus) {
-        updates.push("status = ?");
-        updateParams.push(requestedStatus);
-      }
-    }
-
-    if (updates.length === 0) {
-      throw new AppError("At least one support ticket field is required", 400);
-    }
-
-    const writeWhereClauses = [`id = ?`, `${scopeColumn} = ?`];
-    const writeWhereParams: Array<string | null> = [req.params.id, ownership.scopeId];
-
-    if (!isSchoolAdmin) {
-      writeWhereClauses.push("user_id = ?");
-      writeWhereParams.push(req.user.id);
-    }
-
-    updates.push("updated_at = CURRENT_TIMESTAMP");
-    db.prepare(
-      `UPDATE support_tickets SET ${updates.join(", ")} WHERE ${writeWhereClauses.join(" AND ")}`,
-    ).run(...updateParams, ...writeWhereParams);
-
-    const updated = db
-      .prepare(`SELECT ${COLS} FROM support_tickets WHERE ${writeWhereClauses.join(" AND ")}`)
-      .get(...writeWhereParams) as SupportTicketRow;
 
     res.json({ status: "success", data: serializeSupportTicket(updated) });
   }),
@@ -336,25 +374,16 @@ router.delete(
   "/tickets/:id",
   validate(supportTicketParamSchema),
   catchAsync(async (req: AuthRequest, res: Response) => {
-    const { ownership, scopeColumn, isSchoolAdmin } = getSupportScope(req);
-    let findSql = `SELECT id FROM support_tickets WHERE id = ? AND ${scopeColumn} = ?`;
-    const findParams: Array<string | null> = [req.params.id, ownership.scopeId];
-    if (!isSchoolAdmin) {
-      findSql += " AND user_id = ?";
-      findParams.push(req.user.id);
-    }
+    const scope = getSupportScope(req);
+    const where = buildScopedTicketWhere(req.params.id, scope, req.user.id);
 
-    const existing = db.prepare(findSql).get(...findParams) as { id: string } | undefined;
+    const existing = await qGet<{ id: string }>(
+      `SELECT id FROM support_tickets WHERE ${where.clause}`,
+      where.params,
+    );
     if (!existing) throw new AppError("Ticket not found", 404);
 
-    let deleteSql = `DELETE FROM support_tickets WHERE id = ? AND ${scopeColumn} = ?`;
-    const deleteParams: Array<string | null> = [req.params.id, ownership.scopeId];
-    if (!isSchoolAdmin) {
-      deleteSql += " AND user_id = ?";
-      deleteParams.push(req.user.id);
-    }
-
-    db.prepare(deleteSql).run(...deleteParams);
+    await qRun(`DELETE FROM support_tickets WHERE ${where.clause}`, where.params);
     res.json({ status: "success", data: null });
   }),
 );

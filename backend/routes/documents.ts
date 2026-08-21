@@ -6,8 +6,9 @@ import type {
   DocumentStatus,
   DocumentUpdatePayload,
 } from "../../shared/documents";
+import { documentStatuses } from "../../shared/documents";
 import { getSafeInternalOrHttpUrl } from "../../shared/platform";
-import db from "../db";
+import { knex, qAll, qGet, qRun } from "../db-query";
 import { type AuthRequest, protect, restrictTo } from "../middleware/auth";
 import { validate } from "../middleware/validate";
 import * as conciergeProvider from "../services/concierge-provider";
@@ -29,7 +30,21 @@ router.use(protect);
 router.use(restrictTo("admin", "teacher", "individual"));
 
 interface CountRow {
-  count: number;
+  count: number | string;
+}
+
+type DocumentRow = Omit<DocumentRecord, "chunk_count" | "embedded" | "status"> & {
+  chunk_count: number | string | null;
+  embedded: number | string | null;
+  status: string;
+};
+
+interface DocumentIdRow {
+  id: string;
+}
+
+interface RawMutationExecutor {
+  raw(sql: string, bindings?: readonly unknown[]): unknown;
 }
 
 const normalizeOptionalText = (value: string | null | undefined) => {
@@ -51,9 +66,27 @@ const normalizeDocumentFileUrl = (value: string | null | undefined) => {
   return safeUrl;
 };
 
-const toSafeDocumentRecord = (document: DocumentRecord): DocumentRecord => ({
+function toNumber(value: number | string | null | undefined, label: string): number {
+  const numericValue = Number(value ?? 0);
+  if (!Number.isFinite(numericValue)) {
+    throw new AppError(`${label} is invalid`, 422);
+  }
+  return numericValue;
+}
+
+function normalizeDocumentStatus(value: string): DocumentStatus {
+  if ((documentStatuses as readonly string[]).includes(value)) {
+    return value as DocumentStatus;
+  }
+  throw new AppError("Document status is invalid", 422);
+}
+
+const toSafeDocumentRecord = (document: DocumentRow): DocumentRecord => ({
   ...document,
+  status: normalizeDocumentStatus(document.status),
   file_url: getSafeInternalOrHttpUrl(document.file_url),
+  chunk_count: toNumber(document.chunk_count, "Document chunk count"),
+  embedded: toNumber(document.embedded, "Document embedded state"),
 });
 
 function requireDocumentOwnership(req: AuthRequest) {
@@ -72,62 +105,68 @@ function requireDocumentScope(req: AuthRequest): OwnershipScope {
   return scope;
 }
 
-const readScopedDocument = (
+const readScopedDocument = async (
   id: string,
   ownership: ReturnType<typeof buildOwnershipWhere>,
-): DocumentRecord | undefined => {
-  const document = db
-    .prepare(`SELECT ${COLS} FROM documents WHERE id = ? AND ${ownership.clause}`)
-    .get(id, ...ownership.params) as DocumentRecord | undefined;
+): Promise<DocumentRecord | undefined> => {
+  const document = await qGet<DocumentRow>(
+    `SELECT ${COLS} FROM documents WHERE id = ? AND ${ownership.clause}`,
+    [id, ...ownership.params],
+  );
   return document ? toSafeDocumentRecord(document) : undefined;
 };
 
-const countScopedRows = (
+const countScopedRows = async (
   table: "document_chunks" | "document_summaries",
   documentId: string,
   ownership: ReturnType<typeof buildOwnershipWhere>,
-) =>
-  (
-    db
-      .prepare(
-        `SELECT COUNT(*) AS count
+): Promise<number> => {
+  const row = await qGet<CountRow>(
+    `SELECT COUNT(*) AS count
          FROM ${table}
          WHERE document_id = ? AND ${ownership.clause}`,
-      )
-      .get(documentId, ...ownership.params) as CountRow | undefined
-  )?.count ?? 0;
+    [documentId, ...ownership.params],
+  );
+  return toNumber(row?.count, "Document indexed state count");
+};
 
-const hasIndexedDocumentState = (
+const hasIndexedDocumentState = async (
   document: DocumentRecord,
   ownership: ReturnType<typeof buildOwnershipWhere>,
-) =>
-  document.chunk_count > 0 ||
-  document.embedded > 0 ||
-  countScopedRows("document_chunks", document.id, ownership) > 0 ||
-  countScopedRows("document_summaries", document.id, ownership) > 0;
+): Promise<boolean> => {
+  if (document.chunk_count > 0 || document.embedded > 0) {
+    return true;
+  }
+  return (
+    (await countScopedRows("document_chunks", document.id, ownership)) > 0 ||
+    (await countScopedRows("document_summaries", document.id, ownership)) > 0
+  );
+};
 
-const removeDocumentKnowledgeState = (
+const removeDocumentKnowledgeState = async (
   documentId: string,
   ownership: ReturnType<typeof buildOwnershipWhere>,
   resetDocument: boolean,
+  executor: RawMutationExecutor = knex,
 ) => {
-  db.prepare(`DELETE FROM document_chunks WHERE document_id = ? AND ${ownership.clause}`).run(
+  await executor.raw(`DELETE FROM document_chunks WHERE document_id = ? AND ${ownership.clause}`, [
     documentId,
     ...ownership.params,
-  );
-  db.prepare(`DELETE FROM document_summaries WHERE document_id = ? AND ${ownership.clause}`).run(
-    documentId,
-    ...ownership.params,
+  ]);
+  await executor.raw(
+    `DELETE FROM document_summaries WHERE document_id = ? AND ${ownership.clause}`,
+    [documentId, ...ownership.params],
   );
 
   if (resetDocument) {
-    db.prepare(
+    await executor.raw(
       `UPDATE documents
        SET chunk_count = 0,
            embedded = 0,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND ${ownership.clause}`,
-    ).run(documentId, ...ownership.params);
+      [documentId, ...ownership.params],
+    );
   }
 };
 
@@ -155,7 +194,7 @@ router.get(
       params.push(`%${search}%`);
     }
     query += " ORDER BY created_at DESC";
-    const data = (db.prepare(query).all(...params) as DocumentRecord[]).map(toSafeDocumentRecord);
+    const data = (await qAll<DocumentRow>(query, params)).map(toSafeDocumentRecord);
     res.json({ status: "success", data });
   }),
 );
@@ -165,7 +204,7 @@ router.get(
   validate(documentParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const ownership = requireDocumentOwnership(req);
-    const data = readScopedDocument(req.params.id, ownership);
+    const data = await readScopedDocument(req.params.id, ownership);
     if (!data) return next(new AppError("Document not found", 404));
     res.json({ status: "success", data });
   }),
@@ -178,21 +217,22 @@ router.post(
     const { title, content, type, file_url, status } = req.body as DocumentCreatePayload;
     const id = uuidv4();
     const scope = requireDocumentScope(req);
-    db.prepare(
+    await qRun(
       "INSERT INTO documents (id, title, content, type, status, file_url, uploaded_by, school_id, individual_account_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(
-      id,
-      normalizeRequiredText(title ?? ""),
-      normalizeOptionalText(content),
-      normalizeOptionalText(type),
-      status ?? "active",
-      normalizeDocumentFileUrl(file_url),
-      req.user.id,
-      scope.schoolId,
-      scope.individualAccountId,
+      [
+        id,
+        normalizeRequiredText(title ?? ""),
+        normalizeOptionalText(content),
+        normalizeOptionalText(type),
+        status ?? "active",
+        normalizeDocumentFileUrl(file_url),
+        req.user.id,
+        scope.schoolId,
+        scope.individualAccountId,
+      ],
     );
     const ownership = requireDocumentOwnership(req);
-    const document = readScopedDocument(id, ownership);
+    const document = await readScopedDocument(id, ownership);
     if (!document) {
       throw new AppError("Document not found after creation", 500);
     }
@@ -207,7 +247,7 @@ router.put(
     const ownership = requireDocumentOwnership(req);
     const scope = requireDocumentScope(req);
 
-    const existing = readScopedDocument(req.params.id, ownership);
+    const existing = await readScopedDocument(req.params.id, ownership);
     if (!existing) return next(new AppError("Document not found", 404));
     const { title, content, type, file_url, status } = req.body as Omit<
       DocumentUpdatePayload,
@@ -219,7 +259,7 @@ router.put(
     const nextFileUrl =
       file_url === undefined ? existing.file_url : normalizeDocumentFileUrl(file_url);
     const nextStatus = status ?? existing.status;
-    const indexedStateExists = hasIndexedDocumentState(existing, ownership);
+    const indexedStateExists = await hasIndexedDocumentState(existing, ownership);
     const indexedFieldsChanged =
       nextTitle !== existing.title ||
       nextContent !== existing.content ||
@@ -229,30 +269,31 @@ router.put(
       await conciergeProvider.assertConciergeTrainingReady();
     }
 
-    db.prepare(
+    await qRun(
       "UPDATE documents SET title = ?, content = ?, type = ?, status = ?, file_url = ?, school_id = ?, individual_account_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND " +
         ownership.clause,
-    ).run(
-      nextTitle,
-      nextContent,
-      nextType,
-      nextStatus,
-      nextFileUrl,
-      scope.schoolId,
-      scope.individualAccountId,
-      req.params.id,
-      ...ownership.params,
+      [
+        nextTitle,
+        nextContent,
+        nextType,
+        nextStatus,
+        nextFileUrl,
+        scope.schoolId,
+        scope.individualAccountId,
+        req.params.id,
+        ...ownership.params,
+      ],
     );
 
     if (indexedStateExists && indexedFieldsChanged) {
       if (nextContent) {
         await ingestDocument(req.params.id, nextContent, scope.scopeId);
       } else {
-        removeDocumentKnowledgeState(req.params.id, ownership, true);
+        await removeDocumentKnowledgeState(req.params.id, ownership, true);
       }
     }
 
-    const data = readScopedDocument(req.params.id, ownership);
+    const data = await readScopedDocument(req.params.id, ownership);
     if (!data) {
       throw new AppError("Document not found after update", 500);
     }
@@ -267,7 +308,7 @@ router.post(
     const ownership = requireDocumentOwnership(req);
     const scope = requireDocumentScope(req);
 
-    const existing = readScopedDocument(req.params.id, ownership);
+    const existing = await readScopedDocument(req.params.id, ownership);
     if (!existing) return next(new AppError("Document not found", 404));
 
     const content = normalizeOptionalText(existing.content);
@@ -277,7 +318,7 @@ router.post(
 
     await conciergeProvider.assertConciergeTrainingReady();
     const result = await ingestDocument(existing.id, content, scope.scopeId);
-    const data = readScopedDocument(existing.id, ownership);
+    const data = await readScopedDocument(existing.id, ownership);
 
     res.json({
       status: "success",
@@ -298,20 +339,20 @@ router.delete(
   validate(documentParamsSchema),
   catchAsync(async (req: AuthRequest, res: Response, next: NextFunction) => {
     const ownership = requireDocumentOwnership(req);
-    const existing = db
-      .prepare(`SELECT id FROM documents WHERE id = ? AND ${ownership.clause}`)
-      .get(req.params.id, ...ownership.params) as { id: string } | undefined;
+    const existing = await qGet<DocumentIdRow>(
+      `SELECT id FROM documents WHERE id = ? AND ${ownership.clause}`,
+      [req.params.id, ...ownership.params],
+    );
     if (!existing) return next(new AppError("Document not found", 404));
 
-    const deleteDocument = db.transaction(() => {
-      removeDocumentKnowledgeState(req.params.id, ownership, false);
-      db.prepare(`DELETE FROM documents WHERE id = ? AND ${ownership.clause}`).run(
+    await knex.transaction(async (trx) => {
+      await removeDocumentKnowledgeState(req.params.id, ownership, false, trx);
+      await trx.raw(`DELETE FROM documents WHERE id = ? AND ${ownership.clause}`, [
         req.params.id,
         ...ownership.params,
-      );
+      ]);
     });
 
-    deleteDocument();
     res.json({ status: "success", data: { id: req.params.id } });
   }),
 );

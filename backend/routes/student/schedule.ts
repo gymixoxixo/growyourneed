@@ -3,7 +3,7 @@ import type {
   StudentScheduleListResponse,
   StudentTimetableSlot,
 } from "../../../shared/student-schedule";
-import db from "../../db";
+import { qAll } from "../../db-query";
 import { type AuthRequest, protect, restrictTo } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { catchAsync } from "../../utils/error-handler";
@@ -34,15 +34,14 @@ router.get(
   validate(studentScheduleListQuerySchema),
   catchAsync(async (req: AuthRequest, res: Response<StudentScheduleListResponse>) => {
     const schoolId = requireStudentSchoolId(req);
-    const student = getActiveStudentIdentity(req);
+    const student = await getActiveStudentIdentity(req);
     if (!student) {
       res.json({ status: "success", data: [] });
       return;
     }
 
-    const schedule = db
-      .prepare(
-        `SELECT ${TIMETABLE_COLS}
+    const schedule = await qAll<StudentTimetableSlot>(
+      `SELECT ${TIMETABLE_COLS}
          FROM timetable_slots tt
          INNER JOIN courses c
            ON c.id = tt.course_id
@@ -71,8 +70,8 @@ router.get(
                   END,
                   tt.period ASC,
                   tt.start_time ASC`,
-      )
-      .all(schoolId, student.id) as StudentTimetableSlot[];
+      [schoolId, student.id],
+    );
 
     res.json({ status: "success", data: schedule });
   }),

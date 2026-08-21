@@ -186,7 +186,19 @@ export default function WellnessTracking() {
     },
   ];
 
-  if (isError) return <ErrorState onRetry={() => void refetch()} />;
+  const retryRecords = () => {
+    refetch().catch(() => {
+      toast.error(t("wellness.reload_failed", "Unable to reload wellness records"));
+    });
+  };
+
+  const retryStudents = () => {
+    refetchStudents().catch(() => {
+      toast.error(t("wellness.students_reload_failed", "Unable to reload students"));
+    });
+  };
+
+  if (isError) return <ErrorState onRetry={retryRecords} />;
 
   return (
     <motion.div
@@ -220,6 +232,7 @@ export default function WellnessTracking() {
           },
         ].map((tab) => (
           <button
+            type="button"
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-all ${
@@ -254,6 +267,7 @@ export default function WellnessTracking() {
               </div>
             )}
             <button
+              type="button"
               onClick={() => setShowModal(true)}
               className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors shadow-sm"
             >
@@ -424,7 +438,7 @@ export default function WellnessTracking() {
           students={studentOptions}
           isStudentsLoading={isStudentsLoading}
           isStudentsError={isStudentsError}
-          onRetryStudents={() => void refetchStudents()}
+          onRetryStudents={retryStudents}
           onClose={() => setShowModal(false)}
         />
       )}
@@ -502,6 +516,7 @@ function WellnessCard({
             <div className="flex-1" />
             {!record.resolved && (
               <button
+                type="button"
                 onClick={() =>
                   resolveRecord.mutate(record.id, {
                     onSuccess: () =>
@@ -520,12 +535,14 @@ function WellnessCard({
               </button>
             )}
             <button
+              type="button"
               onClick={() =>
                 deleteRecord.mutate(record.id, {
                   onSuccess: () => toast.success(t("wellness.deleted", "Record removed")),
                 })
               }
               disabled={deleteRecord.isPending}
+              aria-label={t("wellness.delete_record", "Delete wellness record")}
               className="px-3 py-1.5 bg-red-50 text-red-500 rounded-lg text-xs font-medium hover:bg-red-100 transition-colors"
             >
               <X className="w-3 h-3" />
@@ -554,7 +571,6 @@ function AddWellnessModal({
 }: AddWellnessModalProps) {
   const { t } = useTranslation();
   const createRecord = useCreateWellnessRecord();
-  const overlayRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState<CreateWellnessPayload>({
     student_id: "",
@@ -601,15 +617,17 @@ function AddWellnessModal({
     "w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent focus:bg-white transition-all";
 
   return (
-    <div
-      ref={overlayRef}
-      onClick={(e) => e.target === overlayRef.current && onClose()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+      <button
+        type="button"
+        aria-label={t("common.close", "Close")}
+        onClick={onClose}
+        className="absolute inset-0 h-full w-full cursor-default"
+      />
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
+        className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
       >
         <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100 shrink-0">
           <div className="flex items-center gap-3">
@@ -623,13 +641,14 @@ function AddWellnessModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label={t("common.close", "Close")}
             className="p-2 rounded-xl text-gray-400 hover:text-gray-600 hover:bg-gray-100"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
+        <form id="add-wellness-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto">
           <div className="px-6 py-5 space-y-5">
             <StudentSelector
               value={form.student_id}
@@ -643,8 +662,14 @@ function AddWellnessModal({
               onRetry={onRetryStudents}
             />
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1.5">Title *</label>
+              <label
+                htmlFor="wellness-title"
+                className="block text-xs font-semibold text-gray-600 mb-1.5"
+              >
+                Title *
+              </label>
               <input
+                id="wellness-title"
                 ref={titleRef}
                 type="text"
                 value={form.title}
@@ -656,8 +681,14 @@ function AddWellnessModal({
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1.5">Category</label>
+                <label
+                  htmlFor="wellness-category"
+                  className="block text-xs font-semibold text-gray-600 mb-1.5"
+                >
+                  Category
+                </label>
                 <select
+                  id="wellness-category"
                   value={form.category}
                   onChange={(e) => {
                     const nextCategory = e.target.value;
@@ -680,8 +711,14 @@ function AddWellnessModal({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1.5">Severity</label>
+                <label
+                  htmlFor="wellness-severity"
+                  className="block text-xs font-semibold text-gray-600 mb-1.5"
+                >
+                  Severity
+                </label>
                 <select
+                  id="wellness-severity"
                   value={form.severity}
                   onChange={(e) => {
                     const nextSeverity = e.target.value;
@@ -705,10 +742,14 @@ function AddWellnessModal({
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+              <label
+                htmlFor="wellness-description"
+                className="block text-xs font-semibold text-gray-600 mb-1.5"
+              >
                 Description
               </label>
               <textarea
+                id="wellness-description"
                 value={form.description ?? ""}
                 onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
                 rows={3}
@@ -717,10 +758,14 @@ function AddWellnessModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+              <label
+                htmlFor="wellness-recommendations"
+                className="block text-xs font-semibold text-gray-600 mb-1.5"
+              >
                 Recommendations
               </label>
               <textarea
+                id="wellness-recommendations"
                 value={form.recommendations ?? ""}
                 onChange={(e) =>
                   setForm((prev) => ({
@@ -745,7 +790,8 @@ function AddWellnessModal({
             {t("common.cancel", "Cancel")}
           </button>
           <button
-            onClick={handleSubmit}
+            type="submit"
+            form="add-wellness-form"
             disabled={createRecord.isPending}
             className="px-5 py-2.5 rounded-xl text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 shadow-lg shadow-indigo-500/25 hover:-translate-y-0.5 transition-all disabled:opacity-50 flex items-center gap-2"
           >

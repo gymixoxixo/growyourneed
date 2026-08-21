@@ -1,5 +1,6 @@
 import { Loader2, Puzzle, ToggleLeft, ToggleRight } from "lucide-react";
 import type { ReactElement } from "react";
+import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import {
   type ModuleCategory,
@@ -74,6 +75,35 @@ function ModuleRow({ module, onToggle, isMutating }: ModuleRowProps): ReactEleme
   );
 }
 
+function ModulesHeader(): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div>
+      <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
+        <Puzzle className="w-5 h-5 text-indigo-600" />
+        {t("settings.modules", "Modules")}
+      </h1>
+      <p className="text-sm text-gray-500 mt-0.5">
+        {t("settings.modules_sub", "Enable or disable system modules for your school")}
+      </p>
+    </div>
+  );
+}
+
+function ModulesHint(): ReactElement {
+  const { t } = useTranslation();
+  return (
+    <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4">
+      <p className="text-xs text-blue-800 font-medium leading-relaxed">
+        {t(
+          "settings.modules_hint",
+          "Disabling a module hides it from the navigation but does not delete any data. You can re-enable it at any time.",
+        )}
+      </p>
+    </div>
+  );
+}
+
 export default function Modules() {
   const { t } = useTranslation();
   const { data: modules, isLoading, isError, refetch } = useModuleConfig();
@@ -81,6 +111,16 @@ export default function Modules() {
 
   function handleToggle(key: PlatformModuleKey, enabled: boolean) {
     updateMutation.mutate({ key, payload: { is_enabled: enabled } });
+  }
+
+  function retryModules() {
+    refetch().catch((error: unknown) => {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t("settings.modules_load_failed", "Failed to load modules."),
+      );
+    });
   }
 
   if (isLoading) {
@@ -95,7 +135,7 @@ export default function Modules() {
     return (
       <ErrorState
         message={t("settings.modules_load_failed", "Failed to load modules.")}
-        onRetry={() => void refetch()}
+        onRetry={retryModules}
       />
     );
   }
@@ -107,25 +147,8 @@ export default function Modules() {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-xl font-bold text-gray-900 flex items-center gap-2">
-          <Puzzle className="w-5 h-5 text-indigo-600" />
-          {t("settings.modules", "Modules")}
-        </h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          {t("settings.modules_sub", "Enable or disable system modules for your school")}
-        </p>
-      </div>
-
-      <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4">
-        <p className="text-xs text-blue-800 font-medium leading-relaxed">
-          {t(
-            "settings.modules_hint",
-            "Disabling a module hides it from the navigation but does not delete any data. You can re-enable it at any time.",
-          )}
-        </p>
-      </div>
+      <ModulesHeader />
+      <ModulesHint />
 
       {/* Category sections */}
       {moduleCategoryOrder.map((category) => {

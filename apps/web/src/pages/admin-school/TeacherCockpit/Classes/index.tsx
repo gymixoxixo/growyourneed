@@ -61,8 +61,8 @@ export default function Classes() {
   const [detailClass, setDetailClass] = useState<ClassRecord | null>(null);
   const [attendanceDrafts, setAttendanceDrafts] = useState<Record<string, AttendanceDraft>>({});
 
-  const retryLoadStudents = () => {
-    void studentsQuery.refetch();
+  const retryLoadStudents = async () => {
+    await studentsQuery.refetch();
   };
 
   useEffect(() => {
@@ -191,6 +191,7 @@ export default function Classes() {
                   />
                 </div>
                 <button
+                  type="button"
                   onClick={() => setRosterFilter((prev) => !prev)}
                   className={`flex items-center gap-2 px-3 py-2 border rounded-xl text-sm font-medium transition-colors ${rosterFilter ? "border-indigo-300 bg-indigo-50 text-indigo-700" : "border-gray-200 text-gray-700 hover:bg-gray-50"}`}
                 >
@@ -303,6 +304,7 @@ export default function Classes() {
                           </td>
                           <td className="py-4 px-6 text-end">
                             <button
+                              type="button"
                               onClick={() => setDetailStudent(student)}
                               className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
                             >
@@ -331,9 +333,8 @@ export default function Classes() {
                   onChange={(e) => setAttendanceDate(e.target.value)}
                 />
                 <button
-                  onClick={() => {
-                    void handleSaveAttendanceRecords();
-                  }}
+                  type="button"
+                  onClick={handleSaveAttendanceRecords}
                   disabled={
                     recordAttendanceBatch.isPending ||
                     isStudentsLoading ||
@@ -453,13 +454,13 @@ export default function Classes() {
             </div>
           </div>
         );
-      case "Overview":
       default:
         return (
           <div className="flex-1 flex flex-col min-h-0 overflow-y-auto pe-2">
             <div className="flex items-center justify-between mb-6 shrink-0">
               <h2 className="text-xl font-bold text-gray-900">{t("teacher.classes_overview")}</h2>
               <button
+                type="button"
                 onClick={openCreate}
                 className="px-4 py-2 bg-indigo-600 text-white rounded-xl text-sm font-medium hover:bg-indigo-700 transition-colors"
               >
@@ -538,6 +539,7 @@ export default function Classes() {
                       </div>
                       <div className="flex items-center gap-1">
                         <button
+                          type="button"
                           onClick={() => setDetailClass(cls)}
                           className="p-2 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-xl transition-colors"
                           aria-label={t("common.view", "View")}
@@ -545,6 +547,7 @@ export default function Classes() {
                           <Eye className="w-5 h-5" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => openEdit(cls)}
                           className="p-2 text-gray-400 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition-colors"
                           aria-label={t("common.edit", "Edit")}
@@ -552,6 +555,7 @@ export default function Classes() {
                           <Pencil className="w-5 h-5" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => setDeleteTarget(cls)}
                           className="p-2 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
                           aria-label={t("common.delete", "Delete")}
@@ -606,6 +610,7 @@ export default function Classes() {
           ] as const
         ).map((tab) => (
           <button
+            type="button"
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
             className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all whitespace-nowrap ${
@@ -626,7 +631,7 @@ export default function Classes() {
       </div>
       <CreateClassModal isOpen={showModal} onClose={closeModal} classRecord={editClass} />
       <ConfirmModal
-        isOpen={!!deleteTarget}
+        isOpen={Boolean(deleteTarget)}
         title={t("teacher.delete_class", "Delete Class")}
         message={t(
           "teacher.delete_class_message",
@@ -640,13 +645,20 @@ export default function Classes() {
 
       {detailStudent && (
         <>
-          <div className="fixed inset-0 bg-black/30 z-40" onClick={() => setDetailStudent(null)} />
+          <button
+            type="button"
+            className="fixed inset-0 z-40 bg-black/30"
+            onClick={() => setDetailStudent(null)}
+            aria-label={t("common.close", "Close")}
+          />
           <div className="fixed inset-y-0 inset-e-0 w-full max-w-md bg-white shadow-2xl z-50 flex flex-col">
             <div className="flex items-center justify-between p-6 border-b border-gray-200">
               <h2 className="text-lg font-bold text-gray-900">{t("teacher.studentDetail")}</h2>
               <button
+                type="button"
                 onClick={() => setDetailStudent(null)}
                 className="p-1.5 hover:bg-gray-100 rounded-lg"
+                aria-label={t("common.close", "Close")}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -701,12 +713,18 @@ export default function Classes() {
 
       {detailClass && (
         <>
-          <div className="fixed inset-0 bg-black/30 z-40" onClick={() => setDetailClass(null)} />
+          <button
+            type="button"
+            className="fixed inset-0 z-40 bg-black/30"
+            onClick={() => setDetailClass(null)}
+            aria-label={t("common.close", "Close")}
+          />
           <div className="fixed inset-y-0 inset-e-0 w-full max-w-md bg-white shadow-2xl z-50 flex flex-col">
             <div className="flex items-center justify-between p-6 border-b border-gray-200">
               <h2 className="text-lg font-bold text-gray-900">{t("teacher.classDetail")}</h2>
               <div className="flex items-center gap-1">
                 <button
+                  type="button"
                   onClick={() => openEdit(detailClass)}
                   className="p-1.5 hover:bg-amber-50 rounded-lg text-gray-500 hover:text-amber-600"
                   aria-label={t("common.edit", "Edit")}
@@ -714,6 +732,7 @@ export default function Classes() {
                   <Pencil className="w-5 h-5" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     setDeleteTarget(detailClass);
                     setDetailClass(null);
@@ -724,6 +743,7 @@ export default function Classes() {
                   <Trash2 className="w-5 h-5" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setDetailClass(null)}
                   className="p-1.5 hover:bg-gray-100 rounded-lg"
                   aria-label={t("common.close", "Close")}

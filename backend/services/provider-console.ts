@@ -45,8 +45,7 @@ import type {
   ProviderUpdateTransportLocationRequest,
 } from "../../shared/provider";
 import config from "../config";
-import db from "../db";
-import { qAll, qGet, qRun } from "../db-query";
+import { knex, qAll, qGet, qRun } from "../db-query";
 import {
   emitBroadcastProgress,
   emitProviderActivityUpdated,
@@ -56,6 +55,7 @@ import type { BillingPlan } from "../types/billing";
 import { announcementEmail, passwordResetEmail, sendEmail } from "../utils/email";
 import { AppError } from "../utils/error-handler";
 import { provisionIndividualWorkspace } from "../utils/individual-workspace";
+import logger from "../utils/logger";
 import { parseDatabaseTimestampMs } from "../utils/timestamps";
 import { getProviderEngagementMetrics, trackAnalyticsEvent } from "./analytics";
 import { listBillingPlans } from "./billing/catalog";
@@ -313,12 +313,12 @@ const isOneOf = <Value extends string>(
   return typeof value === "string" && values.some((item) => item === value);
 };
 
-const ensureUniqueSchoolSlug = (baseLabel: string) => {
+const ensureUniqueSchoolSlug = async (baseLabel: string) => {
   const baseSlug = slugify(baseLabel) || "school";
   let slug = baseSlug;
   let attempt = 1;
 
-  while (db.prepare("SELECT id FROM schools WHERE slug = ?").get(slug)) {
+  while (await qGet<{ id: string }>("SELECT id FROM schools WHERE slug = ?", [slug])) {
     attempt += 1;
     slug = `${baseSlug}-${attempt}`;
   }
@@ -447,29 +447,31 @@ const individualBroadcastTargetSelect = `
   LEFT JOIN users u ON u.id = ia.user_id
   WHERE ia.status IN ('trial','active')`;
 
-const listSchoolBroadcastTargets = (ids?: string[]): SchoolBroadcastTargetRow[] => {
+const listSchoolBroadcastTargets = async (ids?: string[]): Promise<SchoolBroadcastTargetRow[]> => {
   const hasIdFilter = Array.isArray(ids) && ids.length > 0;
   const idClause = hasIdFilter ? ` AND id IN (${ids.map(() => "?").join(", ")})` : "";
 
-  return db
-    .prepare(`${schoolBroadcastTargetSelect}${idClause} ORDER BY name COLLATE NOCASE ASC`)
-    .all(...(ids ?? [])) as SchoolBroadcastTargetRow[];
+  return qAll<SchoolBroadcastTargetRow>(
+    `${schoolBroadcastTargetSelect}${idClause} ORDER BY LOWER(name) ASC`,
+    ids ?? [],
+  );
 };
 
-const listIndividualBroadcastTargets = (ids?: string[]): IndividualBroadcastTargetRow[] => {
+const listIndividualBroadcastTargets = async (
+  ids?: string[],
+): Promise<IndividualBroadcastTargetRow[]> => {
   const hasIdFilter = Array.isArray(ids) && ids.length > 0;
   const idClause = hasIdFilter ? ` AND ia.id IN (${ids.map(() => "?").join(", ")})` : "";
 
-  return db
-    .prepare(
-      `${individualBroadcastTargetSelect}${idClause} ORDER BY ia.display_name COLLATE NOCASE ASC`,
-    )
-    .all(...(ids ?? [])) as IndividualBroadcastTargetRow[];
+  return qAll<IndividualBroadcastTargetRow>(
+    `${individualBroadcastTargetSelect}${idClause} ORDER BY LOWER(ia.display_name) ASC`,
+    ids ?? [],
+  );
 };
 
-const resolveProviderBroadcastTargeting = (
+const resolveProviderBroadcastTargeting = async (
   input: ProviderBroadcastPreviewRequest,
-): ResolvedBroadcastTargeting => {
+): Promise<ResolvedBroadcastTargeting> => {
   const audience = normalizeBroadcastAudience(input.audience);
   const audienceFilters = filterBroadcastTargetsForAudience(
     audience,
@@ -483,16 +485,16 @@ const resolveProviderBroadcastTargeting = (
     throw new AppError("Select at least one broadcast target.", 400);
   }
 
-  const schoolTargets =
+  const [schoolTargets, individualTargets] = await Promise.all([
     audience === "all" || audience === "schools"
       ? listSchoolBroadcastTargets(targetMode === "selected" ? filters.school_ids : undefined)
-      : [];
-  const individualTargets =
+      : Promise.resolve([]),
     audience === "all" || audience === "individuals"
       ? listIndividualBroadcastTargets(
           targetMode === "selected" ? filters.individual_account_ids : undefined,
         )
-      : [];
+      : Promise.resolve([]),
+  ]);
   const schoolCount = schoolTargets.length;
   const individualCount = individualTargets.length;
 
@@ -624,27 +626,64 @@ const buildMonthlyRevenueRows = (
     .sort((left, right) => left.month.localeCompare(right.month));
 };
 
-const readPlatformSetting = <T>(key: string, fallback: T) => {
-  const row = db.prepare("SELECT value FROM platform_settings WHERE key = ?").get(key) as
-    | { value: string }
-    | undefined;
+const formatUtcSqlTimestamp = (date: Date): string =>
+  date.toISOString().replace("T", " ").slice(0, 19);
+
+const getUtcMonthWindow = (date = new Date()) => {
+  const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+  const end = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1));
+  return {
+    start: formatUtcSqlTimestamp(start),
+    end: formatUtcSqlTimestamp(end),
+  };
+};
+
+const getUtcRelativeTimestamp = (daysDelta: number) =>
+  formatUtcSqlTimestamp(new Date(Date.now() + daysDelta * 24 * 60 * 60 * 1000));
+
+type ProviderSchoolUsageAggregate = ProviderSchoolDetail["usage"] & {
+  active_enrollment_count: number;
+  invoice_count: number;
+  revenue_total: number;
+  attendance_records: number;
+  storage_doc_count: number;
+};
+
+type ProviderSchoolRecord = ProviderSchoolRow & {
+  admin_user_id: string | null;
+  admin_name: string | null;
+  admin_user_email: string | null;
+  admin_is_active: number | null;
+};
+
+type ProviderIndividualRecord = ProviderIndividualSummary & {
+  document_count: number;
+  conversation_count: number;
+};
+
+const readPlatformSetting = async <T>(key: string, fallback: T) => {
+  const row = await qGet<{ value: string }>("SELECT value FROM platform_settings WHERE key = ?", [
+    key,
+  ]);
   return parseJson(row?.value, fallback);
 };
 
-const writePlatformSetting = <T>(key: string, value: T, updatedBy: string) => {
-  db.prepare(
+const writePlatformSetting = async <T>(key: string, value: T, updatedBy: string) => {
+  await qRun(
     `INSERT INTO platform_settings (key, value, updated_by, updated_at)
      VALUES (?, ?, ?, CURRENT_TIMESTAMP)
      ON CONFLICT(key) DO UPDATE SET
        value = excluded.value,
        updated_by = excluded.updated_by,
        updated_at = CURRENT_TIMESTAMP`,
-  ).run(key, JSON.stringify(value), updatedBy);
+    [key, JSON.stringify(value), updatedBy],
+  );
 };
 
-const ensureProviderModuleCatalogSeeded = () => {
-  const stmt = db.prepare(
-    `INSERT OR IGNORE INTO provider_module_catalog (
+const ensureProviderModuleCatalogSeeded = async () => {
+  for (const [index, module] of PLATFORM_MODULE_CATALOG.entries()) {
+    await qRun(
+      `INSERT INTO provider_module_catalog (
        module_key,
        featured,
        badge,
@@ -653,19 +692,18 @@ const ensureProviderModuleCatalogSeeded = () => {
        accent,
        plan_availability_json,
        sort_order
-     ) VALUES (?, 0, ?, ?, ?, ?, '["starter","professional","enterprise"]', ?)`,
-  );
-
-  PLATFORM_MODULE_CATALOG.forEach((module, index) => {
-    stmt.run(
-      module.key,
-      module.category,
-      module.label,
-      module.description,
-      index % 3 === 0 ? "#72d5db" : index % 3 === 1 ? "#d6b780" : "#90a7bc",
-      index,
+     ) VALUES (?, 0, ?, ?, ?, ?, '["starter","professional","enterprise"]', ?)
+     ON CONFLICT(module_key) DO NOTHING`,
+      [
+        module.key,
+        module.category,
+        module.label,
+        module.description,
+        index % 3 === 0 ? "#72d5db" : index % 3 === 1 ? "#d6b780" : "#90a7bc",
+        index,
+      ],
     );
-  });
+  }
 };
 
 const issueActivationReset = async (userId: string, email: string) => {
@@ -674,9 +712,11 @@ const issueActivationReset = async (userId: string, email: string) => {
   const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const resetUrl = `${config.frontendUrl}/reset-password?token=${resetToken}`;
 
-  db.prepare(
-    "UPDATE users SET password_reset_token = ?, password_reset_expires = ? WHERE id = ?",
-  ).run(hashedToken, expires, userId);
+  await qRun("UPDATE users SET password_reset_token = ?, password_reset_expires = ? WHERE id = ?", [
+    hashedToken,
+    expires,
+    userId,
+  ]);
 
   await sendEmail({
     to: email,
@@ -691,9 +731,19 @@ const issueActivationReset = async (userId: string, email: string) => {
   };
 };
 
-export const listProviderActivity = (
+const enqueueBroadcastEmail = (email: Parameters<typeof sendEmail>[0]) => {
+  sendEmail(email).catch((error: unknown) => {
+    logger.warn("Provider broadcast email delivery failed.", {
+      error: error instanceof Error ? error.message : String(error),
+      recipient: email.to,
+      subject: email.subject,
+    });
+  });
+};
+
+export const listProviderActivity = async (
   filters: ProviderActivityFilters = {},
-): ProviderActivityPage => {
+): Promise<ProviderActivityPage> => {
   const params: Array<string | number> = [];
   let whereClause = "WHERE 1 = 1";
 
@@ -713,19 +763,17 @@ export const listProviderActivity = (
   const limit = Math.min(Math.max(filters.limit ?? 25, 1), 100);
   const offset = (page - 1) * limit;
 
-  const totalRow = db
-    .prepare(
+  const [totalRow, items] = await Promise.all([
+    qGet<{ count: number }>(
       `SELECT COUNT(*) as count
        FROM audit_logs al
        LEFT JOIN users u ON al.user_id = u.id
        LEFT JOIN schools s ON al.school_id = s.id AND s.tenant_type = 'school'
        LEFT JOIN individual_accounts ia ON al.individual_account_id = ia.id
        ${whereClause}`,
-    )
-    .get(...params) as { count: number } | undefined;
-
-  const items = db
-    .prepare(
+      params,
+    ),
+    qAll<ProviderActivityRow>(
       `SELECT
          al.id,
          al.action,
@@ -744,8 +792,9 @@ export const listProviderActivity = (
        ${whereClause}
        ORDER BY al.created_at DESC
        LIMIT ? OFFSET ?`,
-    )
-    .all(...params, limit, offset) as ProviderActivityRow[];
+      [...params, limit, offset],
+    ),
+  ]);
 
   const total = totalRow?.count ?? 0;
 
@@ -762,43 +811,40 @@ export const listProviderActivity = (
   };
 };
 
-export const getProviderAlerts = (): ProviderAlert[] => {
-  const expiringTrials = db
-    .prepare(
+export const getProviderAlerts = async (): Promise<ProviderAlert[]> => {
+  const now = formatUtcSqlTimestamp(new Date());
+  const sevenDaysFromNow = getUtcRelativeTimestamp(7);
+  const staleTicketCutoff = getUtcRelativeTimestamp(-2);
+  const [expiringTrials, overdueInvoices, staleTickets, suspendedSchools] = await Promise.all([
+    qGet<{ count: number }>(
       `SELECT COUNT(*) as count
        FROM schools
        WHERE tenant_type = 'school'
          AND status = 'trial'
          AND trial_ends_at IS NOT NULL
-         AND datetime(trial_ends_at) <= datetime('now', '+7 days')`,
-    )
-    .get() as { count: number } | undefined;
-
-  const overdueInvoices = db
-    .prepare(
+         AND trial_ends_at <= ?`,
+      [sevenDaysFromNow],
+    ),
+    qGet<{ count: number; amount: number }>(
       `SELECT
          COUNT(*) as count,
          COALESCE(SUM(amount_remaining), 0) as amount
        FROM billing_invoices
        WHERE status IN ('open', 'past_due', 'unpaid', 'overdue', 'uncollectible')
-          OR (due_date IS NOT NULL AND datetime(due_date) < datetime('now') AND status != 'paid')`,
-    )
-    .get() as { count: number; amount: number } | undefined;
-
-  const staleTickets = db
-    .prepare(
+          OR (due_date IS NOT NULL AND due_date < ? AND status != 'paid')`,
+      [now],
+    ),
+    qGet<{ count: number }>(
       `SELECT COUNT(*) as count
        FROM support_tickets
        WHERE status IN ('open', 'in-progress')
-         AND datetime(created_at) <= datetime('now', '-48 hours')`,
-    )
-    .get() as { count: number } | undefined;
-
-  const suspendedSchools = db
-    .prepare(
+         AND created_at <= ?`,
+      [staleTicketCutoff],
+    ),
+    qGet<{ count: number }>(
       "SELECT COUNT(*) as count FROM schools WHERE tenant_type = 'school' AND status = 'suspended'",
-    )
-    .get() as { count: number } | undefined;
+    ),
+  ]);
 
   const alerts = [
     {
@@ -835,9 +881,28 @@ export const getProviderAlerts = (): ProviderAlert[] => {
   return alerts.filter((alert) => Number(alert.value ?? 0) > 0);
 };
 
-export const getProviderOverviewStats = (): ProviderOverviewStats => {
-  const row = db
-    .prepare(
+export const getProviderOverviewStats = async (): Promise<ProviderOverviewStats> => {
+  const monthWindow = getUtcMonthWindow();
+  const [row, alerts] = await Promise.all([
+    qGet<{
+      totalSchools: number;
+      activeSchools: number;
+      trialSchools: number;
+      totalIndividuals: number;
+      activeIndividuals: number;
+      totalUsers: number;
+      totalProviders: number;
+      totalStudents: number;
+      schoolRevenue: number;
+      individualRevenue: number;
+      monthlyRevenue: number;
+      newSchoolsThisMonth: number;
+      newIndividualsThisMonth: number;
+      inquiriesThisMonth: number;
+      applicationsThisMonth: number;
+      unresolvedTickets: number;
+      overdueInvoices: number;
+    }>(
       `SELECT
          (SELECT COUNT(*) FROM schools WHERE tenant_type = 'school') AS totalSchools,
          (SELECT COUNT(*) FROM schools WHERE tenant_type = 'school' AND status IN ('trial', 'active')) AS activeSchools,
@@ -851,41 +916,34 @@ export const getProviderOverviewStats = (): ProviderOverviewStats => {
          (SELECT COALESCE(SUM(amount_paid), 0) FROM billing_invoices WHERE individual_account_id IS NOT NULL AND status = 'paid') AS individualRevenue,
          (SELECT COALESCE(SUM(amount_paid), 0) FROM billing_invoices
            WHERE status = 'paid'
-             AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')) AS monthlyRevenue,
+             AND created_at >= ? AND created_at < ?) AS monthlyRevenue,
          (SELECT COUNT(*) FROM schools
            WHERE tenant_type = 'school'
-             AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')) AS newSchoolsThisMonth,
+             AND created_at >= ? AND created_at < ?) AS newSchoolsThisMonth,
          (SELECT COUNT(*) FROM individual_accounts
-           WHERE strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')) AS newIndividualsThisMonth,
+           WHERE created_at >= ? AND created_at < ?) AS newIndividualsThisMonth,
          (SELECT COUNT(*) FROM inquiries
-           WHERE strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')) AS inquiriesThisMonth,
+           WHERE created_at >= ? AND created_at < ?) AS inquiriesThisMonth,
          (SELECT COUNT(*) FROM applications
-           WHERE strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')) AS applicationsThisMonth,
+           WHERE created_at >= ? AND created_at < ?) AS applicationsThisMonth,
          (SELECT COUNT(*) FROM support_tickets WHERE status IN ('open', 'in-progress')) AS unresolvedTickets,
          (SELECT COUNT(*) FROM billing_invoices
            WHERE status IN ('open', 'past_due', 'unpaid', 'overdue', 'uncollectible')) AS overdueInvoices`,
-    )
-    .get() as
-    | {
-        totalSchools: number;
-        activeSchools: number;
-        trialSchools: number;
-        totalIndividuals: number;
-        activeIndividuals: number;
-        totalUsers: number;
-        totalProviders: number;
-        totalStudents: number;
-        schoolRevenue: number;
-        individualRevenue: number;
-        monthlyRevenue: number;
-        newSchoolsThisMonth: number;
-        newIndividualsThisMonth: number;
-        inquiriesThisMonth: number;
-        applicationsThisMonth: number;
-        unresolvedTickets: number;
-        overdueInvoices: number;
-      }
-    | undefined;
+      [
+        monthWindow.start,
+        monthWindow.end,
+        monthWindow.start,
+        monthWindow.end,
+        monthWindow.start,
+        monthWindow.end,
+        monthWindow.start,
+        monthWindow.end,
+        monthWindow.start,
+        monthWindow.end,
+      ],
+    ),
+    getProviderAlerts(),
+  ]);
 
   return {
     totalSchools: row?.totalSchools ?? 0,
@@ -906,7 +964,7 @@ export const getProviderOverviewStats = (): ProviderOverviewStats => {
     unresolvedTickets: row?.unresolvedTickets ?? 0,
     overdueInvoices: row?.overdueInvoices ?? 0,
     totalRevenue: Number(row?.schoolRevenue ?? 0) + Number(row?.individualRevenue ?? 0),
-    alerts: getProviderAlerts(),
+    alerts,
   };
 };
 
@@ -942,22 +1000,20 @@ const normalizeProviderCountry = (country: string | null | undefined) => {
   return trimmed && trimmed.length > 0 ? trimmed : "Unspecified";
 };
 
-const getProviderOwnerPresenceAggregate = (): ProviderOwnerPresenceAggregate => {
-  const schoolRows = db
-    .prepare(
+const getProviderOwnerPresenceAggregate = async (): Promise<ProviderOwnerPresenceAggregate> => {
+  const [schoolRows, individualRows] = await Promise.all([
+    qAll<ProviderCountryAggregateRow>(
       `SELECT country, COUNT(*) AS count
        FROM schools
        WHERE tenant_type = 'school'
        GROUP BY country`,
-    )
-    .all() as ProviderCountryAggregateRow[];
-  const individualRows = db
-    .prepare(
+    ),
+    qAll<ProviderCountryAggregateRow>(
       `SELECT country, COUNT(*) AS count
        FROM individual_accounts
        GROUP BY country`,
-    )
-    .all() as ProviderCountryAggregateRow[];
+    ),
+  ]);
 
   const countryMap = new Map<
     string,
@@ -1013,10 +1069,10 @@ const getProviderOwnerPresenceAggregate = (): ProviderOwnerPresenceAggregate => 
   };
 };
 
-const getProviderOwnerOperationsAggregate = (): ProviderOwnerOperationsAggregate => {
-  const row = db
-    .prepare(
-      `SELECT
+const getProviderOwnerOperationsAggregate = async (): Promise<ProviderOwnerOperationsAggregate> => {
+  const recentClinicCutoff = getUtcRelativeTimestamp(-30);
+  const row = await qGet<ProviderOwnerOperationsAggregateRow>(
+    `SELECT
            (SELECT COUNT(*) FROM medical_records) AS medical_records,
            (SELECT COUNT(*) FROM medical_records
              WHERE last_clinic_visit IS NOT NULL
@@ -1024,7 +1080,7 @@ const getProviderOwnerOperationsAggregate = (): ProviderOwnerOperationsAggregate
            (SELECT COUNT(*) FROM medical_records
              WHERE last_clinic_visit IS NOT NULL
                AND TRIM(last_clinic_visit) != ''
-               AND date(last_clinic_visit) >= date('now', '-30 days')) AS recent_clinic_visits,
+               AND last_clinic_visit >= ?) AS recent_clinic_visits,
            (SELECT COUNT(*) FROM transportation) AS transport_routes,
            (SELECT COUNT(*) FROM transportation WHERE status = 'active') AS active_transport_routes,
            (SELECT COUNT(*) FROM transportation
@@ -1033,8 +1089,8 @@ const getProviderOwnerOperationsAggregate = (): ProviderOwnerOperationsAggregate
                AND current_longitude IS NOT NULL) AS live_transport_routes,
            (SELECT COUNT(*) FROM student_transport_assignments
              WHERE status = 'active') AS transport_assignments`,
-    )
-    .get() as ProviderOwnerOperationsAggregateRow | undefined;
+    [recentClinicCutoff],
+  );
 
   const activeTransportRoutes = Number(row?.active_transport_routes ?? 0);
   const liveTransportRoutes = Number(row?.live_transport_routes ?? 0);
@@ -1054,27 +1110,28 @@ const getProviderOwnerOperationsAggregate = (): ProviderOwnerOperationsAggregate
   };
 };
 
-const getProviderOwnerSecurityAggregate = (): ProviderOwnerSecurityAggregate => {
-  const row = db
-    .prepare(
-      `SELECT
+const getProviderOwnerSecurityAggregate = async (): Promise<ProviderOwnerSecurityAggregate> => {
+  const now = formatUtcSqlTimestamp(new Date());
+  const last24Hours = getUtcRelativeTimestamp(-1);
+  const row = await qGet<ProviderOwnerSecurityAggregateRow>(
+    `SELECT
          (SELECT COUNT(*) FROM session_registry
            WHERE revoked_at IS NULL
-             AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))) AS active_sessions,
+             AND (expires_at IS NULL OR expires_at > ?)) AS active_sessions,
          (SELECT COUNT(*) FROM session_registry
            WHERE revoked_at IS NOT NULL) AS revoked_sessions,
          (SELECT COUNT(*) FROM session_registry
            WHERE revoked_at IS NULL
              AND expires_at IS NOT NULL
-             AND datetime(expires_at) <= datetime('now')) AS expired_sessions,
+             AND expires_at <= ?) AS expired_sessions,
          (SELECT COUNT(*) FROM audit_logs
            WHERE action = 'LOGIN'
-             AND datetime(created_at) >= datetime('now', '-24 hours')) AS logins_24h,
+             AND created_at >= ?) AS logins_24h,
          (SELECT COUNT(*) FROM audit_logs
            WHERE action = 'LOGIN_FAILED'
-             AND datetime(created_at) >= datetime('now', '-24 hours')) AS failed_logins_24h`,
-    )
-    .get() as ProviderOwnerSecurityAggregateRow | undefined;
+             AND created_at >= ?) AS failed_logins_24h`,
+    [now, now, last24Hours, last24Hours],
+  );
 
   return {
     active_sessions: Number(row?.active_sessions ?? 0),
@@ -1088,16 +1145,29 @@ const getProviderOwnerSecurityAggregate = (): ProviderOwnerSecurityAggregate => 
 export const getProviderOwnerCommandCenter = async (
   userId: string,
 ): Promise<ProviderOwnerCommandCenter> => {
-  const stats = getProviderOverviewStats();
-  const billing = getProviderBillingSummary();
-  const growth = getProviderGrowthOverview();
-  const support = await getProviderSupportSummary();
-  const compliance = getProviderComplianceOverview();
-  const analytics = await getProviderAnalyticsOverview();
-  const settings = await getProviderSettingsOverview(userId);
-  const presence = getProviderOwnerPresenceAggregate();
-  const operations = getProviderOwnerOperationsAggregate();
-  const security = getProviderOwnerSecurityAggregate();
+  const [
+    stats,
+    billing,
+    growth,
+    support,
+    compliance,
+    analytics,
+    settings,
+    presence,
+    operations,
+    security,
+  ] = await Promise.all([
+    getProviderOverviewStats(),
+    getProviderBillingSummary(),
+    getProviderGrowthOverview(),
+    getProviderSupportSummary(),
+    getProviderComplianceOverview(),
+    getProviderAnalyticsOverview(),
+    getProviderSettingsOverview(userId),
+    getProviderOwnerPresenceAggregate(),
+    getProviderOwnerOperationsAggregate(),
+    getProviderOwnerSecurityAggregate(),
+  ]);
 
   const topModules = analytics.moduleAdoption
     .filter((module) => Number(module.enabled_count ?? 0) > 0)
@@ -1249,31 +1319,47 @@ export const getProviderOwnerCommandCenter = async (
   };
 };
 
-const getSchoolUsageSnapshot = (schoolId: string) => {
-  return db
-    .prepare(
-      `SELECT
-         (SELECT COUNT(*) FROM students WHERE school_id = ?) AS student_count,
-         (SELECT COUNT(*) FROM users WHERE school_id = ?
-           AND role IN ('teacher','staff','admin') AND COALESCE(is_super_admin, 0) = 0) AS teacher_count,
-         (SELECT COUNT(*) FROM courses WHERE school_id = ?) AS course_count,
-         (SELECT COUNT(*) FROM enrollments WHERE school_id = ? AND status = 'active') AS active_enrollment_count,
-         (SELECT COUNT(*) FROM invoices WHERE school_id = ?) AS invoice_count,
-         (SELECT COALESCE(SUM(amount), 0) FROM invoices WHERE school_id = ? AND status = 'paid') AS revenue_total,
-         (SELECT COUNT(*) FROM attendance WHERE school_id = ?) AS attendance_records,
-         (SELECT COUNT(*) FROM assignments WHERE school_id = ?) AS assignment_count,
-         (SELECT COUNT(*) FROM medical_records WHERE school_id = ?) AS medical_record_count,
-         (SELECT COUNT(*) FROM medical_records WHERE school_id = ?
-           AND last_clinic_visit IS NOT NULL
-           AND date(last_clinic_visit) >= date('now', '-30 days')) AS recent_clinic_visit_count,
-         (SELECT COUNT(*) FROM transportation WHERE school_id = ?) AS transport_route_count,
-         (SELECT COUNT(*) FROM student_transport_assignments WHERE school_id = ?) AS transport_assignment_count,
-         (SELECT COUNT(*) FROM transportation WHERE school_id = ?
-           AND current_latitude IS NOT NULL
-           AND current_longitude IS NOT NULL) AS live_transport_route_count,
-         (SELECT COUNT(*) FROM documents WHERE school_id = ?) AS storage_doc_count`,
-    )
-    .get(
+const getEmptySchoolUsageSnapshot = (): ProviderSchoolUsageAggregate => ({
+  student_count: 0,
+  teacher_count: 0,
+  course_count: 0,
+  active_enrollment_count: 0,
+  invoice_count: 0,
+  revenue_total: 0,
+  attendance_records: 0,
+  assignment_count: 0,
+  medical_record_count: 0,
+  recent_clinic_visit_count: 0,
+  transport_route_count: 0,
+  transport_assignment_count: 0,
+  live_transport_route_count: 0,
+  storage_doc_count: 0,
+});
+
+const getSchoolUsageSnapshot = async (schoolId: string): Promise<ProviderSchoolUsageAggregate> => {
+  const recentClinicCutoff = getUtcRelativeTimestamp(-30);
+  const row = await qGet<ProviderSchoolUsageAggregate>(
+    `SELECT
+       (SELECT COUNT(*) FROM students WHERE school_id = ?) AS student_count,
+       (SELECT COUNT(*) FROM users WHERE school_id = ?
+         AND role IN ('teacher','staff','admin') AND COALESCE(is_super_admin, 0) = 0) AS teacher_count,
+       (SELECT COUNT(*) FROM courses WHERE school_id = ?) AS course_count,
+       (SELECT COUNT(*) FROM enrollments WHERE school_id = ? AND status = 'active') AS active_enrollment_count,
+       (SELECT COUNT(*) FROM invoices WHERE school_id = ?) AS invoice_count,
+       (SELECT COALESCE(SUM(amount), 0) FROM invoices WHERE school_id = ? AND status = 'paid') AS revenue_total,
+       (SELECT COUNT(*) FROM attendance WHERE school_id = ?) AS attendance_records,
+       (SELECT COUNT(*) FROM assignments WHERE school_id = ?) AS assignment_count,
+       (SELECT COUNT(*) FROM medical_records WHERE school_id = ?) AS medical_record_count,
+       (SELECT COUNT(*) FROM medical_records WHERE school_id = ?
+         AND last_clinic_visit IS NOT NULL
+         AND last_clinic_visit >= ?) AS recent_clinic_visit_count,
+       (SELECT COUNT(*) FROM transportation WHERE school_id = ?) AS transport_route_count,
+       (SELECT COUNT(*) FROM student_transport_assignments WHERE school_id = ?) AS transport_assignment_count,
+       (SELECT COUNT(*) FROM transportation WHERE school_id = ?
+         AND current_latitude IS NOT NULL
+         AND current_longitude IS NOT NULL) AS live_transport_route_count,
+       (SELECT COUNT(*) FROM documents WHERE school_id = ?) AS storage_doc_count`,
+    [
       schoolId,
       schoolId,
       schoolId,
@@ -1284,26 +1370,15 @@ const getSchoolUsageSnapshot = (schoolId: string) => {
       schoolId,
       schoolId,
       schoolId,
+      recentClinicCutoff,
       schoolId,
       schoolId,
       schoolId,
       schoolId,
-    ) as {
-    student_count: number;
-    teacher_count: number;
-    course_count: number;
-    active_enrollment_count: number;
-    invoice_count: number;
-    revenue_total: number;
-    attendance_records: number;
-    assignment_count: number;
-    medical_record_count: number;
-    recent_clinic_visit_count: number;
-    transport_route_count: number;
-    transport_assignment_count: number;
-    live_transport_route_count: number;
-    storage_doc_count: number;
-  };
+    ],
+  );
+
+  return row ?? getEmptySchoolUsageSnapshot();
 };
 
 const SCHOOL_TRANSPORT_ROUTE_OPERATION_SELECT = `
@@ -1337,25 +1412,24 @@ const mapSchoolTransportRouteOperation = (
   active_assignment_count: Number(row.active_assignment_count ?? 0),
 });
 
-const getSchoolTransportRouteOperation = (
+const getSchoolTransportRouteOperation = async (
   schoolId: string,
   routeId: string,
-): ProviderSchoolTransportRoute | null => {
-  const row = db
-    .prepare(
-      `${SCHOOL_TRANSPORT_ROUTE_OPERATION_SELECT}
-       WHERE t.school_id = ?
-         AND t.id = ?
-       GROUP BY t.id`,
-    )
-    .get(schoolId, routeId) as ProviderSchoolTransportRoute | undefined;
+): Promise<ProviderSchoolTransportRoute | null> => {
+  const row = await qGet<ProviderSchoolTransportRoute>(
+    `${SCHOOL_TRANSPORT_ROUTE_OPERATION_SELECT}
+     WHERE t.school_id = ?
+       AND t.id = ?
+     GROUP BY t.id`,
+    [schoolId, routeId],
+  );
 
   return row ? mapSchoolTransportRouteOperation(row) : null;
 };
 
-const getSchoolOperationsSnapshot = (schoolId: string): ProviderSchoolOperations => {
-  const recentClinicVisits = db
-    .prepare(
+const getSchoolOperationsSnapshot = async (schoolId: string): Promise<ProviderSchoolOperations> => {
+  const [recentClinicVisits, liveTransportRows, transportRows] = await Promise.all([
+    qAll<ProviderSchoolClinicVisit>(
       `SELECT
          m.id AS record_id,
          m.student_id,
@@ -1373,175 +1447,110 @@ const getSchoolOperationsSnapshot = (schoolId: string): ProviderSchoolOperations
         AND s.school_id = m.school_id
        WHERE m.school_id = ?
          AND m.last_clinic_visit IS NOT NULL
-       ORDER BY date(m.last_clinic_visit) DESC, datetime(m.updated_at) DESC
+       ORDER BY m.last_clinic_visit DESC, m.updated_at DESC
        LIMIT 8`,
-    )
-    .all(schoolId) as ProviderSchoolClinicVisit[];
-
-  const liveTransportRoutes = (
-    db
-      .prepare(
-        `${SCHOOL_TRANSPORT_ROUTE_OPERATION_SELECT}
-         WHERE t.school_id = ?
-           AND t.current_latitude IS NOT NULL
-           AND t.current_longitude IS NOT NULL
-         GROUP BY t.id
-         ORDER BY datetime(t.location_updated_at) DESC, t.route_name ASC
-         LIMIT 8`,
-      )
-      .all(schoolId) as ProviderSchoolTransportRoute[]
-  ).map(mapSchoolTransportRouteOperation);
-
-  const transportRoutes = (
-    db
-      .prepare(
-        `${SCHOOL_TRANSPORT_ROUTE_OPERATION_SELECT}
-         WHERE t.school_id = ?
-         GROUP BY t.id
-         ORDER BY t.route_name ASC, datetime(t.updated_at) DESC`,
-      )
-      .all(schoolId) as ProviderSchoolTransportRoute[]
-  ).map(mapSchoolTransportRouteOperation);
+      [schoolId],
+    ),
+    qAll<ProviderSchoolTransportRoute>(
+      `${SCHOOL_TRANSPORT_ROUTE_OPERATION_SELECT}
+       WHERE t.school_id = ?
+         AND t.current_latitude IS NOT NULL
+         AND t.current_longitude IS NOT NULL
+       GROUP BY t.id
+       ORDER BY t.location_updated_at DESC, t.route_name ASC
+       LIMIT 8`,
+      [schoolId],
+    ),
+    qAll<ProviderSchoolTransportRoute>(
+      `${SCHOOL_TRANSPORT_ROUTE_OPERATION_SELECT}
+       WHERE t.school_id = ?
+       GROUP BY t.id
+       ORDER BY t.route_name ASC, t.updated_at DESC`,
+      [schoolId],
+    ),
+  ]);
 
   return {
     recent_clinic_visits: recentClinicVisits,
-    transport_routes: transportRoutes,
-    live_transport_routes: liveTransportRoutes,
+    transport_routes: transportRows.map(mapSchoolTransportRouteOperation),
+    live_transport_routes: liveTransportRows.map(mapSchoolTransportRouteOperation),
   };
 };
 
-const getSchoolRow = (schoolId: string) => {
-  return db
-    .prepare(
-      `SELECT
-         s.id,
-         s.name,
-         s.slug,
-         s.email,
-         s.phone,
-         s.address,
-         s.plan,
-         s.status,
-         COALESCE(s.is_active, CASE WHEN s.status IN ('trial', 'active') THEN 1 ELSE 0 END) AS is_active,
-         s.admin_email,
-         s.max_students,
-         s.max_teachers,
-         s.timezone,
-         s.country,
-         s.trial_ends_at,
-         s.created_at,
-         s.updated_at,
-         u.id AS admin_user_id,
-         u.name AS admin_name,
-         u.email AS admin_user_email,
-         u.is_active AS admin_is_active,
-         (SELECT COUNT(*) FROM users su WHERE su.school_id = s.id AND su.role = 'admin') AS admin_count,
-         (SELECT COUNT(*) FROM users su WHERE su.school_id = s.id AND su.role IN ('admin','teacher','parent','student','staff')) AS user_count,
-         (SELECT COUNT(*) FROM students st WHERE st.school_id = s.id) AS student_count,
-         (SELECT COUNT(*) FROM support_tickets st WHERE st.school_id = s.id AND st.status IN ('open','in-progress')) AS open_ticket_count,
-         (SELECT COALESCE(SUM(amount_paid), 0) FROM billing_invoices bi WHERE bi.school_id = s.id AND bi.status = 'paid') AS revenue_total,
-         (SELECT COALESCE(SUM(amount_remaining), 0) FROM billing_invoices bi WHERE bi.school_id = s.id AND bi.status NOT IN ('paid','void')) AS outstanding_amount
-       FROM schools s
-       LEFT JOIN users u ON u.school_id = s.id AND u.role = 'admin'
-       WHERE s.id = ? AND s.tenant_type = 'school'
-       ORDER BY u.created_at ASC
-       LIMIT 1`,
-    )
-    .get(schoolId) as
-    | {
-        id: string;
-        name: string;
-        slug: string;
-        email: string | null;
-        phone: string | null;
-        address: string | null;
-        plan: BillingPlan;
-        status: string;
-        is_active: number;
-        admin_email: string;
-        max_students: number;
-        max_teachers: number;
-        timezone: string;
-        country: string | null;
-        trial_ends_at: string | null;
-        created_at: string;
-        updated_at: string;
-        admin_user_id: string | null;
-        admin_name: string | null;
-        admin_user_email: string | null;
-        admin_is_active: number | null;
-        admin_count: number;
-        user_count: number;
-        student_count: number;
-        open_ticket_count: number;
-        revenue_total: number;
-        outstanding_amount: number;
-      }
-    | undefined;
-};
+const getSchoolRow = async (schoolId: string): Promise<ProviderSchoolRecord | undefined> =>
+  qGet<ProviderSchoolRecord>(
+    `SELECT
+       s.id,
+       s.name,
+       s.slug,
+       s.email,
+       s.phone,
+       s.address,
+       s.plan,
+       s.status,
+       COALESCE(s.is_active, CASE WHEN s.status IN ('trial', 'active') THEN 1 ELSE 0 END) AS is_active,
+       s.admin_email,
+       s.max_students,
+       s.max_teachers,
+       s.timezone,
+       s.country,
+       s.trial_ends_at,
+       s.created_at,
+       s.updated_at,
+       u.id AS admin_user_id,
+       u.name AS admin_name,
+       u.email AS admin_user_email,
+       u.is_active AS admin_is_active,
+       (SELECT COUNT(*) FROM users su WHERE su.school_id = s.id AND su.role = 'admin') AS admin_count,
+       (SELECT COUNT(*) FROM users su WHERE su.school_id = s.id AND su.role IN ('admin','teacher','parent','student','staff')) AS user_count,
+       (SELECT COUNT(*) FROM students st WHERE st.school_id = s.id) AS student_count,
+       (SELECT COUNT(*) FROM support_tickets st WHERE st.school_id = s.id AND st.status IN ('open','in-progress')) AS open_ticket_count,
+       (SELECT COALESCE(SUM(amount_paid), 0) FROM billing_invoices bi WHERE bi.school_id = s.id AND bi.status = 'paid') AS revenue_total,
+       (SELECT COALESCE(SUM(amount_remaining), 0) FROM billing_invoices bi WHERE bi.school_id = s.id AND bi.status NOT IN ('paid','void')) AS outstanding_amount
+     FROM schools s
+     LEFT JOIN users u ON u.school_id = s.id AND u.role = 'admin'
+     WHERE s.id = ? AND s.tenant_type = 'school'
+     ORDER BY u.created_at ASC
+     LIMIT 1`,
+    [schoolId],
+  );
 
-const getIndividualRow = (accountId: string) => {
-  return db
-    .prepare(
-      `SELECT
-         ia.id,
-         ia.user_id,
-         ia.slug,
-         ia.display_name,
-         ia.status,
-         ia.plan,
-         ia.billing_email,
-         ia.timezone,
-         ia.country,
-         ia.created_at,
-         ia.updated_at,
-         u.name AS user_name,
-         u.email AS user_email,
-         u.phone AS user_phone,
-         COALESCE(u.is_active, CASE WHEN ia.status IN ('trial', 'active') THEN 1 ELSE 0 END) AS is_active,
-         ip.marketing_opt_in,
-         (SELECT COUNT(*) FROM support_tickets st WHERE st.individual_account_id = ia.id AND st.status IN ('open','in-progress')) AS open_ticket_count,
-         (SELECT COUNT(*) FROM documents d WHERE d.individual_account_id = ia.id) AS document_count,
-         (SELECT COUNT(*) FROM conversations c WHERE c.individual_account_id = ia.id) AS conversation_count,
-         (SELECT COALESCE(SUM(amount_paid), 0) FROM billing_invoices bi WHERE bi.individual_account_id = ia.id AND bi.status = 'paid') AS revenue_total,
-         (SELECT COALESCE(SUM(amount_remaining), 0) FROM billing_invoices bi WHERE bi.individual_account_id = ia.id AND bi.status NOT IN ('paid','void')) AS outstanding_amount
-       FROM individual_accounts ia
-       JOIN users u ON u.id = ia.user_id
-       LEFT JOIN individual_profiles ip ON ip.individual_account_id = ia.id
-       WHERE ia.id = ?`,
-    )
-    .get(accountId) as
-    | {
-        id: string;
-        user_id: string;
-        slug: string;
-        display_name: string;
-        status: string;
-        plan: BillingPlan;
-        billing_email: string;
-        timezone: string;
-        country: string | null;
-        created_at: string;
-        updated_at: string;
-        user_name: string | null;
-        user_email: string;
-        user_phone: string | null;
-        is_active: number;
-        marketing_opt_in: number | null;
-        open_ticket_count: number;
-        document_count: number;
-        conversation_count: number;
-        revenue_total: number;
-        outstanding_amount: number;
-      }
-    | undefined;
-};
+const getIndividualRow = async (accountId: string): Promise<ProviderIndividualRecord | undefined> =>
+  qGet<ProviderIndividualRecord>(
+    `SELECT
+       ia.id,
+       ia.user_id,
+       ia.slug,
+       ia.display_name,
+       ia.status,
+       ia.plan,
+       ia.billing_email,
+       ia.timezone,
+       ia.country,
+       ia.created_at,
+       ia.updated_at,
+       u.name AS user_name,
+       u.email AS user_email,
+       u.phone AS user_phone,
+       COALESCE(u.is_active, CASE WHEN ia.status IN ('trial', 'active') THEN 1 ELSE 0 END) AS is_active,
+       ip.marketing_opt_in,
+       (SELECT COUNT(*) FROM support_tickets st WHERE st.individual_account_id = ia.id AND st.status IN ('open','in-progress')) AS open_ticket_count,
+       (SELECT COUNT(*) FROM documents d WHERE d.individual_account_id = ia.id) AS document_count,
+       (SELECT COUNT(*) FROM conversations c WHERE c.individual_account_id = ia.id) AS conversation_count,
+       (SELECT COALESCE(SUM(amount_paid), 0) FROM billing_invoices bi WHERE bi.individual_account_id = ia.id AND bi.status = 'paid') AS revenue_total,
+       (SELECT COALESCE(SUM(amount_remaining), 0) FROM billing_invoices bi WHERE bi.individual_account_id = ia.id AND bi.status NOT IN ('paid','void')) AS outstanding_amount
+     FROM individual_accounts ia
+     JOIN users u ON u.id = ia.user_id
+     LEFT JOIN individual_profiles ip ON ip.individual_account_id = ia.id
+     WHERE ia.id = ?`,
+    [accountId],
+  );
 
-export const listProviderSchools = (filters?: {
+export const listProviderSchools = async (filters?: {
   q?: string;
   plan?: string;
   status?: string;
-}): ProviderSchoolRow[] => {
+}): Promise<ProviderSchoolRow[]> => {
   const params: Array<string> = [];
   let sql = `SELECT
       s.id,
@@ -1588,33 +1597,34 @@ export const listProviderSchools = (filters?: {
 
   sql += " ORDER BY s.created_at DESC";
 
-  return db.prepare(sql).all(...params) as ProviderSchoolRow[];
+  return qAll<ProviderSchoolRow>(sql, params);
 };
 
-export const getProviderSchoolDetail = (schoolId: string): ProviderSchoolDetail => {
-  const school = getSchoolRow(schoolId);
+export const getProviderSchoolDetail = async (schoolId: string): Promise<ProviderSchoolDetail> => {
+  const school = await getSchoolRow(schoolId);
   if (!school) {
     throw new AppError("School not found.", 404);
   }
 
-  const usage = getSchoolUsageSnapshot(schoolId);
-  const operations = getSchoolOperationsSnapshot(schoolId);
-  const recentActivity = db
-    .prepare(
+  const [usage, operations, recentActivity] = await Promise.all([
+    getSchoolUsageSnapshot(schoolId),
+    getSchoolOperationsSnapshot(schoolId),
+    qAll<{
+      id: string;
+      action: string;
+      entity_type?: string | null;
+      entity_id?: string | null;
+      details?: string | null;
+      created_at: string;
+    }>(
       `SELECT id, action, entity_type, entity_id, details, created_at
        FROM audit_logs
        WHERE school_id = ?
        ORDER BY created_at DESC
        LIMIT 10`,
-    )
-    .all(schoolId) as Array<{
-    id: string;
-    action: string;
-    entity_type?: string | null;
-    entity_id?: string | null;
-    details?: string | null;
-    created_at: string;
-  }>;
+      [schoolId],
+    ),
+  ]);
 
   return {
     ...school,
@@ -1628,12 +1638,12 @@ export const getProviderSchoolDetail = (schoolId: string): ProviderSchoolDetail 
   };
 };
 
-export const getProviderSchoolUsage = (schoolId: string) => {
-  const school = getSchoolRow(schoolId);
+export const getProviderSchoolUsage = async (schoolId: string) => {
+  const school = await getSchoolRow(schoolId);
   if (!school) {
     throw new AppError("School not found.", 404);
   }
-  const usage = getSchoolUsageSnapshot(schoolId);
+  const usage = await getSchoolUsageSnapshot(schoolId);
   return {
     ...usage,
     max_students: school.max_students,
@@ -1645,18 +1655,18 @@ export const getProviderSchoolUsage = (schoolId: string) => {
   };
 };
 
-export const updateProviderSchoolTransportLocation = (
+export const updateProviderSchoolTransportLocation = async (
   schoolId: string,
   routeId: string,
   input: ProviderUpdateTransportLocationRequest,
   actorId: string,
-): ProviderSchoolTransportRoute => {
-  const school = getSchoolRow(schoolId);
+): Promise<ProviderSchoolTransportRoute> => {
+  const school = await getSchoolRow(schoolId);
   if (!school) {
     throw new AppError("School not found.", 404);
   }
 
-  const existing = getSchoolTransportRouteOperation(schoolId, routeId);
+  const existing = await getSchoolTransportRouteOperation(schoolId, routeId);
   if (!existing) {
     throw new AppError("Transportation route not found.", 404);
   }
@@ -1667,8 +1677,8 @@ export const updateProviderSchoolTransportLocation = (
       : new Date().toISOString();
   const source = input.location_source?.trim() || "provider";
 
-  db.transaction(() => {
-    db.prepare(
+  await knex.transaction(async (trx) => {
+    await trx.raw(
       `UPDATE transportation
        SET current_latitude = ?,
            current_longitude = ?,
@@ -1678,17 +1688,18 @@ export const updateProviderSchoolTransportLocation = (
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?
          AND school_id = ?`,
-    ).run(
-      input.current_latitude,
-      input.current_longitude,
-      input.location_accuracy_meters ?? null,
-      source,
-      reportedAt,
-      routeId,
-      schoolId,
+      [
+        input.current_latitude,
+        input.current_longitude,
+        input.location_accuracy_meters ?? null,
+        source,
+        reportedAt,
+        routeId,
+        schoolId,
+      ],
     );
 
-    db.prepare(
+    await trx.raw(
       `INSERT INTO audit_logs (
          id,
          user_id,
@@ -1698,14 +1709,15 @@ export const updateProviderSchoolTransportLocation = (
          details,
          school_id
        ) VALUES (?, ?, 'TRANSPORT_LOCATION_UPDATED', 'TRANSPORTATION', ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      actorId,
-      routeId,
-      `Provider updated GPS location for ${existing.route_name} (${source}).`,
-      schoolId,
+      [
+        uuidv4(),
+        actorId,
+        routeId,
+        `Provider updated GPS location for ${existing.route_name} (${source}).`,
+        schoolId,
+      ],
     );
-  })();
+  });
 
   emitProviderActivityUpdated({
     entity_type: "TRANSPORTATION",
@@ -1714,7 +1726,7 @@ export const updateProviderSchoolTransportLocation = (
     created_at: new Date().toISOString(),
   });
 
-  const updated = getSchoolTransportRouteOperation(schoolId, routeId);
+  const updated = await getSchoolTransportRouteOperation(schoolId, routeId);
   if (!updated) {
     throw new AppError("Transportation route not found after update.", 404);
   }
@@ -1750,14 +1762,22 @@ export const updateProviderSchoolTransportLocation = (
   return updated;
 };
 
-export const getProviderSchoolBilling = (schoolId: string): ProviderSchoolBilling => {
-  const school = getSchoolRow(schoolId);
+export const getProviderSchoolBilling = async (
+  schoolId: string,
+): Promise<ProviderSchoolBilling> => {
+  const school = await getSchoolRow(schoolId);
   if (!school) {
     throw new AppError("School not found.", 404);
   }
 
-  const summary = db
-    .prepare(
+  const [summary, events, invoices, subscription, paymentMethod] = await Promise.all([
+    qGet<{
+      invoice_count: number;
+      amount_due: number;
+      amount_paid: number;
+      amount_remaining: number;
+      overdue_count: number;
+    }>(
       `SELECT
          COUNT(*) as invoice_count,
          COALESCE(SUM(amount_due), 0) as amount_due,
@@ -1766,19 +1786,9 @@ export const getProviderSchoolBilling = (schoolId: string): ProviderSchoolBillin
          SUM(CASE WHEN status IN ('open','past_due','unpaid','overdue','uncollectible') THEN 1 ELSE 0 END) as overdue_count
        FROM billing_invoices
        WHERE school_id = ?`,
-    )
-    .get(schoolId) as
-    | {
-        invoice_count: number;
-        amount_due: number;
-        amount_paid: number;
-        amount_remaining: number;
-        overdue_count: number;
-      }
-    | undefined;
-
-  const events = db
-    .prepare(
+      [schoolId],
+    ),
+    qAll<ProviderSchoolBillingEventRow>(
       `SELECT
          id,
          event_type,
@@ -1793,8 +1803,12 @@ export const getProviderSchoolBilling = (schoolId: string): ProviderSchoolBillin
        WHERE school_id = ?
        ORDER BY created_at DESC
        LIMIT 50`,
-    )
-    .all(schoolId) as ProviderSchoolBillingEventRow[];
+      [schoolId],
+    ),
+    getBillingInvoicesForSchool(schoolId, 24),
+    getCurrentBillingSubscription(schoolId),
+    getDefaultPaymentMethodForSchool(schoolId),
+  ]);
 
   return {
     school,
@@ -1806,10 +1820,9 @@ export const getProviderSchoolBilling = (schoolId: string): ProviderSchoolBillin
       overdue_count: 0,
     },
     events,
-    invoices: getBillingInvoicesForSchool(schoolId, 24),
-    subscription: (getCurrentBillingSubscription(schoolId) as BillingStateRecord | null) ?? null,
-    payment_method:
-      (getDefaultPaymentMethodForSchool(schoolId) as BillingStateRecord | null) ?? null,
+    invoices,
+    subscription: (subscription as BillingStateRecord | null) ?? null,
+    payment_method: (paymentMethod as BillingStateRecord | null) ?? null,
   };
 };
 
@@ -1839,7 +1852,9 @@ export const createProviderSchool = async (
     throw new AppError("School admin email is required.", 400);
   }
 
-  const existingUser = db.prepare("SELECT id FROM users WHERE email = ?").get(adminEmail);
+  const existingUser = await qGet<{ id: string }>("SELECT id FROM users WHERE email = ?", [
+    adminEmail,
+  ]);
   if (existingUser) {
     throw new AppError("That admin email is already in use.", 409);
   }
@@ -1849,15 +1864,15 @@ export const createProviderSchool = async (
   const plan = normalizePlan(input.plan);
   const defaults = PLAN_DEFAULTS[plan];
   const temporaryPassword =
-    input.admin_password?.trim() || generatePolicyCompliantTemporaryPassword(null);
-  assertPasswordMeetsPolicy(temporaryPassword, null);
+    input.admin_password?.trim() || (await generatePolicyCompliantTemporaryPassword(null));
+  await assertPasswordMeetsPolicy(temporaryPassword, null);
   const passwordHash = await bcrypt.hash(temporaryPassword, 10);
   const trialEndsAt =
     input.trial_ends_at ?? new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
-  const slug = ensureUniqueSchoolSlug(name);
+  const slug = await ensureUniqueSchoolSlug(name);
 
-  const transaction = db.transaction(() => {
-    db.prepare(
+  await knex.transaction(async (trx) => {
+    await trx.raw(
       `INSERT INTO schools (
          id,
          name,
@@ -1876,23 +1891,24 @@ export const createProviderSchool = async (
          country,
          trial_ends_at
        ) VALUES (?, ?, ?, 'school', ?, 'trial', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-    ).run(
-      schoolId,
-      name,
-      slug,
-      plan,
-      defaults.max_students,
-      defaults.max_teachers,
-      adminEmail,
-      (input.email || adminEmail).trim().toLowerCase(),
-      input.phone?.trim() || null,
-      input.address?.trim() || null,
-      input.timezone?.trim() || "UTC",
-      input.country?.trim() || null,
-      trialEndsAt,
+      [
+        schoolId,
+        name,
+        slug,
+        plan,
+        defaults.max_students,
+        defaults.max_teachers,
+        adminEmail,
+        (input.email || adminEmail).trim().toLowerCase(),
+        input.phone?.trim() || null,
+        input.address?.trim() || null,
+        input.timezone?.trim() || "UTC",
+        input.country?.trim() || null,
+        trialEndsAt,
+      ],
     );
 
-    db.prepare(
+    await trx.raw(
       `INSERT INTO users (
          id,
          email,
@@ -1903,24 +1919,28 @@ export const createProviderSchool = async (
          school_id,
          is_active
        ) VALUES (?, ?, ?, 'admin', ?, ?, ?, 1)`,
-    ).run(
-      adminId,
-      adminEmail,
-      passwordHash,
-      input.admin_name?.trim() || "School Admin",
-      input.phone?.trim() || null,
-      schoolId,
+      [
+        adminId,
+        adminEmail,
+        passwordHash,
+        input.admin_name?.trim() || "School Admin",
+        input.phone?.trim() || null,
+        schoolId,
+      ],
     );
 
-    appendSchoolBillingEvent({
-      schoolId,
-      eventType: "note",
-      newValue: plan,
-      notes: `Provider created ${name} on the ${plan} plan with an initial school admin.`,
-      createdBy: providerUserId,
-    });
+    await appendSchoolBillingEvent(
+      {
+        schoolId,
+        eventType: "note",
+        newValue: plan,
+        notes: `Provider created ${name} on the ${plan} plan with an initial school admin.`,
+        createdBy: providerUserId,
+      },
+      trx,
+    );
 
-    db.prepare(
+    await trx.raw(
       `INSERT INTO audit_logs (
          id,
          user_id,
@@ -1930,16 +1950,15 @@ export const createProviderSchool = async (
          details,
          school_id
        ) VALUES (?, ?, 'CREATE_SCHOOL', 'SCHOOL', ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      providerUserId,
-      schoolId,
-      `Provider created school ${name} and initial admin ${adminEmail}.`,
-      schoolId,
+      [
+        uuidv4(),
+        providerUserId,
+        schoolId,
+        `Provider created school ${name} and initial admin ${adminEmail}.`,
+        schoolId,
+      ],
     );
   });
-
-  transaction();
 
   emitProviderActivityUpdated({
     entity_type: "SCHOOL",
@@ -1965,13 +1984,14 @@ export const createProviderSchool = async (
     },
   });
 
+  const detail = await getProviderSchoolDetail(schoolId);
   return {
-    ...getProviderSchoolDetail(schoolId),
+    ...detail,
     temporary_admin_password: temporaryPassword,
   };
 };
 
-export const updateProviderSchool = (
+export const updateProviderSchool = async (
   schoolId: string,
   input: {
     name?: string;
@@ -1986,8 +2006,8 @@ export const updateProviderSchool = (
     trial_ends_at?: string | null;
   },
   actorId: string,
-): ProviderSchoolDetail => {
-  const existing = getSchoolRow(schoolId);
+): Promise<ProviderSchoolDetail> => {
+  const existing = await getSchoolRow(schoolId);
   if (!existing) {
     throw new AppError("School not found.", 404);
   }
@@ -2009,8 +2029,8 @@ export const updateProviderSchool = (
       ? `Provider school profile updated: ${updatedFields.join(", ")}.`
       : "Provider school profile saved.";
 
-  db.transaction(() => {
-    db.prepare(
+  await knex.transaction(async (trx) => {
+    await trx.raw(
       `UPDATE schools
        SET name = COALESCE(?, name),
            email = COALESCE(?, email),
@@ -2024,22 +2044,23 @@ export const updateProviderSchool = (
            trial_ends_at = CASE WHEN ? IS NULL THEN trial_ends_at ELSE ? END,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND tenant_type = 'school'`,
-    ).run(
-      input.name?.trim() || null,
-      input.email?.trim() || null,
-      input.phone?.trim() || null,
-      input.address?.trim() || null,
-      input.admin_email?.trim().toLowerCase() || null,
-      input.timezone?.trim() || null,
-      input.country?.trim() || null,
-      input.max_students ?? null,
-      input.max_teachers ?? null,
-      input.trial_ends_at === undefined ? null : input.trial_ends_at,
-      input.trial_ends_at ?? null,
-      schoolId,
+      [
+        input.name?.trim() || null,
+        input.email?.trim() || null,
+        input.phone?.trim() || null,
+        input.address?.trim() || null,
+        input.admin_email?.trim().toLowerCase() || null,
+        input.timezone?.trim() || null,
+        input.country?.trim() || null,
+        input.max_students ?? null,
+        input.max_teachers ?? null,
+        input.trial_ends_at === undefined ? null : input.trial_ends_at,
+        input.trial_ends_at ?? null,
+        schoolId,
+      ],
     );
 
-    db.prepare(
+    await trx.raw(
       `INSERT INTO audit_logs (
          id,
          user_id,
@@ -2049,8 +2070,9 @@ export const updateProviderSchool = (
          details,
          school_id
        ) VALUES (?, ?, 'PROVIDER_SCHOOL_PROFILE_UPDATED', 'SCHOOL', ?, ?, ?)`,
-    ).run(uuidv4(), actorId, schoolId, details, schoolId);
-  })();
+      [uuidv4(), actorId, schoolId, details, schoolId],
+    );
+  });
 
   emitProviderActivityUpdated({
     entity_type: "SCHOOL",
@@ -2081,13 +2103,13 @@ export const updateProviderSchool = (
   return getProviderSchoolDetail(schoolId);
 };
 
-export const setProviderSchoolLifecycle = (
+export const setProviderSchoolLifecycle = async (
   schoolId: string,
   nextStatus: "active" | "suspended" | "cancelled",
   actorId: string,
   notes?: string,
-): ProviderSchoolDetail => {
-  const existing = getSchoolRow(schoolId);
+): Promise<ProviderSchoolDetail> => {
+  const existing = await getSchoolRow(schoolId);
   if (!existing) {
     throw new AppError("School not found.", 404);
   }
@@ -2099,30 +2121,34 @@ export const setProviderSchoolLifecycle = (
         ? "suspension"
         : "cancellation";
 
-  db.transaction(() => {
-    db.prepare(
+  await knex.transaction(async (trx) => {
+    await trx.raw(
       `UPDATE schools
        SET status = ?,
            is_active = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND tenant_type = 'school'`,
-    ).run(nextStatus, nextStatus === "active" ? 1 : 0, schoolId);
-
-    db.prepare("UPDATE users SET is_active = ? WHERE school_id = ?").run(
-      nextStatus === "active" ? 1 : 0,
-      schoolId,
+      [nextStatus, nextStatus === "active" ? 1 : 0, schoolId],
     );
 
-    appendSchoolBillingEvent({
+    await trx.raw("UPDATE users SET is_active = ? WHERE school_id = ?", [
+      nextStatus === "active" ? 1 : 0,
       schoolId,
-      eventType,
-      oldValue: existing.status,
-      newValue: nextStatus,
-      notes: notes?.trim() || null,
-      createdBy: actorId,
-    });
+    ]);
 
-    db.prepare(
+    await appendSchoolBillingEvent(
+      {
+        schoolId,
+        eventType,
+        oldValue: existing.status,
+        newValue: nextStatus,
+        notes: notes?.trim() || null,
+        createdBy: actorId,
+      },
+      trx,
+    );
+
+    await trx.raw(
       `INSERT INTO audit_logs (
          id,
          user_id,
@@ -2132,14 +2158,15 @@ export const setProviderSchoolLifecycle = (
          details,
          school_id
        ) VALUES (?, ?, 'PROVIDER_SCHOOL_LIFECYCLE_UPDATED', 'SCHOOL', ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      actorId,
-      schoolId,
-      `Provider school lifecycle changed from ${existing.status} to ${nextStatus}.`,
-      schoolId,
+      [
+        uuidv4(),
+        actorId,
+        schoolId,
+        `Provider school lifecycle changed from ${existing.status} to ${nextStatus}.`,
+        schoolId,
+      ],
     );
-  })();
+  });
 
   emitProviderActivityUpdated({
     entity_type: "SCHOOL",
@@ -2167,7 +2194,7 @@ export const setProviderSchoolLifecycle = (
   return getProviderSchoolDetail(schoolId);
 };
 
-export const changeProviderSchoolPlan = (
+export const changeProviderSchoolPlan = async (
   schoolId: string,
   input: {
     plan?: string;
@@ -2176,8 +2203,8 @@ export const changeProviderSchoolPlan = (
     notes?: string;
   },
   actorId: string,
-): ProviderSchoolDetail => {
-  const existing = getSchoolRow(schoolId);
+): Promise<ProviderSchoolDetail> => {
+  const existing = await getSchoolRow(schoolId);
   if (!existing) {
     throw new AppError("School not found.", 404);
   }
@@ -2187,26 +2214,30 @@ export const changeProviderSchoolPlan = (
   const maxStudents = input.max_students ?? defaults.max_students;
   const maxTeachers = input.max_teachers ?? defaults.max_teachers;
 
-  db.transaction(() => {
-    db.prepare(
+  await knex.transaction(async (trx) => {
+    await trx.raw(
       `UPDATE schools
        SET plan = ?,
            max_students = ?,
            max_teachers = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND tenant_type = 'school'`,
-    ).run(plan, maxStudents, maxTeachers, schoolId);
+      [plan, maxStudents, maxTeachers, schoolId],
+    );
 
-    appendSchoolBillingEvent({
-      schoolId,
-      eventType: "plan_change",
-      oldValue: existing.plan,
-      newValue: plan,
-      notes: input.notes?.trim() || null,
-      createdBy: actorId,
-    });
+    await appendSchoolBillingEvent(
+      {
+        schoolId,
+        eventType: "plan_change",
+        oldValue: existing.plan,
+        newValue: plan,
+        notes: input.notes?.trim() || null,
+        createdBy: actorId,
+      },
+      trx,
+    );
 
-    db.prepare(
+    await trx.raw(
       `INSERT INTO audit_logs (
          id,
          user_id,
@@ -2216,14 +2247,15 @@ export const changeProviderSchoolPlan = (
          details,
          school_id
        ) VALUES (?, ?, 'PROVIDER_SCHOOL_PLAN_CHANGED', 'SCHOOL', ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      actorId,
-      schoolId,
-      `Provider school plan changed from ${existing.plan} to ${plan}.`,
-      schoolId,
+      [
+        uuidv4(),
+        actorId,
+        schoolId,
+        `Provider school plan changed from ${existing.plan} to ${plan}.`,
+        schoolId,
+      ],
     );
-  })();
+  });
 
   emitProviderActivityUpdated({
     entity_type: "SCHOOL",
@@ -2252,12 +2284,12 @@ export const changeProviderSchoolPlan = (
   return getProviderSchoolDetail(schoolId);
 };
 
-export const extendProviderSchoolTrial = (
+export const extendProviderSchoolTrial = async (
   schoolId: string,
   input: { trial_ends_at?: string; notes?: string },
   actorId: string,
-): ProviderSchoolDetail => {
-  const existing = getSchoolRow(schoolId);
+): Promise<ProviderSchoolDetail> => {
+  const existing = await getSchoolRow(schoolId);
   if (!existing) {
     throw new AppError("School not found.", 404);
   }
@@ -2266,28 +2298,32 @@ export const extendProviderSchoolTrial = (
     throw new AppError("trial_ends_at is required.", 400);
   }
 
-  db.transaction(() => {
-    db.prepare(
+  await knex.transaction(async (trx) => {
+    await trx.raw(
       `UPDATE schools
        SET trial_ends_at = ?,
            status = 'trial',
            is_active = 1,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND tenant_type = 'school'`,
-    ).run(input.trial_ends_at, schoolId);
+      [input.trial_ends_at, schoolId],
+    );
 
-    db.prepare("UPDATE users SET is_active = 1 WHERE school_id = ?").run(schoolId);
+    await trx.raw("UPDATE users SET is_active = 1 WHERE school_id = ?", [schoolId]);
 
-    appendSchoolBillingEvent({
-      schoolId,
-      eventType: "trial_extension",
-      oldValue: existing.trial_ends_at,
-      newValue: input.trial_ends_at,
-      notes: input.notes?.trim() || null,
-      createdBy: actorId,
-    });
+    await appendSchoolBillingEvent(
+      {
+        schoolId,
+        eventType: "trial_extension",
+        oldValue: existing.trial_ends_at,
+        newValue: input.trial_ends_at,
+        notes: input.notes?.trim() || null,
+        createdBy: actorId,
+      },
+      trx,
+    );
 
-    db.prepare(
+    await trx.raw(
       `INSERT INTO audit_logs (
          id,
          user_id,
@@ -2297,14 +2333,15 @@ export const extendProviderSchoolTrial = (
          details,
          school_id
        ) VALUES (?, ?, 'PROVIDER_SCHOOL_TRIAL_EXTENDED', 'SCHOOL', ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      actorId,
-      schoolId,
-      `Provider school trial extended from ${existing.trial_ends_at ?? "unset"} to ${input.trial_ends_at}.`,
-      schoolId,
+      [
+        uuidv4(),
+        actorId,
+        schoolId,
+        `Provider school trial extended from ${existing.trial_ends_at ?? "unset"} to ${input.trial_ends_at}.`,
+        schoolId,
+      ],
     );
-  })();
+  });
 
   emitProviderActivityUpdated({
     entity_type: "SCHOOL",
@@ -2332,7 +2369,7 @@ export const extendProviderSchoolTrial = (
   return getProviderSchoolDetail(schoolId);
 };
 
-export const recordProviderSchoolBillingEvent = (
+export const recordProviderSchoolBillingEvent = async (
   schoolId: string,
   input: {
     event_type?: string;
@@ -2343,42 +2380,48 @@ export const recordProviderSchoolBillingEvent = (
     new_value?: string;
   },
   actorId: string,
-): ProviderSchoolBilling => {
-  if (!getSchoolRow(schoolId)) {
+): Promise<ProviderSchoolBilling> => {
+  if (!(await getSchoolRow(schoolId))) {
     throw new AppError("School not found.", 404);
   }
 
   const eventType = normalizeBillingEventType(input.event_type);
   const currency = input.currency ?? "USD";
 
-  appendSchoolBillingEvent({
-    schoolId,
-    eventType,
-    oldValue: input.old_value ?? null,
-    newValue: input.new_value ?? null,
-    amount: input.amount ?? null,
-    currency,
-    notes: input.notes?.trim() || null,
-    createdBy: actorId,
-  });
+  await knex.transaction(async (trx) => {
+    await appendSchoolBillingEvent(
+      {
+        schoolId,
+        eventType,
+        oldValue: input.old_value ?? null,
+        newValue: input.new_value ?? null,
+        amount: input.amount ?? null,
+        currency,
+        notes: input.notes?.trim() || null,
+        createdBy: actorId,
+      },
+      trx,
+    );
 
-  db.prepare(
-    `INSERT INTO audit_logs (
-       id,
-       user_id,
-       action,
-       entity_type,
-       entity_id,
-       details,
-       school_id
-     ) VALUES (?, ?, 'PROVIDER_BILLING_EVENT_RECORDED', 'SCHOOL', ?, ?, ?)`,
-  ).run(
-    uuidv4(),
-    actorId,
-    schoolId,
-    `Provider billing event recorded for school: ${eventType}.`,
-    schoolId,
-  );
+    await trx.raw(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id
+       ) VALUES (?, ?, 'PROVIDER_BILLING_EVENT_RECORDED', 'SCHOOL', ?, ?, ?)`,
+      [
+        uuidv4(),
+        actorId,
+        schoolId,
+        `Provider billing event recorded for school: ${eventType}.`,
+        schoolId,
+      ],
+    );
+  });
 
   emitProviderActivityUpdated({
     entity_type: "SCHOOL",
@@ -2407,11 +2450,11 @@ export const recordProviderSchoolBillingEvent = (
   return getProviderSchoolBilling(schoolId);
 };
 
-export const listProviderClients = (filters?: {
+export const listProviderClients = async (filters?: {
   q?: string;
   audience?: string;
   role?: string;
-}): ProviderDirectoryUser[] => {
+}): Promise<ProviderDirectoryUser[]> => {
   const params: Array<string> = [];
   let sql = `SELECT
       u.id,
@@ -2466,50 +2509,49 @@ export const listProviderClients = (filters?: {
   }
 
   sql += " ORDER BY u.created_at DESC LIMIT 500";
-  return db.prepare(sql).all(...params) as ProviderDirectoryUser[];
+  return qAll<ProviderDirectoryUser>(sql, params);
 };
 
-export const getProviderClientSummary = (): ProviderClientSummary => {
-  const row = db
-    .prepare(
-      `SELECT
-         (SELECT COUNT(*) FROM users) AS total,
-         (SELECT COUNT(*) FROM users WHERE role = 'provider') AS providers,
-         (SELECT COUNT(*) FROM users WHERE role = 'admin') AS admins,
-         (SELECT COUNT(*) FROM users WHERE role = 'teacher') AS teachers,
-         (SELECT COUNT(*) FROM users WHERE role = 'parent') AS parents,
-         (SELECT COUNT(*) FROM users WHERE role = 'student') AS students,
-         (SELECT COUNT(*) FROM users WHERE role = 'staff') AS staff,
-         (SELECT COUNT(*) FROM users WHERE role = 'individual') AS individuals,
-         (SELECT COUNT(*) FROM users WHERE COALESCE(is_active, 1) = 1) AS active,
-         (SELECT COUNT(*) FROM users WHERE COALESCE(is_active, 1) = 0) AS inactive,
-         (SELECT COUNT(*) FROM schools WHERE tenant_type = 'school' AND status = 'trial') AS trialSchools,
-         (SELECT COUNT(*) FROM schools WHERE tenant_type = 'school' AND status = 'suspended') AS suspendedSchools,
-         (SELECT COUNT(*) FROM individual_accounts WHERE status = 'trial') AS trialIndividuals,
-         (SELECT COUNT(*) FROM individual_accounts WHERE status = 'suspended') AS suspendedIndividuals,
-         (SELECT COUNT(DISTINCT user_id) FROM audit_logs
-           WHERE user_id IS NOT NULL
-             AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')) AS activeThisMonth`,
-    )
-    .get() as
-    | {
-        total: number;
-        providers: number;
-        admins: number;
-        teachers: number;
-        parents: number;
-        students: number;
-        staff: number;
-        individuals: number;
-        active: number;
-        inactive: number;
-        trialSchools: number;
-        suspendedSchools: number;
-        trialIndividuals: number;
-        suspendedIndividuals: number;
-        activeThisMonth: number;
-      }
-    | undefined;
+export const getProviderClientSummary = async (): Promise<ProviderClientSummary> => {
+  const monthWindow = getUtcMonthWindow();
+  const row = await qGet<{
+    total: number;
+    providers: number;
+    admins: number;
+    teachers: number;
+    parents: number;
+    students: number;
+    staff: number;
+    individuals: number;
+    active: number;
+    inactive: number;
+    trialSchools: number;
+    suspendedSchools: number;
+    trialIndividuals: number;
+    suspendedIndividuals: number;
+    activeThisMonth: number;
+  }>(
+    `SELECT
+       (SELECT COUNT(*) FROM users) AS total,
+       (SELECT COUNT(*) FROM users WHERE role = 'provider') AS providers,
+       (SELECT COUNT(*) FROM users WHERE role = 'admin') AS admins,
+       (SELECT COUNT(*) FROM users WHERE role = 'teacher') AS teachers,
+       (SELECT COUNT(*) FROM users WHERE role = 'parent') AS parents,
+       (SELECT COUNT(*) FROM users WHERE role = 'student') AS students,
+       (SELECT COUNT(*) FROM users WHERE role = 'staff') AS staff,
+       (SELECT COUNT(*) FROM users WHERE role = 'individual') AS individuals,
+       (SELECT COUNT(*) FROM users WHERE COALESCE(is_active, 1) = 1) AS active,
+       (SELECT COUNT(*) FROM users WHERE COALESCE(is_active, 1) = 0) AS inactive,
+       (SELECT COUNT(*) FROM schools WHERE tenant_type = 'school' AND status = 'trial') AS trialSchools,
+       (SELECT COUNT(*) FROM schools WHERE tenant_type = 'school' AND status = 'suspended') AS suspendedSchools,
+       (SELECT COUNT(*) FROM individual_accounts WHERE status = 'trial') AS trialIndividuals,
+       (SELECT COUNT(*) FROM individual_accounts WHERE status = 'suspended') AS suspendedIndividuals,
+       (SELECT COUNT(DISTINCT user_id) FROM audit_logs
+         WHERE user_id IS NOT NULL
+           AND created_at >= ?
+           AND created_at < ?) AS activeThisMonth`,
+    [monthWindow.start, monthWindow.end],
+  );
 
   const summary = row ?? {
     total: 0,
@@ -2567,11 +2609,11 @@ export const getProviderClientSummary = (): ProviderClientSummary => {
   };
 };
 
-export const listProviderIndividuals = (filters?: {
+export const listProviderIndividuals = async (filters?: {
   q?: string;
   plan?: string;
   status?: string;
-}): ProviderIndividualSummary[] => {
+}): Promise<ProviderIndividualSummary[]> => {
   const params: Array<string> = [];
   let sql = `SELECT
       ia.id,
@@ -2614,31 +2656,32 @@ export const listProviderIndividuals = (filters?: {
   }
 
   sql += " ORDER BY ia.created_at DESC";
-  return db.prepare(sql).all(...params) as ProviderIndividualSummary[];
+  return qAll<ProviderIndividualSummary>(sql, params);
 };
 
-export const getProviderIndividualDetail = (accountId: string): ProviderIndividualDetail => {
-  const account = getIndividualRow(accountId);
+export const getProviderIndividualDetail = async (
+  accountId: string,
+): Promise<ProviderIndividualDetail> => {
+  const account = await getIndividualRow(accountId);
   if (!account) {
     throw new AppError("Individual account not found.", 404);
   }
 
-  const recentActivity = db
-    .prepare(
-      `SELECT id, action, entity_type, entity_id, details, created_at
-       FROM audit_logs
-       WHERE individual_account_id = ?
-       ORDER BY created_at DESC
-       LIMIT 12`,
-    )
-    .all(accountId) as Array<{
+  const recentActivity = await qAll<{
     id: string;
     action: string;
     entity_type?: string | null;
     entity_id?: string | null;
     details?: string | null;
     created_at: string;
-  }>;
+  }>(
+    `SELECT id, action, entity_type, entity_id, details, created_at
+       FROM audit_logs
+       WHERE individual_account_id = ?
+       ORDER BY created_at DESC
+       LIMIT 12`,
+    [accountId],
+  );
 
   return {
     ...account,
@@ -2646,31 +2689,31 @@ export const getProviderIndividualDetail = (accountId: string): ProviderIndividu
   };
 };
 
-export const getProviderIndividualBilling = (accountId: string): ProviderIndividualBilling => {
-  const account = getIndividualRow(accountId);
+export const getProviderIndividualBilling = async (
+  accountId: string,
+): Promise<ProviderIndividualBilling> => {
+  const account = await getIndividualRow(accountId);
   if (!account) {
     throw new AppError("Individual account not found.", 404);
   }
 
-  const usage = db
-    .prepare(
+  const [usage, history, subscription, paymentMethod, invoices] = await Promise.all([
+    qGet<{
+      documents: number;
+      conversations: number;
+      tickets: number;
+      training_sources: number;
+      notifications: number;
+    }>(
       `SELECT
          (SELECT COUNT(*) FROM documents WHERE individual_account_id = ?) AS documents,
          (SELECT COUNT(*) FROM conversations WHERE individual_account_id = ?) AS conversations,
          (SELECT COUNT(*) FROM support_tickets WHERE individual_account_id = ?) AS tickets,
          (SELECT COUNT(*) FROM training_sources WHERE individual_account_id = ?) AS training_sources,
          (SELECT COUNT(*) FROM notifications WHERE individual_account_id = ?) AS notifications`,
-    )
-    .get(accountId, accountId, accountId, accountId, accountId) as {
-    documents: number;
-    conversations: number;
-    tickets: number;
-    training_sources: number;
-    notifications: number;
-  };
-
-  const history = db
-    .prepare(
+      [accountId, accountId, accountId, accountId, accountId],
+    ),
+    qAll<ProviderIndividualBillingEventRow>(
       `SELECT
          id,
          event_type,
@@ -2685,50 +2728,59 @@ export const getProviderIndividualBilling = (accountId: string): ProviderIndivid
        WHERE individual_account_id = ?
        ORDER BY created_at DESC
        LIMIT 50`,
-    )
-    .all(accountId) as ProviderIndividualBillingEventRow[];
+      [accountId],
+    ),
+    getCurrentBillingSubscriptionForIndividual(accountId),
+    getDefaultPaymentMethodForIndividual(accountId),
+    getBillingInvoicesForIndividual(accountId, 24),
+  ]);
 
   return {
     account,
-    usage,
+    usage: usage ?? {
+      documents: 0,
+      conversations: 0,
+      tickets: 0,
+      training_sources: 0,
+      notifications: 0,
+    },
     history,
-    subscription:
-      (getCurrentBillingSubscriptionForIndividual(accountId) as BillingStateRecord | null) ?? null,
-    payment_method:
-      (getDefaultPaymentMethodForIndividual(accountId) as BillingStateRecord | null) ?? null,
-    invoices: getBillingInvoicesForIndividual(accountId, 24),
+    subscription: (subscription as BillingStateRecord | null) ?? null,
+    payment_method: (paymentMethod as BillingStateRecord | null) ?? null,
+    invoices,
   };
 };
 
-export const getProviderIndividualSupport = (accountId: string): ProviderSupportTicketRow[] => {
-  if (!getIndividualRow(accountId)) {
+export const getProviderIndividualSupport = async (
+  accountId: string,
+): Promise<ProviderSupportTicketRow[]> => {
+  if (!(await getIndividualRow(accountId))) {
     throw new AppError("Individual account not found.", 404);
   }
 
-  return db
-    .prepare(
-      `SELECT
-         st.id,
-         st.subject,
-         st.category,
-         st.priority,
-         st.message,
-         st.status,
-         st.created_at,
-         st.updated_at,
-         st.assigned_provider_id,
-         st.resolution_notes,
-         st.resolved_at,
-         u.name AS user_name,
-         u.email AS user_email,
-         assignee.name AS assigned_provider_name
-       FROM support_tickets st
-       LEFT JOIN users u ON st.user_id = u.id
-       LEFT JOIN users assignee ON assignee.id = st.assigned_provider_id
-       WHERE st.individual_account_id = ?
-       ORDER BY st.created_at DESC`,
-    )
-    .all(accountId) as ProviderSupportTicketRow[];
+  return qAll<ProviderSupportTicketRow>(
+    `SELECT
+       st.id,
+       st.subject,
+       st.category,
+       st.priority,
+       st.message,
+       st.status,
+       st.created_at,
+       st.updated_at,
+       st.assigned_provider_id,
+       st.resolution_notes,
+       st.resolved_at,
+       u.name AS user_name,
+       u.email AS user_email,
+       assignee.name AS assigned_provider_name
+     FROM support_tickets st
+     LEFT JOIN users u ON st.user_id = u.id
+     LEFT JOIN users assignee ON assignee.id = st.assigned_provider_id
+     WHERE st.individual_account_id = ?
+     ORDER BY st.created_at DESC`,
+    [accountId],
+  );
 };
 
 export const createProviderIndividual = async (
@@ -2753,18 +2805,19 @@ export const createProviderIndividual = async (
     throw new AppError("Email is required.", 400);
   }
 
-  const existingUser = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
+  const existingUser = await qGet<{ id: string }>("SELECT id FROM users WHERE email = ?", [email]);
   if (existingUser) {
     throw new AppError("A user with this email already exists.", 409);
   }
 
   const plan = normalizePlan(input.plan);
   const onboardingMode = input.onboarding_mode === "invite" ? "invite" : "temp_password";
+  const generatedTemporaryPassword = await generatePolicyCompliantTemporaryPassword(null);
   const temporaryPassword =
     onboardingMode === "temp_password"
-      ? input.temporary_password?.trim() || generatePolicyCompliantTemporaryPassword(null)
-      : generatePolicyCompliantTemporaryPassword(null);
-  assertPasswordMeetsPolicy(temporaryPassword, null);
+      ? input.temporary_password?.trim() || generatedTemporaryPassword
+      : generatedTemporaryPassword;
+  await assertPasswordMeetsPolicy(temporaryPassword, null);
   const passwordHash = await bcrypt.hash(temporaryPassword, 12);
 
   const user = await provisionIndividualWorkspace({
@@ -2787,7 +2840,7 @@ export const createProviderIndividual = async (
           activation_preview_url: null,
         };
 
-  db.prepare(
+  await qRun(
     `INSERT INTO audit_logs (
        id,
        user_id,
@@ -2798,13 +2851,14 @@ export const createProviderIndividual = async (
        school_id,
        individual_account_id
      ) VALUES (?, ?, 'CREATE_INDIVIDUAL', 'INDIVIDUAL_ACCOUNT', ?, ?, ?, ?)`,
-  ).run(
-    uuidv4(),
-    actorId,
-    user.individual_account_id,
-    `Provider created ${email} using ${onboardingMode} onboarding.`,
-    null,
-    user.individual_account_id,
+    [
+      uuidv4(),
+      actorId,
+      user.individual_account_id,
+      `Provider created ${email} using ${onboardingMode} onboarding.`,
+      null,
+      user.individual_account_id,
+    ],
   );
 
   emitProviderActivityUpdated({
@@ -2832,15 +2886,16 @@ export const createProviderIndividual = async (
     },
   });
 
+  const detail = await getProviderIndividualDetail(user.individual_account_id);
   return {
-    ...getProviderIndividualDetail(user.individual_account_id),
+    ...detail,
     onboarding_mode: onboardingMode,
     temporary_password: onboardingMode === "temp_password" ? temporaryPassword : null,
     ...activation,
   };
 };
 
-export const updateProviderIndividual = (
+export const updateProviderIndividual = async (
   accountId: string,
   input: {
     name?: string;
@@ -2853,17 +2908,18 @@ export const updateProviderIndividual = (
     marketing_opt_in?: boolean;
   },
   actorId: string,
-): ProviderIndividualDetail => {
-  const existing = getIndividualRow(accountId);
+): Promise<ProviderIndividualDetail> => {
+  const existing = await getIndividualRow(accountId);
   if (!existing) {
     throw new AppError("Individual account not found.", 404);
   }
 
   const email = input.email?.trim().toLowerCase();
   if (email && email !== existing.user_email) {
-    const duplicate = db
-      .prepare("SELECT id FROM users WHERE email = ? AND id != ?")
-      .get(email, existing.user_id);
+    const duplicate = await qGet<{ id: string }>(
+      "SELECT id FROM users WHERE email = ? AND id != ?",
+      [email, existing.user_id],
+    );
     if (duplicate) {
       throw new AppError("That email is already in use.", 409);
     }
@@ -2884,17 +2940,18 @@ export const updateProviderIndividual = (
       ? `Provider individual profile updated: ${updatedFields.join(", ")}.`
       : "Provider individual profile saved.";
 
-  db.transaction(() => {
-    db.prepare(
+  await knex.transaction(async (trx) => {
+    await trx.raw(
       `UPDATE users
        SET name = COALESCE(?, name),
            email = COALESCE(?, email),
            phone = COALESCE(?, phone),
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-    ).run(input.name?.trim() || null, email || null, input.phone?.trim() || null, existing.user_id);
+      [input.name?.trim() || null, email || null, input.phone?.trim() || null, existing.user_id],
+    );
 
-    db.prepare(
+    await trx.raw(
       `UPDATE individual_accounts
        SET display_name = COALESCE(?, display_name),
            billing_email = COALESCE(?, billing_email),
@@ -2902,24 +2959,26 @@ export const updateProviderIndividual = (
            country = COALESCE(?, country),
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-    ).run(
-      input.display_name?.trim() || null,
-      input.billing_email?.trim().toLowerCase() || null,
-      input.timezone?.trim() || null,
-      input.country?.trim() || null,
-      accountId,
+      [
+        input.display_name?.trim() || null,
+        input.billing_email?.trim().toLowerCase() || null,
+        input.timezone?.trim() || null,
+        input.country?.trim() || null,
+        accountId,
+      ],
     );
 
     if (input.marketing_opt_in !== undefined) {
-      db.prepare(
+      await trx.raw(
         `UPDATE individual_profiles
          SET marketing_opt_in = ?,
              updated_at = CURRENT_TIMESTAMP
          WHERE individual_account_id = ?`,
-      ).run(input.marketing_opt_in ? 1 : 0, accountId);
+        [input.marketing_opt_in ? 1 : 0, accountId],
+      );
     }
 
-    db.prepare(
+    await trx.raw(
       `INSERT INTO audit_logs (
          id,
          user_id,
@@ -2930,8 +2989,9 @@ export const updateProviderIndividual = (
          school_id,
          individual_account_id
        ) VALUES (?, ?, 'PROVIDER_INDIVIDUAL_PROFILE_UPDATED', 'INDIVIDUAL_ACCOUNT', ?, ?, 'platform', ?)`,
-    ).run(uuidv4(), actorId, accountId, details, accountId);
-  })();
+      [uuidv4(), actorId, accountId, details, accountId],
+    );
+  });
 
   emitProviderActivityUpdated({
     entity_type: "INDIVIDUAL_ACCOUNT",
@@ -2961,13 +3021,13 @@ export const updateProviderIndividual = (
   return getProviderIndividualDetail(accountId);
 };
 
-export const setProviderIndividualLifecycle = (
+export const setProviderIndividualLifecycle = async (
   accountId: string,
   nextStatus: "active" | "suspended" | "cancelled",
   actorId: string,
   notes?: string,
-): ProviderIndividualDetail => {
-  const existing = getIndividualRow(accountId);
+): Promise<ProviderIndividualDetail> => {
+  const existing = await getIndividualRow(accountId);
   if (!existing) {
     throw new AppError("Individual account not found.", 404);
   }
@@ -2979,31 +3039,36 @@ export const setProviderIndividualLifecycle = (
         ? "suspension"
         : "cancellation";
 
-  db.transaction(() => {
-    db.prepare(
+  await knex.transaction(async (trx) => {
+    await trx.raw(
       `UPDATE individual_accounts
        SET status = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-    ).run(nextStatus, accountId);
+      [nextStatus, accountId],
+    );
 
-    db.prepare(
+    await trx.raw(
       `UPDATE users
        SET is_active = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-    ).run(nextStatus === "active" ? 1 : 0, existing.user_id);
+      [nextStatus === "active" ? 1 : 0, existing.user_id],
+    );
 
-    appendAccountBillingEvent({
-      individualAccountId: accountId,
-      eventType,
-      oldValue: existing.status,
-      newValue: nextStatus,
-      notes: notes?.trim() || null,
-      createdBy: actorId,
-    });
+    await appendAccountBillingEvent(
+      {
+        individualAccountId: accountId,
+        eventType,
+        oldValue: existing.status,
+        newValue: nextStatus,
+        notes: notes?.trim() || null,
+        createdBy: actorId,
+      },
+      trx,
+    );
 
-    db.prepare(
+    await trx.raw(
       `INSERT INTO audit_logs (
          id,
          user_id,
@@ -3014,14 +3079,15 @@ export const setProviderIndividualLifecycle = (
          school_id,
          individual_account_id
        ) VALUES (?, ?, 'PROVIDER_INDIVIDUAL_LIFECYCLE_UPDATED', 'INDIVIDUAL_ACCOUNT', ?, ?, 'platform', ?)`,
-    ).run(
-      uuidv4(),
-      actorId,
-      accountId,
-      `Provider individual lifecycle changed from ${existing.status} to ${nextStatus}.`,
-      accountId,
+      [
+        uuidv4(),
+        actorId,
+        accountId,
+        `Provider individual lifecycle changed from ${existing.status} to ${nextStatus}.`,
+        accountId,
+      ],
     );
-  })();
+  });
 
   emitProviderActivityUpdated({
     entity_type: "INDIVIDUAL_ACCOUNT",
@@ -3049,35 +3115,39 @@ export const setProviderIndividualLifecycle = (
   return getProviderIndividualDetail(accountId);
 };
 
-export const changeProviderIndividualPlan = (
+export const changeProviderIndividualPlan = async (
   accountId: string,
   input: { plan?: string; notes?: string },
   actorId: string,
-): ProviderIndividualDetail => {
-  const existing = getIndividualRow(accountId);
+): Promise<ProviderIndividualDetail> => {
+  const existing = await getIndividualRow(accountId);
   if (!existing) {
     throw new AppError("Individual account not found.", 404);
   }
 
   const plan = normalizePlan(input.plan);
-  db.transaction(() => {
-    db.prepare(
+  await knex.transaction(async (trx) => {
+    await trx.raw(
       `UPDATE individual_accounts
        SET plan = ?,
            updated_at = CURRENT_TIMESTAMP
        WHERE id = ?`,
-    ).run(plan, accountId);
+      [plan, accountId],
+    );
 
-    appendAccountBillingEvent({
-      individualAccountId: accountId,
-      eventType: "plan_change",
-      oldValue: existing.plan,
-      newValue: plan,
-      notes: input.notes?.trim() || null,
-      createdBy: actorId,
-    });
+    await appendAccountBillingEvent(
+      {
+        individualAccountId: accountId,
+        eventType: "plan_change",
+        oldValue: existing.plan,
+        newValue: plan,
+        notes: input.notes?.trim() || null,
+        createdBy: actorId,
+      },
+      trx,
+    );
 
-    db.prepare(
+    await trx.raw(
       `INSERT INTO audit_logs (
          id,
          user_id,
@@ -3088,14 +3158,15 @@ export const changeProviderIndividualPlan = (
          school_id,
          individual_account_id
        ) VALUES (?, ?, 'PROVIDER_INDIVIDUAL_PLAN_CHANGED', 'INDIVIDUAL_ACCOUNT', ?, ?, 'platform', ?)`,
-    ).run(
-      uuidv4(),
-      actorId,
-      accountId,
-      `Provider individual plan changed from ${existing.plan} to ${plan}.`,
-      accountId,
+      [
+        uuidv4(),
+        actorId,
+        accountId,
+        `Provider individual plan changed from ${existing.plan} to ${plan}.`,
+        accountId,
+      ],
     );
-  })();
+  });
 
   emitProviderActivityUpdated({
     entity_type: "INDIVIDUAL_ACCOUNT",
@@ -3122,7 +3193,7 @@ export const changeProviderIndividualPlan = (
   return getProviderIndividualDetail(accountId);
 };
 
-export const recordProviderIndividualBillingEvent = (
+export const recordProviderIndividualBillingEvent = async (
   accountId: string,
   input: {
     event_type?: string;
@@ -3133,43 +3204,49 @@ export const recordProviderIndividualBillingEvent = (
     new_value?: string;
   },
   actorId: string,
-): ProviderIndividualBilling => {
-  if (!getIndividualRow(accountId)) {
+): Promise<ProviderIndividualBilling> => {
+  if (!(await getIndividualRow(accountId))) {
     throw new AppError("Individual account not found.", 404);
   }
 
   const eventType = normalizeBillingEventType(input.event_type);
   const currency = input.currency ?? "USD";
 
-  appendAccountBillingEvent({
-    individualAccountId: accountId,
-    eventType,
-    oldValue: input.old_value ?? null,
-    newValue: input.new_value ?? null,
-    amount: input.amount ?? null,
-    currency,
-    notes: input.notes?.trim() || null,
-    createdBy: actorId,
-  });
+  await knex.transaction(async (trx) => {
+    await appendAccountBillingEvent(
+      {
+        individualAccountId: accountId,
+        eventType,
+        oldValue: input.old_value ?? null,
+        newValue: input.new_value ?? null,
+        amount: input.amount ?? null,
+        currency,
+        notes: input.notes?.trim() || null,
+        createdBy: actorId,
+      },
+      trx,
+    );
 
-  db.prepare(
-    `INSERT INTO audit_logs (
-       id,
-       user_id,
-       action,
-       entity_type,
-       entity_id,
-       details,
-       school_id,
-       individual_account_id
-     ) VALUES (?, ?, 'PROVIDER_BILLING_EVENT_RECORDED', 'INDIVIDUAL_ACCOUNT', ?, ?, 'platform', ?)`,
-  ).run(
-    uuidv4(),
-    actorId,
-    accountId,
-    `Provider billing event recorded for individual account: ${eventType}.`,
-    accountId,
-  );
+    await trx.raw(
+      `INSERT INTO audit_logs (
+         id,
+         user_id,
+         action,
+         entity_type,
+         entity_id,
+         details,
+         school_id,
+         individual_account_id
+       ) VALUES (?, ?, 'PROVIDER_BILLING_EVENT_RECORDED', 'INDIVIDUAL_ACCOUNT', ?, ?, 'platform', ?)`,
+      [
+        uuidv4(),
+        actorId,
+        accountId,
+        `Provider billing event recorded for individual account: ${eventType}.`,
+        accountId,
+      ],
+    );
+  });
 
   emitProviderActivityUpdated({
     entity_type: "INDIVIDUAL_ACCOUNT",
@@ -3198,47 +3275,41 @@ export const recordProviderIndividualBillingEvent = (
   return getProviderIndividualBilling(accountId);
 };
 
-export const getProviderBillingSummary = (): ProviderBillingSummary => {
-  const row = db
-    .prepare(
+export const getProviderBillingSummary = async (): Promise<ProviderBillingSummary> => {
+  const monthWindow = getUtcMonthWindow();
+  const [row, schoolPlanMix, individualPlanMix] = await Promise.all([
+    qGet<{
+      total: number;
+      thisMonth: number;
+      pending: number;
+      overdue: number;
+      schoolRevenue: number;
+      individualRevenue: number;
+    }>(
       `SELECT
          COALESCE(SUM(CASE WHEN status = 'paid' THEN amount_paid ELSE 0 END), 0) AS total,
-         COALESCE(SUM(CASE WHEN status = 'paid' AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now') THEN amount_paid ELSE 0 END), 0) AS thisMonth,
+         COALESCE(SUM(CASE WHEN status = 'paid' AND created_at >= ? AND created_at < ? THEN amount_paid ELSE 0 END), 0) AS thisMonth,
          COALESCE(SUM(CASE WHEN status NOT IN ('paid', 'void') THEN amount_remaining ELSE 0 END), 0) AS pending,
          SUM(CASE WHEN status IN ('open','past_due','unpaid','overdue','uncollectible') THEN 1 ELSE 0 END) AS overdue,
          COALESCE(SUM(CASE WHEN school_id IS NOT NULL AND status = 'paid' THEN amount_paid ELSE 0 END), 0) AS schoolRevenue,
          COALESCE(SUM(CASE WHEN individual_account_id IS NOT NULL AND status = 'paid' THEN amount_paid ELSE 0 END), 0) AS individualRevenue
        FROM billing_invoices`,
-    )
-    .get() as
-    | {
-        total: number;
-        thisMonth: number;
-        pending: number;
-        overdue: number;
-        schoolRevenue: number;
-        individualRevenue: number;
-      }
-    | undefined;
-
-  const schoolPlanMix = db
-    .prepare(
+      [monthWindow.start, monthWindow.end],
+    ),
+    qAll<{ plan: string; count: number }>(
       `SELECT plan, COUNT(*) as count
        FROM schools
        WHERE tenant_type = 'school'
        GROUP BY plan
        ORDER BY count DESC`,
-    )
-    .all() as Array<{ plan: string; count: number }>;
-
-  const individualPlanMix = db
-    .prepare(
+    ),
+    qAll<{ plan: string; count: number }>(
       `SELECT plan, COUNT(*) as count
        FROM individual_accounts
        GROUP BY plan
        ORDER BY count DESC`,
-    )
-    .all() as Array<{ plan: string; count: number }>;
+    ),
+  ]);
 
   return {
     ...(row ?? {
@@ -3254,38 +3325,42 @@ export const getProviderBillingSummary = (): ProviderBillingSummary => {
   };
 };
 
-export const listProviderBillingInvoices = (limit = 200) => {
-  return db
-    .prepare(
-      `SELECT
-         i.id,
-         i.status,
-         i.currency,
-         i.amount_due,
-         i.amount_paid,
-         i.amount_remaining,
-         i.due_date,
-         i.created_at,
-         i.hosted_invoice_url,
-         i.invoice_pdf,
-         COALESCE(s.name, ia.display_name) AS owner_name,
-         COALESCE(s.plan, ia.plan) AS owner_plan,
-         CASE WHEN i.individual_account_id IS NOT NULL THEN 'individual' ELSE 'school' END AS owner_type,
-         i.school_id,
-         i.individual_account_id
-       FROM billing_invoices i
-       LEFT JOIN schools s ON i.school_id = s.id AND s.tenant_type = 'school'
-       LEFT JOIN individual_accounts ia ON i.individual_account_id = ia.id
-       ORDER BY i.created_at DESC
-       LIMIT ?`,
-    )
-    .all(limit) as ProviderBillingInvoiceRow[];
+export const listProviderBillingInvoices = async (
+  limit = 200,
+): Promise<ProviderBillingInvoiceRow[]> => {
+  return qAll<ProviderBillingInvoiceRow>(
+    `SELECT
+       i.id,
+       i.status,
+       i.currency,
+       i.amount_due,
+       i.amount_paid,
+       i.amount_remaining,
+       i.due_date,
+       i.created_at,
+       i.hosted_invoice_url,
+       i.invoice_pdf,
+       COALESCE(s.name, ia.display_name) AS owner_name,
+       COALESCE(s.plan, ia.plan) AS owner_plan,
+       CASE WHEN i.individual_account_id IS NOT NULL THEN 'individual' ELSE 'school' END AS owner_type,
+       i.school_id,
+       i.individual_account_id
+     FROM billing_invoices i
+     LEFT JOIN schools s ON i.school_id = s.id AND s.tenant_type = 'school'
+     LEFT JOIN individual_accounts ia ON i.individual_account_id = ia.id
+     ORDER BY i.created_at DESC
+     LIMIT ?`,
+    [limit],
+  );
 };
 
-export const listProviderBillingPlans = (): ProviderBillingPlanSummary[] => {
-  const planUsageRows = db
-    .prepare(
-      `SELECT plan, COUNT(*) as school_count, 0 as individual_count
+export const listProviderBillingPlans = async (): Promise<ProviderBillingPlanSummary[]> => {
+  const planUsageRows = await qAll<{
+    plan: BillingPlan;
+    school_count: number;
+    individual_count: number;
+  }>(
+    `SELECT plan, COUNT(*) as school_count, 0 as individual_count
        FROM schools
        WHERE tenant_type = 'school'
        GROUP BY plan
@@ -3293,16 +3368,11 @@ export const listProviderBillingPlans = (): ProviderBillingPlanSummary[] => {
        SELECT plan, 0 as school_count, COUNT(*) as individual_count
        FROM individual_accounts
        GROUP BY plan`,
-    )
-    .all() as Array<{
-    plan: BillingPlan;
-    school_count: number;
-    individual_count: number;
-  }>;
+  );
 
   const usageMap = new Map<BillingPlan, { schoolCount: number; individualCount: number }>();
 
-  planUsageRows.forEach((row) => {
+  for (const row of planUsageRows) {
     const current = usageMap.get(row.plan) ?? {
       schoolCount: 0,
       individualCount: 0,
@@ -3310,9 +3380,10 @@ export const listProviderBillingPlans = (): ProviderBillingPlanSummary[] => {
     current.schoolCount += Number(row.school_count ?? 0);
     current.individualCount += Number(row.individual_count ?? 0);
     usageMap.set(row.plan, current);
-  });
+  }
 
-  return listBillingPlans().map((plan) => ({
+  const planCatalog = await listBillingPlans();
+  return planCatalog.map((plan) => ({
     ...plan,
     school_count: usageMap.get(plan.id)?.schoolCount ?? 0,
     individual_count: usageMap.get(plan.id)?.individualCount ?? 0,
@@ -3471,9 +3542,25 @@ export const getProviderAnalyticsOverview = async (): Promise<ProviderAnalyticsO
   };
 };
 
-export const getProviderGrowthOverview = (): ProviderGrowthOverview => {
-  const funnel = db
-    .prepare(
+export const getProviderGrowthOverview = async (): Promise<ProviderGrowthOverview> => {
+  const [
+    funnel,
+    sourceMix,
+    inquiryRows,
+    applicationRows,
+    enrollmentRows,
+    schoolRows,
+    individualRows,
+    recentPipeline,
+  ] = await Promise.all([
+    qGet<{
+      inquiries: number;
+      applications: number;
+      acceptedApplications: number;
+      activeEnrollments: number;
+      schoolsCreated: number;
+      individualRegistrations: number;
+    }>(
       `SELECT
          (SELECT COUNT(*) FROM inquiries) AS inquiries,
          (SELECT COUNT(*) FROM applications) AS applications,
@@ -3481,106 +3568,71 @@ export const getProviderGrowthOverview = (): ProviderGrowthOverview => {
          (SELECT COUNT(*) FROM enrollments WHERE status = 'active') AS activeEnrollments,
          (SELECT COUNT(*) FROM schools WHERE tenant_type = 'school') AS schoolsCreated,
          (SELECT COUNT(*) FROM individual_accounts) AS individualRegistrations`,
-    )
-    .get() as
-    | {
-        inquiries: number;
-        applications: number;
-        acceptedApplications: number;
-        activeEnrollments: number;
-        schoolsCreated: number;
-        individualRegistrations: number;
-      }
-    | undefined;
-
-  const sourceMix = db
-    .prepare(
+    ),
+    qAll<{ source: string; count: number }>(
       `SELECT COALESCE(source, 'unknown') as source, COUNT(*) as count
        FROM inquiries
        GROUP BY COALESCE(source, 'unknown')
        ORDER BY count DESC`,
-    )
-    .all() as Array<{ source: string; count: number }>;
-
-  const trendRows = db
-    .prepare(
+    ),
+    qAll<ProviderAnalyticsCreatedAtRow>("SELECT created_at FROM inquiries"),
+    qAll<ProviderAnalyticsCreatedAtRow>("SELECT created_at FROM applications"),
+    qAll<ProviderAnalyticsCreatedAtRow>("SELECT created_at FROM enrollments"),
+    qAll<ProviderAnalyticsCreatedAtRow>(
+      "SELECT created_at FROM schools WHERE tenant_type = 'school'",
+    ),
+    qAll<ProviderAnalyticsCreatedAtRow>("SELECT created_at FROM individual_accounts"),
+    qAll<{
+      id: string;
+      type: string;
+      label: string;
+      plan: string;
+      created_at: string;
+    }>(
       `SELECT
-         month,
-         SUM(inquiries) as inquiries,
-         SUM(applications) as applications,
-         SUM(enrollments) as enrollments,
-         SUM(schools) as schools,
-         SUM(individuals) as individuals
-       FROM (
-         SELECT strftime('%Y-%m', created_at) as month, COUNT(*) as inquiries, 0 as applications, 0 as enrollments, 0 as schools, 0 as individuals
-         FROM inquiries
-         GROUP BY month
-         UNION ALL
-         SELECT strftime('%Y-%m', created_at) as month, 0, COUNT(*), 0, 0, 0
-         FROM applications
-         GROUP BY month
-         UNION ALL
-         SELECT strftime('%Y-%m', created_at) as month, 0, 0, COUNT(*), 0, 0
-         FROM enrollments
-         GROUP BY month
-         UNION ALL
-         SELECT strftime('%Y-%m', created_at) as month, 0, 0, 0, COUNT(*), 0
-         FROM schools
-         WHERE tenant_type = 'school'
-         GROUP BY month
-         UNION ALL
-         SELECT strftime('%Y-%m', created_at) as month, 0, 0, 0, 0, COUNT(*)
-         FROM individual_accounts
-         GROUP BY month
-       )
-       GROUP BY month
-       ORDER BY month ASC`,
-    )
-    .all() as Array<{
-    month: string;
-    inquiries: number;
-    applications: number;
-    enrollments: number;
-    schools: number;
-    individuals: number;
-  }>;
-
-  const trends = fillMonthSeries(trendRows, [
-    "inquiries",
-    "applications",
-    "enrollments",
-    "schools",
-    "individuals",
-  ]);
-
-  const recentPipeline = db
-    .prepare(
-      `SELECT
-         'school' as type,
+         'school' AS type,
          id,
-         name as label,
+         name AS label,
          plan,
          created_at
        FROM schools
        WHERE tenant_type = 'school'
        UNION ALL
        SELECT
-         'individual' as type,
+         'individual' AS type,
          id,
-         display_name as label,
+         display_name AS label,
          plan,
          created_at
        FROM individual_accounts
        ORDER BY created_at DESC
        LIMIT 12`,
-    )
-    .all() as Array<{
-    id: string;
-    type: string;
-    label: string;
-    plan: string;
-    created_at: string;
-  }>;
+    ),
+  ]);
+
+  const inquiryCounts = new Map(
+    buildMonthlyCountRows(inquiryRows).map((row) => [row.month, row.count]),
+  );
+  const applicationCounts = new Map(
+    buildMonthlyCountRows(applicationRows).map((row) => [row.month, row.count]),
+  );
+  const enrollmentCounts = new Map(
+    buildMonthlyCountRows(enrollmentRows).map((row) => [row.month, row.count]),
+  );
+  const schoolCounts = new Map(
+    buildMonthlyCountRows(schoolRows).map((row) => [row.month, row.count]),
+  );
+  const individualCounts = new Map(
+    buildMonthlyCountRows(individualRows).map((row) => [row.month, row.count]),
+  );
+  const trends = getMonthKeys().map((month) => ({
+    month,
+    inquiries: inquiryCounts.get(month) ?? 0,
+    applications: applicationCounts.get(month) ?? 0,
+    enrollments: enrollmentCounts.get(month) ?? 0,
+    schools: schoolCounts.get(month) ?? 0,
+    individuals: individualCounts.get(month) ?? 0,
+  }));
 
   return {
     funnel: funnel ?? {
@@ -3597,10 +3649,23 @@ export const getProviderGrowthOverview = (): ProviderGrowthOverview => {
   };
 };
 
-export const getProviderComplianceOverview = (): ProviderComplianceOverview => {
+export const getProviderComplianceOverview = async (): Promise<ProviderComplianceOverview> => {
   const currentYear = String(new Date().getUTCFullYear());
-  const summary = db
-    .prepare(
+  const [
+    summary,
+    activeSchoolsRow,
+    completedThisYearRow,
+    recentActivity,
+    reportTypeBreakdown,
+    reportYears,
+  ] = await Promise.all([
+    qGet<{
+      total_reports: number;
+      submitted_reports: number;
+      generated_reports: number;
+      pending_reports: number;
+      error_reports: number;
+    }>(
       `SELECT
          COUNT(*) as total_reports,
          SUM(CASE WHEN status = 'submitted' THEN 1 ELSE 0 END) as submitted_reports,
@@ -3608,41 +3673,27 @@ export const getProviderComplianceOverview = (): ProviderComplianceOverview => {
          SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) as pending_reports,
          SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) as error_reports
        FROM compliance_exports`,
-    )
-    .get() as
-    | {
-        total_reports: number;
-        submitted_reports: number;
-        generated_reports: number;
-        pending_reports: number;
-        error_reports: number;
-      }
-    | undefined;
-
-  const activeSchools =
-    (
-      db
-        .prepare(
-          "SELECT COUNT(*) as count FROM schools WHERE tenant_type = 'school' AND status IN ('trial','active')",
-        )
-        .get() as { count: number } | undefined
-    )?.count ?? 0;
-
-  const completedThisYear =
-    (
-      db
-        .prepare(
-          `SELECT COUNT(DISTINCT school_id || ':' || report_type) as count
-           FROM compliance_exports
-           WHERE report_year = ? AND status IN ('generated', 'submitted')`,
-        )
-        .get(currentYear) as { count: number } | undefined
-    )?.count ?? 0;
-
-  const expectedThisYear = activeSchools * COMPLIANCE_REPORT_TYPES.length;
-
-  const recentActivity = db
-    .prepare(
+    ),
+    qGet<{ count: number }>(
+      "SELECT COUNT(*) as count FROM schools WHERE tenant_type = 'school' AND status IN ('trial','active')",
+    ),
+    qGet<{ count: number }>(
+      `SELECT COUNT(DISTINCT school_id || ':' || report_type) as count
+         FROM compliance_exports
+         WHERE report_year = ? AND status IN ('generated', 'submitted')`,
+      [currentYear],
+    ),
+    qAll<{
+      id: string;
+      report_type: string;
+      report_year: string;
+      status: string;
+      generated_at: string;
+      submitted_at?: string | null;
+      notes?: string | null;
+      school_name?: string | null;
+      generated_by_name?: string | null;
+    }>(
       `SELECT
          ce.id,
          ce.report_type,
@@ -3658,21 +3709,14 @@ export const getProviderComplianceOverview = (): ProviderComplianceOverview => {
        LEFT JOIN users u ON ce.generated_by = u.id
        ORDER BY COALESCE(ce.submitted_at, ce.generated_at) DESC
        LIMIT 20`,
-    )
-    .all() as Array<{
-    id: string;
-    report_type: string;
-    report_year: string;
-    status: string;
-    generated_at: string;
-    submitted_at?: string | null;
-    notes?: string | null;
-    school_name?: string | null;
-    generated_by_name?: string | null;
-  }>;
-
-  const reportTypeBreakdown = db
-    .prepare(
+    ),
+    qAll<{
+      report_type: string;
+      submitted: number;
+      generated: number;
+      pending: number;
+      errors: number;
+    }>(
       `SELECT
          report_type,
          SUM(CASE WHEN status = 'submitted' THEN 1 ELSE 0 END) as submitted,
@@ -3682,23 +3726,18 @@ export const getProviderComplianceOverview = (): ProviderComplianceOverview => {
        FROM compliance_exports
        GROUP BY report_type
        ORDER BY report_type ASC`,
-    )
-    .all() as Array<{
-    report_type: string;
-    submitted: number;
-    generated: number;
-    pending: number;
-    errors: number;
-  }>;
-
-  const reportYears = db
-    .prepare(
+    ),
+    qAll<{ report_year: string }>(
       `SELECT DISTINCT report_year
        FROM compliance_exports
        WHERE report_year IS NOT NULL AND TRIM(report_year) <> ''
        ORDER BY report_year DESC`,
-    )
-    .all() as Array<{ report_year: string }>;
+    ),
+  ]);
+
+  const activeSchools = activeSchoolsRow?.count ?? 0;
+  const completedThisYear = completedThisYearRow?.count ?? 0;
+  const expectedThisYear = activeSchools * COMPLIANCE_REPORT_TYPES.length;
 
   return {
     summary: summary ?? {
@@ -3718,11 +3757,11 @@ export const getProviderComplianceOverview = (): ProviderComplianceOverview => {
   };
 };
 
-export const listProviderComplianceReports = (filters?: {
+export const listProviderComplianceReports = async (filters?: {
   report_type?: string;
   status?: string;
   year?: string;
-}): ProviderComplianceReport[] => {
+}): Promise<ProviderComplianceReport[]> => {
   const params: Array<string> = [];
   let sql = `SELECT
       ce.id,
@@ -3755,52 +3794,47 @@ export const listProviderComplianceReports = (filters?: {
     params.push(filters.year.trim());
   }
   sql += " ORDER BY COALESCE(ce.submitted_at, ce.generated_at) DESC";
-  return db.prepare(sql).all(...params) as ProviderComplianceReport[];
+  return qAll<ProviderComplianceReport>(sql, params);
 };
 
-export const getProviderMarketplaceOverview = (): ProviderMarketplaceOverview => {
-  ensureProviderModuleCatalogSeeded();
-  const totalSchools =
-    (
-      db.prepare("SELECT COUNT(*) as count FROM schools WHERE tenant_type = 'school'").get() as
-        | { count: number }
-        | undefined
-    )?.count ?? 0;
-
-  const rows = db
-    .prepare(
+export const getProviderMarketplaceOverview = async (): Promise<ProviderMarketplaceOverview> => {
+  await ensureProviderModuleCatalogSeeded();
+  const [totalSchoolsRow, rows] = await Promise.all([
+    qGet<{ count: number }>("SELECT COUNT(*) as count FROM schools WHERE tenant_type = 'school'"),
+    qAll<{
+      module_key: string;
+      featured: number;
+      badge: string | null;
+      tagline: string | null;
+      marketing_copy: string | null;
+      accent: string | null;
+      plan_availability_json: string;
+      sort_order: number;
+      updated_at: string;
+      enabled_count: number;
+    }>(
       `SELECT
-         pmc.module_key,
-         pmc.featured,
-         pmc.badge,
-         pmc.tagline,
-         pmc.marketing_copy,
-         pmc.accent,
-         pmc.plan_availability_json,
-         pmc.sort_order,
-         pmc.updated_at,
-         COALESCE(mc.enabled_count, 0) as enabled_count
-       FROM provider_module_catalog pmc
-       LEFT JOIN (
-         SELECT module_key, COUNT(*) as enabled_count
-         FROM module_config
-         WHERE is_enabled = 1
-         GROUP BY module_key
-       ) mc ON mc.module_key = pmc.module_key
-       ORDER BY pmc.sort_order ASC, pmc.module_key ASC`,
-    )
-    .all() as Array<{
-    module_key: string;
-    featured: number;
-    badge: string | null;
-    tagline: string | null;
-    marketing_copy: string | null;
-    accent: string | null;
-    plan_availability_json: string;
-    sort_order: number;
-    updated_at: string;
-    enabled_count: number;
-  }>;
+       pmc.module_key,
+       pmc.featured,
+       pmc.badge,
+       pmc.tagline,
+       pmc.marketing_copy,
+       pmc.accent,
+       pmc.plan_availability_json,
+       pmc.sort_order,
+       pmc.updated_at,
+       COALESCE(mc.enabled_count, 0) as enabled_count
+     FROM provider_module_catalog pmc
+     LEFT JOIN (
+       SELECT module_key, COUNT(*) as enabled_count
+       FROM module_config
+       WHERE is_enabled = 1
+       GROUP BY module_key
+     ) mc ON mc.module_key = pmc.module_key
+     ORDER BY pmc.sort_order ASC, pmc.module_key ASC`,
+    ),
+  ]);
+  const totalSchools = totalSchoolsRow?.count ?? 0;
 
   const catalog = rows.map((row) => {
     const module = PLATFORM_MODULE_CATALOG.find((item) => item.key === row.module_key);
@@ -3830,7 +3864,7 @@ export const getProviderMarketplaceOverview = (): ProviderMarketplaceOverview =>
   };
 };
 
-export const updateProviderModuleCatalog = (
+export const updateProviderModuleCatalog = async (
   moduleKey: string,
   input: {
     featured?: boolean;
@@ -3843,7 +3877,7 @@ export const updateProviderModuleCatalog = (
   },
   actorId: string,
 ) => {
-  ensureProviderModuleCatalogSeeded();
+  await ensureProviderModuleCatalogSeeded();
   const exists = PLATFORM_MODULE_CATALOG.some((module) => module.key === moduleKey);
   if (!exists) {
     throw new AppError("Unknown module key.", 404);
@@ -3852,7 +3886,7 @@ export const updateProviderModuleCatalog = (
   const planAvailability =
     input.plan_availability?.filter((plan) => VALID_PLANS.includes(plan)) ?? undefined;
 
-  db.prepare(
+  await qRun(
     `UPDATE provider_module_catalog
      SET featured = COALESCE(?, featured),
          badge = COALESCE(?, badge),
@@ -3863,18 +3897,19 @@ export const updateProviderModuleCatalog = (
          sort_order = COALESCE(?, sort_order),
          updated_at = CURRENT_TIMESTAMP
      WHERE module_key = ?`,
-  ).run(
-    input.featured === undefined ? null : input.featured ? 1 : 0,
-    input.badge === undefined ? null : input.badge,
-    input.tagline === undefined ? null : input.tagline,
-    input.marketing_copy === undefined ? null : input.marketing_copy,
-    input.accent === undefined ? null : input.accent,
-    planAvailability === undefined ? null : JSON.stringify(planAvailability),
-    input.sort_order ?? null,
-    moduleKey,
+    [
+      input.featured === undefined ? null : input.featured ? 1 : 0,
+      input.badge === undefined ? null : input.badge,
+      input.tagline === undefined ? null : input.tagline,
+      input.marketing_copy === undefined ? null : input.marketing_copy,
+      input.accent === undefined ? null : input.accent,
+      planAvailability === undefined ? null : JSON.stringify(planAvailability),
+      input.sort_order ?? null,
+      moduleKey,
+    ],
   );
 
-  db.prepare(
+  await qRun(
     `INSERT INTO audit_logs (
        id,
        user_id,
@@ -3884,7 +3919,8 @@ export const updateProviderModuleCatalog = (
        details,
        school_id
      ) VALUES (?, ?, 'MARKETPLACE_MODULE_UPDATED', 'PROVIDER_MARKETPLACE_MODULE', ?, ?, 'platform')`,
-  ).run(uuidv4(), actorId, moduleKey, `Provider marketplace module "${moduleKey}" was updated.`);
+    [uuidv4(), actorId, moduleKey, `Provider marketplace module "${moduleKey}" was updated.`],
+  );
 
   emitProviderActivityUpdated({
     entity_type: "PROVIDER_MARKETPLACE_MODULE",
@@ -3911,13 +3947,15 @@ export const updateProviderModuleCatalog = (
     },
   });
 
-  return getProviderMarketplaceOverview().modules.find((module) => module.key === moduleKey);
+  return (await getProviderMarketplaceOverview()).modules.find(
+    (module) => module.key === moduleKey,
+  );
 };
 
-export const listProviderBroadcastTargets = (filters?: {
+export const listProviderBroadcastTargets = async (filters?: {
   q?: string;
   limit?: number;
-}): ProviderBroadcastTargetsResponse => {
+}): Promise<ProviderBroadcastTargetsResponse> => {
   const limit = Math.min(Math.max(Number(filters?.limit ?? 200), 1), 500);
   const searchTerm = filters?.q?.trim();
   const schoolParams: Array<string | number> = [];
@@ -3940,36 +3978,34 @@ export const listProviderBroadcastTargets = (filters?: {
   schoolParams.push(limit);
   individualParams.push(limit);
 
-  const schools = db
-    .prepare(
+  const [schools, individuals, schoolCountRow, individualCountRow] = await Promise.all([
+    qAll<SchoolBroadcastTargetRow>(
       `${schoolBroadcastTargetSelect}${schoolSearchClause}
-       ORDER BY name COLLATE NOCASE ASC
+       ORDER BY LOWER(name) ASC
        LIMIT ?`,
-    )
-    .all(...schoolParams) as SchoolBroadcastTargetRow[];
-  const individuals = db
-    .prepare(
+      schoolParams,
+    ),
+    qAll<IndividualBroadcastTargetRow>(
       `${individualBroadcastTargetSelect}${individualSearchClause}
-       ORDER BY ia.display_name COLLATE NOCASE ASC
+       ORDER BY LOWER(ia.display_name) ASC
        LIMIT ?`,
-    )
-    .all(...individualParams) as IndividualBroadcastTargetRow[];
-  const schoolCountRow = db
-    .prepare(
+      individualParams,
+    ),
+    qGet<{ count: number }>(
       `SELECT COUNT(*) as count
        FROM schools
        WHERE tenant_type = 'school'
          AND status IN ('trial','active')${schoolSearchClause}`,
-    )
-    .get(...schoolCountParams) as { count: number } | undefined;
-  const individualCountRow = db
-    .prepare(
+      schoolCountParams,
+    ),
+    qGet<{ count: number }>(
       `SELECT COUNT(*) as count
        FROM individual_accounts ia
        LEFT JOIN users u ON u.id = ia.user_id
        WHERE ia.status IN ('trial','active')${individualSearchClause}`,
-    )
-    .get(...individualCountParams) as { count: number } | undefined;
+      individualCountParams,
+    ),
+  ]);
 
   return {
     schools: schools.map((school) => ({
@@ -3994,72 +4030,68 @@ export const listProviderBroadcastTargets = (filters?: {
   };
 };
 
-export const previewProviderBroadcast = (
+export const previewProviderBroadcast = async (
   input: ProviderBroadcastPreviewRequest,
-): ProviderBroadcastPreview => {
-  return resolveProviderBroadcastTargeting(input).preview;
+): Promise<ProviderBroadcastPreview> => {
+  return (await resolveProviderBroadcastTargeting(input)).preview;
 };
 
-export const listProviderBroadcasts = (limit = 100): ProviderBroadcastRow[] => {
-  return db
-    .prepare(
-      `SELECT
-         pb.id,
-         pb.title,
-         pb.message,
-         pb.type,
-         pb.audience,
-         pb.filters_json,
-         pb.target_count,
-         pb.delivered_count,
-         pb.failed_count,
-         pb.created_at,
-         pb.created_by,
-         u.name as created_by_name
-       FROM provider_broadcasts pb
-       LEFT JOIN users u ON pb.created_by = u.id
-       ORDER BY pb.created_at DESC
-       LIMIT ?`,
-    )
-    .all(limit)
-    .map((row) => {
-      const typedRow = row as {
-        id: string;
-        title: string;
-        message: string;
-        type: "info" | "warning" | "success" | "error";
-        audience: "schools" | "individuals" | "all";
-        filters_json?: string | null;
-        target_count: number;
-        delivered_count: number;
-        failed_count: number;
-        created_at: string;
-        created_by_name?: string | null;
-      };
+export const listProviderBroadcasts = async (limit = 100): Promise<ProviderBroadcastRow[]> => {
+  const rows = await qAll<{
+    id: string;
+    title: string;
+    message: string;
+    type: "info" | "warning" | "success" | "error";
+    audience: "schools" | "individuals" | "all";
+    filters_json?: string | null;
+    target_count: number;
+    delivered_count: number;
+    failed_count: number;
+    created_at: string;
+    created_by_name?: string | null;
+  }>(
+    `SELECT
+       pb.id,
+       pb.title,
+       pb.message,
+       pb.type,
+       pb.audience,
+       pb.filters_json,
+       pb.target_count,
+       pb.delivered_count,
+       pb.failed_count,
+       pb.created_at,
+       pb.created_by,
+       u.name as created_by_name
+     FROM provider_broadcasts pb
+     LEFT JOIN users u ON pb.created_by = u.id
+     ORDER BY pb.created_at DESC
+     LIMIT ?`,
+    [limit],
+  );
 
-      return {
-        id: typedRow.id,
-        title: typedRow.title,
-        message: typedRow.message,
-        type: typedRow.type,
-        audience: typedRow.audience,
-        filters: parseJson(typedRow.filters_json, {
-          school_ids: [],
-          individual_account_ids: [],
-        }),
-        target_count: typedRow.target_count,
-        delivered_count: typedRow.delivered_count,
-        failed_count: typedRow.failed_count,
-        created_at: typedRow.created_at,
-        created_by_name: typedRow.created_by_name ?? null,
-      };
-    });
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    message: row.message,
+    type: row.type,
+    audience: row.audience,
+    filters: parseJson(row.filters_json, {
+      school_ids: [],
+      individual_account_ids: [],
+    }),
+    target_count: row.target_count,
+    delivered_count: row.delivered_count,
+    failed_count: row.failed_count,
+    created_at: row.created_at,
+    created_by_name: row.created_by_name ?? null,
+  }));
 };
 
-export const createProviderBroadcast = (
+export const createProviderBroadcast = async (
   input: Partial<ProviderCreateBroadcastRequest>,
   actorId: string,
-): ProviderBroadcastRow => {
+): Promise<ProviderBroadcastRow> => {
   const title = input.title?.trim();
   const message = input.message?.trim();
   if (!(title && message)) {
@@ -4068,7 +4100,7 @@ export const createProviderBroadcast = (
 
   const audience = normalizeBroadcastAudience(input.audience);
   const type = normalizeBroadcastType(input.type);
-  const targeting = resolveProviderBroadcastTargeting({
+  const targeting = await resolveProviderBroadcastTargeting({
     audience,
     target_mode: input.target_mode,
     school_ids: input.school_ids,
@@ -4084,8 +4116,8 @@ export const createProviderBroadcast = (
     throw new AppError("No active broadcast targets matched this audience.", 400);
   }
 
-  db.transaction(() => {
-    db.prepare(
+  await knex.transaction(async (trx) => {
+    await trx.raw(
       `INSERT INTO provider_broadcasts (
          id,
          title,
@@ -4098,20 +4130,20 @@ export const createProviderBroadcast = (
          failed_count,
          created_by
        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-    ).run(
-      broadcastId,
-      title,
-      message,
-      type,
-      audience,
-      JSON.stringify(filters),
-      targetCount,
-      targetCount,
-      actorId,
+      [
+        broadcastId,
+        title,
+        message,
+        type,
+        audience,
+        JSON.stringify(filters),
+        targetCount,
+        targetCount,
+        actorId,
+      ],
     );
 
-    const notificationStmt = db.prepare(
-      `INSERT INTO notifications (
+    const notificationSql = `INSERT INTO notifications (
          id,
          user_id,
          title,
@@ -4121,15 +4153,23 @@ export const createProviderBroadcast = (
          individual_account_id,
          broadcast_id,
          created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-    );
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`;
 
     for (const school of schoolTargets) {
-      notificationStmt.run(uuidv4(), null, title, message, type, school.id, null, broadcastId);
+      await trx.raw(notificationSql, [
+        uuidv4(),
+        null,
+        title,
+        message,
+        type,
+        school.id,
+        null,
+        broadcastId,
+      ]);
     }
 
     for (const account of individualTargets) {
-      notificationStmt.run(
+      await trx.raw(notificationSql, [
         uuidv4(),
         account.user_id ?? null,
         title,
@@ -4138,10 +4178,10 @@ export const createProviderBroadcast = (
         null,
         account.id,
         broadcastId,
-      );
+      ]);
     }
 
-    db.prepare(
+    await trx.raw(
       `INSERT INTO audit_logs (
          id,
          user_id,
@@ -4151,14 +4191,15 @@ export const createProviderBroadcast = (
          details,
          school_id
        ) VALUES (?, ?, 'BROADCAST_SENT', 'PROVIDER_BROADCAST', ?, ?, ?)`,
-    ).run(
-      uuidv4(),
-      actorId,
-      broadcastId,
-      `Provider broadcast "${title}" sent to ${targetCount} targets.`,
-      "platform",
+      [
+        uuidv4(),
+        actorId,
+        broadcastId,
+        `Provider broadcast "${title}" sent to ${targetCount} targets.`,
+        "platform",
+      ],
     );
-  })();
+  });
 
   emitBroadcastProgress("platform", {
     broadcast_id: broadcastId,
@@ -4191,13 +4232,11 @@ export const createProviderBroadcast = (
     if (!school.admin_email) {
       continue;
     }
-    void sendEmail({
+    enqueueBroadcastEmail({
       to: school.admin_email,
       subject: `[EduFlow] ${title}`,
       html: announcementEmail(title, message, school.name),
       text: `${title}\n\n${message}`,
-    }).catch(() => {
-      // Broadcast email delivery is best-effort and should not roll back fanout.
     });
   }
 
@@ -4205,13 +4244,11 @@ export const createProviderBroadcast = (
     if (!account.email) {
       continue;
     }
-    void sendEmail({
+    enqueueBroadcastEmail({
       to: account.email,
       subject: `[EduFlow] ${title}`,
       html: announcementEmail(title, message, "EduFlow Direct"),
       text: `${title}\n\n${message}`,
-    }).catch(() => {
-      // Broadcast email delivery is best-effort and should not roll back fanout.
     });
   }
 
@@ -4497,56 +4534,51 @@ export const updateProviderSupportTicket = async (
 export const getProviderSettingsOverview = async (
   userId: string,
 ): Promise<ProviderSettingsOverview> => {
-  const user = db
-    .prepare("SELECT id, name, email FROM users WHERE id = ? AND role = 'provider'")
-    .get(userId) as { id: string; name: string | null; email: string } | undefined;
+  const user = await qGet<{ id: string; name: string | null; email: string }>(
+    "SELECT id, name, email FROM users WHERE id = ? AND role = 'provider'",
+    [userId],
+  );
   if (!user) {
     throw new AppError("Provider profile not found.", 404);
   }
 
-  const profile = db
-    .prepare(
-      `SELECT display_name, company_name, support_email
-       FROM provider_profiles
-       WHERE user_id = ?`,
-    )
-    .get(userId) as
-    | {
+  const webhookWindowStart = formatUtcSqlTimestamp(new Date(Date.now() - 14 * 24 * 60 * 60 * 1000));
+  const [profile, webhooks, deliveries, recentDeliveries, theme, integrations, readiness] =
+    await Promise.all([
+      qGet<{
         display_name: string | null;
         company_name: string | null;
         support_email: string | null;
-      }
-    | undefined;
-
-  const webhooks = db
-    .prepare(
-      `SELECT
+      }>(
+        `SELECT display_name, company_name, support_email
+       FROM provider_profiles
+       WHERE user_id = ?`,
+        [userId],
+      ),
+      qGet<{
+        total_webhooks: number;
+        active_webhooks: number | null;
+      }>(
+        `SELECT
          COUNT(*) as total_webhooks,
          SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END) as active_webhooks
        FROM webhooks`,
-    )
-    .get() as { total_webhooks: number; active_webhooks: number } | undefined;
-
-  const deliveries = db
-    .prepare(
-      `SELECT
-         COUNT(*) as total_deliveries,
+      ),
+      qGet<{
+        total_deliveries: number;
+        successful_deliveries: number | null;
+        failed_deliveries: number | null;
+      }>(
+        `SELECT
+       COUNT(*) as total_deliveries,
          SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as successful_deliveries,
          SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed_deliveries
        FROM webhook_deliveries
-       WHERE datetime(created_at) >= datetime('now', '-14 days')`,
-    )
-    .get() as
-    | {
-        total_deliveries: number;
-        successful_deliveries: number;
-        failed_deliveries: number;
-      }
-    | undefined;
-
-  const recentDeliveries = db
-    .prepare(
-      `SELECT
+       WHERE created_at >= ?`,
+        [webhookWindowStart],
+      ),
+      qAll<ProviderWebhookDeliveryRow>(
+        `SELECT
          wd.id,
          wd.event,
          wd.status,
@@ -4558,13 +4590,11 @@ export const getProviderSettingsOverview = async (
        LEFT JOIN webhooks w ON wd.webhook_id = w.id
        ORDER BY wd.created_at DESC
        LIMIT 12`,
-    )
-    .all() as ProviderWebhookDeliveryRow[];
-
-  const [integrations, readiness] = await Promise.all([
-    getProviderIntegrationSummaries(),
-    getProviderReadinessSnapshot(),
-  ]);
+      ),
+      readPlatformSetting("provider_theme", PROVIDER_THEME_FALLBACK),
+      getProviderIntegrationSummaries(),
+      getProviderReadinessSnapshot(),
+    ]);
   const healthyIntegrations = integrations.filter(
     (integration) => integration.state === "healthy",
   ).length;
@@ -4582,7 +4612,7 @@ export const getProviderSettingsOverview = async (
       support_email: profile?.support_email || user.email,
       login_email: user.email,
     },
-    theme: buildProviderTheme(readPlatformSetting("provider_theme", PROVIDER_THEME_FALLBACK)),
+    theme: buildProviderTheme(theme),
     integrations,
     integration_posture: {
       configured: integrations.filter((integration) => integration.configured).length,
@@ -4617,15 +4647,16 @@ export const updateProviderProfileSettings = async (
     support_email?: string;
   },
 ): Promise<ProviderSettingsOverview["profile"]> => {
-  const user = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'provider'").get(userId) as
-    | { id: string }
-    | undefined;
+  const user = await qGet<{ id: string }>(
+    "SELECT id FROM users WHERE id = ? AND role = 'provider'",
+    [userId],
+  );
   if (!user) {
     throw new AppError("Provider profile not found.", 404);
   }
 
-  db.transaction(() => {
-    db.prepare(
+  await knex.transaction(async (trx) => {
+    await trx.raw(
       `INSERT INTO provider_profiles (
          user_id,
          display_name,
@@ -4639,20 +4670,21 @@ export const updateProviderProfileSettings = async (
          company_name = COALESCE(excluded.company_name, provider_profiles.company_name),
          support_email = COALESCE(excluded.support_email, provider_profiles.support_email),
          updated_at = CURRENT_TIMESTAMP`,
-    ).run(
-      userId,
-      input.display_name?.trim() || null,
-      input.company_name?.trim() || null,
-      input.support_email?.trim().toLowerCase() || null,
+      [
+        userId,
+        input.display_name?.trim() || null,
+        input.company_name?.trim() || null,
+        input.support_email?.trim().toLowerCase() || null,
+      ],
     );
 
     if (input.display_name?.trim()) {
-      db.prepare("UPDATE users SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(
+      await trx.raw("UPDATE users SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [
         input.display_name.trim(),
         userId,
-      );
+      ]);
     }
-  })();
+  });
 
   const updatedFields = [
     input.display_name?.trim() ? "display_name" : null,
@@ -4664,7 +4696,7 @@ export const updateProviderProfileSettings = async (
       ? `Provider profile settings updated: ${updatedFields.join(", ")}.`
       : "Provider profile settings saved.";
 
-  db.prepare(
+  await qRun(
     `INSERT INTO audit_logs (
        id,
        user_id,
@@ -4674,7 +4706,8 @@ export const updateProviderProfileSettings = async (
        details,
        school_id
      ) VALUES (?, ?, 'PROVIDER_SETTINGS_PROFILE_UPDATED', 'PROVIDER_SETTINGS', ?, ?, 'platform')`,
-  ).run(uuidv4(), userId, userId, details);
+    [uuidv4(), userId, userId, details],
+  );
 
   emitProviderActivityUpdated({
     entity_type: "PROVIDER_SETTINGS",
@@ -4701,19 +4734,19 @@ export const updateProviderProfileSettings = async (
   return (await getProviderSettingsOverview(userId)).profile;
 };
 
-export const updateProviderThemeSettings = (
+export const updateProviderThemeSettings = async (
   userId: string,
   input: Partial<typeof PROVIDER_THEME_FALLBACK>,
 ) => {
-  const current = readPlatformSetting(
+  const current = (await readPlatformSetting(
     "provider_theme",
     PROVIDER_THEME_FALLBACK,
-  ) as typeof PROVIDER_THEME_FALLBACK;
+  )) as typeof PROVIDER_THEME_FALLBACK;
   const next = buildProviderTheme({
     ...current,
     ...input,
   });
-  writePlatformSetting("provider_theme", next, userId);
+  await writePlatformSetting("provider_theme", next, userId);
 
   const updatedFields = (Object.keys(input) as ProviderThemeSettingKey[]).filter(
     (field) => input[field] !== undefined,
@@ -4723,7 +4756,7 @@ export const updateProviderThemeSettings = (
       ? `Provider theme settings updated: ${updatedFields.join(", ")}.`
       : "Provider theme settings saved.";
 
-  db.prepare(
+  await qRun(
     `INSERT INTO audit_logs (
        id,
        user_id,
@@ -4733,7 +4766,8 @@ export const updateProviderThemeSettings = (
        details,
        school_id
      ) VALUES (?, ?, 'PROVIDER_SETTINGS_THEME_UPDATED', 'PROVIDER_SETTINGS', ?, ?, 'platform')`,
-  ).run(uuidv4(), userId, "provider_theme", details);
+    [uuidv4(), userId, "provider_theme", details],
+  );
 
   emitProviderActivityUpdated({
     entity_type: "PROVIDER_SETTINGS",
